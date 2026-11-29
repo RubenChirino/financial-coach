@@ -43,14 +43,15 @@ export function TotalBalanceCard({
   vsLastMonthLabel,
   kpis,
 }: TotalBalanceCardProps) {
-  const { displayCurrency, rate } = useCurrencyStore();
+  const displayCurrency = useCurrencyStore((st) => st.displayCurrency);
+  const rates = useCurrencyStore((st) => st.rates);
 
   const displayNetWorth = convertAndFormat(
     netWorthCents,
     baseCurrency,
     intlLocale,
     displayCurrency,
-    rate,
+    rates,
   );
 
   return (
@@ -100,7 +101,7 @@ export function TotalBalanceCard({
             baseCurrency,
             intlLocale,
             displayCurrency,
-            rate,
+            rates,
             { round: true },
           );
           return (

@@ -4,7 +4,9 @@ import { createTestDb } from "@/test/db-fixture";
 const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 
-const { accounts, institutions, requisitions, balanceHistory, users } = await import("@/db/schema");
+const { accounts, institutions, investFxRates, requisitions, balanceHistory, users } = await import(
+  "@/db/schema"
+);
 const { snapshotBalances, getNetWorthSeries } = await import("./history");
 
 const USER = 1;
@@ -70,5 +72,35 @@ describe("snapshotBalances + getNetWorthSeries", () => {
     expect(series.points).toHaveLength(1);
     // 50_000 (cash) + (−800_000) (loan) = −750_000
     expect(series.points[0]?.netCents).toBe(-750_000);
+  });
+});
+
+describe("getNetWorthSeries with balances in another currency", () => {
+  it("converts each day's foreign balances at that day's rate", async () => {
+    // Reuses the user, account and snapshot rows above (−€7,500.00 today).
+    const [acc] = await fixture.db.select({ id: accounts.id }).from(accounts);
+    const today = new Date().toISOString().slice(0, 10);
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    await fixture.db.insert(investFxRates).values([
+      { base: "EUR", quote: "USD", day: yesterday, rate: 2 },
+      { base: "EUR", quote: "USD", day: today, rate: 1.25 },
+    ]);
+    await fixture.db.insert(balanceHistory).values([
+      {
+        userId: USER,
+        accountId: acc!.id,
+        balanceCents: 100_000,
+        currency: "USD",
+        capturedAt: new Date(`${yesterday}T12:00:00Z`),
+      },
+      { userId: USER, accountId: acc!.id, balanceCents: 100_000, currency: "USD" },
+    ]);
+
+    const series = await getNetWorthSeries(USER, { days: 30 });
+    expect(series.currency).toBe("EUR");
+    expect(series.points).toEqual([
+      { date: yesterday, netCents: 50_000 }, // $1,000 at 2.00
+      { date: today, netCents: -750_000 + 80_000 }, // $1,000 at 1.25
+    ]);
   });
 });

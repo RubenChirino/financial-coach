@@ -5,9 +5,8 @@ import { createTestDb } from "@/test/db-fixture";
 const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 
-const { accounts, categories, institutions, requisitions, transactions } = await import(
-  "@/db/schema"
-);
+const { accounts, categories, institutions, investFxRates, requisitions, transactions } =
+  await import("@/db/schema");
 const {
   getMonthSummaries,
   getMonthSummary,
@@ -15,6 +14,7 @@ const {
   getTopCategoriesThisMonth,
   getAccountsTotal,
   getNeedsReviewCount,
+  listInstitutionGroups,
   toFlow,
 } = await import("./summary");
 
@@ -280,5 +280,64 @@ describe("dashboard/summary", () => {
     const emptyTotal = await getAccountsTotal(999);
     expect(emptyTotal.totalCents).toBe(0);
     expect(emptyTotal.accountCount).toBe(0);
+  });
+});
+
+describe("accounts in more than one currency", () => {
+  const today = new Date().toISOString().slice(0, 10);
+
+  beforeEach(async () => {
+    await fixture.client.executeMultiple(`
+      DELETE FROM transactions; DELETE FROM accounts; DELETE FROM requisitions;
+      DELETE FROM institutions; DELETE FROM categories; DELETE FROM invest_fx_rates;
+    `);
+    await seed(); // one EUR account holding €2,500.00
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function addAccount(currency: string, balanceCents: number) {
+    const [req] = await fixture.db.select({ id: requisitions.id }).from(requisitions);
+    await fixture.db.insert(accounts).values({
+      userId: USER_A,
+      requisitionId: req!.id,
+      providerAccountId: `ENC-${currency}`,
+      name: `${currency} account`,
+      balanceCents,
+      currency,
+    });
+  }
+
+  it("converts each account to the home currency before adding them up", async () => {
+    // 1 EUR = 1.25 USD, stored today so nothing is fetched.
+    await fixture.db
+      .insert(investFxRates)
+      .values({ base: "EUR", quote: "USD", day: today, rate: 1.25 });
+    await addAccount("USD", 100_000); // $1,000.00 = €800.00
+
+    const t = await getAccountsTotal(USER_A);
+    expect(t).toMatchObject({
+      totalCents: 330_000,
+      currency: "EUR",
+      accountCount: 2,
+      unconverted: 0,
+    });
+
+    const [group] = await listInstitutionGroups(USER_A);
+    expect(group).toMatchObject({ totalCents: 330_000, totalCurrency: "EUR" });
+  });
+
+  it("leaves out and counts an account whose rate can't be found", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    );
+    await addAccount("GBP", 100_000);
+
+    const t = await getAccountsTotal(USER_A);
+    expect(t).toMatchObject({ totalCents: 250_000, accountCount: 2, unconverted: 1 });
   });
 });

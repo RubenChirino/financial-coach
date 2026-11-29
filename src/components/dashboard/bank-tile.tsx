@@ -1,6 +1,6 @@
 import { ChevronRight, Plus, Wallet } from "lucide-react";
 import Link from "next/link";
-import { ConvertedAmount } from "@/components/converted-amount";
+import { AccountBalance } from "@/components/converted-amount";
 import { cn } from "@/lib/utils";
 
 export interface BankTileProps {
@@ -53,7 +53,12 @@ export function BankTile({
             compact ? "text-[18px]" : "text-[22px]",
           )}
         >
-          <ConvertedAmount cents={balanceCents} currency={currency} intlLocale={intlLocale} />
+          <AccountBalance
+            cents={balanceCents}
+            currency={currency}
+            intlLocale={intlLocale}
+            className="items-start"
+          />
         </div>
       </div>
     </Link>

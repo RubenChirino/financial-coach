@@ -76,7 +76,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           <NextIntlClientProvider locale={locale} messages={messages}>
             <Toaster>
               <ConfirmProvider>
-                <CurrencyInitializer baseCurrency="EUR" />
+                <CurrencyInitializer />
                 <PwaRegister />
                 {/* Top progress bar during route navigation. Wrapped in
                     Suspense because it calls `useSearchParams`, which Next

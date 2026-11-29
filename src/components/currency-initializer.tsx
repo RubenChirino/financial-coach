@@ -4,23 +4,18 @@ import { useEffect } from "react";
 import { useCurrencyStore } from "@/lib/currency/store";
 
 /**
- * Invisible initializer that re-fetches the live exchange rate on mount when
- * a non-EUR display currency is stored in localStorage.
+ * Invisible initializer that loads the ECB rates on mount, so amounts held in
+ * any currency (a USD account, a GBP transaction) convert to the selected
+ * display currency.
  *
- * Mount this once near the top of the layout so all `ConvertedAmount`
- * components have a fresh rate before they render.
+ * Mount this once near the top of the layout.
  */
-export function CurrencyInitializer({ baseCurrency }: { baseCurrency: string }) {
-  const { displayCurrency, setDisplayCurrency } = useCurrencyStore();
+export function CurrencyInitializer() {
+  const loadRates = useCurrencyStore((s) => s.loadRates);
 
-  // Only run on mount — silent re-fetch of the live rate without touching the
-  // user-selected display currency.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: mount-only
   useEffect(() => {
-    if (displayCurrency && displayCurrency !== baseCurrency) {
-      setDisplayCurrency(displayCurrency, baseCurrency);
-    }
-  }, []);
+    void loadRates();
+  }, [loadRates]);
 
   return null;
 }

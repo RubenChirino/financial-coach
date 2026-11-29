@@ -2,8 +2,8 @@
 
 import { Loader2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import type { AccountPurpose } from "@/db/schema";
 import {
@@ -13,6 +13,7 @@ import {
   type ManualAccountRow,
   updateManualAccountAction,
 } from "@/lib/accounts/manual";
+import { ACCOUNT_CURRENCIES } from "@/lib/currency/codes";
 
 const KINDS: ManualAccountKind[] = ["cash", "loan", "investment", "property", "vehicle", "other"];
 const PURPOSES: AccountPurpose[] = ["spending", "emergency", "savings"];
@@ -61,7 +62,25 @@ function readForm(
   };
 }
 
+/** "USD — US Dollar" for each code, in the UI language. */
+function useCurrencyOptions(): { code: string; label: string }[] {
+  const locale = useLocale();
+  return useMemo(() => {
+    let names: Intl.DisplayNames | null = null;
+    try {
+      names = new Intl.DisplayNames([locale], { type: "currency" });
+    } catch {
+      names = null;
+    }
+    return ACCOUNT_CURRENCIES.map((code) => {
+      const name = names?.of(code);
+      return { code, label: name && name !== code ? `${code} — ${name}` : code };
+    });
+  }, [locale]);
+}
+
 interface Props {
+  /** The user's home currency: new accounts start in it, totals convert to it. */
   currency: string;
   account?: ManualAccountRow | null;
   /** The kind picked when the form opens for a new account. */
@@ -75,7 +94,12 @@ interface Props {
  * property or vehicles. Manual balances count toward net worth; debts are
  * subtracted (the server stores them negative).
  */
-export function ManualAccountForm({ currency, account, defaultKind = "cash", onClose }: Props) {
+export function ManualAccountForm({
+  currency: homeCurrency,
+  account,
+  defaultKind = "cash",
+  onClose,
+}: Props) {
   const t = useTranslations("bank");
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -84,6 +108,10 @@ export function ManualAccountForm({ currency, account, defaultKind = "cash", onC
     (account?.kind as ManualAccountKind) ?? defaultKind,
   );
   const [purpose, setPurpose] = useState<AccountPurpose>(account?.purpose ?? "spending");
+  const [currency, setCurrency] = useState<string>(
+    (account?.currency ?? homeCurrency).toUpperCase(),
+  );
+  const currencyOptions = useCurrencyOptions();
   const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -167,38 +195,63 @@ export function ManualAccountForm({ currency, account, defaultKind = "cash", onC
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor={`${fid}-kind`} className={labelClass}>
-                {t("manual.kindLabel")}
-              </label>
-              <select
-                id={`${fid}-kind`}
-                value={kind}
-                onChange={(e) => setKind(e.target.value as ManualAccountKind)}
-                className={inputClass}
-              >
-                {KINDS.map((k) => (
-                  <option key={k} value={k}>
-                    {t(`manual.kind.${k}`)}
-                  </option>
-                ))}
-              </select>
+          <div>
+            <label htmlFor={`${fid}-kind`} className={labelClass}>
+              {t("manual.kindLabel")}
+            </label>
+            <select
+              id={`${fid}-kind`}
+              value={kind}
+              onChange={(e) => setKind(e.target.value as ManualAccountKind)}
+              className={inputClass}
+            >
+              {KINDS.map((k) => (
+                <option key={k} value={k}>
+                  {t(`manual.kind.${k}`)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
+              <div>
+                <label htmlFor={`${fid}-balance`} className={labelClass}>
+                  {kind === "loan" ? t("manual.owedLabel") : t("manual.balanceLabel")} ({currency})
+                </label>
+                <input
+                  id={`${fid}-balance`}
+                  name="balance"
+                  type="number"
+                  step="0.01"
+                  defaultValue={initialBalance}
+                  placeholder="0.00"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label htmlFor={`${fid}-currency`} className={labelClass}>
+                  {t("manual.currencyLabel")}
+                </label>
+                <select
+                  id={`${fid}-currency`}
+                  value={currency}
+                  onChange={(e) => setCurrency(e.target.value)}
+                  className={inputClass}
+                >
+                  {currencyOptions.map((o) => (
+                    <option key={o.code} value={o.code}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
-            <div>
-              <label htmlFor={`${fid}-balance`} className={labelClass}>
-                {kind === "loan" ? t("manual.owedLabel") : t("manual.balanceLabel")} ({currency})
-              </label>
-              <input
-                id={`${fid}-balance`}
-                name="balance"
-                type="number"
-                step="0.01"
-                defaultValue={initialBalance}
-                placeholder="0.00"
-                className={inputClass}
-              />
-            </div>
+            {currency !== homeCurrency.toUpperCase() ? (
+              <p className="mt-1 text-[11.5px] text-[color:var(--text-tertiary)]">
+                {t("manual.currencyHint", { home: homeCurrency.toUpperCase() })}
+              </p>
+            ) : null}
           </div>
 
           {kind === "cash" ? (

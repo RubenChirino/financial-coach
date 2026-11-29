@@ -3,6 +3,8 @@ import "server-only";
 import { and, asc, eq, gte, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, balanceHistory } from "@/db/schema";
+import { loadFxTable } from "@/lib/investments/fx";
+import { homeCurrencyOf } from "./balances";
 
 /** Start of the current UTC day. */
 function startOfTodayUTC(): Date {
@@ -64,10 +66,13 @@ export interface NetWorthSeries {
 }
 
 /**
- * Net worth over time, one point per snapshot day. Since `snapshotBalances`
- * writes all of a user's accounts together, summing each day's snapshot rows
- * yields that day's net worth (liabilities are stored negative, so the sum is
- * already net of debts). Returns chronological points within `days`.
+ * Net worth over time, one point per snapshot day, in the user's home
+ * currency. Since `snapshotBalances` writes all of a user's accounts together,
+ * summing each day's snapshot rows yields that day's net worth (liabilities
+ * are stored negative, so the sum is already net of debts). Balances in
+ * another currency are converted at that day's stored ECB rate; a day whose
+ * foreign balance has no rate on or before it leaves that balance out.
+ * Returns chronological points within `days`.
  */
 export async function getNetWorthSeries(
   userId: number,
@@ -75,22 +80,39 @@ export async function getNetWorthSeries(
 ): Promise<NetWorthSeries> {
   const days = Math.max(7, Math.min(opts?.days ?? 180, 730));
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  const day = sql<string>`strftime('%Y-%m-%d', datetime(${balanceHistory.capturedAt} / 1000, 'unixepoch'))`;
 
-  const rows = await db
-    .select({
-      day: sql<string>`strftime('%Y-%m-%d', datetime(${balanceHistory.capturedAt} / 1000, 'unixepoch'))`,
-      net: sql<number>`coalesce(sum(${balanceHistory.balanceCents}), 0)`,
-      currency: sql<string | null>`max(${balanceHistory.currency})`,
-    })
-    .from(balanceHistory)
-    .where(and(eq(balanceHistory.userId, userId), gte(balanceHistory.capturedAt, since)))
-    .groupBy(sql`strftime('%Y-%m-%d', datetime(${balanceHistory.capturedAt} / 1000, 'unixepoch'))`)
-    .orderBy(
-      asc(sql`strftime('%Y-%m-%d', datetime(${balanceHistory.capturedAt} / 1000, 'unixepoch'))`),
-    );
+  const [home, rows] = await Promise.all([
+    homeCurrencyOf(userId),
+    db
+      .select({
+        day,
+        currency: balanceHistory.currency,
+        net: sql<number>`coalesce(sum(${balanceHistory.balanceCents}), 0)`,
+      })
+      .from(balanceHistory)
+      .where(and(eq(balanceHistory.userId, userId), gte(balanceHistory.capturedAt, since)))
+      .groupBy(day, balanceHistory.currency)
+      .orderBy(asc(day)),
+  ]);
+
+  const foreign = new Set(rows.map((r) => r.currency.toUpperCase()).filter((c) => c !== home));
+  const fx =
+    foreign.size > 0
+      ? await loadFxTable([home, ...foreign], since.toISOString().slice(0, 10))
+      : null;
+
+  const byDay = new Map<string, number>();
+  for (const r of rows) {
+    const d = String(r.day);
+    const net = Number(r.net) || 0;
+    const ccy = r.currency.toUpperCase();
+    const rate = ccy === home ? 1 : fx?.rate(ccy, home, d)?.rate;
+    byDay.set(d, (byDay.get(d) ?? 0) + (rate === undefined ? 0 : Math.round(net * rate)));
+  }
 
   return {
-    points: rows.map((r) => ({ date: String(r.day), netCents: Number(r.net) || 0 })),
-    currency: rows[0]?.currency ?? "EUR",
+    points: [...byDay].map(([date, netCents]) => ({ date, netCents })),
+    currency: home,
   };
 }

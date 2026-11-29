@@ -3,12 +3,12 @@ import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db/client";
 import { type AccountPurpose, accounts, users } from "@/db/schema";
-import { loadFxTable } from "@/lib/investments/fx";
+import { loadFxTable, syncFxRates } from "@/lib/investments/fx";
 
 /**
  * Account balances in the user's home currency, at the latest stored rate.
- * Nothing here calls the network: a currency without a stored rate is left
- * out and counted as `unconverted`.
+ * Only `ensureFxRates` calls the network; everything else reads stored rates,
+ * and a currency without one is left out and counted as `unconverted`.
  */
 
 /** Account kinds that hold spendable money. */
@@ -22,14 +22,44 @@ export async function homeCurrencyOf(userId: number): Promise<string> {
   return (row?.currency ?? "EUR").toUpperCase();
 }
 
+function foreignOf(currencies: Iterable<string>, home: string): string[] {
+  return [...new Set([...currencies].map((c) => c.toUpperCase()))].filter((c) => c !== home);
+}
+
+/** How long a page render waits for a rate sync before going on with stored rates. */
+const SYNC_WAIT_MS = 4_000;
+
+/**
+ * Brings the stored ECB rates for these currencies up to date, so balances in
+ * another currency can be added to the home-currency total. Best effort: it
+ * never throws, and waits at most `waitMs` (the sync carries on and stores its
+ * rates for the next read). A no-op when every currency is the home one.
+ */
+export async function ensureFxRates(
+  currencies: Iterable<string>,
+  home: string,
+  waitMs = SYNC_WAIT_MS,
+): Promise<void> {
+  const foreign = foreignOf(currencies, home);
+  if (foreign.length === 0) return;
+  const sync = syncFxRates([home, ...foreign]).catch((err: unknown) => {
+    console.warn("[fx] rate sync failed:", err instanceof Error ? err.message : err);
+    return 0;
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const wait = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, waitMs);
+  });
+  await Promise.race([sync, wait]);
+  clearTimeout(timer);
+}
+
 /** Converts each amount to the home currency; null where no rate is stored. */
 export async function converter(
   currencies: Iterable<string>,
   home: string,
 ): Promise<(cents: number, currency: string) => number | null> {
-  const foreign = [...new Set([...currencies].map((c) => c.toUpperCase()))].filter(
-    (c) => c !== home,
-  );
+  const foreign = foreignOf(currencies, home);
   const fx = foreign.length > 0 ? await loadFxTable([home, ...foreign]) : null;
   const today = new Date().toISOString().slice(0, 10);
   return (cents, currency) => {
