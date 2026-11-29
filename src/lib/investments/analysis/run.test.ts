@@ -287,6 +287,7 @@ const ANSWERS: Record<Tier, AnalysisAnswer> = {
     holdings: [h("WRLD.XETRA", 39), h("BOND.XETRA", 51), h("GOLD.XETRA", 5), h("CASH", 5)],
     summary: "A steady mix.",
     continuity: "First plan.",
+    proposals: [],
   },
   moderate: {
     holdings: [
@@ -299,6 +300,7 @@ const ANSWERS: Record<Tier, AnalysisAnswer> = {
     ],
     summary: "Balanced, with a small satellite.",
     continuity: "First plan.",
+    proposals: [],
   },
   aggressive: {
     holdings: [
@@ -311,6 +313,7 @@ const ANSWERS: Record<Tier, AnalysisAnswer> = {
     ],
     summary: "Growth first.",
     continuity: "First plan.",
+    proposals: [],
   },
 };
 

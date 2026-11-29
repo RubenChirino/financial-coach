@@ -255,6 +255,102 @@ describe("review run", () => {
     expect(await severeReviewPending(user, NOW + 6 * 3_600_000)).toBe(false);
   });
 
+  it("checks the bands when the VIX spikes, once per event, without a new pick", async () => {
+    const user = await holder();
+    // A saved plan for every tier, so the user's tier has targets to drift from.
+    const [analysis] = await fixture.db
+      .insert(schema.investAnalyses)
+      .values({
+        userId: user,
+        kind: "full",
+        trigger: "manual",
+        status: "ok",
+        startedAt: new Date(NOW),
+      })
+      .returning();
+    for (const tier of ["conservative", "moderate", "aggressive"] as const) {
+      await fixture.db.insert(schema.investRecommendations).values([
+        {
+          userId: user,
+          analysisId: analysis!.id,
+          tier,
+          listingId: ids.world,
+          origin: "baseline",
+          sleeve: "core_equity",
+          weightBps: 6_000,
+          targetCents: 0,
+          currency: "EUR",
+        },
+        {
+          userId: user,
+          analysisId: analysis!.id,
+          tier,
+          listingId: ids.acme,
+          origin: "baseline",
+          sleeve: "satellite",
+          weightBps: 500,
+          targetCents: 0,
+          currency: "EUR",
+        },
+      ]);
+    }
+    const [vixSec] = await fixture.db
+      .insert(schema.investSecurities)
+      .values({ name: "VIX", vehicle: "index", metadataSource: "seed", exposureKey: "index" })
+      .returning();
+    const [vix] = await fixture.db
+      .insert(schema.investListings)
+      .values({
+        symbol: "VIX.INDX",
+        securityId: vixSec!.id,
+        exchange: "INDX",
+        quoteCurrency: "USD",
+        timezone: "America/New_York",
+        investable: false,
+        status: "active",
+      })
+      .returning();
+    await fixture.db
+      .insert(schema.investPriceBars)
+      .values({ listingId: vix!.id, day: "2026-11-19", close: 36.5 });
+
+    await runReview({ userId: user, trigger: "manual", useLlm: false, now: NOW }, deps());
+    await runReview(
+      { userId: user, trigger: "schedule", useLlm: false, now: NOW + 3_600_000 },
+      deps(),
+    );
+    const market = (await alertsOf(user)).filter((a) => a.dedupeKey.startsWith("market:"));
+    expect(market).toHaveLength(1);
+    expect(market[0]).toMatchObject({
+      kind: "rebalance",
+      origin: "rules",
+      status: "open",
+      severity: "info",
+    });
+    const facts = JSON.parse(market[0]?.triggersJson ?? "[]") as { code: string }[];
+    expect(facts.map((f) => f.code)).toEqual(
+      expect.arrayContaining(["market_event", "drift", "new_money"]),
+    );
+    const events = await fixture.db
+      .select()
+      .from(schema.investJournal)
+      .where(
+        and(eq(schema.investJournal.userId, user), eq(schema.investJournal.type, "market_event")),
+      );
+    expect(events).toHaveLength(1);
+    // The event never starts a new analysis: no new plan rows.
+    const analyses = await fixture.db
+      .select()
+      .from(schema.investAnalyses)
+      .where(and(eq(schema.investAnalyses.userId, user), eq(schema.investAnalyses.kind, "full")));
+    expect(analyses).toHaveLength(1);
+
+    // Every other user's review sees the spike too: drop it so later tests aren't affected.
+    await fixture.db
+      .delete(schema.investPriceBars)
+      .where(eq(schema.investPriceBars.listingId, vix!.id));
+  });
+
   it("keeps the rules alert when the model is unreachable", async () => {
     const user = await holder();
     const down = async (): Promise<LlmHandle> => {

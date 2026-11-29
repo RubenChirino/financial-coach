@@ -8,6 +8,7 @@ import {
   getMonthSummaries,
   getTopCategoriesByMonth,
 } from "@/lib/dashboard/summary";
+import { type InvestmentsSnapshot, investmentsSnapshot } from "@/lib/investments/advisor-snapshot";
 import {
   getInvestorProfile,
   type InvestorProfile,
@@ -41,6 +42,11 @@ export interface AdvisorContext {
   /** Null if the user hasn't filled in the questionnaire yet. */
   investorProfile: ReturnType<typeof summarizeProfileForLlm> | null;
   forecast: ForecastSummary | null;
+  /**
+   * Holdings and the current plan from the Investments tool: the only
+   * instruments the coach may discuss. Null when the tool is off or empty.
+   */
+  investments: InvestmentsSnapshot | null;
 }
 
 export interface AdvisorGoal {
@@ -159,6 +165,7 @@ export async function buildAdvisorContext(opts: {
     advisorGoals,
     profile,
     forecast,
+    investments,
   ] = await Promise.all([
     getMonthSummaries(userId, oldest, anchorOffset),
     getTopCategoriesByMonth(userId, oldest, anchorOffset, 8),
@@ -168,6 +175,7 @@ export async function buildAdvisorContext(opts: {
     selectGoals(userId),
     getInvestorProfile(userId).catch(() => null as InvestorProfile | null),
     getSpendingForecast({ userId, horizonMonths: 3 }).catch(() => null),
+    investmentsSnapshot(userId),
   ]);
 
   // Most recent month first, as the prompt presents them.
@@ -203,6 +211,7 @@ export async function buildAdvisorContext(opts: {
     goals: advisorGoals,
     investorProfile: profile ? summarizeProfileForLlm(profile) : null,
     forecast: forecast ? summarizeForecast(forecast) : null,
+    investments,
   };
 }
 

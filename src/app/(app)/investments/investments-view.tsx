@@ -9,6 +9,7 @@ import {
   Plus,
   Receipt,
   ShieldAlert,
+  SlidersHorizontal,
   TriangleAlert,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -23,17 +24,19 @@ import type { RecommendationsView } from "@/lib/investments/recommendations";
 import type { RefreshIssue } from "@/lib/investments/refresh";
 import { UNITS_SCALE } from "@/lib/investments/types";
 import { cn } from "@/lib/utils";
+import { AdvisorSettingsDialog } from "./advisor-settings-dialog";
 import { AlertsTab } from "./alerts-tab";
 import { BrokersDialog } from "./brokers-dialog";
 import { CashDialog, type DividendPrefill } from "./cash-dialog";
 import { ActionButton, Notice, useErrorText } from "./fields";
 import { HistoryTab } from "./history-tab";
+import { CurrencyExposureCard, TaxCard } from "./money-cards";
 import { PortfolioTab } from "./portfolio-tab";
 import { PriceDialog } from "./price-dialog";
 import { RecommendationsTab } from "./recommendations-tab";
 import { TradeDialog } from "./trade-dialog";
 import { TransferDialog } from "./transfer-dialog";
-import type { BrokerOption, InstrumentRef, TradeTarget } from "./view-types";
+import type { AdvisorExtras, BrokerOption, InstrumentRef, TradeTarget } from "./view-types";
 
 interface Props {
   portfolio: PortfolioView;
@@ -45,6 +48,8 @@ interface Props {
   alerts: { open: AlertView[]; past: AlertView[] } | null;
   /** From `?tab=`, as the bell links to the Alerts tab. */
   initialTab: Tab | null;
+  /** Memory, track record, proposals, currency mix, tax estimate and settings. */
+  extras: AdvisorExtras;
   brokers: BrokerOption[];
   intlLocale: string;
   /** No market data key: prices are typed by hand. */
@@ -60,7 +65,7 @@ const TABS: readonly Tab[] = ["recommendations", "portfolio", "history", "alerts
 type OpenDialog =
   | { kind: "trade"; target: TradeTarget }
   | { kind: "dividend"; prefill?: DividendPrefill }
-  | { kind: "fee" | "brokers" }
+  | { kind: "fee" | "brokers" | "settings" }
   | { kind: "transfer"; holding: HoldingView }
   | { kind: "price"; instrument?: InstrumentRef }
   | null;
@@ -76,6 +81,7 @@ export function InvestmentsView({
   recommendations,
   alerts,
   initialTab,
+  extras,
   brokers,
   intlLocale,
   manualMode,
@@ -271,6 +277,12 @@ export function InvestmentsView({
             <ActionButton icon={<Building2 />} onClick={() => setDialog({ kind: "brokers" })}>
               {t("actions.brokers")}
             </ActionButton>
+            <ActionButton
+              icon={<SlidersHorizontal />}
+              onClick={() => setDialog({ kind: "settings" })}
+            >
+              {t("actions.settings")}
+            </ActionButton>
             <ActionButton primary icon={<Plus />} onClick={() => openTrade("buy")}>
               {t("actions.buy")}
             </ActionButton>
@@ -281,21 +293,27 @@ export function InvestmentsView({
       {tab === "recommendations" ? (
         <RecommendationsTab
           view={recommendations}
+          extras={extras}
           intlLocale={intlLocale}
           canWrite={canWrite}
           onBuy={(target) => setDialog({ kind: "trade", target })}
         />
       ) : tab === "portfolio" ? (
-        <PortfolioTab
-          portfolio={portfolio}
-          intlLocale={intlLocale}
-          canWrite={canWrite}
-          canTransfer={activeBrokers.length >= 2}
-          onBuy={(h) => openTrade("buy", h)}
-          onSell={(h) => openTrade("sell", h)}
-          onTransfer={(h) => setDialog({ kind: "transfer", holding: h })}
-          onPrice={(h) => setDialog({ kind: "price", instrument: instrumentOf(h) })}
-        />
+        <>
+          <PortfolioTab
+            portfolio={portfolio}
+            intlLocale={intlLocale}
+            canWrite={canWrite}
+            canTransfer={activeBrokers.length >= 2}
+            onBuy={(h) => openTrade("buy", h)}
+            onSell={(h) => openTrade("sell", h)}
+            onTransfer={(h) => setDialog({ kind: "transfer", holding: h })}
+            onPrice={(h) => setDialog({ kind: "price", instrument: instrumentOf(h) })}
+          />
+          {extras.exposure ? (
+            <CurrencyExposureCard exposure={extras.exposure} home={home} intlLocale={intlLocale} />
+          ) : null}
+        </>
       ) : tab === "alerts" ? (
         <AlertsTab
           alerts={alerts}
@@ -319,13 +337,16 @@ export function InvestmentsView({
           onShowPlan={() => setTab("recommendations")}
         />
       ) : (
-        <HistoryTab
-          history={history}
-          transactions={transactions}
-          intlLocale={intlLocale}
-          canWrite={canWrite}
-          onEdit={editRow}
-        />
+        <>
+          <HistoryTab
+            history={history}
+            transactions={transactions}
+            intlLocale={intlLocale}
+            canWrite={canWrite}
+            onEdit={editRow}
+          />
+          {extras.tax ? <TaxCard tax={extras.tax} intlLocale={intlLocale} /> : null}
+        </>
       )}
 
       {disclaimerAcked ? (
@@ -361,6 +382,13 @@ export function InvestmentsView({
         state={dialog?.kind === "price" ? { instrument: dialog.instrument } : null}
         onClose={() => setDialog(null)}
         instruments={instruments}
+      />
+      <AdvisorSettingsDialog
+        open={dialog?.kind === "settings"}
+        onClose={() => setDialog(null)}
+        settings={extras.settings}
+        intlLocale={intlLocale}
+        onManageBrokers={() => setDialog({ kind: "brokers" })}
       />
       <BrokersDialog
         open={dialog?.kind === "brokers"}

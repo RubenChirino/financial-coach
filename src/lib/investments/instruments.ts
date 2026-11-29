@@ -123,6 +123,13 @@ export interface NewInstrument {
   isin?: string | null;
 }
 
+/**
+ * Who supplied the metadata. A model's proposal is stored as a candidate
+ * listing: no prices are fetched and it can't be recommended until the user
+ * confirms it.
+ */
+export type InstrumentSource = "user" | "ai";
+
 export class InstrumentError extends Error {
   constructor(readonly code: "invalid_symbol" | "invalid_isin" | "invalid_currency") {
     super(code);
@@ -141,7 +148,10 @@ export function defaultSleeve(vehicle: Vehicle): Sleeve | null {
  * Stores an instrument the user picked from a search or typed in, reusing
  * the security when the ISIN is already known. Returns the listing id.
  */
-export async function addInstrument(input: NewInstrument): Promise<number> {
+export async function addInstrument(
+  input: NewInstrument,
+  source: InstrumentSource = "user",
+): Promise<number> {
   const symbol = normalizeSymbol(input.symbol);
   if (!symbol) throw new InstrumentError("invalid_symbol");
   const isin = input.isin?.trim().toUpperCase() || null;
@@ -173,7 +183,7 @@ export async function addInstrument(input: NewInstrument): Promise<number> {
         vehicle: input.vehicle,
         leveraged: looksLeveraged(name),
         sleeve: defaultSleeve(input.vehicle),
-        metadataSource: "user",
+        metadataSource: source,
       })
       .returning({ id: investSecurities.id });
     securityId = sec?.id;
@@ -192,7 +202,8 @@ export async function addInstrument(input: NewInstrument): Promise<number> {
       priceScale: scale,
       timezone: info?.timezone ?? "UTC",
       investable: input.vehicle !== "index",
-      status: "active",
+      status: source === "ai" ? "candidate" : "active",
+      statusReason: source === "ai" ? "needs_confirmation" : null,
       euRegulated: info ? info.eu : null,
       newsQuery: name,
     })

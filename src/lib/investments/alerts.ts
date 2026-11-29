@@ -14,6 +14,7 @@ import { ActionError } from "./action-helpers";
 import type { StatValue } from "./analysis/stat-keys";
 import type { ResolvedSource } from "./analysis/validate";
 import type { BaseRate } from "./base-rates";
+import type { MarketReason } from "./review/market";
 import type { DriftGroup, Trigger } from "./review/triggers";
 import type {
   AlertAction,
@@ -48,6 +49,18 @@ export type AlertFact =
       targetBps: number;
       /** Past the 5/25 bands. */
       off: boolean;
+    }
+  | {
+      code: "market_event";
+      reasons: MarketReason[];
+      vix: number | null;
+      benchSymbol: string | null;
+      benchM1: number | null;
+    }
+  | {
+      /** Where new money goes first in a market event: the groups short of target. */
+      code: "new_money";
+      groups: DriftGroup[];
     }
   | {
       code: "dividend";
@@ -123,8 +136,8 @@ function content(d: AlertDraft) {
 }
 
 export interface JournalDraft {
-  type: "review_hold";
-  securityId: number;
+  type: "review_hold" | "market_event";
+  securityId: number | null;
   analysisId: number | null;
   payload: Record<string, unknown>;
 }

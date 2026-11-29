@@ -205,10 +205,18 @@ export function AlertsTab({
 
 type T = ReturnType<typeof useTranslations<"investments.ui.alerts">>;
 
+const isMarket = (a: AlertView) => a.facts.some((f) => f.code === "market_event");
+
+/** The rules text key: drift and market events are portfolio-wide rebalance alerts. */
+function rulesKey(a: AlertView): string {
+  if (isMarket(a)) return "market";
+  if (a.kind === "rebalance" && a.securityId === null) return "drift";
+  return a.kind;
+}
+
 function titleOf(t: T, a: AlertView): string {
   if (a.kind === "exit") return t(`titles.exit_${a.action === "close" ? "close" : "consider"}`);
-  if (a.kind === "rebalance" && a.securityId === null) return t("titles.drift");
-  return t(`titles.${a.kind}`);
+  return t(`titles.${rulesKey(a)}`);
 }
 
 function DividendButton({
@@ -272,8 +280,7 @@ function AlertCard({
       </h4>
 
       <p className="mt-2 text-[13px] leading-relaxed text-[color:var(--text-secondary)]">
-        {a.rationale ??
-          t(`rules.${a.kind === "rebalance" && a.securityId === null ? "drift" : a.kind}`)}
+        {a.rationale ?? t(`rules.${rulesKey(a)}`)}
       </p>
 
       {a.facts.length > 0 ? (
@@ -405,6 +412,25 @@ function FactText({
             target: pct(f.targetBps / 10_000, false),
           })}
         </span>
+      );
+    case "market_event": {
+      const parts = [
+        ...(f.reasons.includes("vix_high") && f.vix !== null
+          ? [t("marketVix", { value: fmtNumber(f.vix, intlLocale, 1) })]
+          : []),
+        ...(f.reasons.includes("bench_fall") && f.benchM1 !== null
+          ? [t("marketBench", { symbol: f.benchSymbol ?? "", value: pct(f.benchM1) })]
+          : []),
+      ];
+      return <span className="font-medium">{parts.join(" ")}</span>;
+    }
+    case "new_money":
+      return (
+        <>
+          {f.groups.length > 0
+            ? t("newMoney", { groups: f.groups.map((g) => t(`groups.${g}`)).join(", ") })
+            : t("newMoneyNone")}
+        </>
       );
     case "dividend":
       return (

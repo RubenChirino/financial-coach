@@ -21,5 +21,7 @@ export const AnalysisAnswer = z.object({
   ),
   summary: z.string(),
   continuity: z.string(),
+  /** Symbols outside CANDIDATES the model suggests looking at; never in the plan. */
+  proposals: z.array(z.object({ symbol: z.string(), reason: z.string() })),
 });
 export type AnalysisAnswer = z.infer<typeof AnalysisAnswer>;

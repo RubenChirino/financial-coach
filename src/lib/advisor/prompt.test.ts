@@ -42,6 +42,7 @@ const ctx: AdvisorContext = {
   goals: [],
   investorProfile: null,
   forecast: null,
+  investments: null,
 };
 
 describe("buildSystemPrompt", () => {
@@ -68,6 +69,37 @@ describe("buildSystemPrompt", () => {
     const p = buildSystemPrompt("es", ctx);
     expect(p).toMatch(/coach financiero personal/);
     expect(p).toMatch(/mismo idioma que el último mensaje del usuario/i);
+  });
+
+  it("lets the coach discuss only the instruments in the investments snapshot", () => {
+    const withInvest: AdvisorContext = {
+      ...ctx,
+      investments: {
+        page: "/investments",
+        tier: "moderate",
+        currency: "EUR",
+        investedValue: 12_000,
+        unrealizedGainPct: 4.2,
+        holdings: [
+          {
+            symbol: "WRLD.XETRA",
+            name: "World fund",
+            sleeve: "core_equity",
+            weightPct: 80,
+            gainPct: 5,
+          },
+        ],
+        plan: [{ symbol: "WRLD.XETRA", name: "World fund", sleeve: "core_equity", weightPct: 60 }],
+        openAlerts: [],
+        foreignCurrencyPct: 70,
+      },
+    };
+    for (const lang of ["en", "es"] as const) {
+      const p = buildSystemPrompt(lang, withInvest);
+      expect(p).toContain("USER_FINANCIAL_SNAPSHOT.investments");
+      expect(p).toContain("/investments");
+      expect(p).toContain('"symbol":"WRLD.XETRA"');
+    }
   });
 
   it("forbids inventing numbers and recommending products in both languages", () => {

@@ -24,6 +24,7 @@ import type { MarketDataProvider } from "../providers/market-data";
 import { isFatal, issueFor, refreshForUser, refreshListing } from "../refresh";
 import { capText } from "../text";
 import { ALERT_KINDS, type AlertKind, type AlertSeverity } from "../types";
+import { MARKET_EVENT_EVERY_MS, marketReasons, newMoneyGroups, VIX_SYMBOL } from "./market";
 import { buildReviewPrompt, type ReviewHolding } from "./prompt";
 import { ReviewAnswer } from "./schema";
 import { type HeldSignal, loadReviewSnapshot, type ReviewSnapshot } from "./signals";
@@ -289,6 +290,42 @@ export function rulesDrafts(snap: ReviewSnapshot): AlertDraft[] {
         targetBps: l.targetBps,
         off: off.has(l.group),
       })),
+      stats: null,
+      baseRates: null,
+      sources: null,
+      rationale: null,
+      counterpoint: null,
+    });
+  }
+
+  // A market event: check the groups against their bands and say where new
+  // money goes. One alert per tier while the event lasts; never a new pick.
+  // It is context, so it stays out of the bell: a broken band is already the
+  // drift alert's warning, and the same situation shouldn't ring twice.
+  const reasons = marketReasons(snap.market);
+  const lines = snap.plan ? (driftFrom(snap.plan, snap.bySleeve)?.lines ?? null) : null;
+  if (reasons.length > 0 && lines && drift) {
+    const off = new Set(drift.off.map((l) => l.group));
+    drafts.push({
+      dedupeKey: `market:${snap.tier}`,
+      securityId: null,
+      sleeve: null,
+      analysisId: null,
+      origin: "rules",
+      kind: "rebalance",
+      action: off.size > 0 ? "rebalance" : "info",
+      severity: "info",
+      facts: [
+        { code: "market_event", reasons, ...snap.market },
+        ...lines.map((l) => ({
+          code: "drift" as const,
+          group: l.group,
+          currentBps: l.currentBps,
+          targetBps: l.targetBps,
+          off: off.has(l.group),
+        })),
+        { code: "new_money", groups: newMoneyGroups(lines) },
+      ],
       stats: null,
       baseRates: null,
       sources: null,
@@ -637,7 +674,10 @@ async function execute(opts: ReviewOptions, deps: ReviewDeps, now: number): Prom
   const { userId } = opts;
   const provider = deps.provider === undefined ? marketData() : deps.provider;
   // Skipped step by step while fresh; failures are logged there and leave the cache as it is.
-  if (provider) await refreshForUser(userId, { provider, now });
+  if (provider) {
+    await refreshForUser(userId, { provider, now });
+    await refreshVix(provider, now);
+  }
   let snap = await loadReviewSnapshot(userId, { now, manual: provider === null });
   if (provider && (await refetchSuspects(snap, provider, now))) {
     snap = await loadReviewSnapshot(userId, { now, manual: false });
@@ -713,6 +753,20 @@ async function execute(opts: ReviewOptions, deps: ReviewDeps, now: number): Prom
     }
   }
 
+  const reasons = marketReasons(snap.market);
+  if (
+    reasons.length > 0 &&
+    drafts.some((d) => d.dedupeKey.startsWith("market:")) &&
+    (snap.lastMarketEventAt === null || now - snap.lastMarketEventAt >= MARKET_EVENT_EVERY_MS)
+  ) {
+    journal.push({
+      type: "market_event",
+      securityId: null,
+      analysisId: null,
+      payload: { reasons, tier: snap.tier, ...snap.market },
+    });
+  }
+
   const synced = await syncAlerts(
     userId,
     { drafts, keep, resolve, kinds: REVIEWED_KINDS, journal },
@@ -725,6 +779,20 @@ async function execute(opts: ReviewOptions, deps: ReviewDeps, now: number): Prom
     raised: synced.raised,
     resolved: synced.resolved,
   };
+}
+
+/** Keeps the VIX close current for the market-event check (skipped while fresh). */
+async function refreshVix(provider: MarketDataProvider, now: number): Promise<void> {
+  const [vix] = await db.select().from(investListings).where(eq(investListings.symbol, VIX_SYMBOL));
+  if (!vix || vix.status === "invalid") return;
+  try {
+    await refreshListing(vix, provider, { now });
+  } catch (err) {
+    console.warn(
+      "[investments] VIX refresh failed:",
+      redact(err instanceof Error ? err.message : String(err)),
+    );
+  }
 }
 
 const running = new Map<number, Promise<ReviewResult>>();

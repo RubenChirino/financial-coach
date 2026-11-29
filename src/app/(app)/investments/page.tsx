@@ -1,19 +1,32 @@
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import type { InvestSettingsRow } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getLocale } from "@/lib/i18n/locale";
 import { listAlerts } from "@/lib/investments/alerts";
+import {
+  CmaOverrides,
+  DEFAULT_INFLATION_BPS,
+  DEFAULT_SLEEVE_ASSUMPTIONS,
+} from "@/lib/investments/cma";
 import { investEnabled, marketData } from "@/lib/investments/config";
+import { getCurrencyExposure } from "@/lib/investments/exposure-data";
+import { loadMemory } from "@/lib/investments/memory";
 import {
   getHistory,
   getPortfolio,
   listBrokers,
   listTransactions,
 } from "@/lib/investments/portfolio";
+import { listProposals } from "@/lib/investments/proposals";
 import { getRecommendations } from "@/lib/investments/recommendations";
 import { getInvestSettings } from "@/lib/investments/settings";
+import { getTaxView } from "@/lib/investments/tax";
+import { getTrackRecord } from "@/lib/investments/track-record-data";
+import { SLEEVES } from "@/lib/investments/types";
 import { ensureUniverse } from "@/lib/investments/universe";
 import { InvestmentsView } from "./investments-view";
+import type { AdvisorSettingsView } from "./view-types";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +36,45 @@ function isMissingTable(err: unknown): boolean {
     if (/no such table/i.test(e.message)) return true;
   }
   return false;
+}
+
+/** A failed read shows as a missing card, never a broken page. */
+function soft<T>(what: string, p: Promise<T>): Promise<T | null> {
+  return p.catch((err: unknown) => {
+    console.error(
+      `[investments] ${what} failed:`,
+      err instanceof Error ? err.message : String(err),
+    );
+    return null;
+  });
+}
+
+function settingsView(row: InvestSettingsRow | null): AdvisorSettingsView {
+  let overrides: CmaOverrides | null = null;
+  try {
+    const parsed = row?.cmaJson ? CmaOverrides.safeParse(JSON.parse(row.cmaJson)) : null;
+    overrides = parsed?.success ? parsed.data : null;
+  } catch {
+    overrides = null;
+  }
+  const cma = Object.fromEntries(
+    SLEEVES.map((s) => [
+      s,
+      {
+        returnBps: overrides?.sleeves?.[s]?.returnBps ?? null,
+        volBps: overrides?.sleeves?.[s]?.volBps ?? null,
+      },
+    ]),
+  ) as AdvisorSettingsView["cma"];
+  return {
+    jurisdiction: row?.jurisdiction ?? "ES",
+    autoAnalysis: row?.autoAnalysis ?? true,
+    autoReview: row?.autoReview ?? true,
+    inflationBps: row?.inflationBps ?? null,
+    defaultInflationBps: DEFAULT_INFLATION_BPS,
+    cma,
+    defaults: { ...DEFAULT_SLEEVE_ASSUMPTIONS },
+  };
 }
 
 const TABS = ["recommendations", "portfolio", "history", "alerts"] as const;
@@ -82,6 +134,13 @@ export default async function InvestmentsPage({
     console.error("[investments] alerts failed:", err instanceof Error ? err.message : String(err));
     return null;
   });
+  const [memory, track, proposals, exposure, tax] = await Promise.all([
+    soft("memory", loadMemory(userId)),
+    soft("track record", getTrackRecord(userId)),
+    soft("proposals", listProposals(userId)),
+    soft("currency exposure", getCurrencyExposure(portfolio)),
+    soft("tax estimate", getTaxView(userId)),
+  ]);
   const tab = tabParam((await searchParams).tab);
 
   return (
@@ -93,6 +152,7 @@ export default async function InvestmentsPage({
         recommendations={recommendations}
         alerts={alerts}
         initialTab={tab}
+        extras={{ memory, track, proposals, exposure, tax, settings: settingsView(settings) }}
         brokers={brokers.map((b) => ({
           id: b.id,
           name: b.name,

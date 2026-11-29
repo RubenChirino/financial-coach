@@ -34,12 +34,13 @@ import type {
 import { equityRest, TIER_SPECS } from "@/lib/investments/tiers";
 import { BPS, SLEEVES, TIERS, type Tier, UNITS_SCALE } from "@/lib/investments/types";
 import { cn } from "@/lib/utils";
+import { MemoryCard, ProposalsCard, TrackRecordCard } from "./advisor-cards";
 import { Notice, useErrorText } from "./fields";
 import { fmtDateTime, fmtPct } from "./format";
 import { Badge, RecLineCard } from "./rec-line-card";
 import { CompositionCard, OrdersCard, ProjectionCard, SLEEVE_COLOR } from "./rec-plan";
 import { SizingCard, SizingSettingsDialog } from "./sizing-card";
-import type { TradeTarget } from "./view-types";
+import type { AdvisorExtras, TradeTarget } from "./view-types";
 
 /**
  * The Recommendations tab: run an analysis, pick a tier, see how much to
@@ -55,6 +56,7 @@ type StatusResult = Awaited<ReturnType<typeof analysisStatusAction>>;
 interface Props {
   /** Null when the read model failed to load. */
   view: RecommendationsView | null;
+  extras: AdvisorExtras;
   intlLocale: string;
   canWrite: boolean;
   onBuy: (target: TradeTarget) => void;
@@ -74,6 +76,7 @@ export function RecommendationsTab({ view, ...rest }: Props) {
 
 function Recommendations({
   view,
+  extras,
   intlLocale,
   canWrite,
   onBuy,
@@ -104,6 +107,21 @@ function Recommendations({
           onBuy={onBuy}
         />
       ) : null}
+      {extras.proposals ? (
+        <ProposalsCard proposals={extras.proposals} canWrite={canWrite} intlLocale={intlLocale} />
+      ) : null}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {extras.track ? (
+          <TrackRecordCard
+            track={extras.track.tiers.find((x) => x.tier === selected) ?? null}
+            holdings={extras.track.holdings}
+            intlLocale={intlLocale}
+          />
+        ) : null}
+        {extras.memory ? (
+          <MemoryCard events={extras.memory} tier={selected} intlLocale={intlLocale} />
+        ) : null}
+      </div>
       <Notes view={view} />
       <SizingSettingsDialog
         open={sizingOpen}

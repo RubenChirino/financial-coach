@@ -15,13 +15,15 @@ import {
   STALE_RUN_MS,
   startAnalysisRow,
 } from "./analysis/run";
+import { CmaOverrides, DEFAULT_CMA_AS_OF } from "./cma";
+import { confirmProposal, rejectProposal } from "./proposals";
 import {
   getRecommendations,
   llmStateFor,
   type TierOrders,
   type TierProjection,
 } from "./recommendations";
-import { type AnalysisStatus, TIERS } from "./types";
+import { type AnalysisStatus, JURISDICTIONS, SLEEVES, type Sleeve, TIERS } from "./types";
 
 /**
  * Server actions for the Recommendations tab. An analysis starts here and
@@ -144,6 +146,11 @@ type SettingsPatch = Partial<
     | "maxDeployBps"
     | "monthlyContributionBps"
     | "allowSells"
+    | "jurisdiction"
+    | "autoAnalysis"
+    | "autoReview"
+    | "inflationBps"
+    | "cmaJson"
   >
 >;
 
@@ -190,6 +197,95 @@ export async function saveSizingSettingsAction(
   try {
     const userId = await requireUser();
     await saveSettings(userId, SizingSettingsInput.parse(raw));
+    revalidatePath(PATH);
+    return { ok: true, data: undefined };
+  } catch (err) {
+    return failure(err);
+  }
+}
+
+const AdvisorSettingsInput = z.object({
+  jurisdiction: z.enum(JURISDICTIONS),
+  autoAnalysis: z.boolean(),
+  autoReview: z.boolean(),
+  /** Null keeps the default (2%). */
+  inflationBps: z.number().int().min(0).max(1_500).nullable(),
+  /** Per sleeve; a missing sleeve or value keeps the default. */
+  cma: z
+    .partialRecord(
+      z.enum(SLEEVES),
+      z.object({
+        returnBps: z.number().int().min(-2_000).max(3_000).nullable(),
+        volBps: z.number().int().min(0).max(8_000).nullable(),
+      }),
+    )
+    .nullable(),
+});
+
+/** Jurisdiction, background runs, and the projection assumptions. */
+export async function saveAdvisorSettingsAction(
+  raw: z.input<typeof AdvisorSettingsInput>,
+): Promise<ActionResult> {
+  try {
+    const userId = await requireUser();
+    const input = AdvisorSettingsInput.parse(raw);
+    // Keys come from the fixed sleeve list, never from the request body.
+    const sleeves: Partial<Record<Sleeve, { returnBps?: number; volBps?: number }>> = {};
+    for (const sleeve of SLEEVES) {
+      const a = input.cma?.[sleeve];
+      if (!a) continue;
+      const entry = {
+        ...(a.returnBps !== null && { returnBps: a.returnBps }),
+        ...(a.volBps !== null && { volBps: a.volBps }),
+      };
+      if (Object.keys(entry).length > 0) sleeves[sleeve] = entry;
+    }
+    // "YYYY-MM": never older than the defaults the overrides replace.
+    const month = new Date().toISOString().slice(0, 7);
+    const asOf = month.localeCompare(DEFAULT_CMA_AS_OF) > 0 ? month : DEFAULT_CMA_AS_OF;
+    const cmaJson =
+      Object.keys(sleeves).length > 0
+        ? JSON.stringify(CmaOverrides.parse({ sleeves, asOf }))
+        : null;
+    await saveSettings(userId, {
+      jurisdiction: input.jurisdiction,
+      autoAnalysis: input.autoAnalysis,
+      autoReview: input.autoReview,
+      inflationBps: input.inflationBps,
+      cmaJson,
+    });
+    revalidatePath(PATH);
+    return { ok: true, data: undefined };
+  } catch (err) {
+    return failure(err);
+  }
+}
+
+const ProposalInput = z.object({
+  listingId: z.number().int().positive(),
+  isin: z.string().trim().min(12).max(12),
+  ucits: z.boolean(),
+});
+
+/** The user checked a proposed instrument: the next analysis may consider it. */
+export async function confirmProposalAction(
+  raw: z.input<typeof ProposalInput>,
+): Promise<ActionResult> {
+  try {
+    const userId = await requireUser();
+    await confirmProposal(userId, ProposalInput.parse(raw));
+    revalidatePath(PATH);
+    return { ok: true, data: undefined };
+  } catch (err) {
+    return failure(err);
+  }
+}
+
+/** Not wanted: the symbol is marked invalid and isn't proposed again. */
+export async function rejectProposalAction(listingId: number): Promise<ActionResult> {
+  try {
+    const userId = await requireUser();
+    await rejectProposal(userId, z.number().int().positive().parse(listingId));
     revalidatePath(PATH);
     return { ok: true, data: undefined };
   } catch (err) {

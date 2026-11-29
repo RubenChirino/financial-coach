@@ -4,6 +4,8 @@ import { createTestDb } from "@/test/db-fixture";
 // Replace the real db before importing modules that read it.
 const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
+// The Investments block has its own tests; here the tool is off.
+vi.mock("@/lib/investments/config", () => ({ investEnabled: () => false, marketData: () => null }));
 
 const { accounts, budgets, categories, institutions, requisitions, transactions, users } =
   await import("@/db/schema");
