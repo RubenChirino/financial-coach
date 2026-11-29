@@ -5,7 +5,8 @@ import { Throttle } from "./throttle";
 
 // Synthetic payloads in EODHD's documented shapes (real EODHD data can't be
 // redistributed in this repository).
-const KEY = "test-key-123456";
+// Short on purpose: gitleaks flags longer key-like literals, even fake ones.
+const KEY = "fake-key";
 
 function provider(handler: (url: URL) => Response): { p: EodhdProvider; urls: URL[] } {
   const urls: URL[] = [];

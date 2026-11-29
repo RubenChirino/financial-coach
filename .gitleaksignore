@@ -1,0 +1,5 @@
+# Findings reviewed and confirmed as false positives. One fingerprint per line
+# (commit:file:rule:line), as gitleaks prints it.
+
+# A fake API key in a provider test ("test-key-123456"), since shortened.
+0c74c7c971036050d198979f2c6974c98a4a6d7b:src/lib/investments/providers/eodhd.test.ts:generic-api-key:8
