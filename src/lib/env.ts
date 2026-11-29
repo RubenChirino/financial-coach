@@ -63,6 +63,16 @@ const EnvSchema = z.object({
    */
   RESEND_API_KEY: z.string().optional(),
   RESEND_FROM: z.string().default("Financial Coach <onboarding@resend.dev>"),
+  /**
+   * Investments tool (/investments). Unset: on in local mode, off with
+   * AUTH_MODE=oauth (hosted), where it must be turned on explicitly.
+   */
+  INVEST_ENABLED: z.enum(["on", "off"]).optional(),
+  /**
+   * EODHD (eodhd.com) API token for prices, dividends and splits. Without it,
+   * Investments runs on prices you type in. Sent only to eodhd.com.
+   */
+  EODHD_API_KEY: z.string().optional(),
   HOST: z.string().default("127.0.0.1"),
   PORT: z.coerce.number().default(3000),
   DEFAULT_LOCALE: z.enum(["es", "en"]).default("es"),

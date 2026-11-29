@@ -16,6 +16,7 @@ const DEFAULT: Heading = { title: "app.name", subtitle: "app.tagline" };
 /** Longest prefix wins; "/" only matches itself. */
 const BY_PREFIX: ReadonlyArray<readonly [string, Heading]> = [
   ["/goals", { title: "goals.title", subtitle: "goals.subtitle" }],
+  ["/investments", { title: "investments.title", subtitle: "investments.subtitle" }],
   ["/opportunities", { title: "opportunities.title", subtitle: "opportunities.subtitle" }],
   ["/predictions", { title: "predictions.title", subtitle: "predictions.subtitle" }],
 ];

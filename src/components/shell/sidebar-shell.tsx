@@ -15,6 +15,10 @@ interface SidebarShellProps {
   mainLabel: string;
   /** Pre-rendered NavLink elements for the main group. */
   mainNav: ReactNode;
+  /** Section heading for the tools nav group. */
+  toolsLabel?: string;
+  /** Pre-rendered NavLink elements for the tools group; the group is hidden without them. */
+  toolsNav?: ReactNode;
   /** Section heading for the account nav group. */
   accountLabel: string;
   /** Pre-rendered NavLink elements for the account group. */
@@ -40,6 +44,8 @@ export function SidebarShell({
   appTagline,
   mainLabel,
   mainNav,
+  toolsLabel,
+  toolsNav,
   accountLabel,
   accountNav,
   footer,
@@ -115,6 +121,22 @@ export function SidebarShell({
           <div className={cn("space-y-0.5", collapsed && "flex flex-col items-center")}>
             {mainNav}
           </div>
+
+          {/* Tools nav */}
+          {toolsNav ? (
+            <>
+              {!collapsed ? (
+                <div className="px-2.5 pb-1.5 pt-4 text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
+                  {toolsLabel}
+                </div>
+              ) : (
+                <div className="my-3 h-px w-8 self-center bg-[color:var(--border-default)]" />
+              )}
+              <div className={cn("space-y-0.5", collapsed && "flex flex-col items-center")}>
+                {toolsNav}
+              </div>
+            </>
+          ) : null}
 
           {/* Account nav */}
           {!collapsed ? (

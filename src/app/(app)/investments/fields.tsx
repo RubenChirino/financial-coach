@@ -1,0 +1,149 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import type { ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
+
+/** Small form pieces shared by the Investments dialogs. */
+
+const CONTROL =
+  "flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50";
+
+export function Field({
+  id,
+  label,
+  hint,
+  className,
+  children,
+}: {
+  id: string;
+  label: string;
+  hint?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={cn("grid content-start gap-1.5", className)}>
+      <Label htmlFor={id}>{label}</Label>
+      {children}
+      {hint ? <p className="text-[12px] text-[color:var(--text-tertiary)]">{hint}</p> : null}
+    </div>
+  );
+}
+
+export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+  return <select className={cn(CONTROL, className)} {...props} />;
+}
+
+export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea className={cn(CONTROL, "h-auto min-h-[64px] resize-y", className)} {...props} />;
+}
+
+export function FormError({ message }: { message: string | null }) {
+  if (!message) return null;
+  return (
+    <p
+      role="alert"
+      className="rounded-md border border-[color:var(--error-border)] bg-[color:var(--error-soft)] px-3 py-2 text-[13px] text-[color:var(--error)]"
+    >
+      {message}
+    </p>
+  );
+}
+
+/** A tinted notice row: info, warning or error. */
+export function Notice({
+  tone = "info",
+  icon,
+  children,
+  action,
+}: {
+  tone?: "info" | "warning" | "error";
+  icon?: ReactNode;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
+  const tones = {
+    info: "border-[color:var(--brand-primary-border)] bg-[color:var(--brand-primary-soft)]",
+    warning: "border-[color:var(--warning)]/40 bg-[color:var(--warning-soft)]",
+    error: "border-[color:var(--error-border)] bg-[color:var(--error-soft)]",
+  } as const;
+  return (
+    <div
+      className={cn(
+        "flex flex-col gap-3 rounded-xl border px-4 py-3 text-[13px] sm:flex-row sm:items-center",
+        tones[tone],
+      )}
+    >
+      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+        {icon ? <span className="mt-0.5 shrink-0 [&_svg]:h-4 [&_svg]:w-4">{icon}</span> : null}
+        <div className="min-w-0 text-[color:var(--text-primary)]">{children}</div>
+      </div>
+      {action ? <div className="shrink-0">{action}</div> : null}
+    </div>
+  );
+}
+
+/** Translates an action error code; unknown codes get the generic message. */
+export function useErrorText(): (code: string) => string {
+  const t = useTranslations("investments.ui.errors");
+  return (code) => (t.has(code) ? t(code) : t("unknown"));
+}
+
+/** A summary tile in the Portfolio and History strips. */
+export function Tile({
+  label,
+  sub,
+  children,
+}: {
+  label: string;
+  sub?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="coin-card min-w-0 px-4 py-3">
+      <div className="text-[11px] font-semibold uppercase leading-snug tracking-[0.08em] text-[color:var(--text-tertiary)]">
+        {label}
+      </div>
+      <div className="mt-1 truncate text-[18px] font-bold tabular-nums">{children}</div>
+      {sub ? (
+        <div className="mt-0.5 text-[12px] leading-snug text-[color:var(--text-tertiary)]">
+          {sub}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** A small outline action button used in toolbars and holding rows. */
+export function ActionButton({
+  icon,
+  onClick,
+  children,
+  primary,
+  disabled,
+}: {
+  icon?: ReactNode;
+  onClick: () => void;
+  children: ReactNode;
+  primary?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors disabled:opacity-60 [&_svg]:h-4 [&_svg]:w-4",
+        primary
+          ? "bg-[color:var(--brand-primary)] font-semibold text-white hover:bg-[color:var(--brand-primary)]/90"
+          : "border border-[color:var(--border-default)] bg-[color:var(--surface-card)] text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)]",
+      )}
+    >
+      {icon}
+      {children}
+    </button>
+  );
+}

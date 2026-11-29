@@ -20,8 +20,9 @@
 
 ## Trust boundaries
 
-The app makes three kinds of outbound call by default, all server-side, plus one
-optional, opt-in channel (the email digest):
+The app makes three kinds of outbound call by default, all server-side, plus
+two that only the features using them make (the email digest and the
+Investments tool's market data):
 
 | Destination          | What crosses the boundary                                         |
 | -------------------- | ----------------------------------------------------------------- |
@@ -29,6 +30,8 @@ optional, opt-in channel (the email digest):
 | Bank-data provider   | OAuth handshake + read-only AIS requests (no payment scopes)      |
 | LLM provider         | Redacted, rounded aggregates only — never transaction rows        |
 | Email (Resend, opt-in) | Only when `RESEND_API_KEY` **and** a per-user `digest_email_opt_in` are set: already-redacted, pre-localized insight summaries — never raw rows or PII |
+| Market data (EODHD, Investments) | Only with an `EODHD_API_KEY`: the ticker symbols of instruments you hold or search for, and the key itself. Never amounts. The symbols polled from your IP tell EODHD what you hold. |
+| ECB (Investments) | Currency codes, to fetch the daily reference rates. Nothing about you. |
 
 The browser talks only to the app server. The CSP `connect-src` is `'self'`
 (plus the local Ollama port in local mode), so a hypothetical XSS payload has no
@@ -57,6 +60,9 @@ exfiltration channel.
 | Payment initiation abuse | Only PSD2 AIS scopes requested (`balances details transactions`); never PIS. Applies to GoCardless and TrueLayer alike. |
 | Stored provider credentials (TrueLayer / GoCardless keys) | Encrypted AES-256-GCM in `provider_credentials` with the per-user key; never written to `.env` or logs. |
 | Unauthorized trigger of scheduled jobs | `/api/cron/*` require an `Authorization: Bearer <CRON_SECRET>` match; with no `CRON_SECRET` set they return `503` — closed by default. The jobs make no bank-API calls (no per-user key handling headlessly). |
+| Server-side request forgery or exfiltration through market-data fetches | One fetch helper for the Investments tool: a fixed host allowlist (`eodhd.com`, `data-api.ecb.europa.eu`, `www.ecb.europa.eu`, `news.google.com`), https only, manual redirects re-checked against the allowlist (at most 3), a 5 MB response cap and a timeout. Symbols must match `CODE.EXCHANGE` and are URL-encoded. |
+| Market data API key leaking | The EODHD key travels only in the `api_token` query parameter, is read from the environment, and is redacted from every error message and log line. |
+| Holdings disclosed to the market data provider | Accepted and disclosed: per-symbol requests reveal which instruments you track, tied to your IP. Amounts, units and transaction notes never leave the machine. The tool is off in hosted mode unless `INVEST_ENABLED=on`. |
 | Email digest leaking financial data | Doubly gated: per-user `digest_email_opt_in` (off by default) **and** a configured `RESEND_API_KEY`. Only redacted, pre-localized insight summaries are sent — never raw transactions or PII. Disabled entirely in local mode. |
 
 ## Hosted-mode tradeoff (read this before deploying)

@@ -35,6 +35,7 @@ Designed for Spanish banks first, English fully supported. Works as an installab
 - **Predictions.** A dedicated forecast page that projects next months' cash flow from transparent, explainable layers — fixed income, recurring outflows, habitual spend, and a median of the variable residual (median, not mean, so one holiday month doesn't poison the projection). No black-box ML; every number is auditable.
 - **Travels.** Automatically detects trips — clusters of foreign-currency (or out-of-home-region) payments close in time — and labels each trip's city. Trips are recomputed on every load; only the hard-won city/country labels are cached (LLM-resolved once, then editable by you).
 - **Opportunities.** Deterministic, data-grounded money-saving suggestions (subscription overlap, top overspend, goal projections, savings runway, emergency-fund gap), each with a concrete euro impact computed from your own numbers. An optional, enum-only investor questionnaire lets the coach tailor *framing* — never specific instrument picks.
+- **Investments (Tools).** Record what you hold, bought today, years ago or at another broker, and see its current value and real gain or loss: fees, dividends with their withholding, broker transfers, and the gain split into price and currency effects. Holdings are FIFO lots per ISIN across brokers (Spain's rule for identical securities), computed on read from a transaction ledger, so editing an old buy updates every later sell. History groups realized gains by asset, month and year, with win rate, holding time and a money-weighted annual return (XIRR). Prices come from [EODHD](https://eodhd.com) with your own API key, or you type them; exchange rates come from the ECB. On by default in local mode, off in hosted mode unless `INVEST_ENABLED=on`. See the [disclaimer](#investments-disclaimer).
 - **Spending heatmap.** Calendar-style view of daily spend and monthly savings, with red/green intensity normalized across the year.
 - **Manual entry + import history.** Add one-off cash transactions by hand; every CSV/XLSX upload is grouped into a deletable batch with an AI-assisted column mapper for unfamiliar bank export formats.
 - **Multi-currency display.** Live exchange-rate conversion of the whole UI between EUR/USD (and more), persisted per-user.
@@ -60,6 +61,7 @@ Designed for Spanish banks first, English fully supported. Works as an installab
 - **Local-first.** SQLite database on your disk. No cloud sync, no telemetry, no analytics.
 - **Encrypted at rest.** Bank tokens, account IDs, and LLM API keys are encrypted with a key derived from your PIN.
 - **Binds to 127.0.0.1.** The dev server is not exposed on your network unless you opt in, and you get a warning if you do.
+- **Market data, not your money.** The Investments tool asks EODHD for prices by ticker symbol and the ECB for exchange rates. Your amounts never leave your machine, but the symbols you track do tell EODHD what you hold.
 
 ### Hosted mode
 - **Your Turso DB, your data.** The app stores everything in the libSQL instance you provision. No shared multi-tenant backend.
@@ -72,6 +74,10 @@ Designed for Spanish banks first, English fully supported. Works as an installab
 - **Explicit cloud consent.** If you choose a cloud LLM, you see exactly what data gets sent and must confirm once.
 
 Read the full threat model in [`docs/security.md`](docs/security.md).
+
+## Investments disclaimer
+
+The Investments tool is automated, informational software. It is not regulated financial advice, and its authors are not licensed financial advisers. Figures may be wrong or out of date: prices can be delayed or missing, exchange rates are the ECB's daily reference rates, and anything about tax is an estimate. Past returns don't predict future ones, and you can lose money. Decisions, and their tax treatment, are yours. The app shows this notice and asks you to acknowledge it before you record anything.
 
 ## Quickstart
 

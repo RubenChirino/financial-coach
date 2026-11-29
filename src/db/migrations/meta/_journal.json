@@ -239,6 +239,13 @@
       "when": 1794509267439,
       "tag": "0033_import_mappings",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1795906437141,
+      "tag": "0034_invest_foundations",
+      "breakpoints": true
     }
   ]
 }

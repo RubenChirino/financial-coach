@@ -10,6 +10,15 @@ const {
   advisorMessages,
   categories,
   categoryRules,
+  investBrokers,
+  investFxRates,
+  investJobs,
+  investJournal,
+  investListings,
+  investPriceBars,
+  investSecurities,
+  investSettings,
+  investTransactions,
   transactions,
   users,
 } = await import("@/db/schema");
@@ -17,7 +26,19 @@ const { ensureImportedAccount } = await import("@/lib/import/ingest");
 const { wipeLocalInstallation } = await import("./wipe");
 
 const USER = 1;
-const KEPT = new Set(["categories", "category_rules", "city_countries", "__drizzle_migrations"]);
+const KEPT = new Set([
+  "categories",
+  "category_rules",
+  "city_countries",
+  "__drizzle_migrations",
+  // Shared market data cache: no user data once added instruments are gone.
+  "invest_securities",
+  "invest_listings",
+  "invest_price_bars",
+  "invest_corporate_actions",
+  "invest_fx_rates",
+  "invest_news",
+]);
 
 async function seed() {
   await fixture.db.insert(users).values({ id: USER, encryptionSalt: "a" });
@@ -62,6 +83,70 @@ async function seed() {
   await fixture.db
     .insert(advisorMessages)
     .values({ conversationId: conv?.id ?? 0, role: "user", content: "hi" });
+  await seedInvestments();
+}
+
+/** A seeded ETF (kept) and a stock the user added (wiped), each with a price. */
+async function seedInvestments() {
+  const [seeded, added] = await fixture.db
+    .insert(investSecurities)
+    .values([
+      { name: "Seed ETF", vehicle: "etf", metadataSource: "seed", isin: "IE00BK5BQT80" },
+      { name: "Added stock", vehicle: "stock", metadataSource: "user" },
+    ])
+    .returning({ id: investSecurities.id });
+  const [seededListing, addedListing] = await fixture.db
+    .insert(investListings)
+    .values([
+      {
+        symbol: "VWCE.XETRA",
+        securityId: seeded?.id ?? 0,
+        exchange: "XETRA",
+        quoteCurrency: "EUR",
+        timezone: "Europe/Berlin",
+      },
+      {
+        symbol: "ACME.US",
+        securityId: added?.id ?? 0,
+        exchange: "US",
+        quoteCurrency: "USD",
+        timezone: "America/New_York",
+      },
+    ])
+    .returning({ id: investListings.id });
+  await fixture.db.insert(investPriceBars).values([
+    { listingId: seededListing?.id ?? 0, day: "2026-11-27", close: 140 },
+    { listingId: addedListing?.id ?? 0, day: "2026-11-27", close: 12 },
+  ]);
+  await fixture.db
+    .insert(investFxRates)
+    .values({ base: "EUR", quote: "USD", day: "2026-11-27", rate: 1.05 });
+  const [broker] = await fixture.db
+    .insert(investBrokers)
+    .values({ userId: USER, name: "Broker" })
+    .returning({ id: investBrokers.id });
+  await fixture.db.insert(investSettings).values({ userId: USER, disclaimerAckAt: new Date() });
+  const [txn] = await fixture.db
+    .insert(investTransactions)
+    .values({
+      userId: USER,
+      type: "buy",
+      listingId: addedListing?.id ?? 0,
+      executedAt: new Date("2026-11-27T15:00:00Z"),
+      tz: "Europe/Madrid",
+      unitsE8: 100_000_000,
+      price: 12,
+      priceCurrency: "USD",
+      fxToHome: 0.95,
+      grossCents: 1140,
+      currency: "EUR",
+      brokerId: broker?.id ?? null,
+    })
+    .returning({ id: investTransactions.id });
+  await fixture.db
+    .insert(investJournal)
+    .values({ userId: USER, type: "txn_recorded", transactionId: txn?.id ?? null });
+  await fixture.db.insert(investJobs).values({ key: `review:${USER}`, userId: USER });
 }
 
 async function nonEmptyTables(): Promise<string[]> {
@@ -107,5 +192,14 @@ describe("wipeLocalInstallation", () => {
     expect(rules.map((r) => r.pattern)).toContain("lidl");
     expect(rules.every((r) => r.userId === null)).toBe(true);
     expect(await fixture.db.select().from(accounts)).toEqual([]);
+    const securities = await fixture.db
+      .select({ name: investSecurities.name })
+      .from(investSecurities);
+    expect(securities.map((r) => r.name)).toEqual(["Seed ETF"]);
+    const listings = await fixture.db
+      .select({ symbol: investListings.symbol })
+      .from(investListings);
+    expect(listings.map((r) => r.symbol)).toEqual(["VWCE.XETRA"]);
+    expect(await fixture.db.select().from(investPriceBars)).toHaveLength(1);
   });
 });

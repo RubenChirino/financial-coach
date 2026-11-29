@@ -1,0 +1,137 @@
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { createTestDb } from "@/test/db-fixture";
+
+const fixture = await createTestDb();
+vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
+
+const { eq } = await import("drizzle-orm");
+const { investListings, investPriceBars, investSecurities, investTransactions, users } =
+  await import("@/db/schema");
+const { refreshForUser } = await import("./refresh");
+const { ProviderError } = await import("./providers/http");
+type MarketDataProvider = import("./providers/market-data").MarketDataProvider;
+
+const USER = 1;
+const NOW = Date.parse("2026-11-27T12:00:00Z");
+let good = 0;
+let gone = 0;
+
+function fakeProvider(
+  overrides: Partial<MarketDataProvider> = {},
+): MarketDataProvider & { calls: string[] } {
+  const calls: string[] = [];
+  return {
+    id: "fake",
+    calls,
+    async dailyBars(symbol, from) {
+      calls.push(`bars:${symbol}:${from}`);
+      if (symbol === "GONE.XETRA") throw new ProviderError("not_found", "no data");
+      return [
+        { day: "2026-11-26", open: 10, high: 10.5, low: 9.8, close: 10.2, volume: 5 },
+        { day: "2026-11-27", open: 10.2, high: 10.6, low: 10, close: 10.4, volume: 5 },
+      ];
+    },
+    async intraday() {
+      return [];
+    },
+    async quotes(symbols) {
+      calls.push(`quotes:${symbols.join(",")}`);
+      return new Map(
+        symbols.map((s) => [s, { symbol: s, price: 10.5, at: NOW, previousClose: 10.4 }]),
+      );
+    },
+    async splits() {
+      return [];
+    },
+    async dividends() {
+      return [];
+    },
+    async search() {
+      return [];
+    },
+    ...overrides,
+  };
+}
+
+beforeAll(async () => {
+  await fixture.db.insert(users).values({ id: USER, encryptionSalt: "s" });
+  const [sec] = await fixture.db
+    .insert(investSecurities)
+    .values({ name: "Fund", vehicle: "etf", metadataSource: "user" })
+    .returning();
+  const listings = await fixture.db
+    .insert(investListings)
+    .values([
+      {
+        symbol: "GOOD.XETRA",
+        securityId: sec!.id,
+        exchange: "XETRA",
+        quoteCurrency: "EUR",
+        timezone: "Europe/Berlin",
+        status: "active",
+      },
+      {
+        symbol: "GONE.XETRA",
+        securityId: sec!.id,
+        exchange: "XETRA",
+        quoteCurrency: "EUR",
+        timezone: "Europe/Berlin",
+        status: "active",
+      },
+    ])
+    .returning();
+  good = listings[0]!.id;
+  gone = listings[1]!.id;
+  for (const listingId of [good, gone]) {
+    await fixture.db.insert(investTransactions).values({
+      userId: USER,
+      type: "buy",
+      listingId,
+      executedAt: new Date("2026-11-20T10:00:00Z"),
+      tz: "Europe/Madrid",
+      unitsE8: 100_000_000,
+      price: 10,
+      priceCurrency: "EUR",
+      fxToHome: 1,
+      grossCents: 1000,
+      currency: "EUR",
+    });
+  }
+});
+
+describe("refreshForUser", () => {
+  it("does nothing with the provider in manual-price mode", async () => {
+    const result = await refreshForUser(USER, { provider: null, now: NOW });
+    expect(result).toMatchObject({ mode: "manual", listings: 2, issues: [] });
+  });
+
+  it("fetches history, marks a listing the provider doesn't know as invalid, and saves quotes", async () => {
+    const provider = fakeProvider();
+    const result = await refreshForUser(USER, { provider, now: NOW });
+    expect(result.issues).toEqual([{ symbol: "GONE.XETRA", code: "not_found" }]);
+    expect(await fixture.db.$count(investPriceBars, eq(investPriceBars.listingId, good))).toBe(2);
+    const [g] = await fixture.db.select().from(investListings).where(eq(investListings.id, gone));
+    expect(g?.status).toBe("invalid");
+    const [l] = await fixture.db.select().from(investListings).where(eq(investListings.id, good));
+    expect(l?.lastPrice).toBe(10.5);
+    expect(provider.calls).toContain("quotes:GOOD.XETRA");
+    expect(provider.calls.find((c) => c.startsWith("bars:GOOD"))).toBe(
+      "bars:GOOD.XETRA:2021-11-28",
+    );
+  });
+
+  it("skips fresh data on the next call and stops at an auth failure", async () => {
+    const fresh = fakeProvider();
+    await refreshForUser(USER, { provider: fresh, now: NOW + 60_000 });
+    expect(fresh.calls).toEqual([]);
+
+    const denied = fakeProvider({
+      async dailyBars() {
+        throw new ProviderError("unauthorized", "bad key");
+      },
+    });
+    await fixture.db.update(investListings).set({ historyFetchedAt: null });
+    const result = await refreshForUser(USER, { provider: denied, now: NOW });
+    expect(result.issues).toEqual([{ symbol: "GOOD.XETRA", code: "unauthorized" }]);
+  });
+});

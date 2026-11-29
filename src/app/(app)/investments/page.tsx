@@ -1,0 +1,80 @@
+import { notFound, redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
+import { getCurrentSession } from "@/lib/auth/session";
+import { getLocale } from "@/lib/i18n/locale";
+import { investEnabled, marketData } from "@/lib/investments/config";
+import {
+  getHistory,
+  getPortfolio,
+  listBrokers,
+  listTransactions,
+} from "@/lib/investments/portfolio";
+import { getInvestSettings } from "@/lib/investments/settings";
+import { ensureUniverse } from "@/lib/investments/universe";
+import { InvestmentsView } from "./investments-view";
+
+export const dynamic = "force-dynamic";
+
+/** The invest tables are missing: the database predates migration 0034. */
+function isMissingTable(err: unknown): boolean {
+  for (let e: unknown = err, depth = 0; e instanceof Error && depth < 5; e = e.cause, depth++) {
+    if (/no such table/i.test(e.message)) return true;
+  }
+  return false;
+}
+
+export default async function InvestmentsPage() {
+  const session = await getCurrentSession();
+  if (!session) redirect("/lock");
+  if (!investEnabled()) notFound();
+
+  try {
+    await ensureUniverse();
+  } catch (err) {
+    if (!isMissingTable(err)) throw err;
+    const t = await getTranslations("investments");
+    return (
+      <div className="mx-auto max-w-3xl">
+        <section className="coin-card p-6">
+          <h2 className="text-[15px] font-semibold">{t("migrate.title")}</h2>
+          <p className="mt-2 text-[13px] text-[color:var(--text-secondary)]">{t("migrate.body")}</p>
+          <pre className="mt-3 rounded-md bg-[color:var(--surface-app)] px-3 py-2 text-[13px]">
+            pnpm db:migrate
+          </pre>
+        </section>
+      </div>
+    );
+  }
+
+  const { userId } = session;
+  const [portfolio, history, transactions, brokers, settings, locale] = await Promise.all([
+    getPortfolio(userId),
+    getHistory(userId),
+    listTransactions(userId),
+    listBrokers(userId),
+    getInvestSettings(userId),
+    getLocale(),
+  ]);
+
+  return (
+    <div className="mx-auto max-w-5xl">
+      <InvestmentsView
+        portfolio={portfolio}
+        history={history}
+        transactions={transactions}
+        brokers={brokers.map((b) => ({
+          id: b.id,
+          name: b.name,
+          fractional: b.fractional,
+          minOrderCents: b.minOrderCents,
+          currency: b.currency,
+          archived: b.archivedAt !== null,
+        }))}
+        intlLocale={locale === "es" ? "es-ES" : "en-GB"}
+        manualMode={marketData() === null}
+        disclaimerAcked={settings?.disclaimerAckAt != null}
+        readOnly={!!session.isGuest}
+      />
+    </div>
+  );
+}
