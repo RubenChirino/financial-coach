@@ -1065,7 +1065,17 @@
         "alert_not_found": "Esa alerta ya no existe o es de otro instrumento.",
         "alert_not_open": "Esa alerta ya no está abierta.",
         "proposal_not_found": "Esa propuesta ya no está pendiente.",
-        "ucits_required": "Confirma antes que es un fondo UCITS con documento de datos fundamentales de la UE."
+        "ucits_required": "Confirma antes que es un fondo UCITS con documento de datos fundamentales de la UE.",
+        "invoice_empty": "Elige primero un archivo.",
+        "invoice_too_large": "El archivo es demasiado grande. Usa un PDF o una foto de menos de 1,5 MB.",
+        "invoice_type": "Usa un PDF, o una imagen JPEG, PNG o WebP.",
+        "invoice_unreadable": "La IA no ha entendido ese archivo. Rellena el formulario a mano o prueba con una foto más nítida.",
+        "invoice_not_trade": "Eso no parece una confirmación de compra o venta.",
+        "invoice_needs_vision": "Tu modelo de IA no lee imágenes ni PDF escaneados. Sube un PDF con texto seleccionable, elige en Ajustes un modelo que lea imágenes o rellena el formulario a mano.",
+        "invoice_needs_text_pdf": "Este PDF es un escaneo y tu modelo de IA no lee PDF. Sube una foto o captura de pantalla, o rellena el formulario a mano.",
+        "invoice_too_long": "El documento es demasiado largo para tu modelo local. Sube solo la página de la confirmación.",
+        "invoice_ai_failed": "El modelo de IA no ha respondido. Inténtalo de nuevo o rellena el formulario a mano.",
+        "rateLimited": "Has leído demasiadas facturas en poco tiempo. Espera unos minutos y vuelve a intentarlo."
       },
       "vehicles": {
         "etf": "ETF",
@@ -1168,7 +1178,43 @@
           "quote": "cotización diferida de hoy"
         },
         "fromRecommendation": "Vinculada a la recomendación: al guardar se marca como comprada y el asesor lo recuerda.",
-        "fromAlert": "Vinculada a la alerta: al guardar se marca como atendida y el asesor lo recuerda."
+        "fromAlert": "Vinculada a la alerta: al guardar se marca como atendida y el asesor lo recuerda.",
+        "invoice": {
+          "title": "Rellenar desde una factura",
+          "hint": "PDF o foto de la confirmación de tu bróker, hasta 1,5 MB. La lee tu modelo de IA (los PDF con texto, con los datos personales ocultos) y el archivo no se guarda.",
+          "upload": "Subir factura",
+          "reading": "Leyendo…",
+          "drop": "Suelta el archivo para leerlo",
+          "aiBadge": "IA",
+          "aiFilled": "Rellenado desde la factura",
+          "filledFrom": "Rellenado desde {file}.",
+          "check": "Revisa cada campo antes de la vista previa. No se guarda nada hasta que confirmes.",
+          "unread": "No se pudo leer: {fields}.",
+          "fields": {
+            "instrument": "instrumento",
+            "when": "fecha y hora",
+            "units": "participaciones",
+            "price": "precio",
+            "amount": "importe",
+            "fees": "comisiones",
+            "includesFees": "comisiones incluidas",
+            "broker": "bróker"
+          },
+          "warnings": {
+            "looks_like_sell": "Parece una confirmación de venta, y estás registrando una compra.",
+            "looks_like_buy": "Parece una confirmación de compra, y estás registrando una venta.",
+            "instrument_mismatch": "La factura es de {name}, no de este instrumento.",
+            "instrument_search": "Elige el instrumento: la búsqueda de abajo muestra {query}.",
+            "price_currency": "El precio de la factura es {price}, no en {currency}, así que el precio se deja vacío.",
+            "amount_currency": "El importe de la factura es {amount}. Aquí el importe va en {currency}, así que se deja vacío: participaciones × precio se convierten al cambio de ese día.",
+            "fees_currency": "Las comisiones de la factura son {fees}. Escríbelas en {currency}.",
+            "converted": "Convertido a {currency} con el tipo de cambio de la factura ({rate}).",
+            "time_missing": "La factura no indica la hora, así que se ha puesto a las 12:00. Revísala.",
+            "time_zone_assumed": "La factura no indica la zona horaria, así que la hora se lee como tu hora local.",
+            "future_date": "La fecha de la factura ({date}) es futura, así que se deja como estaba.",
+            "broker_unknown": "La factura es de {broker}, que no está en tus brókers. Añádelo en Brókers o elige uno."
+          }
+        }
       },
       "cash": {
         "dividendTitle": "Registrar un dividendo",

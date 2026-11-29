@@ -42,6 +42,8 @@ interface Captured {
   reasoning?: string;
   seed?: number;
   temperature?: number;
+  /** Media types of the file parts the model received. */
+  files?: string[];
 }
 const captured: Captured[] = [];
 /** What the mock model answers, given the prompt text it received. */
@@ -64,6 +66,14 @@ function promptText(prompt: ModelPrompt): string {
     .join("\n");
 }
 
+function promptFiles(prompt: ModelPrompt): string[] {
+  return prompt.flatMap((m) =>
+    typeof m.content === "string"
+      ? []
+      : m.content.flatMap((p) => (p.type === "file" ? [p.mediaType] : [])),
+  );
+}
+
 function mockModel(provider: string, modelId: string) {
   return new MockLanguageModelV4({
     provider,
@@ -77,10 +87,12 @@ function mockModel(provider: string, modelId: string) {
       temperature,
     }) => {
       const text = promptText(prompt);
+      const files = promptFiles(prompt);
       captured.push({
         provider,
         modelId,
         text,
+        ...(files.length > 0 && { files }),
         maxOutputTokens,
         providerOptions,
         reasoning,
@@ -139,6 +151,8 @@ const eqRuleUser = (userId: number) => eq(schema.categoryRules.userId, userId);
 const {
   ANTHROPIC_THINKING_HEADROOM,
   CloudConsentRequired,
+  fileData,
+  fileInputs,
   LlmBadAnswer,
   LlmPromptTooLong,
   LlmRateLimited,
@@ -153,6 +167,34 @@ const { resolveCitiesWithAi } = await import("@/lib/travels/locations");
 const { cityKey } = await import("@/lib/travels/parse-location");
 const { buildAdvisorContext } = await import("@/lib/advisor/context");
 const { buildSystemPrompt } = await import("@/lib/advisor/prompt");
+const { readInvoice } = await import("@/lib/investments/invoice/read");
+const { jsPDF } = await import("jspdf");
+
+/** A complete answer for an invoice read: the gateway checks it against the schema. */
+const INVOICE_ANSWER = JSON.stringify({
+  isTradeConfirmation: true,
+  side: "buy",
+  instrumentName: "NVIDIA",
+  isin: "US67066G1040",
+  ticker: "NVDA",
+  exchange: null,
+  tradeDate: "2026-11-27",
+  tradeTime: "15:32",
+  timeZone: null,
+  units: 10,
+  price: 182.35,
+  priceCurrency: "USD",
+  grossAmount: 1715.43,
+  grossCurrency: "EUR",
+  fees: 1,
+  feesCurrency: "EUR",
+  totalAmount: null,
+  totalCurrency: null,
+  fxRate: null,
+  fxFrom: null,
+  fxTo: null,
+  broker: null,
+});
 
 /** One string per identifier type; each feature is fed every one of them. */
 const PII = [
@@ -355,6 +397,24 @@ describe("gateway redaction — every feature that calls a model", () => {
     expect(captured).toHaveLength(1);
     expectNoPii(captured[0]!.text);
     for (const place of places) expect(result.get(cityKey(place))?.countryCode).toBe("PT");
+  });
+
+  it("invoice — a text PDF goes as masked text, never as the file", async () => {
+    const doc = new jsPDF();
+    [`${MARKER} WERTPAPIERABRECHNUNG KAUF US67066G1040`, ...PII].forEach((line, i) => {
+      doc.text(line, 15, 20 + i * 8);
+    });
+    reply = () => INVOICE_ANSWER;
+
+    const out = await readInvoice(new Uint8Array(doc.output("arraybuffer")), {
+      resolveModel: () => resolveModelForUser(USERS.cloudConsented, "invest-invoice"),
+    });
+
+    expect(out.via).toBe("text");
+    expect(captured).toHaveLength(1);
+    expect(captured[0]?.files).toBeUndefined();
+    expectNoPii(captured[0]?.text ?? "");
+    expect(captured[0]?.text).toContain("US67066G1040");
   });
 
   it("chat — the system prompt built from the user's data", async () => {
@@ -625,6 +685,69 @@ describe("gateway Investments analysis", () => {
       throw new TypeError("fetch failed");
     }) as typeof fetch;
     expect(await modelDigest(local, down)).toBeNull();
+  });
+});
+
+describe("gateway files", () => {
+  it("sends files beside the prompt in one user message, as an extraction", async () => {
+    reply = () => INVOICE_ANSWER;
+    const llm = await resolveModelForUser(USERS.cloudConsented, "invest-invoice");
+    await llm.generateStructured({
+      instructions: "read it",
+      prompt: "attached",
+      schema: z.object({ units: z.number() }).passthrough(),
+      files: [
+        { data: new Uint8Array([1, 2, 3]), mediaType: "image/png" },
+        { data: new Uint8Array([4, 5]), mediaType: "application/pdf" },
+      ],
+    });
+    expect(captured).toHaveLength(1);
+    expect(captured[0]?.files).toEqual(["image/png", "application/pdf"]);
+    expect(captured[0]?.text).toContain("attached");
+    expect(captured[0]?.reasoning).toBe("none");
+  });
+
+  it("reads one invoice per operation", async () => {
+    reply = () => INVOICE_ANSWER;
+    const llm = await resolveModelForUser(USERS.cloudConsented, "invest-invoice");
+    const call = { prompt: "p", schema: z.object({ units: z.number() }).passthrough() };
+    await llm.generateStructured(call);
+    await expect(llm.generateStructured(call)).rejects.toBeInstanceOf(LlmRateLimited);
+  });
+
+  it("hands Ollama the file as base64, which is the only form its provider reads", () => {
+    const file = { data: new Uint8Array([1, 2, 3]), mediaType: "image/png" };
+    expect(fileData({ provider: "ollama", model: "m", isLocal: true }, file)).toBe("AQID");
+    expect(fileData({ provider: "anthropic", model: "m", isLocal: false }, file)).toBe(file.data);
+  });
+
+  it("knows which models read images and PDFs", async () => {
+    const cloud = (provider: "anthropic" | "google" | "openai", model: string) =>
+      fileInputs({ provider, model, isLocal: false });
+    expect(await cloud("anthropic", "claude-haiku-5-5")).toEqual({ image: true, pdf: true });
+    expect(await cloud("google", "gemini-3.5-flash")).toEqual({ image: true, pdf: true });
+    expect(await cloud("openai", "gpt-4o-mini")).toEqual({ image: true, pdf: true });
+    expect(await cloud("openai", "gpt-4-turbo")).toEqual({ image: true, pdf: false });
+    expect(await cloud("openai", "gpt-3.5-turbo")).toEqual({ image: false, pdf: false });
+  });
+
+  it("asks Ollama whether the local model has vision, and falls back to its name", async () => {
+    const local = (model: string) => ({ provider: "ollama", model, isLocal: true }) as const;
+    const show = (capabilities: string[]) =>
+      (async () => new Response(JSON.stringify({ capabilities }))) as typeof fetch;
+    expect(await fileInputs(local("custom"), show(["completion", "vision"]))).toEqual({
+      image: true,
+      pdf: false,
+    });
+    expect(await fileInputs(local("gemma3:12b"), show(["completion"]))).toEqual({
+      image: false,
+      pdf: false,
+    });
+    const down = (async () => {
+      throw new TypeError("fetch failed");
+    }) as typeof fetch;
+    expect((await fileInputs(local("gemma3:12b"), down)).image).toBe(true);
+    expect((await fileInputs(local("llama3.1:8b"), down)).image).toBe(false);
   });
 });
 

@@ -1065,7 +1065,17 @@
         "alert_not_found": "That alert no longer exists, or it's about another instrument.",
         "alert_not_open": "That alert isn't open anymore.",
         "proposal_not_found": "That proposal isn't waiting for a decision any more.",
-        "ucits_required": "Confirm it's a UCITS fund with an EU key information document first."
+        "ucits_required": "Confirm it's a UCITS fund with an EU key information document first.",
+        "invoice_empty": "Choose a file first.",
+        "invoice_too_large": "That file is too large. Use a PDF or photo under 1.5 MB.",
+        "invoice_type": "Use a PDF, or a JPEG, PNG or WebP image.",
+        "invoice_unreadable": "The AI couldn't make sense of that file. Fill the form by hand, or try a sharper photo.",
+        "invoice_not_trade": "That doesn't look like a buy or sell confirmation.",
+        "invoice_needs_vision": "Your AI model can't read images or scanned PDFs. Upload a PDF with selectable text, choose a model that reads images in Settings, or fill the form by hand.",
+        "invoice_needs_text_pdf": "This PDF is a scan, and your AI model can't read PDFs. Upload a photo or screenshot of it instead, or fill the form by hand.",
+        "invoice_too_long": "That document is too long for your local model. Upload only the confirmation page.",
+        "invoice_ai_failed": "The AI model didn't answer. Try again, or fill the form by hand.",
+        "rateLimited": "Too many invoices read in a short time. Wait a few minutes and try again."
       },
       "vehicles": {
         "etf": "ETF",
@@ -1168,7 +1178,43 @@
           "quote": "today's delayed quote"
         },
         "fromRecommendation": "Linked to the recommendation: saving marks it as bought, and the advisor remembers it.",
-        "fromAlert": "Linked to the alert: saving marks it as acted on, and the advisor remembers it."
+        "fromAlert": "Linked to the alert: saving marks it as acted on, and the advisor remembers it.",
+        "invoice": {
+          "title": "Fill from an invoice",
+          "hint": "PDF or photo of your broker's confirmation, up to 1.5 MB. Your AI model reads it (text PDFs with personal data masked) and the file isn't stored.",
+          "upload": "Upload invoice",
+          "reading": "Reading…",
+          "drop": "Drop the file to read it",
+          "aiBadge": "AI",
+          "aiFilled": "Filled from the invoice",
+          "filledFrom": "Filled from {file}.",
+          "check": "Check every field before you preview. Nothing is saved until you confirm.",
+          "unread": "Couldn't read: {fields}.",
+          "fields": {
+            "instrument": "instrument",
+            "when": "date and time",
+            "units": "units",
+            "price": "price",
+            "amount": "amount",
+            "fees": "fees",
+            "includesFees": "fees included",
+            "broker": "broker"
+          },
+          "warnings": {
+            "looks_like_sell": "This looks like a sell confirmation, and you're recording a buy.",
+            "looks_like_buy": "This looks like a buy confirmation, and you're recording a sell.",
+            "instrument_mismatch": "The invoice is for {name}, not this instrument.",
+            "instrument_search": "Pick the instrument: the search below shows {query}.",
+            "price_currency": "The invoice price is {price}, not in {currency}, so the price is left empty.",
+            "amount_currency": "The invoice amount is {amount}. The amount here is in {currency}, so it's left empty: units × price are converted at that day's rate.",
+            "fees_currency": "The invoice fees are {fees}. Enter them in {currency}.",
+            "converted": "Converted to {currency} with the invoice's rate ({rate}).",
+            "time_missing": "The invoice shows no time, so it's set to 12:00. Check it.",
+            "time_zone_assumed": "The invoice doesn't say which time zone, so the time is read as your local time.",
+            "future_date": "The invoice date ({date}) is in the future, so it's left as it was.",
+            "broker_unknown": "The invoice is from {broker}, which isn't in your brokers. Add it under Brokers, or pick one."
+          }
+        }
       },
       "cash": {
         "dividendTitle": "Record a dividend",

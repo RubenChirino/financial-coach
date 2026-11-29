@@ -31,6 +31,16 @@ import {
   toInputNumber,
   toLocalInput,
 } from "@/lib/investments/input";
+import type { InvoiceResult } from "@/lib/investments/invoice/actions";
+import {
+  type InstrumentOutcome,
+  type InvoiceField,
+  type InvoiceFormValues,
+  type InvoicePrefill,
+  invoiceToForm,
+  priceFor,
+} from "@/lib/investments/invoice/prefill";
+import type { InvoiceData } from "@/lib/investments/invoice/schema";
 import {
   CLOSE_REASONS,
   type CloseReason,
@@ -41,6 +51,7 @@ import {
 import { Field, FormError, Select, Textarea, useErrorText } from "./fields";
 import { fmtDateTime, fmtNumber, fmtPrice, fmtUnits } from "./format";
 import { InstrumentPicker } from "./instrument-picker";
+import { AiBadge, InvoiceSummary, InvoiceUpload } from "./invoice-upload";
 import type { BrokerOption, InstrumentRef, TradeTarget } from "./view-types";
 
 /** Reasons a person picks; "alert" is set by the alert flow itself. */
@@ -124,6 +135,14 @@ function TradeForm({
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The last uploaded invoice, and the fields it filled that are untouched since. */
+  const [invoice, setInvoice] = useState<{
+    fileName: string;
+    data: InvoiceData;
+    prefill: InvoicePrefill;
+  } | null>(null);
+  const [aiFilled, setAiFilled] = useState<ReadonlySet<InvoiceField>>(new Set());
+  const [pickerQuery, setPickerQuery] = useState("");
 
   /** Any change invalidates the preview: the person confirms what they saw. */
   function changed<T>(set: (value: T) => void) {
@@ -132,6 +151,61 @@ function TradeForm({
       setPreview(null);
       setError(null);
     };
+  }
+
+  /** A change by hand, which also clears the field's "filled by AI" mark. */
+  function edited<T>(field: InvoiceField, set: (value: T) => void) {
+    const change = changed(set);
+    return (value: T) => {
+      change(value);
+      setAiFilled((prev) => {
+        if (!prev.has(field)) return prev;
+        const next = new Set(prev);
+        next.delete(field);
+        return next;
+      });
+    };
+  }
+
+  const aiBadge = (field: InvoiceField) => (aiFilled.has(field) ? <AiBadge /> : undefined);
+
+  function pickInstrument(ref: InstrumentRef) {
+    edited("instrument", setInstrument)(ref);
+    // The invoice's price waited for the quote currency; now it's known.
+    const invoicePrice = invoice ? priceFor(invoice.data, ref.currency, intlLocale) : null;
+    if (invoicePrice !== null && !price.trim()) {
+      setPrice(invoicePrice);
+      setAiFilled((prev) => new Set(prev).add("price"));
+    }
+  }
+
+  /** Fill the form from an uploaded invoice. Nothing is saved: the person reviews it all. */
+  function applyInvoice(result: InvoiceResult, fileName: string) {
+    const { outcome, select } = invoiceInstrument(instrument, result);
+    if (select) setInstrument(select);
+    if (outcome.kind === "search") setPickerQuery(outcome.query);
+    const prefill = invoiceToForm(result.data, {
+      side,
+      homeCurrency,
+      instrument: outcome,
+      brokers: choosable,
+      locale: intlLocale,
+      timeZone: browserTimeZone(),
+      nowMs: Date.now(),
+    });
+    applyValues(prefill.values, {
+      when: setWhen,
+      units: setUnits,
+      amount: setAmount,
+      price: setPrice,
+      fees: setFees,
+      includesFees: setIncludesFees,
+      brokerId: setBrokerId,
+    });
+    setAiFilled(new Set(prefill.filled));
+    setInvoice({ fileName, data: result.data, prefill });
+    setPreview(null);
+    setError(null);
   }
 
   function buildInput(): TradeActionInput | { error: string } {
@@ -237,8 +311,22 @@ function TradeForm({
         </p>
       ) : null}
 
+      {editing ? null : <InvoiceUpload lookupInstrument={!instrument} onRead={applyInvoice} />}
+      {invoice ? (
+        <InvoiceSummary
+          fileName={invoice.fileName}
+          prefill={invoice.prefill}
+          hide={instrument ? new Set(["instrument_search"]) : undefined}
+          intlLocale={intlLocale}
+        />
+      ) : null}
+
       <div className="grid gap-3">
-        <Field id="inv-instrument-search" label={t("instrument")}>
+        <Field
+          id="inv-instrument-search"
+          label={t("instrument")}
+          badge={instrument ? aiBadge("instrument") : undefined}
+        >
           {instrument ? (
             <div className="flex items-center justify-between gap-3 rounded-md border border-input px-3 py-2">
               <div className="min-w-0">
@@ -252,24 +340,29 @@ function TradeForm({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => changed(setInstrument)(null)}
+                  onClick={() => edited("instrument", setInstrument)(null)}
                 >
                   {t("change")}
                 </Button>
               )}
             </div>
           ) : (
-            <InstrumentPicker homeCurrency={homeCurrency} onPick={changed(setInstrument)} />
+            <InstrumentPicker
+              key={pickerQuery}
+              homeCurrency={homeCurrency}
+              initialQuery={pickerQuery}
+              onPick={pickInstrument}
+            />
           )}
         </Field>
 
-        <Field id="inv-trade-when" label={t("when")} hint={t("whenHint")}>
+        <Field id="inv-trade-when" label={t("when")} badge={aiBadge("when")} hint={t("whenHint")}>
           <Input
             id="inv-trade-when"
             type="datetime-local"
             value={when}
             max={toLocalInput(Date.now())}
-            onChange={(e) => changed(setWhen)(e.target.value)}
+            onChange={(e) => edited("when", setWhen)(e.target.value)}
           />
         </Field>
 
@@ -277,15 +370,17 @@ function TradeForm({
           <Field
             id="inv-trade-units"
             label={t("units")}
+            badge={aiBadge("units")}
             hint={
               side === "sell" && target.heldUnitsE8 !== undefined ? (
                 <button
                   type="button"
                   className="text-[color:var(--brand-primary)] hover:underline"
                   onClick={() =>
-                    changed(setUnits)(
-                      toInputNumber((target.heldUnitsE8 as number) / UNITS_SCALE, 8, intlLocale),
-                    )
+                    edited(
+                      "units",
+                      setUnits,
+                    )(toInputNumber((target.heldUnitsE8 as number) / UNITS_SCALE, 8, intlLocale))
                   }
                 >
                   {t("sellAll", { units: fmtUnits(target.heldUnitsE8, intlLocale) })}
@@ -299,34 +394,48 @@ function TradeForm({
               id="inv-trade-units"
               inputMode="decimal"
               value={units}
-              onChange={(e) => changed(setUnits)(e.target.value)}
+              onChange={(e) => edited("units", setUnits)(e.target.value)}
               autoComplete="off"
             />
           </Field>
-          <Field id="inv-trade-amount" label={t("amount")} hint={amountHint}>
+          <Field
+            id="inv-trade-amount"
+            label={t("amount")}
+            badge={aiBadge("amount")}
+            hint={amountHint}
+          >
             <Input
               id="inv-trade-amount"
               inputMode="decimal"
               value={amount}
-              onChange={(e) => changed(setAmount)(e.target.value)}
+              onChange={(e) => edited("amount", setAmount)(e.target.value)}
               autoComplete="off"
             />
           </Field>
-          <Field id="inv-trade-price" label={t("price", { currency: quote })} hint={t("priceHint")}>
+          <Field
+            id="inv-trade-price"
+            label={t("price", { currency: quote })}
+            badge={aiBadge("price")}
+            hint={t("priceHint")}
+          >
             <Input
               id="inv-trade-price"
               inputMode="decimal"
               value={price}
-              onChange={(e) => changed(setPrice)(e.target.value)}
+              onChange={(e) => edited("price", setPrice)(e.target.value)}
               autoComplete="off"
             />
           </Field>
-          <Field id="inv-trade-fees" label={t("fees", { currency: homeCurrency })}>
+          <Field
+            id="inv-trade-fees"
+            label={t("fees", { currency: homeCurrency })}
+            badge={aiBadge("fees")}
+          >
             <Input
               id="inv-trade-fees"
               inputMode="decimal"
               value={fees}
-              onChange={(e) => changed(setFees)(e.target.value)}
+              onChange={(e) => edited("fees", setFees)(e.target.value)}
               autoComplete="off"
             />
           </Field>
@@ -336,18 +445,19 @@ function TradeForm({
           <input
             type="checkbox"
             checked={includesFees}
-            onChange={(e) => changed(setIncludesFees)(e.target.checked)}
+            onChange={(e) => edited("includesFees", setIncludesFees)(e.target.checked)}
             className="h-4 w-4 accent-[color:var(--brand-primary)]"
           />
           {side === "buy" ? t("includesFeesBuy") : t("includesFeesSell")}
+          {aiBadge("includesFees")}
         </label>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field id="inv-trade-broker" label={t("broker")}>
+          <Field id="inv-trade-broker" label={t("broker")} badge={aiBadge("broker")}>
             <Select
               id="inv-trade-broker"
               value={brokerId}
-              onChange={(e) => changed(setBrokerId)(e.target.value)}
+              onChange={(e) => edited("broker", setBrokerId)(e.target.value)}
             >
               <option value="">{t("noBroker")}</option>
               {choosable.map((b) => (
@@ -421,6 +531,42 @@ function TradeForm({
       </DialogFooter>
     </>
   );
+}
+
+/**
+ * The instrument an invoice settles: the dialog's own when it has one, a
+ * stored listing the invoice matched (to select), or a search to start.
+ */
+function invoiceInstrument(
+  current: InstrumentRef | null,
+  result: InvoiceResult,
+): { outcome: InstrumentOutcome; select?: InstrumentRef } {
+  if (current) {
+    const { symbol, name, currency } = current;
+    return { outcome: { kind: "given", symbol, name, currency } };
+  }
+  if (result.match && result.match.listingId !== null) {
+    const { listingId, symbol, name, currency } = result.match;
+    return {
+      outcome: { kind: "matched", symbol, name, currency },
+      select: { listingId, symbol, name, currency },
+    };
+  }
+  if (result.query) return { outcome: { kind: "search", query: result.query } };
+  return { outcome: { kind: "none" } };
+}
+
+type Setters = { [K in keyof InvoiceFormValues]-?: (value: InvoiceFormValues[K]) => void };
+
+/** Sets each field the invoice filled; the others keep what the person typed. */
+function applyValues(v: Partial<InvoiceFormValues>, set: Setters) {
+  if (v.when !== undefined) set.when(v.when);
+  if (v.units !== undefined) set.units(v.units);
+  if (v.amount !== undefined) set.amount(v.amount);
+  if (v.price !== undefined) set.price(v.price);
+  if (v.fees !== undefined) set.fees(v.fees);
+  if (v.includesFees !== undefined) set.includesFees(v.includesFees);
+  if (v.brokerId !== undefined) set.brokerId(v.brokerId);
 }
 
 /** Where the previewed price came from, as a message key and its values. */
