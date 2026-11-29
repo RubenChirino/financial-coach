@@ -1,13 +1,15 @@
-import { FileSpreadsheet, History, PenLine } from "lucide-react";
+import { FileSpreadsheet, History, PenLine, Wallet } from "lucide-react";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { TourButton } from "@/components/tour-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { homeCurrencyOf } from "@/lib/accounts/balances";
 import { hasTransactions } from "@/lib/accounts/has-data";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getLocale } from "@/lib/i18n/locale";
 import { listImportBatches } from "@/lib/import/batches";
 import { listCategoryOptionsAction } from "@/lib/transactions/actions";
+import { ManualAccountButton } from "../banks/manual-account-button";
 import { ImportForm } from "./import-form";
 import { ImportHistory } from "./import-history";
 import { ManualTransactionForm } from "./manual-transaction-form";
@@ -27,12 +29,13 @@ export default async function ImportPage() {
   const session = await getCurrentSession();
   if (!session) redirect("/lock");
 
-  const [t, locale, batches, categories, txExist] = await Promise.all([
+  const [t, locale, batches, categories, txExist, currency] = await Promise.all([
     getTranslations("import"),
     getLocale(),
     listImportBatches(session.userId),
     listCategoryOptionsAction(),
     hasTransactions(session.userId),
+    homeCurrencyOf(session.userId),
   ]);
   const intlLocale = locale === "en" ? "en-US" : "es-ES";
 
@@ -83,6 +86,26 @@ export default async function ImportPage() {
           ]}
         />
       </header>
+
+      <Card id="import-account-card">
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Wallet className="h-4 w-4" />
+            {t("accountTitle")}
+          </CardTitle>
+          <p className="text-sm text-muted-foreground">{t("accountSubtitle")}</p>
+        </CardHeader>
+        <CardContent>
+          {session.isGuest ? (
+            <p className="text-sm text-muted-foreground">{t("accountGuest")}</p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <ManualAccountButton currency={currency} label={t("accountAdd")} />
+              <ManualAccountButton currency={currency} kind="loan" label={t("accountAddDebt")} />
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card id="import-format-card">
         <CardHeader className="pb-3">

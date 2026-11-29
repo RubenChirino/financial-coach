@@ -417,7 +417,9 @@ The table families:
 - **Banking** — `institutions`, `requisitions` (a bank *connection*, tagged with
   its `provider` — `gocardless` / `truelayer` / `demo` / `manual`), `accounts`
   (typed by `kind` + an `is_manual` flag, so cash, investments, property and
-  loans count toward net worth), `transactions` (a nullable `transfer_group_id`
+  loans count toward net worth; bank and cash accounts carry a `purpose` —
+  spending, emergency or savings, NULL reading as spending — and loans an
+  optional `debt_rate_bps` and `debt_min_payment_cents`), `transactions` (a nullable `transfer_group_id`
   links the two legs of an internal transfer), `import_batches`, and
   `balance_history` (daily net-worth snapshots).
 - **Taxonomy & money rules** — `categories` (shared, system-seeded),
@@ -854,7 +856,17 @@ decision.
   net-worth-over-time line instead of a reconstruction. Manual accounts
   ([`accounts/manual.ts`](src/lib/accounts/manual.ts)) hang off a synthetic
   "Manual" connection, reusing the import path's pattern so every existing join
-  keeps working.
+  keeps working. [`accounts/balances.ts`](src/lib/accounts/balances.ts) sums
+  bank and cash money by purpose in the home currency at stored FX rates.
+- **Debts** ([`debts/payoff.ts`](src/lib/debts/payoff.ts), pure) — a debt at
+  6%/year or more, or with no rate, is *expensive*. The plan pays every minimum,
+  then puts the rest on the highest rate first (avalanche), month by month,
+  and reports months to zero, total interest and a thinned balance curve; it
+  gives up after 50 years or a year without progress. The suggested monthly
+  amount is half the median monthly surplus, never below the minimums
+  (`users.debt_plan_monthly_cents` holds the user's own amount).
+  [`debts/data.ts`](src/lib/debts/data.ts) loads the loans in the home
+  currency and builds the plan the Banks page and the dashboard show.
 - **Predictions** ([`predictions/forecast.ts`](src/lib/predictions/forecast.ts)) —
   layers *fixed income* + *fixed outflows* + *habitual outflows* (stable monthly
   totals at frequent merchants) + a **median** of variable residuals. Median, not
@@ -1014,8 +1026,12 @@ preference in settings overrides it.
 ledger and the accounts into an amount: liquid balance in the home currency,
 minus an emergency fund (3 to 6 months of spending, from the profile and how
 variable income is), a month's buffer and goals due within two years, times
-the share the user deploys. Guards stop it when history is too short, the
-horizon is under three years or the emergency fund isn't there.
+the share the user deploys. Money the user marked as the emergency fund stays
+out even past the target, and the monthly contribution comes from the surplus
+left after the debt plan's payment. Guards stop it while there is expensive
+debt (checked first: it needs no history), when history is too short, the
+horizon is under three years or the emergency fund isn't there. The analysis
+prompt gets the same picture in a rounded `FINANCES` line.
 [`orders.ts`](src/lib/investments/orders.ts) plans orders for the whole
 portfolio (target value = holdings + new money): new money closes the gaps,
 underweight lines first, in whole units by default, and the change stays as

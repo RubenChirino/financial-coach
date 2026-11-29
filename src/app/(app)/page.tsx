@@ -14,6 +14,7 @@ import {
 } from "@/components/dashboard/recent-transactions-card";
 import { TotalBalanceCard } from "@/components/dashboard/total-balance-card";
 import { type DashboardVariant, VariantSwitcher } from "@/components/dashboard/variant-switcher";
+import { DebtPlanCard } from "@/components/debts/debt-plan-card";
 import { EmptyState } from "@/components/empty-state";
 import { GuestWelcomeDialog } from "@/components/guest/guest-welcome-dialog";
 import { NoDataState } from "@/components/no-data-state";
@@ -30,12 +31,14 @@ import {
   type MonthSummary,
   toFlow,
 } from "@/lib/dashboard/summary";
+import { getDebtPlan } from "@/lib/debts/data";
 import { env } from "@/lib/env";
 import { formatAmount } from "@/lib/format";
 import { getLocale } from "@/lib/i18n/locale";
 import { getVisibleInsights } from "@/lib/insights/visible";
 import { getActiveSubscriptionsTotals } from "@/lib/recurring/list";
 import { listTransactions } from "@/lib/transactions/list";
+import { ManualAccountButton } from "./banks/manual-account-button";
 
 /**
  * Format a cents value with an "auto round" option — for the KPI strip where
@@ -105,6 +108,7 @@ export default async function DashboardPage({
     accountTiles,
     activeInsights,
     netWorthSeries,
+    debtPlan,
   ] = await Promise.all([
     getAccountsTotal(session.userId),
     // The flow chart's six months; the last two are the month KPIs.
@@ -116,6 +120,7 @@ export default async function DashboardPage({
     listAccountsWithInstitutions(session.userId),
     getVisibleInsights(session.userId, locale),
     getNetWorthSeries(session.userId, { days: 180 }),
+    getDebtPlan(session.userId),
   ]);
   const monthlyFlow = toFlow(months, locale);
   const thisMonth = months[months.length - 1] as MonthSummary;
@@ -142,6 +147,7 @@ export default async function DashboardPage({
             Icon={LineChart}
             title={t("noDataTitle")}
             description={t("noDataSubtitle")}
+            manualAccountCurrency={debtPlan.home}
           />
         </div>
       </>
@@ -258,6 +264,11 @@ export default async function DashboardPage({
 
   // Insights are now derived by the rule engine (Phase 7h).
 
+  const debtCard =
+    debtPlan.debts.length > 0 ? (
+      <DebtPlanCard view={debtPlan} intlLocale={intlLocale} readOnly={!!session.isGuest} compact />
+    ) : null;
+
   const variantSwitcher = (
     <VariantSwitcher
       active={variant}
@@ -293,6 +304,7 @@ export default async function DashboardPage({
             vsLastMonthLabel={t("vsLastMonth")}
             kpis={kpis}
           />
+          {debtCard}
           {activeInsights.length > 0 ? (
             <InsightsList
               insights={activeInsights}
@@ -336,16 +348,23 @@ export default async function DashboardPage({
             />
           </div>
 
+          {debtCard ? <div className="col-span-12">{debtCard}</div> : null}
+
           {/* Accounts row */}
           <div className="col-span-12">
             <div className="mb-3 mt-1 flex items-center justify-between">
               <h2 className="text-[16px] font-semibold tracking-tight">{t("yourAccounts")}</h2>
-              <Button asChild variant="outline" size="sm">
-                <Link href="/settings/bank">
-                  <Plus className="h-3.5 w-3.5" />
-                  {t("addAccount")}
-                </Link>
-              </Button>
+              <div className="flex items-center gap-2">
+                {session.isGuest ? null : (
+                  <ManualAccountButton currency={debtPlan.home} size="sm" />
+                )}
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/settings/bank">
+                    <Plus className="h-3.5 w-3.5" />
+                    {t("addAccount")}
+                  </Link>
+                </Button>
+              </div>
             </div>
             <div
               className="grid gap-3.5"

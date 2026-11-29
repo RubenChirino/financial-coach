@@ -30,6 +30,7 @@ export const ANALYSIS_INSTRUCTIONS = [
   "9. Write `reason`, `summary` and `continuity` in plain language for a non-expert, and never promise returns: this is an informational analysis, not personal advice.",
   "10. MEMORY lists the investor's recent decisions. Don't bring back an instrument they dismissed unless the data changed materially, and then say why in `continuity`. Don't reverse a review that kept a holding without new evidence.",
   "11. `proposals` lists at most 3 exchange symbols (CODE.EXCHANGE: EU-listed UCITS funds or large listed companies) that are not in CANDIDATES but would suit this tier, each with a one-line reason; use an empty list when you have none. They are never part of this plan: the investor checks them first.",
+  "12. FINANCES is the investor's whole money picture: day-to-day money, the emergency fund, savings and debts. MONEY already accounts for it. When FINANCES shows a guard or expensive debt, say in `summary` that paying the debt (or building the emergency fund) comes before adding new money, and don't suggest investing more.",
 ].join("\n");
 
 export interface PromptHolding {
@@ -53,12 +54,27 @@ export interface PromptProfile {
   dependents: string;
 }
 
+/** The rest of the investor's money, rounded like MONEY. */
+export interface PromptFinances {
+  spendingCents: number;
+  emergencyCents: number;
+  emergencyTargetCents: number;
+  savingsCents: number;
+  debtCents: number;
+  /** Owed at 6%/year or more, or at an unknown rate. */
+  expensiveDebtCents: number;
+  debtMonthlyCents: number;
+  /** Why no new money is invested, or null. */
+  guard: string | null;
+}
+
 export interface PromptInput {
   tier: Tier;
   spec: TierSpec;
   language: "en" | "es";
   home: string;
   money: { investedCents: number; newMoneyCents: number; monthlyCents: number };
+  finances: PromptFinances;
   profile: PromptProfile | null;
   holdings: PromptHolding[];
   baseline: PromptHolding[];
@@ -104,6 +120,20 @@ function capsLine(spec: TierSpec): string {
   return parts.join("; ");
 }
 
+function financesLine(f: PromptFinances): string {
+  const debts =
+    f.debtCents > 0
+      ? `debts ≈ ${fmtMoney(f.debtCents)} (expensive ≈ ${fmtMoney(f.expensiveDebtCents)}; payoff plan ≈ ${fmtMoney(f.debtMonthlyCents)}/month)`
+      : "no debts";
+  return [
+    `day-to-day ≈ ${fmtMoney(f.spendingCents)}`,
+    `emergency fund ≈ ${fmtMoney(f.emergencyCents)} (target ≈ ${fmtMoney(f.emergencyTargetCents)})`,
+    `savings ≈ ${fmtMoney(f.savingsCents)}`,
+    debts,
+    `guard=${f.guard ?? "none"}`,
+  ].join("; ");
+}
+
 function holdingsLine(rows: readonly PromptHolding[]): string {
   if (rows.length === 0) return "none";
   return rows.map((r) => `${r.symbol} ${r.sleeve} ${Number(r.weightPct.toFixed(1))}`).join("; ");
@@ -143,6 +173,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     `CAPS: ${capsLine(spec)}`,
     `INVESTOR: ${p ? `risk answer to a 20% fall=${p.riskTolerance}, horizon=${p.horizon}, age=${p.ageRange}, dependents=${p.dependents}` : "no profile"}`,
     `MONEY (rounded, ${input.home}): invested ≈ ${fmtMoney(money.investedCents)}; new money now ≈ ${fmtMoney(money.newMoneyCents)}; monthly ≈ ${fmtMoney(money.monthlyCents)}`,
+    `FINANCES (rounded, ${input.home}): ${financesLine(input.finances)}`,
     `HOLDINGS (percent of invested): ${holdingsLine(input.holdings)}`,
     `BASELINE (percent of portfolio): ${holdingsLine(input.baseline)}`,
     `PREVIOUS (current recommendation, percent of portfolio): ${holdingsLine(input.previous)}`,

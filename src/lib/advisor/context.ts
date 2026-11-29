@@ -21,6 +21,7 @@ import {
 } from "@/lib/predictions/forecast";
 import { listRecurringSubscriptions, monthlyEquivalentCents } from "@/lib/recurring/list";
 import { type Redacted, redact } from "@/lib/redact";
+import { type AdvisorDebts, type AdvisorSizing, advisorMoney } from "./money-context";
 
 export interface AdvisorContext {
   generatedAt: string;
@@ -33,7 +34,16 @@ export interface AdvisorContext {
    * data. Null only when there are no transactions at all.
    */
   dataThrough: string | null;
-  accounts: { totalBalance: number; count: number };
+  accounts: {
+    totalBalance: number;
+    count: number;
+    /** Bank and cash money by what it's for, in the home currency. */
+    byPurpose: { spending: number; emergencyFund: number; savings: number };
+  };
+  /** What the user owes and their payoff plan; null without debts. */
+  debts: AdvisorDebts | null;
+  /** The app's own answer to "how much can I invest"; it already accounts for debts. */
+  investmentSizing: AdvisorSizing | null;
   months: AdvisorMonth[];
   topMerchants: AdvisorMerchant[];
   budgets: AdvisorBudget[];
@@ -177,6 +187,7 @@ export async function buildAdvisorContext(opts: {
     getSpendingForecast({ userId, horizonMonths: 3 }).catch(() => null),
     investmentsSnapshot(userId),
   ]);
+  const money = await advisorMoney(userId, profile);
 
   // Most recent month first, as the prompt presents them.
   const months: AdvisorMonth[] = [...summaries].reverse().map((summary) => ({
@@ -203,7 +214,10 @@ export async function buildAdvisorContext(opts: {
     accounts: {
       totalBalance: CENTS_TO_UNITS(accountsTotal.totalCents),
       count: accountsTotal.accountCount,
+      byPurpose: money.byPurpose,
     },
+    debts: money.debts,
+    investmentSizing: money.investmentSizing,
     months,
     topMerchants,
     budgets: budgetRows,

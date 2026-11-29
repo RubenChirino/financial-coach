@@ -1,6 +1,7 @@
 "use client";
 
 import { Info, Loader2, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState, useTransition } from "react";
@@ -70,16 +71,32 @@ export function SizingCard({
           reasons: s.emergencyReasons.map((r) => t(`reasons.${r}`)).join(", "),
         })
       : t("emergencyBase", { base: EMERGENCY_BASE_MONTHS });
+  const emergencyRowHint =
+    s.emergencyReserveCents > s.emergencyTargetCents
+      ? t.rich("emergencyHeld", { held: () => money(s.byPurpose.emergency) })
+      : emergencyHint;
+  const liquidHint =
+    s.byPurpose.emergency > 0 || s.byPurpose.savings > 0
+      ? t.rich("liquidByPurpose", {
+          spending: () => money(s.byPurpose.spending),
+          emergency: () => money(s.byPurpose.emergency),
+          savings: () => money(s.byPurpose.savings),
+        })
+      : undefined;
+  const pct = fmtPct(s.contributionBps / BPS, intlLocale, false);
   // A guard zeroes the contribution too; quoting the surplus would contradict the €0.
   const monthlyHint =
     s.guard !== null
       ? t("monthlyPaused")
-      : s.monthlySurplusCents > 0
-        ? t.rich("monthlyHint", {
-            pct: fmtPct(s.contributionBps / BPS, intlLocale, false),
-            surplus: () => money(s.monthlySurplusCents),
-          })
-        : t("noSurplus");
+      : s.investableSurplusCents <= 0
+        ? t("noSurplus")
+        : s.debts.monthlyPaymentCents > 0
+          ? t.rich("monthlyHintDebt", {
+              pct,
+              surplus: () => money(s.monthlySurplusCents),
+              debt: () => money(s.debts.monthlyPaymentCents),
+            })
+          : t.rich("monthlyHint", { pct, surplus: () => money(s.monthlySurplusCents) });
 
   return (
     <section className="coin-card p-4">
@@ -105,20 +122,17 @@ export function SizingCard({
       {s.guard ? (
         <div className="mt-3">
           <Notice tone="warning" icon={<TriangleAlert className="text-[color:var(--warning)]" />}>
-            {s.guard === "build_emergency_fund_first"
-              ? t.rich("guard.build_emergency_fund_first", {
-                  need: () => money(s.emergencyTargetCents + s.bufferCents),
-                  have: () => money(s.liquidCents),
-                })
-              : t(`guard.${s.guard}`, { min: MIN_MONTHS_OF_DATA, months: s.monthsOfData })}
+            <GuardText sizing={s} money={money} />
           </Notice>
         </div>
       ) : null}
 
       <dl className="mt-3 grid gap-1.5 text-[13px]">
-        <Row label={t("liquid")}>{money(s.liquidCents)}</Row>
-        <Row label={t("emergency", { months: s.emergencyMonths })} hint={emergencyHint}>
-          {money(s.emergencyTargetCents, true)}
+        <Row label={t("liquid")} hint={liquidHint}>
+          {money(s.liquidCents)}
+        </Row>
+        <Row label={t("emergency", { months: s.emergencyMonths })} hint={emergencyRowHint}>
+          {money(s.emergencyReserveCents, true)}
         </Row>
         <Row label={t("buffer")}>{money(s.bufferCents, true)}</Row>
         {s.goalsReserveCents > 0 ? (
@@ -162,6 +176,28 @@ export function SizingCard({
       </div>
     </section>
   );
+}
+
+/** Why nothing new is invested, with the numbers or the way out. */
+function GuardText({ sizing: s, money }: { sizing: Sizing; money: (cents: number) => ReactNode }) {
+  const t = useTranslations("investments.ui.recs.sizing");
+  if (s.guard === "pay_debt_first") {
+    return t.rich("guard.pay_debt_first", {
+      owed: () => money(s.debts.expensiveCents),
+      plan: (chunks) => (
+        <Link href="/banks#debt-plan" className="font-medium underline underline-offset-2">
+          {chunks}
+        </Link>
+      ),
+    });
+  }
+  if (s.guard === "build_emergency_fund_first") {
+    return t.rich("guard.build_emergency_fund_first", {
+      need: () => money(s.emergencyTargetCents + s.bufferCents),
+      have: () => money(s.liquidCents),
+    });
+  }
+  return t(`guard.${s.guard}`, { min: MIN_MONTHS_OF_DATA, months: s.monthsOfData });
 }
 
 function Row({

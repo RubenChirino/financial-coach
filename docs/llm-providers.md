@@ -131,3 +131,9 @@ enforces "honest software" guardrails on every turn:
 - It *can* explain general principles (compound interest, diversification,
   emergency funds, priority order of debt → emergency fund → goals → investing)
   and tailor the *framing* to the user's investor profile when present.
+- Weighs the whole money picture before any investing talk: what each account
+  is for, the debts and the app's own sizing. With expensive debt (6%/year or
+  more, or no rate) it recommends paying it first and points to the payoff
+  plan; it quotes the sizing's amounts instead of computing its own. Asked for
+  a plan, it can describe cautious, moderate and aggressive options as broad
+  splits by asset type, never named funds.

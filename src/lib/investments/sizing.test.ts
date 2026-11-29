@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { computeSizing, type SizingInputs } from "./sizing";
+import { computeSizing, NO_DEBTS, type SizingInputs } from "./sizing";
 
 const inputs = (over: Partial<SizingInputs> = {}): SizingInputs => ({
   liquidCents: 3_000_000,
+  byPurpose: { spending: 1_000_000, emergency: 500_000, savings: 1_500_000 },
   unconvertedAccounts: 0,
   monthsOfData: 6,
   avgMonthlyExpenseCents: 200_000,
@@ -11,7 +12,7 @@ const inputs = (over: Partial<SizingInputs> = {}): SizingInputs => ({
   monthlySurplusCents: 100_000,
   goalsReserveCents: 0,
   goalsReserved: 0,
-  loanCount: 0,
+  debts: NO_DEBTS,
   profile: { dependents: "none", riskTolerance: "hold", horizon: "7_15y" },
   emergencyMonthsOverride: null,
   maxDeployBps: null,
@@ -82,11 +83,56 @@ describe("computeSizing", () => {
     expect(short.availableCents).toBe(-100_000);
   });
 
-  it("never deploys a negative amount, and flags loans", () => {
-    const s = computeSizing(inputs({ goalsReserveCents: 5_000_000, loanCount: 1 }));
+  it("never deploys a negative amount", () => {
+    const s = computeSizing(inputs({ goalsReserveCents: 5_000_000 }));
     expect(s.guard).toBeNull();
     expect(s.deployableCents).toBe(0);
-    expect(s.debtNotice).toBe(true);
     expect(computeSizing(inputs({ monthlySurplusCents: -5_000 })).monthlyContributionCents).toBe(0);
+  });
+
+  it("keeps everything marked as the emergency fund, even past the target", () => {
+    const s = computeSizing(
+      inputs({ byPurpose: { spending: 1_000_000, emergency: 1_000_000, savings: 1_000_000 } }),
+    );
+    expect(s.emergencyTargetCents).toBe(600_000);
+    expect(s.emergencyReserveCents).toBe(1_000_000);
+    expect(s.availableCents).toBe(3_000_000 - 1_000_000 - 200_000);
+    // Below the target the target still applies.
+    expect(computeSizing(inputs()).emergencyReserveCents).toBe(600_000);
+  });
+
+  it("puts expensive debt before everything, even without history", () => {
+    const debts = {
+      count: 1,
+      totalCents: 400_000,
+      expensiveCents: 400_000,
+      monthlyPaymentCents: 50_000,
+    };
+    for (const s of [
+      computeSizing(inputs({ debts })),
+      computeSizing(inputs({ debts, monthsOfData: 0 })),
+    ]) {
+      expect(s).toMatchObject({
+        guard: "pay_debt_first",
+        debtNotice: false,
+        deployableCents: 0,
+        monthlyContributionCents: 0,
+      });
+    }
+  });
+
+  it("invests around cheap debt, after its monthly payment", () => {
+    const debts = {
+      count: 1,
+      totalCents: 9_000_000,
+      expensiveCents: 0,
+      monthlyPaymentCents: 40_000,
+    };
+    const s = computeSizing(inputs({ debts }));
+    expect(s).toMatchObject({ guard: null, debtNotice: true, investableSurplusCents: 60_000 });
+    expect(s.monthlyContributionCents).toBe(30_000);
+    expect(s.deployableCents).toBe(2_200_000);
+    const all = { ...debts, monthlyPaymentCents: 150_000 };
+    expect(computeSizing(inputs({ debts: all })).monthlyContributionCents).toBe(0);
   });
 });

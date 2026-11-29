@@ -1,0 +1,130 @@
+import "server-only";
+
+import { getMoneyByPurpose, homeCurrencyOf } from "@/lib/accounts/balances";
+import { getSpendingStats } from "@/lib/accounts/spending";
+import { getDebtPlan } from "@/lib/debts/data";
+import { EXPENSIVE_DEBT_BPS } from "@/lib/debts/payoff";
+import { loadSizingInputs } from "@/lib/investments/money";
+import { getInvestSettings } from "@/lib/investments/settings";
+import { computeSizing, type SizingGuard } from "@/lib/investments/sizing";
+import type { InvestorProfile } from "@/lib/opportunities/profile";
+
+/**
+ * The money picture the coach needs before any investing talk: what the
+ * bank and cash accounts are for, what is owed, the payoff plan, and how
+ * much the app's own sizing says can be invested. Whole units of the home
+ * currency; debts go without their names, which the user typed and may
+ * identify someone.
+ */
+
+export interface AdvisorMoney {
+  byPurpose: { spending: number; emergencyFund: number; savings: number };
+  debts: AdvisorDebts | null;
+  /** Null when sizing can't be computed (the investments tables are missing). */
+  investmentSizing: AdvisorSizing | null;
+}
+
+export interface AdvisorDebts {
+  total: number;
+  /** Owed at `expensiveThresholdPct` a year or more, or at an unknown rate. */
+  expensiveTotal: number;
+  expensiveThresholdPct: number;
+  items: { owed: number; ratePct: number | null; minPayment: number | null; expensive: boolean }[];
+  /** The payoff plan, highest rate first; null without a monthly amount. */
+  plan: {
+    monthlyPayment: number;
+    /** "user" when they set the amount, otherwise the app's suggestion. */
+    amountSource: "user" | "suggested";
+    monthsToPayOff: number | null;
+    totalInterest: number;
+    belowMinimumPayments: boolean;
+  } | null;
+  page: "/banks";
+}
+
+export interface AdvisorSizing {
+  /** Why no new money should be invested yet; null when investing can go ahead. */
+  guard: SizingGuard | null;
+  emergencyFundMonths: number;
+  emergencyFundTarget: number;
+  availableToInvestNow: number;
+  monthlyContribution: number;
+  page: "/investments";
+}
+
+const units = (cents: number) => Math.round(cents / 100);
+
+export async function advisorMoney(
+  userId: number,
+  profile: InvestorProfile | null,
+): Promise<AdvisorMoney> {
+  const home = await homeCurrencyOf(userId);
+  const [money, stats] = await Promise.all([
+    getMoneyByPurpose(userId, home),
+    getSpendingStats(userId),
+  ]);
+  const plan = await getDebtPlan(userId, { home, stats });
+  return {
+    byPurpose: {
+      spending: units(money.byPurpose.spending),
+      emergencyFund: units(money.byPurpose.emergency),
+      savings: units(money.byPurpose.savings),
+    },
+    debts:
+      plan.debts.length === 0
+        ? null
+        : {
+            total: units(plan.totalCents),
+            expensiveTotal: units(plan.expensiveCents),
+            expensiveThresholdPct: EXPENSIVE_DEBT_BPS / 100,
+            items: plan.debts.map((d) => ({
+              owed: units(d.balanceCents),
+              ratePct: d.rateBps === null ? null : d.rateBps / 100,
+              minPayment: d.minPaymentCents === null ? null : units(d.minPaymentCents),
+              expensive: d.expensive,
+            })),
+            plan: plan.plan
+              ? {
+                  monthlyPayment: units(plan.plan.monthlyCents),
+                  amountSource: plan.chosenCents === null ? "suggested" : "user",
+                  monthsToPayOff: plan.plan.months,
+                  totalInterest: units(plan.plan.totalInterestCents),
+                  belowMinimumPayments: plan.plan.belowMinimums,
+                }
+              : null,
+            page: "/banks",
+          },
+    investmentSizing: await sizingFor(userId, home, profile),
+  };
+}
+
+async function sizingFor(
+  userId: number,
+  home: string,
+  profile: InvestorProfile | null,
+): Promise<AdvisorSizing | null> {
+  try {
+    const settings = await getInvestSettings(userId);
+    const s = computeSizing(
+      await loadSizingInputs(userId, home, profile, {
+        emergencyMonthsOverride: settings?.emergencyMonthsOverride ?? null,
+        maxDeployBps: settings?.maxDeployBps ?? null,
+        monthlyContributionBps: settings?.monthlyContributionBps ?? null,
+      }),
+    );
+    return {
+      guard: s.guard,
+      emergencyFundMonths: s.emergencyMonths,
+      emergencyFundTarget: units(s.emergencyTargetCents),
+      availableToInvestNow: units(s.deployableCents),
+      monthlyContribution: units(s.monthlyContributionCents),
+      page: "/investments",
+    };
+  } catch (err) {
+    console.warn(
+      "[advisor] investment sizing skipped:",
+      err instanceof Error ? err.message : String(err),
+    );
+    return null;
+  }
+}

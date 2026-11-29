@@ -47,7 +47,7 @@ import { hasFeed, isFatal, issueFor, refreshForUser, refreshListing } from "../r
 import { VIX_SYMBOL } from "../review/market";
 import { loadHomeSeries } from "../series";
 import { homeCurrencyOf } from "../settings";
-import type { SizingGuard } from "../sizing";
+import type { Sizing, SizingGuard } from "../sizing";
 import { betaAndCorrelation, monthsBefore, type SeriesStats, seriesStats } from "../stats";
 import { capText } from "../text";
 import { TIER_SPECS } from "../tiers";
@@ -67,7 +67,14 @@ import {
   type UniverseListing,
 } from "./inputs";
 import { netOrders, ordersFor, planLines } from "./plans";
-import { buildPrompt, type PromptHolding, type PromptInput, repairPrompt, sha256 } from "./prompt";
+import {
+  buildPrompt,
+  type PromptFinances,
+  type PromptHolding,
+  type PromptInput,
+  repairPrompt,
+  sha256,
+} from "./prompt";
 import { AnalysisAnswer } from "./schema";
 import { decideStability, type StabilityDecision } from "./stability";
 import {
@@ -629,6 +636,19 @@ interface LlmUse {
   used: boolean;
 }
 
+function promptFinances(s: Sizing): PromptFinances {
+  return {
+    spendingCents: s.byPurpose.spending,
+    emergencyCents: s.byPurpose.emergency,
+    emergencyTargetCents: s.emergencyTargetCents,
+    savingsCents: s.byPurpose.savings,
+    debtCents: s.debts.totalCents,
+    expensiveDebtCents: s.debts.expensiveCents,
+    debtMonthlyCents: s.debts.monthlyPaymentCents,
+    guard: s.guard,
+  };
+}
+
 function promptBase(ctx: RunContext, tier: Tier, baseline: Baseline): RefineInput["base"] {
   const { inputs, market } = ctx;
   const p = inputs.profile;
@@ -642,6 +662,7 @@ function promptBase(ctx: RunContext, tier: Tier, baseline: Baseline): RefineInpu
       newMoneyCents: inputs.sizing.deployableCents,
       monthlyCents: inputs.sizing.monthlyContributionCents,
     },
+    finances: promptFinances(inputs.sizing),
     profile: p
       ? {
           riskTolerance: p.riskTolerance,

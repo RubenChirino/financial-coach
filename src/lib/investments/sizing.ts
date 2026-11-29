@@ -1,3 +1,4 @@
+import type { AccountPurpose } from "@/db/schema";
 import type { InvestorProfile } from "@/lib/opportunities/profile-types";
 import { horizonTooShort } from "./tiers";
 import { BPS } from "./types";
@@ -10,13 +11,17 @@ import { BPS } from "./types";
  *   months         = 3, +2 with dependents, +1 for a cautious answer to a
  *                    20% fall, +1 when income varies a lot; at most 6, or
  *                    the user's own number
- *   available      = liquid money − emergency fund − one month of spending
+ *   reserve        = the emergency fund, or more when the user has set
+ *                    more aside in accounts marked as the emergency fund
+ *   available      = liquid money − reserve − one month of spending
  *                    − goals due within 24 months
  *   deployable     = available × the user's max-deploy share
- *   monthly        = typical monthly surplus × the contribution share
+ *   monthly        = (typical monthly surplus − the debt plan's payment)
+ *                    × the contribution share
  *
  * Guards stop new money while something comes first; holdings are still
- * shown and rebalanced.
+ * shown and rebalanced. Expensive debt (see `@/lib/debts/payoff`) comes
+ * before everything: paying it beats what investing is likely to earn.
  */
 
 export const EMERGENCY_BASE_MONTHS = 3;
@@ -29,12 +34,36 @@ export const GOAL_RESERVE_MONTHS = 24;
 export const DEFAULT_MAX_DEPLOY_BPS = BPS;
 export const DEFAULT_CONTRIBUTION_BPS = 5_000;
 
-export type SizingGuard = "insufficient_data" | "horizon_too_short" | "build_emergency_fund_first";
+export type SizingGuard =
+  | "pay_debt_first"
+  | "insufficient_data"
+  | "horizon_too_short"
+  | "build_emergency_fund_first";
 export type EmergencyReason = "dependents" | "cautious" | "volatile_income";
+
+/** The user's debts in the home currency. */
+export interface DebtSummary {
+  count: number;
+  /** What is owed, positive. */
+  totalCents: number;
+  /** Owed on debts at 6%/year or more, or with no rate entered. */
+  expensiveCents: number;
+  /** What the payoff plan puts toward debts each month. */
+  monthlyPaymentCents: number;
+}
+
+export const NO_DEBTS: DebtSummary = {
+  count: 0,
+  totalCents: 0,
+  expensiveCents: 0,
+  monthlyPaymentCents: 0,
+};
 
 export interface SizingInputs {
   /** Bank and cash accounts in the home currency (investment accounts excluded). */
   liquidCents: number;
+  /** The same money by what it's for; sums to `liquidCents`. */
+  byPurpose: Record<AccountPurpose, number>;
   /** Accounts left out because their currency couldn't be converted. */
   unconvertedAccounts: number;
   /** Complete months with bank transactions, of the last six. */
@@ -49,7 +78,7 @@ export interface SizingInputs {
   /** Whole targets of goals due within 24 months: that money is needed soon. */
   goalsReserveCents: number;
   goalsReserved: number;
-  loanCount: number;
+  debts: DebtSummary;
   profile: Pick<InvestorProfile, "dependents" | "riskTolerance" | "horizon"> | null;
   emergencyMonthsOverride: number | null;
   maxDeployBps: number | null;
@@ -58,9 +87,11 @@ export interface SizingInputs {
 
 export interface Sizing {
   guard: SizingGuard | null;
-  /** Loans exist: paying a costly one down may beat investing. The app has no rates, so it asks. */
+  /** Only cheap debts: investing can go ahead, keeping their payments. */
   debtNotice: boolean;
+  debts: DebtSummary;
   liquidCents: number;
+  byPurpose: Record<AccountPurpose, number>;
   unconvertedAccounts: number;
   monthsOfData: number;
   avgMonthlyExpenseCents: number;
@@ -69,6 +100,8 @@ export interface Sizing {
   emergencyReasons: EmergencyReason[];
   emergencyOverridden: boolean;
   emergencyTargetCents: number;
+  /** What is kept for emergencies: the target, or what the user set aside if more. */
+  emergencyReserveCents: number;
   /** One month of spending kept on top of the emergency fund. */
   bufferCents: number;
   goalsReserveCents: number;
@@ -79,6 +112,8 @@ export interface Sizing {
   /** New money to invest now; 0 under a guard. */
   deployableCents: number;
   monthlySurplusCents: number;
+  /** The surplus left after the debt plan's monthly payment. */
+  investableSurplusCents: number;
   contributionBps: number;
   /** Suggested monthly contribution; 0 under a guard or without a surplus. */
   monthlyContributionCents: number;
@@ -117,34 +152,42 @@ function emergencyMonths(input: SizingInputs): {
 const clampBps = (v: number | null, fallback: number) =>
   v === null || !Number.isFinite(v) ? fallback : Math.max(0, Math.min(BPS, Math.round(v)));
 
+function guardFor(input: SizingInputs, emergencyNeedCents: number): SizingGuard | null {
+  // Debt first: it needs no history to know it costs more than investing earns.
+  if (input.debts.expensiveCents > 0) return "pay_debt_first";
+  if (input.monthsOfData < MIN_MONTHS_OF_DATA) return "insufficient_data";
+  if (horizonTooShort(input.profile)) return "horizon_too_short";
+  if (input.liquidCents < emergencyNeedCents) return "build_emergency_fund_first";
+  return null;
+}
+
 export function computeSizing(input: SizingInputs): Sizing {
   const em = emergencyMonths(input);
   const expense = Math.max(0, Math.round(input.avgMonthlyExpenseCents));
   const emergencyTargetCents = em.months * expense;
+  // Money the user marked as the emergency fund stays there, even past the target.
+  const emergencyReserveCents = Math.max(emergencyTargetCents, input.byPurpose.emergency);
   const bufferCents = expense;
   const availableCents =
-    input.liquidCents - emergencyTargetCents - bufferCents - input.goalsReserveCents;
+    input.liquidCents - emergencyReserveCents - bufferCents - input.goalsReserveCents;
   const maxDeployBps = clampBps(input.maxDeployBps, DEFAULT_MAX_DEPLOY_BPS);
   const contributionBps = clampBps(input.monthlyContributionBps, DEFAULT_CONTRIBUTION_BPS);
-
-  let guard: SizingGuard | null = null;
-  if (input.monthsOfData < MIN_MONTHS_OF_DATA) guard = "insufficient_data";
-  else if (horizonTooShort(input.profile)) guard = "horizon_too_short";
-  else if (input.liquidCents < emergencyTargetCents + bufferCents) {
-    guard = "build_emergency_fund_first";
-  }
+  const guard = guardFor(input, emergencyTargetCents + bufferCents);
+  const investableSurplusCents = input.monthlySurplusCents - input.debts.monthlyPaymentCents;
 
   const deployableCents =
     guard === null ? Math.max(0, Math.floor((availableCents * maxDeployBps) / BPS)) : 0;
   const monthlyContributionCents =
-    guard === null && input.monthlySurplusCents > 0
-      ? Math.floor((input.monthlySurplusCents * contributionBps) / BPS)
+    guard === null && investableSurplusCents > 0
+      ? Math.floor((investableSurplusCents * contributionBps) / BPS)
       : 0;
 
   return {
     guard,
-    debtNotice: input.loanCount > 0,
+    debtNotice: input.debts.count > 0 && input.debts.expensiveCents === 0,
+    debts: input.debts,
     liquidCents: input.liquidCents,
+    byPurpose: input.byPurpose,
     unconvertedAccounts: input.unconvertedAccounts,
     monthsOfData: input.monthsOfData,
     avgMonthlyExpenseCents: expense,
@@ -153,6 +196,7 @@ export function computeSizing(input: SizingInputs): Sizing {
     emergencyReasons: em.reasons,
     emergencyOverridden: em.overridden,
     emergencyTargetCents,
+    emergencyReserveCents,
     bufferCents,
     goalsReserveCents: input.goalsReserveCents,
     goalsReserved: input.goalsReserved,
@@ -160,6 +204,7 @@ export function computeSizing(input: SizingInputs): Sizing {
     maxDeployBps,
     deployableCents,
     monthlySurplusCents: input.monthlySurplusCents,
+    investableSurplusCents,
     contributionBps,
     monthlyContributionCents,
   };
