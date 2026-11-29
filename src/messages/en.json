@@ -120,10 +120,10 @@
   },
   "dashboard": {
     "title": "Dashboard",
-    "subtitle": "Your finances will appear here once you connect a bank.",
+    "subtitle": "Your finances will appear here once you connect a bank or add an account.",
     "subtitleGreeting": "Here's your financial picture today.",
     "noDataTitle": "No data yet",
-    "noDataSubtitle": "Connect your bank to start analyzing your spending.",
+    "noDataSubtitle": "Connect your bank, import your transactions or add your accounts by hand to get started.",
     "connectBank": "Connect bank",
     "totalBalance": "Total balance",
     "netWorth": "Total net worth",
@@ -499,7 +499,12 @@
     "title": "Import CSV",
     "uploadTitle": "Upload",
     "viewTransactions": "View transactions",
-    "zeroInsertedHint": "Nothing was added. Most likely all rows hashed to existing transactions. To override, tick \"Force re-import\" above and try again."
+    "zeroInsertedHint": "Nothing was added. Most likely all rows hashed to existing transactions. To override, tick \"Force re-import\" above and try again.",
+    "accountTitle": "Add an account by hand",
+    "accountSubtitle": "No bank file? Add your accounts with a name and a balance: day-to-day, emergency fund, savings, or a debt you're paying off.",
+    "accountAdd": "Add account",
+    "accountAddDebt": "Add a debt",
+    "accountGuest": "Guest mode is read-only — sign in to add your own accounts."
   },
   "advisor": {
     "title": "AI Coach",
@@ -657,10 +662,10 @@
       "addManual": "Add manual account",
       "title": "Manual account",
       "editTitle": "Edit manual account",
-      "hint": "Manually-tracked balances — cash, investments, property, loans — count toward your net worth even without a bank connection.",
-      "loanHint": "Loans are subtracted from your net worth.",
+      "hint": "Add an account by hand with its name and balance: cash, a bank account, savings, debts, investments or property. It counts toward your net worth and the coach's advice, no bank connection needed.",
+      "loanHint": "Debts are subtracted from your net worth. The rate and minimum payment are optional, but they make the payoff plan accurate. Without a rate the debt counts as expensive.",
       "nameLabel": "Name",
-      "namePlaceholder": "e.g. Savings jar, Apartment, Car loan",
+      "namePlaceholder": "e.g. Main account, Emergency fund, Credit card",
       "kindLabel": "Type",
       "balanceLabel": "Balance",
       "save": "Save",
@@ -669,13 +674,21 @@
       "errorBalance": "Enter a valid balance.",
       "errorGeneric": "Couldn't save the account. Try again.",
       "kind": {
-        "cash": "Cash",
+        "cash": "Cash or bank account",
         "investment": "Investment",
         "property": "Property",
         "vehicle": "Vehicle",
-        "loan": "Loan",
+        "loan": "Debt",
         "other": "Other"
-      }
+      },
+      "owedLabel": "Amount owed",
+      "purposeLabel": "What is this money for?",
+      "purposeHint": "The coach keeps your emergency fund and savings apart from the money you spend each month.",
+      "rateLabel": "Interest rate (% a year)",
+      "ratePlaceholder": "e.g. 19.9",
+      "minPaymentLabel": "Minimum monthly payment",
+      "errorRate": "Enter an interest rate between 0 and 100%.",
+      "errorMinPayment": "Enter a valid minimum payment."
     },
     "connectionDeleted": "Bank connection removed",
     "connectionDeleteBody": "{name} will stop syncing. You can reconnect any time from Settings → Bank.",
@@ -810,6 +823,19 @@
       "resolved": "Account linked",
       "imported": "{count, plural, one {# transaction} other {# transactions}} imported",
       "failed": "Couldn't link the account"
+    },
+    "purpose": {
+      "spending": "Day-to-day",
+      "emergency": "Emergency fund",
+      "savings": "Savings"
+    },
+    "row": {
+      "rate": "{rate}% a year",
+      "rateUnknown": "Rate not set",
+      "minPayment": "Min.",
+      "purposeAria": "What {name} is for",
+      "purposeError": "Couldn't change what this account is for. Try again.",
+      "edit": "Edit account"
     }
   },
   "goals": {
@@ -1332,7 +1358,8 @@
             "build_emergency_fund_first": "There's nothing to invest yet: the emergency fund comes first.",
             "insufficient_data": "There isn't enough transaction history yet to size an amount.",
             "horizon_too_short": "Your time horizon is too short for investing.",
-            "other": "The plans are the rules-based ones."
+            "other": "The plans are the rules-based ones.",
+            "pay_debt_first": "There's nothing to invest yet: paying off your expensive debt comes first."
           },
           "run": "Run analysis",
           "runAgain": "Run again",
@@ -1544,11 +1571,15 @@
           "guard": {
             "build_emergency_fund_first": "Build your emergency fund first: it needs <need></need> set aside, and your accounts hold <have></have>.",
             "insufficient_data": "Spending can't be estimated from {months, plural, =0 {no months} one {# month} other {# months}} of transactions; at least {min} are needed. Import more history to get an amount.",
-            "horizon_too_short": "Your profile says you'll need the money within 3 years. Money needed that soon is safer in savings than invested."
+            "horizon_too_short": "Your profile says you'll need the money within 3 years. Money needed that soon is safer in savings than invested.",
+            "pay_debt_first": "Pay off your expensive debt first: you owe <owed></owed> at 6% a year or more (or without a rate). It costs more than investing is likely to earn. <plan>See your payoff plan</plan>."
           },
           "unconverted": "{count, plural, one {One account} other {# accounts}} in another currency couldn't be converted, so {count, plural, one {it isn't} other {they aren't}} counted.",
-          "debt": "You have loans. Paying down an expensive one can beat investing; the app doesn't know their interest rates, so weigh that first.",
-          "invested": "You already have <amount></amount> invested; the orders cover the whole portfolio, not just the new money."
+          "debt": "Your debts cost less than 6% a year, so investing can go ahead alongside their payments.",
+          "invested": "You already have <amount></amount> invested; the orders cover the whole portfolio, not just the new money.",
+          "liquidByPurpose": "Day-to-day <spending></spending> · emergency fund <emergency></emergency> · savings <savings></savings>.",
+          "emergencyHeld": "You've set aside <held></held> as your emergency fund; all of it stays there.",
+          "monthlyHintDebt": "{pct} of what's left of your monthly surplus of <surplus></surplus> after <debt></debt> for your debts."
         },
         "sizingDialog": {
           "title": "Adjust the amounts",
@@ -1847,5 +1878,38 @@
       "body": "Price or review updates failed several times in a row. They retry on their own; the Investments page shows what's wrong.",
       "action": "Open Investments"
     }
+  },
+  "debts": {
+    "title": "Debt payoff plan",
+    "owed": "{count, plural, one {You owe on # debt:} other {You owe on # debts:}}",
+    "seePlan": "See the plan",
+    "payFirst": "You have expensive debt (a rate of {threshold}% a year or more, or no rate entered). The coach recommends paying it off before investing: it costs more than investing is likely to earn.",
+    "cheapOnly": "Your debts cost less than {threshold}% a year. You can keep paying them as planned and still invest what's left.",
+    "neverEnds": "At this amount the debt never gets paid: the interest grows faster than the payments. Try a higher amount.",
+    "debtFree": "Debt-free by",
+    "inMonths": "{count, plural, one {in # month} other {in # months}}",
+    "monthly": "Each month",
+    "interest": "Interest you'll pay",
+    "noAmount": "Set how much you can put toward your debts each month to see the plan.",
+    "suggestion": {
+      "surplus": "That's half of what you usually have left over each month (from your last {months} months), and never less than the minimum payments.",
+      "minimums": "There isn't enough history yet to know what you have left over each month, so this is the sum of the minimum payments.",
+      "none": "There isn't enough history yet to suggest an amount. Enter what you can afford."
+    },
+    "monthlyLabel": "Monthly amount for your debts ({currency})",
+    "save": "Save",
+    "useSuggestion": "Use the suggestion",
+    "suggested": "Suggested:",
+    "minimums": "Minimum payments:",
+    "belowMinimums": "This amount doesn't cover the minimum payments, so some debts will fall behind.",
+    "rateUnknown": "Some debts have no interest rate, so their interest is left out. Add the rate to the account for an accurate plan.",
+    "unconverted": "{count, plural, one {# debt is in a currency without an exchange rate and is left out.} other {# debts are in a currency without an exchange rate and are left out.}}",
+    "chartLabel": "Total owed over time",
+    "order": "Payoff order (highest interest first)",
+    "rateMissing": "No rate set",
+    "rate": "{rate}% a year",
+    "paidIn": "{count, plural, one {paid in # month} other {paid in # months}}",
+    "saveError": "Couldn't save the amount. Try again.",
+    "saved": "Payoff plan updated"
   }
 }

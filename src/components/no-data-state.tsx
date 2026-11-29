@@ -1,6 +1,7 @@
 import { Landmark, type LucideIcon, Upload } from "lucide-react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { ManualAccountButton } from "@/app/(app)/banks/manual-account-button";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { isGuestSession } from "@/lib/auth/session";
@@ -27,10 +28,17 @@ export async function NoDataState({
   Icon,
   title,
   description,
+  manualAccountCurrency,
 }: {
   Icon: LucideIcon;
   title: string;
   description: string;
+  /**
+   * Also offer to add an account by hand, in this currency. Only where a
+   * balance alone is useful (the dashboard): pages that read the ledger
+   * still need transactions.
+   */
+  manualAccountCurrency?: string;
 }) {
   const [t, isGuest] = await Promise.all([getTranslations("common"), isGuestSession()]);
 
@@ -71,6 +79,7 @@ export async function NoDataState({
               {t("importTransactions")}
             </Link>
           </Button>
+          {manualAccountCurrency ? <ManualAccountButton currency={manualAccountCurrency} /> : null}
         </div>
       }
     />

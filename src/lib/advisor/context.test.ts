@@ -169,6 +169,41 @@ describe("buildAdvisorContext", () => {
     expect(g?.spent).toBe(200); // 120 + 80
   });
 
+  it("groups money by purpose and sends debts without their names", async () => {
+    const [first] = await fixture.db
+      .select({ requisitionId: accounts.requisitionId })
+      .from(accounts)
+      .limit(1);
+    const requisitionId = first!.requisitionId;
+    const base = { userId, requisitionId, providerAccountId: "ENC", currency: "EUR" };
+    await fixture.db.insert(accounts).values([
+      { ...base, name: "Rainy day", kind: "cash", balanceCents: 400_000, purpose: "emergency" },
+      { ...base, name: "Holiday pot", kind: "cash", balanceCents: 150_000, purpose: "savings" },
+      {
+        ...base,
+        name: "Loan from Alex",
+        kind: "loan",
+        balanceCents: -250_000,
+        debtRateBps: 1_800,
+        debtMinPaymentCents: 10_000,
+      },
+    ]);
+    const ctx = await buildAdvisorContext({ userId });
+    expect(ctx.accounts.byPurpose).toEqual({
+      spending: 3_579,
+      emergencyFund: 4_000,
+      savings: 1_500,
+    });
+    expect(ctx.debts).toMatchObject({
+      total: 2_500,
+      expensiveTotal: 2_500,
+      items: [{ owed: 2_500, ratePct: 18, minPayment: 100, expensive: true }],
+    });
+    expect(ctx.debts?.plan?.monthlyPayment).toBeGreaterThanOrEqual(100);
+    expect(ctx.investmentSizing?.guard).toBe("pay_debt_first");
+    expect(JSON.stringify(ctx)).not.toContain("Alex");
+  });
+
   it("redacts PII in merchant names — IBAN never reaches the LLM payload", async () => {
     const ctx = await buildAdvisorContext({ userId, topMerchantLimit: 5 });
     const blob = JSON.stringify(ctx);

@@ -120,10 +120,10 @@
   },
   "dashboard": {
     "title": "Resumen",
-    "subtitle": "Aquí verás tus finanzas cuando conectes un banco.",
+    "subtitle": "Aquí verás tus finanzas cuando conectes un banco o añadas una cuenta.",
     "subtitleGreeting": "Esta es tu foto financiera hoy.",
     "noDataTitle": "Aún sin datos",
-    "noDataSubtitle": "Conecta tu banco para empezar a analizar tus gastos.",
+    "noDataSubtitle": "Conecta tu banco, importa tus transacciones o añade tus cuentas a mano para empezar.",
     "connectBank": "Conectar banco",
     "totalBalance": "Saldo total",
     "netWorth": "Patrimonio total",
@@ -499,7 +499,12 @@
     "title": "Importar CSV",
     "uploadTitle": "Cargar",
     "viewTransactions": "Ver movimientos",
-    "zeroInsertedHint": "No se añadió nada. Lo más probable es que todas las filas coincidieran con transacciones ya existentes. Para forzar, marca \"Forzar reimportación\" arriba e inténtalo de nuevo."
+    "zeroInsertedHint": "No se añadió nada. Lo más probable es que todas las filas coincidieran con transacciones ya existentes. Para forzar, marca \"Forzar reimportación\" arriba e inténtalo de nuevo.",
+    "accountTitle": "Añade una cuenta a mano",
+    "accountSubtitle": "¿Sin fichero del banco? Añade tus cuentas con un nombre y un saldo: día a día, fondo de emergencia, ahorro o una deuda que estés pagando.",
+    "accountAdd": "Añadir cuenta",
+    "accountAddDebt": "Añadir una deuda",
+    "accountGuest": "El modo invitado es de solo lectura: inicia sesión para añadir tus propias cuentas."
   },
   "advisor": {
     "title": "Coach IA",
@@ -657,10 +662,10 @@
       "addManual": "Añadir cuenta manual",
       "title": "Cuenta manual",
       "editTitle": "Editar cuenta manual",
-      "hint": "Los saldos que registras a mano — efectivo, inversiones, propiedades, préstamos — cuentan para tu patrimonio neto aunque no haya conexión bancaria.",
-      "loanHint": "Los préstamos se restan de tu patrimonio neto.",
+      "hint": "Añade una cuenta a mano con su nombre y saldo: efectivo, una cuenta bancaria, ahorros, deudas, inversiones o propiedades. Cuenta para tu patrimonio neto y para los consejos del coach, sin conectar ningún banco.",
+      "loanHint": "Las deudas se restan de tu patrimonio neto. El interés y la cuota mínima son opcionales, pero hacen que el plan de pago sea exacto. Sin interés, la deuda cuenta como cara.",
       "nameLabel": "Nombre",
-      "namePlaceholder": "p. ej. Hucha, Piso, Préstamo del coche",
+      "namePlaceholder": "p. ej. Cuenta principal, Fondo de emergencia, Tarjeta de crédito",
       "kindLabel": "Tipo",
       "balanceLabel": "Saldo",
       "save": "Guardar",
@@ -669,13 +674,21 @@
       "errorBalance": "Introduce un saldo válido.",
       "errorGeneric": "No se pudo guardar la cuenta. Inténtalo de nuevo.",
       "kind": {
-        "cash": "Efectivo",
+        "cash": "Efectivo o cuenta bancaria",
         "investment": "Inversión",
         "property": "Propiedad",
         "vehicle": "Vehículo",
-        "loan": "Préstamo",
+        "loan": "Deuda",
         "other": "Otro"
-      }
+      },
+      "owedLabel": "Importe que debes",
+      "purposeLabel": "¿Para qué es este dinero?",
+      "purposeHint": "El coach separa tu fondo de emergencia y tus ahorros del dinero que gastas cada mes.",
+      "rateLabel": "Interés (% anual)",
+      "ratePlaceholder": "p. ej. 19,9",
+      "minPaymentLabel": "Cuota mínima mensual",
+      "errorRate": "Introduce un interés entre 0 y 100 %.",
+      "errorMinPayment": "Introduce una cuota mínima válida."
     },
     "connectionDeleted": "Conexión bancaria eliminada",
     "connectionDeleteBody": "{name} dejará de sincronizarse. Puedes reconectar cuando quieras desde Ajustes → Banco.",
@@ -810,6 +823,19 @@
       "resolved": "Cuenta vinculada",
       "imported": "{count, plural, one {# movimiento importado} other {# movimientos importados}}",
       "failed": "No se pudo vincular la cuenta"
+    },
+    "purpose": {
+      "spending": "Día a día",
+      "emergency": "Fondo de emergencia",
+      "savings": "Ahorro"
+    },
+    "row": {
+      "rate": "{rate} % anual",
+      "rateUnknown": "Sin interés indicado",
+      "minPayment": "Mín.",
+      "purposeAria": "Para qué es {name}",
+      "purposeError": "No se pudo cambiar para qué es esta cuenta. Inténtalo de nuevo.",
+      "edit": "Editar cuenta"
     }
   },
   "goals": {
@@ -1332,7 +1358,8 @@
             "build_emergency_fund_first": "Aún no hay nada que invertir: primero va el fondo de emergencia.",
             "insufficient_data": "Todavía no hay suficiente historial de movimientos para calcular un importe.",
             "horizon_too_short": "Tu horizonte temporal es demasiado corto para invertir.",
-            "other": "Los planes son los basados en reglas."
+            "other": "Los planes son los basados en reglas.",
+            "pay_debt_first": "Aún no hay nada que invertir: primero va pagar tu deuda cara."
           },
           "run": "Analizar",
           "runAgain": "Volver a analizar",
@@ -1544,11 +1571,15 @@
           "guard": {
             "build_emergency_fund_first": "Primero, el fondo de emergencia: necesita <need></need> apartados y tus cuentas tienen <have></have>.",
             "insufficient_data": "No se puede estimar el gasto con {months, plural, =0 {ningún mes} one {# mes} other {# meses}} de movimientos; hacen falta al menos {min}. Importa más historial para obtener un importe.",
-            "horizon_too_short": "Tu perfil dice que necesitarás el dinero en menos de 3 años. El dinero que se necesita tan pronto está más seguro ahorrado que invertido."
+            "horizon_too_short": "Tu perfil dice que necesitarás el dinero en menos de 3 años. El dinero que se necesita tan pronto está más seguro ahorrado que invertido.",
+            "pay_debt_first": "Primero, paga tu deuda cara: debes <owed></owed> al 6 % anual o más (o sin interés indicado). Cuesta más de lo que probablemente rendiría invertir. <plan>Ver tu plan de pago</plan>."
           },
           "unconverted": "No se {count, plural, one {ha podido convertir una cuenta} other {han podido convertir # cuentas}} en otra divisa, así que no entran en el cálculo.",
-          "debt": "Tienes préstamos. Amortizar uno caro puede compensar más que invertir; la app no conoce sus tipos de interés, así que valóralo primero.",
-          "invested": "Ya tienes <amount></amount> invertidos; las órdenes cubren toda la cartera, no solo el dinero nuevo."
+          "debt": "Tus deudas cuestan menos del 6 % anual, así que puedes invertir a la vez que las pagas.",
+          "invested": "Ya tienes <amount></amount> invertidos; las órdenes cubren toda la cartera, no solo el dinero nuevo.",
+          "liquidByPurpose": "Día a día <spending></spending> · fondo de emergencia <emergency></emergency> · ahorro <savings></savings>.",
+          "emergencyHeld": "Has apartado <held></held> como fondo de emergencia; se queda todo ahí.",
+          "monthlyHintDebt": "{pct} de lo que queda de tu excedente mensual de <surplus></surplus> después de <debt></debt> para tus deudas."
         },
         "sizingDialog": {
           "title": "Ajustar los importes",
@@ -1847,5 +1878,38 @@
       "body": "Las actualizaciones de precios o las revisiones fallaron varias veces seguidas. Se reintentan solas; la página de Inversiones muestra qué ocurre.",
       "action": "Abrir Inversiones"
     }
+  },
+  "debts": {
+    "title": "Plan para pagar tus deudas",
+    "owed": "{count, plural, one {Debes en # deuda:} other {Debes en # deudas:}}",
+    "seePlan": "Ver el plan",
+    "payFirst": "Tienes deuda cara (un interés del {threshold} % anual o más, o sin interés indicado). El coach recomienda pagarla antes de invertir: cuesta más de lo que probablemente rendiría la inversión.",
+    "cheapOnly": "Tus deudas cuestan menos del {threshold} % anual. Puedes seguir pagándolas según lo previsto e invertir lo que sobre.",
+    "neverEnds": "Con este importe la deuda nunca se paga: los intereses crecen más rápido que los pagos. Prueba con un importe mayor.",
+    "debtFree": "Sin deudas en",
+    "inMonths": "{count, plural, one {en # mes} other {en # meses}}",
+    "monthly": "Cada mes",
+    "interest": "Intereses que pagarás",
+    "noAmount": "Indica cuánto puedes destinar cada mes a tus deudas para ver el plan.",
+    "suggestion": {
+      "surplus": "Es la mitad de lo que normalmente te sobra cada mes (según tus últimos {months} meses), y nunca menos que las cuotas mínimas.",
+      "minimums": "Aún no hay historial suficiente para saber cuánto te sobra cada mes, así que es la suma de las cuotas mínimas.",
+      "none": "Aún no hay historial suficiente para sugerir un importe. Indica lo que puedas permitirte."
+    },
+    "monthlyLabel": "Importe mensual para tus deudas ({currency})",
+    "save": "Guardar",
+    "useSuggestion": "Usar la sugerencia",
+    "suggested": "Sugerido:",
+    "minimums": "Cuotas mínimas:",
+    "belowMinimums": "Este importe no cubre las cuotas mínimas, así que algunas deudas se retrasarán.",
+    "rateUnknown": "Algunas deudas no tienen interés indicado, así que sus intereses no se cuentan. Añade el interés a la cuenta para un plan exacto.",
+    "unconverted": "{count, plural, one {# deuda está en una moneda sin tipo de cambio y no se cuenta.} other {# deudas están en una moneda sin tipo de cambio y no se cuentan.}}",
+    "chartLabel": "Total que debes a lo largo del tiempo",
+    "order": "Orden de pago (primero el interés más alto)",
+    "rateMissing": "Sin interés indicado",
+    "rate": "{rate} % anual",
+    "paidIn": "{count, plural, one {pagada en # mes} other {pagada en # meses}}",
+    "saveError": "No se pudo guardar el importe. Inténtalo de nuevo.",
+    "saved": "Plan de pago actualizado"
   }
 }

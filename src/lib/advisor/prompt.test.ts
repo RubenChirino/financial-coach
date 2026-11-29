@@ -7,7 +7,36 @@ const ctx: AdvisorContext = {
   generatedAt: "2026-04-20",
   currency: "EUR",
   dataThrough: "2026-04",
-  accounts: { totalBalance: 1234, count: 2 },
+  accounts: {
+    totalBalance: 1234,
+    count: 2,
+    byPurpose: { spending: 700, emergencyFund: 300, savings: 234 },
+  },
+  debts: {
+    total: 4000,
+    expensiveTotal: 1500,
+    expensiveThresholdPct: 6,
+    items: [
+      { owed: 1500, ratePct: 21.9, minPayment: 50, expensive: true },
+      { owed: 2500, ratePct: 2.5, minPayment: 120, expensive: false },
+    ],
+    plan: {
+      monthlyPayment: 450,
+      amountSource: "suggested",
+      monthsToPayOff: 10,
+      totalInterest: 160,
+      belowMinimumPayments: false,
+    },
+    page: "/banks",
+  },
+  investmentSizing: {
+    guard: "pay_debt_first",
+    emergencyFundMonths: 3,
+    emergencyFundTarget: 2400,
+    availableToInvestNow: 0,
+    monthlyContribution: 0,
+    page: "/investments",
+  },
   months: [
     {
       month: "2026-04",
@@ -52,6 +81,17 @@ describe("buildSystemPrompt", () => {
     expect(p).toContain('"totalBalance":1234');
     expect(p).toContain('"groceries"');
     expect(p).toContain("as of 2026-04-20");
+  });
+
+  it("carries the accounts by purpose, the debts and the sizing, with the rule to use them", () => {
+    for (const lang of ["en", "es"] as const) {
+      const p = buildSystemPrompt(lang, ctx);
+      expect(p).toContain('"emergencyFund":300');
+      expect(p).toContain('"expensiveTotal":1500');
+      expect(p).toContain('"guard":"pay_debt_first"');
+      expect(p).toContain("investmentSizing");
+      expect(p).toContain("debts.expensiveTotal");
+    }
   });
 
   it("is the same for every turn of a day — nothing per-request in it", () => {

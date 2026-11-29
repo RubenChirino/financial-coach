@@ -3,11 +3,13 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { ConvertedAmount } from "@/components/converted-amount";
+import { DebtPlanCard } from "@/components/debts/debt-plan-card";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { getCurrentSession, isGuestSession } from "@/lib/auth/session";
 import { getUser } from "@/lib/auth/user";
 import { getAccountsTotal, listInstitutionGroups } from "@/lib/dashboard/summary";
+import { getDebtPlan } from "@/lib/debts/data";
 import { getLocale } from "@/lib/i18n/locale";
 import { SyncButton } from "../settings/bank/sync-button";
 import { AccountRow } from "./account-row";
@@ -22,13 +24,14 @@ export default async function BanksPage() {
   // connect affordances are hidden rather than shown as locked doors.
   const isGuest = await isGuestSession();
 
-  const [t, tCommon, locale, groups, accountsTotal, user] = await Promise.all([
+  const [t, tCommon, locale, groups, accountsTotal, user, debtPlan] = await Promise.all([
     getTranslations("bank"),
     getTranslations("common"),
     getLocale(),
     listInstitutionGroups(session.userId),
     getAccountsTotal(session.userId),
     getUser(),
+    getDebtPlan(session.userId),
   ]);
 
   const intlLocale = locale === "es" ? "es-ES" : "en-GB";
@@ -75,6 +78,10 @@ export default async function BanksPage() {
             {t("accountsCount", { count: accountsTotal.accountCount })}
           </div>
         </div>
+      ) : null}
+
+      {debtPlan.debts.length > 0 ? (
+        <DebtPlanCard view={debtPlan} intlLocale={intlLocale} readOnly={isGuest} />
       ) : null}
 
       {/* No accounts empty state */}
@@ -140,12 +147,9 @@ export default async function BanksPage() {
                   {group.accounts.map((acc) => (
                     <AccountRow
                       key={acc.id}
-                      id={acc.id}
-                      name={acc.name}
-                      ibanLast4={acc.ibanLast4}
-                      balanceCents={acc.balanceCents}
-                      currency={acc.currency}
+                      account={acc}
                       intlLocale={intlLocale}
+                      readOnly={isGuest}
                     />
                   ))}
                 </ul>

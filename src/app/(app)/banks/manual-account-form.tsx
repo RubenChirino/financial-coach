@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
+import type { AccountPurpose } from "@/db/schema";
 import {
   createManualAccountAction,
   type ManualAccountInput,
@@ -13,27 +14,76 @@ import {
   updateManualAccountAction,
 } from "@/lib/accounts/manual";
 
-const KINDS: ManualAccountKind[] = ["cash", "investment", "property", "vehicle", "loan", "other"];
+const KINDS: ManualAccountKind[] = ["cash", "loan", "investment", "property", "vehicle", "other"];
+const PURPOSES: AccountPurpose[] = ["spending", "emergency", "savings"];
+
+const inputClass =
+  "w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13.5px] outline-none focus:border-[color:var(--brand-primary)]";
+const labelClass = "mb-1 block text-[12px] font-medium text-[color:var(--text-secondary)]";
+
+/** "19,9" or "19.9" → 1990 bps; "" → null; NaN when it isn't a number. */
+function parseDecimal(raw: FormDataEntryValue | null): number | null {
+  const text = String(raw ?? "")
+    .trim()
+    .replace(",", ".");
+  if (text === "") return null;
+  return Number.parseFloat(text);
+}
+
+type FormError = "errorName" | "errorBalance" | "errorRate" | "errorMinPayment";
+
+/** The form's fields as an action input, or the first thing that's wrong. */
+function readForm(
+  fd: FormData,
+  kind: ManualAccountKind,
+  purpose: AccountPurpose,
+  currency: string,
+): { input: ManualAccountInput } | { error: FormError } {
+  const name = String(fd.get("name") ?? "").trim();
+  const amount = Number.parseFloat(String(fd.get("balance") ?? "0").replace(",", "."));
+  if (!name) return { error: "errorName" };
+  if (Number.isNaN(amount)) return { error: "errorBalance" };
+  const isDebt = kind === "loan";
+  const ratePct = isDebt ? parseDecimal(fd.get("rate")) : null;
+  const minPayment = isDebt ? parseDecimal(fd.get("minPayment")) : null;
+  if (ratePct !== null && !(ratePct >= 0 && ratePct <= 100)) return { error: "errorRate" };
+  if (minPayment !== null && !(minPayment >= 0)) return { error: "errorMinPayment" };
+  return {
+    input: {
+      name,
+      kind,
+      balanceCents: Math.round(amount * 100),
+      currency,
+      purpose: kind === "cash" ? purpose : null,
+      debtRateBps: ratePct === null ? null : Math.round(ratePct * 100),
+      debtMinPaymentCents: minPayment === null ? null : Math.round(minPayment * 100),
+    },
+  };
+}
 
 interface Props {
   currency: string;
   account?: ManualAccountRow | null;
+  /** The kind picked when the form opens for a new account. */
+  defaultKind?: ManualAccountKind;
   onClose: () => void;
 }
 
 /**
- * Create / edit a manual (non-bank) account: cash, investments, property,
- * vehicles, or loans. Manual balances count toward net worth; liabilities
- * (loans) are subtracted (the server stores them negative).
+ * Create / edit a manual (non-bank) account: money accounts (with what the
+ * money is for), debts (with their rate and minimum payment), investments,
+ * property or vehicles. Manual balances count toward net worth; debts are
+ * subtracted (the server stores them negative).
  */
-export function ManualAccountForm({ currency, account, onClose }: Props) {
+export function ManualAccountForm({ currency, account, defaultKind = "cash", onClose }: Props) {
   const t = useTranslations("bank");
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [kind, setKind] = useState<ManualAccountKind>(
-    (account?.kind as ManualAccountKind) ?? "cash",
+    (account?.kind as ManualAccountKind) ?? defaultKind,
   );
+  const [purpose, setPurpose] = useState<AccountPurpose>(account?.purpose ?? "spending");
   const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -42,23 +92,12 @@ export function ManualAccountForm({ currency, account, onClose }: Props) {
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const fd = new FormData(e.currentTarget);
-    const name = String(fd.get("name") ?? "").trim();
-    const amount = Number.parseFloat(String(fd.get("balance") ?? "0").replace(",", "."));
-    if (!name) {
-      setError(t("manual.errorName"));
+    const read = readForm(new FormData(e.currentTarget), kind, purpose, currency);
+    if ("error" in read) {
+      setError(t(`manual.${read.error}`));
       return;
     }
-    if (Number.isNaN(amount)) {
-      setError(t("manual.errorBalance"));
-      return;
-    }
-    const input: ManualAccountInput = {
-      name,
-      kind,
-      balanceCents: Math.round(amount * 100),
-      currency,
-    };
+    const input = read.input;
     setError(null);
     startTransition(async () => {
       const res = account
@@ -75,6 +114,9 @@ export function ManualAccountForm({ currency, account, onClose }: Props) {
 
   const fid = account ? `manual-${account.id}` : "manual-new";
   const initialBalance = account != null ? (Math.abs(account.balanceCents) / 100).toFixed(2) : "";
+  const initialRate = account?.debtRateBps != null ? String(account.debtRateBps / 100) : "";
+  const initialMin =
+    account?.debtMinPaymentCents != null ? (account.debtMinPaymentCents / 100).toFixed(2) : "";
 
   const modal = (
     // biome-ignore lint/a11y/noStaticElementInteractions: decorative scrim; the <dialog> inside carries the semantics and Escape handling, and an interactive role here would wrongly enter the tab order.
@@ -112,10 +154,7 @@ export function ManualAccountForm({ currency, account, onClose }: Props) {
 
         <form onSubmit={onSubmit} className="mt-4 space-y-3">
           <div>
-            <label
-              htmlFor={`${fid}-name`}
-              className="mb-1 block text-[12px] font-medium text-[color:var(--text-secondary)]"
-            >
+            <label htmlFor={`${fid}-name`} className={labelClass}>
               {t("manual.nameLabel")}
             </label>
             <input
@@ -124,23 +163,20 @@ export function ManualAccountForm({ currency, account, onClose }: Props) {
               name="name"
               defaultValue={account?.name ?? ""}
               placeholder={t("manual.namePlaceholder")}
-              className="w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13.5px] outline-none focus:border-[color:var(--brand-primary)]"
+              className={inputClass}
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label
-                htmlFor={`${fid}-kind`}
-                className="mb-1 block text-[12px] font-medium text-[color:var(--text-secondary)]"
-              >
+              <label htmlFor={`${fid}-kind`} className={labelClass}>
                 {t("manual.kindLabel")}
               </label>
               <select
                 id={`${fid}-kind`}
                 value={kind}
                 onChange={(e) => setKind(e.target.value as ManualAccountKind)}
-                className="w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13.5px] outline-none focus:border-[color:var(--brand-primary)]"
+                className={inputClass}
               >
                 {KINDS.map((k) => (
                   <option key={k} value={k}>
@@ -150,11 +186,8 @@ export function ManualAccountForm({ currency, account, onClose }: Props) {
               </select>
             </div>
             <div>
-              <label
-                htmlFor={`${fid}-balance`}
-                className="mb-1 block text-[12px] font-medium text-[color:var(--text-secondary)]"
-              >
-                {t("manual.balanceLabel")} ({currency})
+              <label htmlFor={`${fid}-balance`} className={labelClass}>
+                {kind === "loan" ? t("manual.owedLabel") : t("manual.balanceLabel")} ({currency})
               </label>
               <input
                 id={`${fid}-balance`}
@@ -163,15 +196,73 @@ export function ManualAccountForm({ currency, account, onClose }: Props) {
                 step="0.01"
                 defaultValue={initialBalance}
                 placeholder="0.00"
-                className="w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13.5px] outline-none focus:border-[color:var(--brand-primary)]"
+                className={inputClass}
               />
             </div>
           </div>
 
+          {kind === "cash" ? (
+            <div>
+              <label htmlFor={`${fid}-purpose`} className={labelClass}>
+                {t("manual.purposeLabel")}
+              </label>
+              <select
+                id={`${fid}-purpose`}
+                value={purpose}
+                onChange={(e) => setPurpose(e.target.value as AccountPurpose)}
+                className={inputClass}
+              >
+                {PURPOSES.map((p) => (
+                  <option key={p} value={p}>
+                    {t(`purpose.${p}`)}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-[11.5px] text-[color:var(--text-tertiary)]">
+                {t("manual.purposeHint")}
+              </p>
+            </div>
+          ) : null}
+
           {kind === "loan" ? (
-            <p className="text-[11.5px] text-[color:var(--text-tertiary)]">
-              {t("manual.loanHint")}
-            </p>
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor={`${fid}-rate`} className={labelClass}>
+                    {t("manual.rateLabel")}
+                  </label>
+                  <input
+                    id={`${fid}-rate`}
+                    name="rate"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="100"
+                    defaultValue={initialRate}
+                    placeholder={t("manual.ratePlaceholder")}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`${fid}-min`} className={labelClass}>
+                    {t("manual.minPaymentLabel")} ({currency})
+                  </label>
+                  <input
+                    id={`${fid}-min`}
+                    name="minPayment"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    defaultValue={initialMin}
+                    placeholder="0.00"
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+              <p className="text-[11.5px] text-[color:var(--text-tertiary)]">
+                {t("manual.loanHint")}
+              </p>
+            </>
           ) : null}
 
           {error ? (

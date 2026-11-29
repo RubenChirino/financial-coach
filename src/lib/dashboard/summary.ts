@@ -3,6 +3,7 @@ import "server-only";
 import { and, desc, eq, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
+  type AccountPurpose,
   accounts,
   budgets,
   categories,
@@ -290,6 +291,8 @@ export async function listAccountsWithInstitutions(userId: number): Promise<Acco
   return rows;
 }
 
+type AccountKind = (typeof accounts.$inferSelect)["kind"];
+
 export interface InstitutionGroup {
   institutionName: string;
   institutionLogoUrl: string | null;
@@ -303,6 +306,11 @@ export interface InstitutionGroup {
     ibanLast4: string | null;
     balanceCents: number;
     currency: string;
+    kind: AccountKind;
+    isManual: boolean;
+    purpose: AccountPurpose | null;
+    debtRateBps: number | null;
+    debtMinPaymentCents: number | null;
   }[];
 }
 
@@ -315,6 +323,11 @@ export async function listInstitutionGroups(userId: number): Promise<Institution
       ibanLast4: accounts.ibanLast4,
       balanceCents: accounts.balanceCents,
       currency: accounts.currency,
+      kind: accounts.kind,
+      isManual: accounts.isManual,
+      purpose: accounts.purpose,
+      debtRateBps: accounts.debtRateBps,
+      debtMinPaymentCents: accounts.debtMinPaymentCents,
       lastSyncedAt: accounts.lastSyncedAt,
       requisitionId: requisitions.id,
       provider: requisitions.provider,
@@ -349,6 +362,11 @@ export async function listInstitutionGroups(userId: number): Promise<Institution
       ibanLast4: r.ibanLast4,
       balanceCents: r.balanceCents,
       currency: r.currency,
+      kind: r.kind,
+      isManual: r.isManual,
+      purpose: r.purpose,
+      debtRateBps: r.debtRateBps,
+      debtMinPaymentCents: r.debtMinPaymentCents,
     });
     // Track the most recent sync across all accounts in the group.
     if (r.lastSyncedAt) {

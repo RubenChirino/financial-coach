@@ -54,6 +54,10 @@ export const encryptedText = customType<{ data: string; driverData: string }>({
 const timestamp = (name: string) =>
   integer(name, { mode: "timestamp_ms" }).notNull().default(sql`(unixepoch() * 1000)`);
 
+/** What a money account is for; see `accounts.purpose`. */
+export const ACCOUNT_PURPOSES = ["spending", "emergency", "savings"] as const;
+export type AccountPurpose = (typeof ACCOUNT_PURPOSES)[number];
+
 export const users = sqliteTable(
   "users",
   {
@@ -117,6 +121,12 @@ export const users = sqliteTable(
      * strictly opt-in and only delivered when an email + RESEND_API_KEY exist.
      */
     digestEmailOptIn: integer("digest_email_opt_in", { mode: "boolean" }).notNull().default(false),
+    /**
+     * What the user puts toward their debts each month, in home-currency
+     * cents. NULL uses the suggestion (half the monthly surplus, never below
+     * the minimum payments); see `src/lib/debts/payoff.ts`.
+     */
+    debtPlanMonthlyCents: integer("debt_plan_monthly_cents"),
     createdAt: timestamp("created_at"),
     updatedAt: timestamp("updated_at"),
   },
@@ -254,6 +264,16 @@ export const accounts = sqliteTable(
       .default("bank"),
     /** True for user-entered manual accounts (no bank sync). */
     isManual: integer("is_manual", { mode: "boolean" }).notNull().default(false),
+    /**
+     * What the money is for: day-to-day spending, the emergency fund or
+     * savings. Only for money accounts (`bank`, `cash`); NULL reads as
+     * `spending`. The advisor and the investment sizing group by it.
+     */
+    purpose: text("purpose", { enum: ACCOUNT_PURPOSES }),
+    /** Debts (`loan`) only: yearly interest in basis points. NULL = unknown. */
+    debtRateBps: integer("debt_rate_bps"),
+    /** Debts (`loan`) only: the minimum monthly payment, in the account's cents. */
+    debtMinPaymentCents: integer("debt_min_payment_cents"),
     lastSyncedAt: integer("last_synced_at", { mode: "timestamp_ms" }),
     createdAt: timestamp("created_at"),
     /**

@@ -45,7 +45,9 @@ const { createRuleFromTransactionAction, deleteUserRuleAction } = await import(
 const { unlinkTransferAction, confirmTransferAction } = await import("@/lib/transfers/actions");
 const { deleteImportBatchAction } = await import("@/app/(app)/import/batch-actions");
 const { deleteAccountAction } = await import("@/lib/accounts/actions");
-const { updateManualAccountAction } = await import("@/lib/accounts/manual");
+const { setAccountPurposeAction, updateManualAccountAction } = await import(
+  "@/lib/accounts/manual"
+);
 const { updateGoalAction, updateGoalProgressAction, deleteGoalAction } = await import(
   "@/lib/goals/actions"
 );
@@ -227,6 +229,8 @@ const attacks: [string, () => Promise<unknown>][] = [
   ["confirmTransferAction", () => confirmTransferAction(a.txId)],
   ["deleteImportBatchAction", () => deleteImportBatchAction(a.batchId)],
   ["deleteAccountAction", () => deleteAccountAction(a.accountId)],
+  ["setAccountPurposeAction", () => setAccountPurposeAction(a.accountId, "emergency")],
+  ["setAccountPurposeAction (manual)", () => setAccountPurposeAction(a.manualAccountId, "savings")],
   [
     "updateManualAccountAction",
     () =>
@@ -288,6 +292,7 @@ describe("cross-user isolation of id-taking server actions", () => {
     await deleteGoalAction(a.goalId);
     await deleteConversationAction(a.conversationId);
     await setSubscriptionActiveAction(a.subscriptionId, false);
+    await setAccountPurposeAction(a.accountId, "emergency");
     const after = await snapshotUserA();
     expect(after).not.toBe(before);
 
@@ -298,5 +303,10 @@ describe("cross-user isolation of id-taking server actions", () => {
     expect(tx[0]?.categoryId).toBe(a.categoryId);
     expect(await fixture.db.select().from(schema.goals)).toHaveLength(0);
     expect(await fixture.db.select().from(schema.advisorConversations)).toHaveLength(0);
+    const [acc] = await fixture.db
+      .select({ purpose: schema.accounts.purpose })
+      .from(schema.accounts)
+      .where(eq(schema.accounts.id, a.accountId));
+    expect(acc?.purpose).toBe("emergency");
   });
 });

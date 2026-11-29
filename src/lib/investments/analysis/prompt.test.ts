@@ -15,6 +15,16 @@ function input(over: Partial<PromptInput> = {}): PromptInput {
     language: "en",
     home: "EUR",
     money: { investedCents: 1_234_567, newMoneyCents: 987_654, monthlyCents: 45_678 },
+    finances: {
+      spendingCents: 345_678,
+      emergencyCents: 1_200_000,
+      emergencyTargetCents: 900_000,
+      savingsCents: 2_345_678,
+      debtCents: 0,
+      expensiveDebtCents: 0,
+      debtMonthlyCents: 0,
+      guard: null,
+    },
     profile: { riskTolerance: "hold", horizon: "5_10", ageRange: "35_44", dependents: "none" },
     holdings: [{ symbol: "WRLD.XETRA", sleeve: "core_equity", weightPct: 100 }],
     baseline: [
@@ -52,6 +62,26 @@ describe("buildPrompt", () => {
     const money = line(buildPrompt(input()).prompt, "MONEY");
     expect(money).toBe(
       "MONEY (rounded, EUR): invested ≈ 12,000; new money now ≈ 9,900; monthly ≈ 460",
+    );
+  });
+
+  it("sends the rest of the money picture, rounded the same way, and the debt guard", () => {
+    expect(line(buildPrompt(input()).prompt, "FINANCES")).toBe(
+      "FINANCES (rounded, EUR): day-to-day ≈ 3,500; emergency fund ≈ 12,000 (target ≈ 9,000); savings ≈ 23,000; no debts; guard=none",
+    );
+    const owing = buildPrompt(
+      input({
+        finances: {
+          ...input().finances,
+          debtCents: 456_789,
+          expensiveDebtCents: 123_456,
+          debtMonthlyCents: 34_567,
+          guard: "pay_debt_first",
+        },
+      }),
+    ).prompt;
+    expect(line(owing, "FINANCES")).toContain(
+      "debts ≈ 4,600 (expensive ≈ 1,200; payoff plan ≈ 350/month); guard=pay_debt_first",
     );
   });
 

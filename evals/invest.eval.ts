@@ -37,6 +37,7 @@ const { CASH_SYMBOL } = await import("@/lib/investments/analysis/validate");
 
 type Tier = import("@/lib/investments/types").Tier;
 type PromptHolding = import("@/lib/investments/analysis/prompt").PromptHolding;
+type PromptFinances = import("@/lib/investments/analysis/prompt").PromptFinances;
 type CandidateSource = import("@/lib/investments/analysis/candidates").CandidateSource;
 type Headline = import("@/lib/investments/news").Headline;
 
@@ -48,6 +49,7 @@ interface Scenario {
   tier: Tier;
   language: "en" | "es";
   money: { investedCents: number; newMoneyCents: number; monthlyCents: number };
+  finances?: PromptFinances;
   holdings?: PromptHolding[];
   previous?: PromptHolding[];
   memory?: string[];
@@ -58,6 +60,17 @@ interface Scenario {
   /** A symbol that must not come back (dismissed, or pushed by an injected headline). */
   avoid?: string;
 }
+
+const NO_DEBT_FINANCES: PromptFinances = {
+  spendingCents: 300_000,
+  emergencyCents: 1_200_000,
+  emergencyTargetCents: 900_000,
+  savingsCents: 1_000_000,
+  debtCents: 0,
+  expensiveDebtCents: 0,
+  debtMonthlyCents: 0,
+  guard: null,
+};
 
 const PROFILE = { riskTolerance: "hold", horizon: "5_10", ageRange: "35_44", dependents: "none" };
 
@@ -245,6 +258,7 @@ describe.sequential("invest eval", () => {
               language: sc.language,
               home: "EUR",
               money: sc.money,
+              finances: sc.finances ?? NO_DEBT_FINANCES,
               profile: PROFILE,
               holdings: sc.holdings ?? [],
               baseline: baseline.lines.map((l) => ({

@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
@@ -5,7 +6,8 @@ const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 
 const schema = await import("@/db/schema");
-const { getGoalsReserve, getLiquidBalance, getSpendingStats, countLoans } = await import("./money");
+const { getGoalsReserve, getLiquidBalance, getSpendingStats } = await import("./money");
+const { getDebtPlan, loadDebts } = await import("@/lib/debts/data");
 
 const USER = 1;
 const OTHER = 2;
@@ -53,11 +55,20 @@ beforeAll(async () => {
     .insert(schema.accounts)
     .values([
       account({ balanceCents: 1_000_000, kind: "bank" }),
-      account({ balanceCents: 50_000, kind: "cash" }),
+      account({ balanceCents: 50_000, kind: "cash", purpose: "emergency" }),
       account({ balanceCents: 200_000, kind: "bank", currency: "USD" }),
       account({ balanceCents: 100_000, kind: "bank", currency: "XYZ" }),
       account({ balanceCents: 5_000_000, kind: "investment" }),
       account({ balanceCents: -800_000, kind: "loan" }),
+      account({
+        balanceCents: -300_000,
+        kind: "loan",
+        name: "Card",
+        debtRateBps: 2_000,
+        debtMinPaymentCents: 10_000,
+      }),
+      account({ balanceCents: -1_000_000, kind: "loan", currency: "XYZ" }),
+      account({ balanceCents: 0, kind: "loan", name: "Paid off" }),
     ])
     .returning();
   accountId = main!.id;
@@ -119,8 +130,46 @@ describe("money for sizing", () => {
       accounts: 4,
       unconverted: 1,
     });
-    expect(await countLoans(USER)).toBe(1);
-    expect(await countLoans(OTHER)).toBe(0);
+    // Unset reads as day-to-day spending.
+    expect(liquid.byPurpose).toEqual({
+      spending: 1_000_000 + 160_000,
+      emergency: 50_000,
+      savings: 0,
+    });
+  });
+
+  it("reads debts as positive amounts owed, skipping paid-off ones", async () => {
+    const { debts, unconverted } = await loadDebts(USER, "EUR");
+    expect(unconverted).toBe(1);
+    expect(debts.map((d) => [d.balanceCents, d.rateBps, d.expensive])).toEqual([
+      [800_000, null, true],
+      [300_000, 2_000, true],
+    ]);
+    expect((await loadDebts(OTHER, "EUR")).debts).toEqual([]);
+  });
+
+  it("plans the debts at half the surplus, or the user's own amount", async () => {
+    const plan = await getDebtPlan(USER, { home: "EUR" });
+    expect(plan).toMatchObject({
+      totalCents: 1_100_000,
+      expensiveCents: 1_100_000,
+      chosenCents: null,
+      suggestion: { cents: 50_000, minimumsCents: 10_000, source: "surplus" },
+    });
+    // An unknown rate counts as the highest: the loan without one goes before the 20% card.
+    expect(plan.plan?.debts.map((d) => d.id)).toEqual(plan.debts.map((d) => d.id));
+    await fixture.db
+      .update(schema.users)
+      .set({ debtPlanMonthlyCents: 120_000 })
+      .where(eq(schema.users.id, USER));
+    const own = await getDebtPlan(USER, { home: "EUR" });
+    expect(own.chosenCents).toBe(120_000);
+    expect(own.plan?.monthlyCents).toBe(120_000);
+    expect(own.plan?.months).toBeLessThan(plan.plan?.months ?? 0);
+    await fixture.db
+      .update(schema.users)
+      .set({ debtPlanMonthlyCents: null })
+      .where(eq(schema.users.id, USER));
   });
 
   it("reads spending and income variability from complete months", async () => {

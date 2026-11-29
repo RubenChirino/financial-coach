@@ -1,10 +1,16 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db/client";
-import { accounts, institutions, requisitions } from "@/db/schema";
+import {
+  ACCOUNT_PURPOSES,
+  type AccountPurpose,
+  accounts,
+  institutions,
+  requisitions,
+} from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth/session";
 import { encrypt } from "@/lib/crypto";
 import { snapshotBalances } from "./history";
@@ -28,6 +34,12 @@ export interface ManualAccountInput {
   /** Magnitude in cents as entered. Liabilities are stored negative; see below. */
   balanceCents: number;
   currency: string;
+  /** Money accounts (bank, cash) only; null reads as day-to-day spending. */
+  purpose?: AccountPurpose | null;
+  /** Debts only: yearly interest in basis points; null when unknown. */
+  debtRateBps?: number | null;
+  /** Debts only: the minimum monthly payment in cents; null when none. */
+  debtMinPaymentCents?: number | null;
 }
 
 export interface ManualAccountResult {
@@ -42,6 +54,23 @@ export interface ManualAccountRow {
   kind: string;
   balanceCents: number;
   currency: string;
+  purpose: AccountPurpose | null;
+  debtRateBps: number | null;
+  debtMinPaymentCents: number | null;
+}
+
+/** Kinds that hold money and can have a purpose. */
+const PURPOSE_KINDS: ReadonlySet<string> = new Set(["bank", "cash"]);
+const MAX_RATE_BPS = 10_000;
+
+/** The purpose and debt columns for an input, cleared where they don't apply. */
+function extraColumns(input: ManualAccountInput) {
+  const debt = input.kind === "loan";
+  return {
+    purpose: PURPOSE_KINDS.has(input.kind) ? (input.purpose ?? null) : null,
+    debtRateBps: debt ? (input.debtRateBps ?? null) : null,
+    debtMinPaymentCents: debt ? (input.debtMinPaymentCents ?? null) : null,
+  };
 }
 
 /** Liabilities reduce net worth, so they're persisted as a negative balance. */
@@ -55,6 +84,13 @@ function validate(input: ManualAccountInput): string | null {
   if (!MANUAL_KINDS.includes(input.kind)) return "invalidKind";
   if (!Number.isFinite(input.balanceCents)) return "invalidBalance";
   if (!input.currency?.trim()) return "invalidCurrency";
+  if (input.purpose != null && !ACCOUNT_PURPOSES.includes(input.purpose)) return "invalidPurpose";
+  const rate = input.debtRateBps;
+  if (rate != null && (!Number.isInteger(rate) || rate < 0 || rate > MAX_RATE_BPS)) {
+    return "invalidRate";
+  }
+  const min = input.debtMinPaymentCents;
+  if (min != null && (!Number.isInteger(min) || min < 0)) return "invalidMinPayment";
   return null;
 }
 
@@ -138,6 +174,7 @@ export async function createManualAccountAction(
       isManual: true,
       balanceCents: normalizeBalance(input.kind, input.balanceCents),
       currency: input.currency,
+      ...extraColumns(input),
     })
     .returning({ id: accounts.id });
 
@@ -164,6 +201,7 @@ export async function updateManualAccountAction(
       kind: input.kind,
       balanceCents: normalizeBalance(input.kind, input.balanceCents),
       currency: input.currency,
+      ...extraColumns(input),
     })
     .where(
       and(
@@ -174,6 +212,39 @@ export async function updateManualAccountAction(
     );
 
   await snapshotBalances(session.userId).catch(() => 0);
+  revalidatePath("/");
+  revalidatePath("/banks");
+  return { ok: true, accountId };
+}
+
+/**
+ * Sets what a money account is for. Works for bank-linked accounts too, since
+ * a linked savings account can be the emergency fund. Only the owner's own
+ * bank or cash accounts change.
+ */
+export async function setAccountPurposeAction(
+  accountId: number,
+  purpose: AccountPurpose | null,
+): Promise<ManualAccountResult> {
+  const session = await getCurrentSession();
+  if (!session) return { ok: false, error: "unauthenticated" };
+  if (session.isGuest) return { ok: false, error: "guestReadOnly" };
+  if (!Number.isInteger(accountId)) return { ok: false, error: "invalidAccount" };
+  if (purpose !== null && !ACCOUNT_PURPOSES.includes(purpose)) {
+    return { ok: false, error: "invalidPurpose" };
+  }
+  const updated = await db
+    .update(accounts)
+    .set({ purpose })
+    .where(
+      and(
+        eq(accounts.id, accountId),
+        eq(accounts.userId, session.userId),
+        inArray(accounts.kind, ["bank", "cash"]),
+      ),
+    )
+    .returning({ id: accounts.id });
+  if (updated.length === 0) return { ok: false, error: "invalidAccount" };
   revalidatePath("/");
   revalidatePath("/banks");
   return { ok: true, accountId };
