@@ -13,6 +13,8 @@ import {
 } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth/session";
 import { encrypt } from "@/lib/crypto";
+import { isAccountCurrency } from "@/lib/currency/codes";
+import { ensureFxRates, homeCurrencyOf } from "./balances";
 import { snapshotBalances } from "./history";
 
 const MANUAL_INSTITUTION_GCID = "MANUAL_LOCAL";
@@ -73,6 +75,15 @@ function extraColumns(input: ManualAccountInput) {
   };
 }
 
+/**
+ * After saving an account in a foreign currency, fetch its rates so the
+ * totals the page refreshes into already include it.
+ */
+async function syncRatesFor(userId: number, currency: string): Promise<void> {
+  const home = await homeCurrencyOf(userId);
+  await ensureFxRates([currency], home);
+}
+
 /** Liabilities reduce net worth, so they're persisted as a negative balance. */
 function normalizeBalance(kind: ManualAccountKind, balanceCents: number): number {
   const n = Math.round(balanceCents);
@@ -83,7 +94,9 @@ function validate(input: ManualAccountInput): string | null {
   if (!input.name?.trim()) return "nameRequired";
   if (!MANUAL_KINDS.includes(input.kind)) return "invalidKind";
   if (!Number.isFinite(input.balanceCents)) return "invalidBalance";
-  if (!input.currency?.trim()) return "invalidCurrency";
+  if (!input.currency?.trim() || !isAccountCurrency(input.currency.trim())) {
+    return "invalidCurrency";
+  }
   if (input.purpose != null && !ACCOUNT_PURPOSES.includes(input.purpose)) return "invalidPurpose";
   const rate = input.debtRateBps;
   if (rate != null && (!Number.isInteger(rate) || rate < 0 || rate > MAX_RATE_BPS)) {
@@ -173,11 +186,12 @@ export async function createManualAccountAction(
       kind: input.kind,
       isManual: true,
       balanceCents: normalizeBalance(input.kind, input.balanceCents),
-      currency: input.currency,
+      currency: input.currency.trim().toUpperCase(),
       ...extraColumns(input),
     })
     .returning({ id: accounts.id });
 
+  await syncRatesFor(session.userId, input.currency);
   await snapshotBalances(session.userId).catch(() => 0);
   revalidatePath("/");
   revalidatePath("/banks");
@@ -200,7 +214,7 @@ export async function updateManualAccountAction(
       name: input.name.trim().slice(0, 80),
       kind: input.kind,
       balanceCents: normalizeBalance(input.kind, input.balanceCents),
-      currency: input.currency,
+      currency: input.currency.trim().toUpperCase(),
       ...extraColumns(input),
     })
     .where(
@@ -211,6 +225,7 @@ export async function updateManualAccountAction(
       ),
     );
 
+  await syncRatesFor(session.userId, input.currency);
   await snapshotBalances(session.userId).catch(() => 0);
   revalidatePath("/");
   revalidatePath("/banks");

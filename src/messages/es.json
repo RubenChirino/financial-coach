@@ -681,6 +681,8 @@
         "loan": "Deuda",
         "other": "Otro"
       },
+      "currencyLabel": "Moneda",
+      "currencyHint": "Tus totales lo convierten a {home} con el tipo de cambio diario del BCE.",
       "owedLabel": "Importe que debes",
       "purposeLabel": "¿Para qué es este dinero?",
       "purposeHint": "El coach separa tu fondo de emergencia y tus ahorros del dinero que gastas cada mes.",

@@ -3,6 +3,7 @@ import "server-only";
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { investFxRates } from "@/db/schema";
+import { ECB_CURRENCIES } from "@/lib/currency/codes";
 import { ECB_DAILY_URL, parseECBDailyXml } from "@/lib/currency/ecb";
 import { addDays } from "./exchanges";
 import { errorForStatus, fetchText, ProviderError } from "./providers/http";
@@ -14,38 +15,7 @@ import { errorForStatus, fetchText, ProviderError } from "./providers/http";
  * rate: lookups take the latest one on or before the day asked for.
  */
 
-/** Currencies the ECB publishes a daily reference rate for. */
-export const ECB_CURRENCIES: ReadonlySet<string> = new Set([
-  "USD",
-  "JPY",
-  "CZK",
-  "DKK",
-  "GBP",
-  "HUF",
-  "PLN",
-  "RON",
-  "SEK",
-  "CHF",
-  "ISK",
-  "NOK",
-  "TRY",
-  "AUD",
-  "BRL",
-  "CAD",
-  "CNY",
-  "HKD",
-  "IDR",
-  "ILS",
-  "INR",
-  "KRW",
-  "MXN",
-  "MYR",
-  "NZD",
-  "PHP",
-  "SGD",
-  "THB",
-  "ZAR",
-]);
+export { ECB_CURRENCIES } from "@/lib/currency/codes";
 
 const SDMX_BASE = "https://data-api.ecb.europa.eu/service/data/EXR";
 /** History fetched the first time a currency is needed. */

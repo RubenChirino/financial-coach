@@ -11,6 +11,7 @@ import {
   requisitions,
   transactions,
 } from "@/db/schema";
+import { converter, ensureFxRates, homeCurrencyOf } from "@/lib/accounts/balances";
 import { monthRange } from "@/lib/dates";
 
 export interface MonthSummary {
@@ -35,9 +36,12 @@ export interface CategoryBreakdown {
 }
 
 export interface AccountsTotal {
+  /** Every visible account, converted to `currency` (the user's home currency). */
   totalCents: number;
   currency: string;
   accountCount: number;
+  /** Accounts in a currency with no stored rate, left out of `totalCents`. */
+  unconverted: number;
 }
 
 /**
@@ -214,18 +218,33 @@ export async function getTopCategoriesByMonth(
  */
 const accountIsVisible = sql`NOT (${accounts.balanceCents} = 0 AND NOT EXISTS (SELECT 1 FROM ${transactions} WHERE ${transactions.accountId} = ${accounts.id}))`;
 
+/**
+ * Net worth: every visible account's balance, each converted from its own
+ * currency to the user's home currency at the latest ECB rate, then summed.
+ */
 export async function getAccountsTotal(userId: number): Promise<AccountsTotal> {
-  const rows = await db
-    .select({
-      balance: accounts.balanceCents,
-      currency: accounts.currency,
-    })
-    .from(accounts)
-    .where(and(eq(accounts.userId, userId), accountIsVisible));
-  if (rows.length === 0) return { totalCents: 0, currency: "EUR", accountCount: 0 };
-  const total = rows.reduce((sum, r) => sum + (r.balance ?? 0), 0);
-  const currency = rows[0]?.currency ?? "EUR";
-  return { totalCents: total, currency, accountCount: rows.length };
+  const [home, rows] = await Promise.all([
+    homeCurrencyOf(userId),
+    db
+      .select({
+        balance: accounts.balanceCents,
+        currency: accounts.currency,
+      })
+      .from(accounts)
+      .where(and(eq(accounts.userId, userId), accountIsVisible)),
+  ]);
+  if (rows.length === 0) return { totalCents: 0, currency: home, accountCount: 0, unconverted: 0 };
+  const currencies = rows.map((r) => r.currency);
+  await ensureFxRates(currencies, home);
+  const convert = await converter(currencies, home);
+  let total = 0;
+  let unconverted = 0;
+  for (const r of rows) {
+    const cents = convert(r.balance ?? 0, r.currency);
+    if (cents === null) unconverted += 1;
+    else total += cents;
+  }
+  return { totalCents: total, currency: home, accountCount: rows.length, unconverted };
 }
 
 export async function getNeedsReviewCount(userId: number): Promise<number> {
@@ -294,6 +313,9 @@ export async function listAccountsWithInstitutions(userId: number): Promise<Acco
 type AccountKind = (typeof accounts.$inferSelect)["kind"];
 
 export interface InstitutionGroup {
+  /** The group's accounts converted to `totalCurrency` (home) and summed. */
+  totalCents: number;
+  totalCurrency: string;
   institutionName: string;
   institutionLogoUrl: string | null;
   requisitionId: number;
@@ -316,6 +338,7 @@ export interface InstitutionGroup {
 
 /** Return accounts grouped by institution, ordered by total balance descending. */
 export async function listInstitutionGroups(userId: number): Promise<InstitutionGroup[]> {
+  const homeP = homeCurrencyOf(userId);
   const rows = await db
     .select({
       accountId: accounts.id,
@@ -346,6 +369,8 @@ export async function listInstitutionGroups(userId: number): Promise<Institution
     let group = map.get(r.requisitionId);
     if (!group) {
       group = {
+        totalCents: 0,
+        totalCurrency: "",
         institutionName: r.institutionName,
         institutionLogoUrl: r.institutionLogoUrl,
         requisitionId: r.requisitionId,
@@ -376,10 +401,17 @@ export async function listInstitutionGroups(userId: number): Promise<Institution
     }
   }
 
-  // Sort groups by total balance (highest first).
-  return Array.from(map.values()).sort((a, b) => {
-    const sumA = a.accounts.reduce((s, acc) => s + acc.balanceCents, 0);
-    const sumB = b.accounts.reduce((s, acc) => s + acc.balanceCents, 0);
-    return sumB - sumA;
-  });
+  // Group totals in the home currency (an account without a stored rate is
+  // left out), then sort by them, highest first.
+  const home = await homeP;
+  const convert = await converter(
+    rows.map((r) => r.currency),
+    home,
+  );
+  const groups = Array.from(map.values());
+  for (const g of groups) {
+    g.totalCurrency = home;
+    g.totalCents = g.accounts.reduce((s, a) => s + (convert(a.balanceCents, a.currency) ?? 0), 0);
+  }
+  return groups.sort((a, b) => b.totalCents - a.totalCents);
 }

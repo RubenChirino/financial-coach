@@ -143,3 +143,25 @@ describe("setDebtPlanMonthlyAction", () => {
     expect(await chosen()).toBeNull();
   });
 });
+
+describe("manual accounts in another currency", () => {
+  it("stores the account's own currency, upper-cased", async () => {
+    // A rate stored today keeps the save from fetching anything.
+    await fixture.db.insert(schema.investFxRates).values({
+      base: "EUR",
+      quote: "USD",
+      day: new Date().toISOString().slice(0, 10),
+      rate: 1.1,
+    });
+    const saved = await createManualAccountAction({ ...cash, currency: "usd" });
+    expect(saved.ok).toBe(true);
+    expect(await read(saved.accountId!)).toMatchObject({ currency: "USD", balanceCents: 300_000 });
+  });
+
+  it("refuses a currency there is no exchange rate for", async () => {
+    expect(await createManualAccountAction({ ...cash, currency: "XYZ" })).toEqual({
+      ok: false,
+      error: "invalidCurrency",
+    });
+  });
+});

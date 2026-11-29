@@ -35,7 +35,9 @@ interface TopbarActionsProps {
 
 export function TopbarActions({ hasData, initialInsights }: TopbarActionsProps) {
   const t = useTranslations("shell");
-  const { displayCurrency, fetching, setDisplayCurrency } = useCurrencyStore();
+  const displayCurrency = useCurrencyStore((s) => s.displayCurrency);
+  const fetching = useCurrencyStore((s) => s.fetching);
+  const setDisplayCurrency = useCurrencyStore((s) => s.setDisplayCurrency);
   const [privacy, togglePrivacy] = usePrivacy();
   const [isPending, startTransition] = useTransition();
   const router = useRouter();

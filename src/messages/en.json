@@ -681,6 +681,8 @@
         "loan": "Debt",
         "other": "Other"
       },
+      "currencyLabel": "Currency",
+      "currencyHint": "Your totals convert it to {home} at the daily ECB rate.",
       "owedLabel": "Amount owed",
       "purposeLabel": "What is this money for?",
       "purposeHint": "The coach keeps your emergency fund and savings apart from the money you spend each month.",

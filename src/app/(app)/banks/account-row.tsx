@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
-import { ConvertedAmount } from "@/components/converted-amount";
+import { AccountBalance, ConvertedAmount } from "@/components/converted-amount";
 import { useToast } from "@/components/toaster";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import type { AccountPurpose } from "@/db/schema";
@@ -116,7 +116,7 @@ export function AccountRow({ account, intlLocale, readOnly }: Props) {
             ) : null}
           </div>
           <div className="tnum shrink-0 text-[14px] font-semibold">
-            <ConvertedAmount cents={balanceCents} currency={currency} intlLocale={intlLocale} />
+            <AccountBalance cents={balanceCents} currency={currency} intlLocale={intlLocale} />
           </div>
         </Link>
         {isMoney ? (

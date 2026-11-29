@@ -101,8 +101,6 @@ export default async function BanksPage() {
       ) : (
         <div className="space-y-4">
           {groups.map((group) => {
-            const groupTotal = group.accounts.reduce((s, a) => s + a.balanceCents, 0);
-            const groupCurrency = group.accounts[0]?.currency ?? currency;
             const syncedAgo = group.lastSyncedAt
               ? formatRelativeTime(group.lastSyncedAt, intlLocale)
               : t("neverSynced");
@@ -131,8 +129,8 @@ export default async function BanksPage() {
                   <div className="text-right">
                     <div className="tnum text-[15px] font-semibold">
                       <ConvertedAmount
-                        cents={groupTotal}
-                        currency={groupCurrency}
+                        cents={group.totalCents}
+                        currency={group.totalCurrency}
                         intlLocale={intlLocale}
                       />
                     </div>
