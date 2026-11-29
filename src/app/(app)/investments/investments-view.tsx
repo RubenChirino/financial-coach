@@ -91,6 +91,10 @@ export function InvestmentsView({
   const [tab, setTab] = useState<Tab>(
     initialTab ?? (portfolio.hasTransactions ? "portfolio" : "recommendations"),
   );
+  // The bell links to ?tab=alerts; follow it when the page is already open.
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
   const openAlerts = alerts?.open.length ?? 0;
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [refreshing, setRefreshing] = useState(false);
