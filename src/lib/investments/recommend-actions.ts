@@ -23,7 +23,7 @@ import {
   type TierOrders,
   type TierProjection,
 } from "./recommendations";
-import { type AnalysisStatus, JURISDICTIONS, SLEEVES, TIERS } from "./types";
+import { type AnalysisStatus, JURISDICTIONS, SLEEVES, type Sleeve, TIERS } from "./types";
 
 /**
  * Server actions for the Recommendations tab. An analysis starts here and
@@ -229,8 +229,10 @@ export async function saveAdvisorSettingsAction(
   try {
     const userId = await requireUser();
     const input = AdvisorSettingsInput.parse(raw);
-    const sleeves: Record<string, { returnBps?: number; volBps?: number }> = {};
-    for (const [sleeve, a] of Object.entries(input.cma ?? {})) {
+    // Keys come from the fixed sleeve list, never from the request body.
+    const sleeves: Partial<Record<Sleeve, { returnBps?: number; volBps?: number }>> = {};
+    for (const sleeve of SLEEVES) {
+      const a = input.cma?.[sleeve];
       if (!a) continue;
       const entry = {
         ...(a.returnBps !== null && { returnBps: a.returnBps }),

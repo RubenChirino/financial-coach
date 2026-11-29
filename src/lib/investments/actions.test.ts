@@ -29,6 +29,7 @@ const {
 } = await import("@/db/schema");
 const actions = await import("./actions");
 const alertActions = await import("./alert-actions");
+const recommendActions = await import("./recommend-actions");
 
 const USER = 1;
 const OTHER = 2;
@@ -339,5 +340,45 @@ describe("alert actions", () => {
     const [row] = await fixture.db.select().from(investAlerts).where(eq(investAlerts.id, alert.id));
     // Dismissed keeps its key: the same condition doesn't alert again unless it worsens.
     expect(row).toMatchObject({ status: "dismissed", dedupeKey: "exit:dismiss" });
+  });
+});
+
+describe("advisor settings action", () => {
+  const base = {
+    jurisdiction: "ES" as const,
+    autoAnalysis: false,
+    autoReview: true,
+    inflationBps: 250,
+  };
+  const stored = async () => {
+    const [row] = await fixture.db
+      .select({ cmaJson: investSettings.cmaJson })
+      .from(investSettings)
+      .where(eq(investSettings.userId, USER));
+    return row?.cmaJson ? (JSON.parse(row.cmaJson) as { sleeves: unknown }).sleeves : null;
+  };
+
+  it("stores only the sleeves it knows, and only the values given", async () => {
+    session = { userId: USER };
+    const res = await recommendActions.saveAdvisorSettingsAction({
+      ...base,
+      cma: {
+        core_equity: { returnBps: 550, volBps: null },
+        cash: { returnBps: null, volBps: null },
+      },
+    });
+    expect(res.ok).toBe(true);
+    expect(await stored()).toEqual({ core_equity: { returnBps: 550 } });
+  });
+
+  it("refuses unexpected keys in the request and never writes to a prototype", async () => {
+    session = { userId: USER };
+    const cma = JSON.parse(
+      '{"__proto__":{"returnBps":1},"constructor":{"returnBps":1},"evil":{"returnBps":1}}',
+    );
+    const res = await recommendActions.saveAdvisorSettingsAction({ ...base, cma });
+    expect(res.ok).toBe(false);
+    expect(await stored()).toEqual({ core_equity: { returnBps: 550 } });
+    expect(({} as Record<string, unknown>).returnBps).toBeUndefined();
   });
 });
