@@ -1,8 +1,8 @@
 import "server-only";
 
-import { eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db/client";
-import { users } from "@/db/schema";
+import { investJournal, investListings, investPriceBars, users } from "@/db/schema";
 import { getInvestorProfile } from "@/lib/opportunities/profile";
 import { type SeriesPoint, splitFactor } from "../adjust";
 import { currentPlanRows } from "../analysis/current";
@@ -18,9 +18,11 @@ import { type Headline, recentHeadlines } from "../news";
 import { getPortfolio, type HoldingView, type PortfolioView } from "../portfolio";
 import { loadHomeSeries } from "../series";
 import { getInvestSettings } from "../settings";
-import { seriesStats } from "../stats";
+import { monthsBefore, seriesStats } from "../stats";
 import { profileToTier, TIER_SPECS } from "../tiers";
+import { returnSince } from "../track-record";
 import { BPS, type Sleeve, type Tier } from "../types";
+import { type MarketPulse, VIX_SYMBOL } from "./market";
 import {
   evaluateHolding,
   type HoldingEvaluation,
@@ -81,6 +83,36 @@ export interface ReviewSnapshot {
   /** Invested value by sleeve, home cents. */
   bySleeve: Partial<Record<Sleeve, number>>;
   dividends: DividendDue[];
+  /** VIX and the benchmark's month, for the market-event check. */
+  market: MarketPulse;
+  /** When a market event was last journaled for the user. */
+  lastMarketEventAt: number | null;
+}
+
+/** The latest VIX close, or its last quote. */
+async function latestVix(): Promise<number | null> {
+  const [listing] = await db
+    .select({ id: investListings.id, lastPrice: investListings.lastPrice })
+    .from(investListings)
+    .where(eq(investListings.symbol, VIX_SYMBOL));
+  if (!listing) return null;
+  const [bar] = await db
+    .select({ close: investPriceBars.close })
+    .from(investPriceBars)
+    .where(eq(investPriceBars.listingId, listing.id))
+    .orderBy(desc(investPriceBars.day))
+    .limit(1);
+  return bar?.close ?? listing.lastPrice ?? null;
+}
+
+async function lastMarketEvent(userId: number): Promise<number | null> {
+  const [row] = await db
+    .select({ at: investJournal.createdAt })
+    .from(investJournal)
+    .where(and(eq(investJournal.userId, userId), eq(investJournal.type, "market_event")))
+    .orderBy(desc(investJournal.createdAt))
+    .limit(1);
+  return row?.at?.getTime() ?? null;
 }
 
 /** The holding's sleeve: its own, or its vehicle's default. */
@@ -234,6 +266,35 @@ export async function loadReviewSnapshot(
     for (const r of planRows) plan[r.sleeve] = (plan[r.sleeve] ?? 0) + r.weightBps;
   }
 
+  // The benchmark: the plan's core-equity fund, else the largest core-equity holding.
+  const benchRow = planRows.find((r) => r.sleeve === "core_equity");
+  const benchHolding = held
+    .filter((h) => h.sleeve === "core_equity")
+    .sort((a, b) => (b.holding.valueCents ?? 0) - (a.holding.valueCents ?? 0))[0]?.holding;
+  const bench = benchRow
+    ? { id: benchRow.listingId, symbol: benchRow.symbol, currency: benchRow.quoteCurrency }
+    : benchHolding
+      ? {
+          id: benchHolding.listingId,
+          symbol: benchHolding.symbol,
+          currency: benchHolding.quoteCurrency,
+        }
+      : null;
+  let benchM1: number | null = null;
+  if (bench) {
+    const own = series.get(bench.id);
+    const total =
+      own?.total ??
+      (await loadHomeSeries([bench], home, { years: 0.25, today })).get(bench.id)?.total ??
+      [];
+    benchM1 = returnSince(total, monthsBefore(today, 1));
+  }
+  const market: MarketPulse = {
+    vix: await latestVix(),
+    benchSymbol: bench?.symbol ?? null,
+    benchM1,
+  };
+
   const actions = await getCorporateActions(holdings.map((h) => h.listingId));
   const due = dividendsDue({
     holdings,
@@ -265,5 +326,7 @@ export async function loadReviewSnapshot(
     plan,
     bySleeve,
     dividends,
+    market,
+    lastMarketEventAt: await lastMarketEvent(userId),
   };
 }

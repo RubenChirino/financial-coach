@@ -47,6 +47,7 @@ const answer = (holdings: AnalysisAnswer["holdings"]): AnalysisAnswer => ({
   holdings,
   summary: "A balanced mix.",
   continuity: "First plan.",
+  proposals: [],
 });
 
 function weightOf(result: ReturnType<typeof validateAnswer>, symbol: string): number | undefined {

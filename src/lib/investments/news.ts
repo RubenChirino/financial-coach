@@ -228,8 +228,17 @@ export async function refreshNews(
       }),
     );
   }
-  await db.delete(investNews).where(lt(investNews.publishedAt, new Date(now - RETENTION_MS)));
+  await pruneNews(now);
   return result;
+}
+
+/** Drops headlines older than the 90-day retention. Returns how many went. */
+export async function pruneNews(now: number): Promise<number> {
+  const gone = await db
+    .delete(investNews)
+    .where(lt(investNews.publishedAt, new Date(now - RETENTION_MS)))
+    .returning({ id: investNews.id });
+  return gone.length;
 }
 
 export interface Headline {

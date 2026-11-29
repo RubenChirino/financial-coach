@@ -22,6 +22,7 @@ function input(over: Partial<PromptInput> = {}): PromptInput {
       { symbol: "BOND.XETRA", sleeve: "fixed_income", weightPct: 30 },
     ],
     previous: [],
+    memory: [],
     regime: ["benchmark above its 200-day average"],
     candidates: selectCandidates("moderate", list, buildBaseline("moderate", list, OPTS), OPTS),
     headlines: [{ id: "N1", title: "Stocks climb", publisher: "Example", ageDays: 1.6 }],

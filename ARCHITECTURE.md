@@ -1118,6 +1118,97 @@ is spread out. Failures back off 1, 2, 4… minutes, up to six hours.
 | `analysis:<user>` | `INVEST_ANALYSIS_HOURS` after the user's last analysis (never the first one) |
 | `backup` | Weekly `VACUUM INTO data/backups/financial-coach-YYYY-MM-DD.db`, owner-only, newest eight kept ([`backup/snapshot.ts`](src/lib/backup/snapshot.ts), shared with `/api/backup`) |
 
+The `news` job also prunes headlines past the 90-day retention when it has
+nothing to fetch, so the table shrinks even after the last stock is sold.
+
+### 11.5 Investments: memory, track record and the rest
+
+**Memory** is the journal read back. [`memory.ts`](src/lib/investments/memory.ts)
+loads the last 180 days (at most 400 rows) and
+[`memory-digest.ts`](src/lib/investments/memory-digest.ts) turns them into
+events: plan changed or kept, recommendation accepted or dismissed, bought,
+sold, alert acted on or dismissed, a review's hold, and proposals. The prompt
+gets at most twelve lines per tier, newest first, each built from enums, a
+day and a symbol, so a note the user typed never reaches the model. Rule 10
+asks it not to bring back a dismissed instrument without a reason in
+`continuity`; `pnpm eval:invest` measures how well a model obeys. The Memory
+card shows the same events, with runs of reconfirmations collapsed.
+
+> **Decision — the track record is out of sample.**
+> [`track-record.ts`](src/lib/investments/track-record.ts) replays every
+> plan a tier has had from the trading day *after* its analysis, so a plan
+> can't earn the move that produced it. Each plan is held at its mix,
+> rebalanced daily, with its cash sleeve earning nothing; the next plan takes
+> over on its own start day. The benchmark is the rules-based plan stored
+> with each analysis (`baseline_json`), replayed the same way, so the excess
+> is what the model's refinements added. What the user actually holds is a
+> time-weighted return on the position values, with buys and sells as flows
+> at the end of their day. All three are home-currency total returns, from
+> the stored bars ([`track-record-data.ts`](src/lib/investments/track-record-data.ts)).
+
+**AI proposals** ([`proposals.ts`](src/lib/investments/proposals.ts)). The
+answer schema has a required `proposals` list (strict structured-output
+modes need required fields). After an analysis, up to three new symbols go
+through the symbol pipeline: the `CODE.EXCHANGE` regex, then a provider
+search that must return that exact symbol. Indices, currencies and leveraged
+products are dropped. A survivor is stored as a `candidate` listing with
+`metadata_source = ai`, which `buyability` blocks until confirmed. Confirming
+takes the ISIN (checksum checked; a known ISIN moves the listing to that
+security) and, for funds, a UCITS tick, then activates the listing. Rejecting
+marks it invalid. Either way the listing stays in the universe, so the model
+can't propose it again.
+
+**Market events** ([`review/market.ts`](src/lib/investments/review/market.ts))
+run inside the review. A VIX close above 30, or the tier's core equity
+benchmark down 10% over a month, adds a `market:<tier>` alert of kind
+`rebalance`: each sleeve against its band and the groups new money should
+fill first, largest gap first. It is context, at info severity, so it stays
+out of the bell: a broken band is already the drift alert's warning. It never
+changes instruments. A `market_event` journal entry is written
+at most once a day.
+
+**Currency exposure** ([`exposure.ts`](src/lib/investments/exposure.ts)) is
+look-through, so it ignores the quote currency where it can:
+1. the security's own `ccy_exposure_json`;
+2. the hedge currency;
+3. approximate index weights per exposure key, dated `LOOK_THROUGH_AS_OF`;
+4. the stock's country;
+5. the quote currency, shown as a guess.
+
+**Tax** ([`tax/es.ts`](src/lib/investments/tax/es.ts), pure, and
+[`tax/index.ts`](src/lib/investments/tax/index.ts)) is an estimate for Spain
+only, and only with a EUR home currency.
+- Each year's savings base: realized gains and losses and dividends.
+- The two-month rule: a loss is deferred when the same security is bought
+  within two months before or after the sale, or twelve months when it isn't
+  on an EU-regulated market. The deferral is proportional to the units
+  bought back, and it is released when those units are sold.
+- Net losses offset up to 25% of dividends. The rest carries forward four
+  years.
+- The year's own tax scale, or the nearest known one, marked as assumed.
+
+**The advisor chat** gets an `investments` block in its snapshot
+([`advisor-snapshot.ts`](src/lib/investments/advisor-snapshot.ts)):
+- the tier;
+- the invested value in whole units;
+- up to twelve holdings, by symbol, name, sleeve, weight and gain;
+- the tier's current plan;
+- up to five open alerts;
+- the foreign-currency share.
+
+There are no brokers, notes or account names. The chat's rule against naming
+instruments stays. Its one exception is that it may discuss the instruments
+in that block. For anything else it points to `/investments`.
+
+**Settings** (the Investments page's Settings dialog) store:
+- the jurisdiction;
+- the background analysis and review switches;
+- per-sleeve return and volatility overrides, as `cma_json` with an `asOf`
+  never older than the defaults';
+- inflation.
+
+Brokers and sizing overrides keep their own dialogs.
+
 ---
 
 ## 12. Frontend architecture
@@ -1275,8 +1366,10 @@ src/
 │   │                         #     tiers, sizing, orders, baseline, stats, projections, news,
 │   │                         #     analysis/ (candidates, prompt, validate, stability, run)
 │   │                         #     and the recommendations read model; review/ (triggers,
-│   │                         #     signals, prompt, validate, run), base rates, alerts and
-│   │                         #     scheduler/ (guards, lease, jobs, tick loop)
+│   │                         #     signals, market, prompt, validate, run), base rates, alerts,
+│   │                         #     scheduler/ (guards, lease, jobs, tick loop); memory + digest,
+│   │                         #     track record, proposals, currency exposure, tax/ (Spain),
+│   │                         #     and the advisor chat's snapshot
 │   ├── backup/               #   VACUUM INTO snapshots (download route + weekly backups)
 │   ├── security/             #   csrf, rate-limit
 │   ├── i18n/ currency/ privacy/ format/ settings/                  # cross-cutting

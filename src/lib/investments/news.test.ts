@@ -8,8 +8,15 @@ const testEnv: Record<string, string | undefined> = { INVEST_NEWS_FEEDS: undefin
 vi.mock("@/lib/env", () => ({ env: () => testEnv }));
 
 const schema = await import("@/db/schema");
-const { companyFeed, defaultFeeds, feedsFor, googleNewsUrl, recentHeadlines, refreshNews } =
-  await import("./news");
+const {
+  companyFeed,
+  defaultFeeds,
+  feedsFor,
+  googleNewsUrl,
+  pruneNews,
+  recentHeadlines,
+  refreshNews,
+} = await import("./news");
 
 const NOW = Date.parse("2026-11-28T12:00:00Z");
 const rss = (items: { title: string; url: string; at: number; source?: string }[]) =>
@@ -143,5 +150,20 @@ describe("news feeds", () => {
     });
     expect(picked.map((h) => h.title)).toEqual(["Gold rises", "Stocks slip", "Co beats estimates"]);
     expect(companyFeed({ securityId: 7, newsQuery: "ASML" }).url).toContain("%22ASML%22%20stock");
+  });
+
+  it("drops headlines past the 90-day retention and keeps the rest", async () => {
+    const at = (days: number) => ({
+      feed: "gnews-markets-en",
+      title: `Story ${days}`,
+      url: `https://n.example/${days}`,
+      publishedAt: new Date(NOW - days * 86_400_000),
+    });
+    await fixture.db.insert(schema.investNews).values([at(1), at(89), at(91), at(400)]);
+    expect(await pruneNews(NOW)).toBe(2);
+    const left = await fixture.db
+      .select({ title: schema.investNews.title })
+      .from(schema.investNews);
+    expect(left.map((r) => r.title).sort()).toEqual(["Story 1", "Story 89"]);
   });
 });

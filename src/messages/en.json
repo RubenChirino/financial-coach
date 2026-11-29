@@ -979,7 +979,8 @@
         "dividend": "Dividend",
         "fee": "Fee",
         "price": "Add price",
-        "brokers": "Brokers"
+        "brokers": "Brokers",
+        "settings": "Settings"
       },
       "disclaimer": {
         "title": "Before you start",
@@ -1034,7 +1035,9 @@
         "recommendation_not_active": "That recommendation is no longer active.",
         "cloudConsentRequired": "The cloud AI model needs your permission first.",
         "alert_not_found": "That alert no longer exists, or it's about another instrument.",
-        "alert_not_open": "That alert isn't open anymore."
+        "alert_not_open": "That alert isn't open anymore.",
+        "proposal_not_found": "That proposal isn't waiting for a decision any more.",
+        "ucits_required": "Confirm it's a UCITS fund with an EU key information document first."
       },
       "vehicles": {
         "etf": "ETF",
@@ -1619,7 +1622,8 @@
           "drift": "Your portfolio has drifted from the plan",
           "take_profit": "Grown past its cap",
           "data_stale": "The price data needs a look",
-          "dividend": "A dividend to record"
+          "dividend": "A dividend to record",
+          "market": "Markets are under stress: a rebalance check"
         },
         "rules": {
           "exit": "Severe signals fired and no model could review them, so here are the facts on their own. Weigh them against why you bought it.",
@@ -1628,7 +1632,8 @@
           "drift": "Part of your portfolio is past its 5/25 band (5 points off, or a quarter off its target share). New contributions go to the parts that are short first; sells are suggested only when that can't close the gap in about six months.",
           "take_profit": "It has done well and now weighs more than its cap allows. Trimming it back to its share keeps one position from deciding your results.",
           "data_stale": "Prices for this holding look stale or jumped like a split the data feed hasn't recorded. Its signals wait until the data is checked.",
-          "dividend": "It went ex-dividend while you held it. Record what your broker paid, net of withholding, so your returns include it."
+          "dividend": "It went ex-dividend while you held it. Record what your broker paid, net of withholding, so your returns include it.",
+          "market": "A market event (a VIX above 30, or your core fund down 10% in a month) triggered this check. It never changes your instruments: it checks each part of your portfolio against its band and says where new money should go first. Selling in a panic tends to lock in losses; rebalancing keeps the plan you chose."
         },
         "counterpoint": "What would change this view:",
         "baseRates": {
@@ -1668,11 +1673,136 @@
           },
           "dividend": "Ex-dividend on {exDate}: {amount} per unit on {units} units.",
           "dividendGross": "About {gross} gross.",
-          "since": "(since {day})"
+          "since": "(since {day})",
+          "marketVix": "VIX at {value}, above 30.",
+          "marketBench": "{symbol} {value} over the last month.",
+          "newMoney": "New money goes first to: {groups}.",
+          "newMoneyNone": "Every part is at or above its target: new money follows the plan's weights."
         },
         "sources": "Sources",
         "raised": "Raised {raised}",
         "raisedUpdated": "Raised {raised} · updated {updated}"
+      },
+      "settings": {
+        "title": "Advisor settings",
+        "description": "Where you pay tax, what runs in the background, and the assumptions projections use. Empty fields keep the defaults.",
+        "jurisdiction": "Tax residence",
+        "jurisdictionHint": "Spain enables the tax estimate, the 2-month rule and the traspasos notes.",
+        "jurisdictions": {
+          "ES": "Spain",
+          "other": "Somewhere else (no tax estimate)"
+        },
+        "background": "In the background",
+        "autoAnalysis": "Run a new analysis every week",
+        "autoReview": "Let the model review holdings with exit signals (rules-based alerts always run)",
+        "cma": "Projection assumptions (per year)",
+        "cmaHint": "Long-run expected return and volatility per part of the portfolio. They drive projections only, never which instruments are picked. The defaults are deliberately cautious.",
+        "expectedReturn": "Return %",
+        "volatility": "Volatility %",
+        "inflation": "Inflation %",
+        "inflationHint": "Used for the real (after-inflation) projections. Default {pct}%.",
+        "brokers": "Brokers, their minimums and fractional shares",
+        "manageBrokers": "Manage brokers",
+        "save": "Save",
+        "cancel": "Cancel",
+        "saved": "Settings saved"
+      },
+      "track": {
+        "title": "Track record",
+        "since": "since {day}",
+        "empty": "No plan has had a trading day since it was made yet. Results appear from the day after the first analysis.",
+        "recommended": "Recommended",
+        "baseline": "Baseline",
+        "baselineSub": "rules-only benchmark",
+        "excess": "Difference",
+        "excessSub": "recommended − baseline",
+        "holdings": "Your holdings",
+        "holdingsVs": "{value} vs baseline",
+        "chartLabel": "Growth of the recommended plan, the baseline and your holdings since the first plan",
+        "sinceRec": "Since each recommendation",
+        "status": {
+          "dismissed": "dismissed",
+          "superseded": "replaced"
+        },
+        "noBarYet": "no bar yet",
+        "method": "Out of sample: each plan counts only from the trading day after it was made, held at its weights with daily rebalancing; cash earns nothing. Time-weighted, in your currency, with dividends reinvested, before costs and taxes. Past results don't predict future ones."
+      },
+      "memory": {
+        "title": "What the advisor remembers",
+        "intro": "Your recent decisions for this tier. The next analysis reads them, so it keeps what you kept and doesn't bring back what you dismissed without a reason.",
+        "empty": "Nothing yet: decisions appear as you buy, dismiss or act on alerts.",
+        "kinds": {
+          "plan_changed": "The plan changed{detail, select, other { ({detail})} none {}}",
+          "plan_kept": "The plan was checked and kept",
+          "rec_accepted": "You bought {symbol} from the plan",
+          "rec_dismissed": "You dismissed {symbol}",
+          "bought": "You bought {symbol}",
+          "sold": "You sold {symbol}",
+          "alert_acted": "You acted on an alert for {symbol}{detail, select, other { ({detail})} none {}}",
+          "alert_dismissed": "You dismissed an alert for {symbol}{detail, select, other { ({detail})} none {}}",
+          "review_hold": "A review kept {symbol}{detail, select, other { despite: {detail}} none {}}",
+          "security_proposed": "The model proposed {symbol}",
+          "security_confirmed": "You confirmed {symbol}",
+          "security_rejected": "You turned down {symbol}"
+        },
+        "reasons": {
+          "first": "first plan",
+          "invalid_instrument": "an instrument stopped being recommendable",
+          "sleeve_moved": "a part moved by 3 points or more",
+          "model_review": "the model changed a pick"
+        },
+        "alertKinds": {
+          "exit": "exit",
+          "context": "a fall in context",
+          "rebalance": "rebalancing",
+          "take_profit": "past its cap",
+          "dividend": "dividend",
+          "data_stale": "price data"
+        }
+      },
+      "proposals": {
+        "title": "Instruments the model suggests looking at",
+        "intro": "Outside the list the app knows, so they are never in a plan yet. Check each one: if it fits, confirm it and the next analysis may consider it. Nothing is bought.",
+        "reason": "Why:",
+        "isin": "ISIN",
+        "confirm": "Confirm",
+        "reject": "Not interested",
+        "ucits": "I checked it's a UCITS fund with an EU key information document (KID).",
+        "hint": "Find the ISIN on the fund's KID or factsheet, or on the company's investor page. The first two letters are where it's domiciled.",
+        "confirmed": "{symbol} confirmed: the next analysis may consider it",
+        "rejected": "{symbol} won't be proposed again"
+      },
+      "currency": {
+        "title": "Currency exposure",
+        "foreign": "{pct} outside your currency",
+        "intro": "What your holdings move with underneath, whatever currency they're quoted in: a world fund bought in euros is mostly dollars.",
+        "other": "Other",
+        "method": "Look-through by index, approximate (weights reviewed {asOf}); hedged share classes count as their hedge currency, single stocks as their home country's.",
+        "guessed": "{amount} is counted in its quote currency for lack of data."
+      },
+      "tax": {
+        "title": "Tax estimate (Spain, savings base)",
+        "estimate": "Estimate, not tax advice",
+        "empty": "No sales or dividends yet, so nothing to estimate.",
+        "needsEur": "The estimate needs a ledger in euros; yours is in {home}.",
+        "year": "Year",
+        "gains": "Gains",
+        "losses": "Losses",
+        "dividends": "Dividends",
+        "base": "Taxable",
+        "tax": "Tax",
+        "scaleAssumed": "{year} scale assumed",
+        "deferredIn": "{amount} deferred (2-month rule)",
+        "releasedIn": "{amount} released",
+        "withheld": "{amount} withheld",
+        "offsets": "after {carried} of earlier losses and {cross} set against dividends",
+        "carryOut": "{amount} of loss carried forward",
+        "washTitle": "Losses held back by the 2-month rule",
+        "washLine": "sold on {day} at a loss of {loss}; {deferred} can't be offset yet because you bought the same security within {months, plural, one {# month} other {# months}}.",
+        "washPending": "{amount} waits until those units are sold.",
+        "washReleased": "Released: those units have been sold.",
+        "windowGuessed": "(window guessed from the exchange)",
+        "disclaimer": "From your recorded transactions only, in euros, with the savings-base scale of each year (19% up to €6,000, then 21%, 23%, 27% and 30% above €300,000 from 2025). Losses net against gains, then up to 25% of dividends, and carry forward four years. It ignores your other income, deductions for foreign withholding and anything not recorded here. Check with the tax agency's tools or an adviser before filing."
       }
     }
   },

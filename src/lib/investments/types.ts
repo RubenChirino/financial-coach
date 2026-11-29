@@ -151,6 +151,12 @@ export const JOURNAL_TYPES = [
   "settings_changed",
   "disclaimer_ack",
   "security_confirmed",
+  /** The model proposed a symbol outside the universe; it waits for the user's confirmation. */
+  "security_proposed",
+  /** The user turned a proposal down; the listing is marked invalid. */
+  "security_rejected",
+  /** A market event (VIX spike, benchmark fall) prompted a rebalance check. */
+  "market_event",
 ] as const;
 export type JournalType = (typeof JOURNAL_TYPES)[number];
 

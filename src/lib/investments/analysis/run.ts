@@ -29,6 +29,8 @@ import {
 } from "../baseline";
 import { marketData } from "../config";
 import { syncFxRates } from "../fx";
+import { loadMemory, type MemoryEvent } from "../memory";
+import { memoryPromptLines } from "../memory-digest";
 import {
   companyFeed,
   defaultFeeds,
@@ -38,9 +40,11 @@ import {
   recentHeadlines,
   refreshNews,
 } from "../news";
+import { collectProposals, stageProposals } from "../proposals";
 import { redact } from "../providers/http";
 import type { MarketDataProvider } from "../providers/market-data";
 import { hasFeed, isFatal, issueFor, refreshForUser, refreshListing } from "../refresh";
+import { VIX_SYMBOL } from "../review/market";
 import { loadHomeSeries } from "../series";
 import { homeCurrencyOf } from "../settings";
 import type { SizingGuard } from "../sizing";
@@ -118,8 +122,10 @@ const SMALL_HEADLINES = 20;
 const COMPANY_FEEDS = 6;
 const MAX_STORED_PROMPT_CHARS = 20_000;
 const MAX_STORED_ANSWER_CHARS = 8_000;
+
 /** Read for the market lines only; never recommended. */
-export const VIX_SYMBOL = "VIX.INDX";
+export { VIX_SYMBOL };
+
 const FATAL_CODES: ReadonlySet<string> = new Set([
   "unauthorized",
   "rate_limited",
@@ -425,7 +431,7 @@ interface TierOutcome {
   error: TierError | null;
 }
 
-interface Refined {
+export interface Refined {
   plan: TierPlan | null;
   candidates: Candidate[];
   headlines: ResolvedSource[];
@@ -437,7 +443,7 @@ interface Refined {
   error: "prompt_too_long" | "invalid_answer" | null;
 }
 
-interface RefineInput {
+export interface RefineInput {
   llm: LlmHandle;
   base: Omit<PromptInput, "candidates" | "headlines">;
   baseline: Baseline;
@@ -526,8 +532,11 @@ async function attempt(
   return done(null, { answer, repairs: MAX_REPAIRS, issues, notes, error: "invalid_answer" });
 }
 
-/** The model's plan for a tier, retrying once with less input when the prompt doesn't fit. */
-async function refineTier(
+/**
+ * The model's plan for a tier, retrying once with less input when the prompt
+ * doesn't fit. Exported for `pnpm eval:invest`.
+ */
+export async function refineTier(
   input: RefineInput,
   candidates: Candidate[],
   headlines: readonly Headline[],
@@ -609,6 +618,7 @@ interface RunContext {
   market: Market;
   feeds: readonly NewsFeed[];
   current: Map<Tier, CurrentRecRow[]>;
+  memory: MemoryEvent[];
   resolveModel: (userId: number) => Promise<LlmHandle>;
 }
 
@@ -643,6 +653,7 @@ function promptBase(ctx: RunContext, tier: Tier, baseline: Baseline): RefineInpu
     holdings: holdingsForPrompt(inputs, market.byId),
     baseline: baselineForPrompt(baseline),
     previous: previousForPrompt(ctx.current.get(tier) ?? []),
+    memory: memoryPromptLines(ctx.memory, tier),
     regime: market.regime,
   };
 }
@@ -958,6 +969,7 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
     market,
     feeds,
     current: await currentPlanRows(userId),
+    memory: await loadMemory(userId, now),
     resolveModel: deps.resolveModel ?? ((id) => resolveModelForUser(id, "invest-analysis")),
   };
   const outcomes: TierOutcome[] = [];
@@ -971,6 +983,8 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
     ? await (deps.modelDigest ?? ((info) => ollamaDigest(info)))(llm.info)
     : null;
   await persist(ctx, outcomes, llm, digest);
+  const known = new Set(inputs.universe.map((u) => u.symbol));
+  await stageProposals(userId, collectProposals(outcomes, known), provider, now);
 }
 
 /**

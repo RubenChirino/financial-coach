@@ -31,7 +31,8 @@ pnpm dev
 Requirements: Node.js 24 LTS, pnpm 9+. `.nvmrc` pins the Node version if you use nvm or fnm.
 
 Useful scripts: `pnpm test` (Vitest), `pnpm db:studio` (Drizzle Studio),
-`pnpm lint:fix` (Biome).
+`pnpm lint:fix` (Biome), `pnpm eval:invest` (the Investments analysis prompt
+on synthetic scenarios against the configured model; not part of CI).
 
 ## Branching & commits
 

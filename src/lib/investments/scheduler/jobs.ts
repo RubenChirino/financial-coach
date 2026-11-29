@@ -14,7 +14,7 @@ import { writeBackup } from "@/lib/backup/snapshot";
 import { env } from "@/lib/env";
 import { runAnalysis, startAnalysisRow } from "../analysis/run";
 import { isSessionOpen } from "../exchanges";
-import { companyFeed, type NewsFeed, refreshNews } from "../news";
+import { companyFeed, type NewsFeed, pruneNews, refreshNews } from "../news";
 import type { MarketDataProvider } from "../providers/market-data";
 import { hasFeed, refreshForUser, refreshQuotes } from "../refresh";
 import { runReview, severeReviewPending } from "../review/run";
@@ -227,6 +227,8 @@ function newsJob(): JobDef {
     due: (row, now) => dueByRow(row, now, NEWS_EVERY_MS),
     async run(ctx) {
       if (!(await anyoneHoldsAStock())) {
+        // Nothing to fetch, but old headlines still expire.
+        await pruneNews(ctx.now);
         return {
           status: "skipped",
           nextRunAt: ctx.now + jittered(NEWS_EVERY_MS),
