@@ -40,6 +40,8 @@ interface Captured {
   maxOutputTokens?: number;
   providerOptions?: unknown;
   reasoning?: string;
+  seed?: number;
+  temperature?: number;
 }
 const captured: Captured[] = [];
 /** What the mock model answers, given the prompt text it received. */
@@ -66,9 +68,25 @@ function mockModel(provider: string, modelId: string) {
   return new MockLanguageModelV4({
     provider,
     modelId,
-    doGenerate: async ({ prompt, maxOutputTokens, providerOptions, reasoning }) => {
+    doGenerate: async ({
+      prompt,
+      maxOutputTokens,
+      providerOptions,
+      reasoning,
+      seed,
+      temperature,
+    }) => {
       const text = promptText(prompt);
-      captured.push({ provider, modelId, text, maxOutputTokens, providerOptions, reasoning });
+      captured.push({
+        provider,
+        modelId,
+        text,
+        maxOutputTokens,
+        providerOptions,
+        reasoning,
+        seed,
+        temperature,
+      });
       return {
         content: [{ type: "text", text: reply(text) }],
         finishReason: { unified: "stop", raw: undefined },
@@ -105,16 +123,29 @@ vi.mock("@ai-sdk/openai", () => ({ createOpenAI: () => (id: string) => mockModel
 vi.mock("@ai-sdk/google", () => ({
   createGoogleGenerativeAI: () => (id: string) => mockModel("google", id),
 }));
+/** Options each Ollama provider was built with. */
+const ollamaOptions: { fetch?: unknown }[] = [];
 vi.mock("ollama-ai-provider-v2", () => ({
-  createOllama: () => (id: string) => mockModel("ollama", id),
+  createOllama: (options: { fetch?: unknown }) => {
+    ollamaOptions.push(options);
+    return (id: string) => mockModel("ollama", id);
+  },
 }));
 
 const schema = await import("@/db/schema");
 const { eq } = await import("drizzle-orm");
 const eqUser = (userId: number) => eq(schema.transactions.userId, userId);
 const eqRuleUser = (userId: number) => eq(schema.categoryRules.userId, userId);
-const { ANTHROPIC_THINKING_HEADROOM, CloudConsentRequired, LlmRateLimited, resolveModelForUser } =
-  await import("./gateway");
+const {
+  ANTHROPIC_THINKING_HEADROOM,
+  CloudConsentRequired,
+  LlmBadAnswer,
+  LlmPromptTooLong,
+  LlmRateLimited,
+  modelDigest,
+  resolveModelForUser,
+  strictContextFetch,
+} = await import("./gateway");
 const { categorizePendingBatch } = await import("@/lib/categorize");
 const { parseCsvWithAi } = await import("@/lib/import/ai-mapper");
 const { generateCity } = await import("@/lib/travels/city");
@@ -158,6 +189,7 @@ const USERS = {
   budget: 6,
   batch: 7,
   down: 8,
+  investQuota: 9,
 };
 
 let accountByUser: Record<number, number> = {};
@@ -199,6 +231,7 @@ beforeAll(async () => {
     { id: USERS.budget, encryptionSalt: "6", llmProvider: "ollama" },
     { id: USERS.batch, encryptionSalt: "7", llmProvider: "ollama" },
     { id: USERS.down, encryptionSalt: "8", llmProvider: "ollama" },
+    { id: USERS.investQuota, encryptionSalt: "9", llmProvider: "ollama" },
   ]);
   await d.insert(schema.categories).values([
     { slug: "groceries", nameEs: "Súper", nameEn: "Groceries", icon: "x", color: "#000" },
@@ -469,6 +502,112 @@ describe("gateway output cap", () => {
       // No cap set: the provider's own limit applies.
       ["anthropic", undefined, "none"],
     ]);
+  });
+});
+
+describe("gateway Investments analysis", () => {
+  it("allows 12 operations an hour, each a call plus two repairs", async () => {
+    for (let i = 0; i < 12; i++) await resolveModelForUser(USERS.investQuota, "invest-analysis");
+    await expect(resolveModelForUser(USERS.investQuota, "invest-analysis")).rejects.toBeInstanceOf(
+      LlmRateLimited,
+    );
+
+    reply = () => "ok";
+    const llm = await resolveModelForUser(USERS.budget, "invest-analysis");
+    for (let i = 0; i < 3; i++) await llm.generateText({ prompt: `try ${i}` });
+    await expect(llm.generateText({ prompt: "fourth" })).rejects.toBeInstanceOf(LlmRateLimited);
+    expect(captured).toHaveLength(3);
+  });
+
+  it("sends temperature, seed and num_ctx where each provider reads them", async () => {
+    reply = () => "ok";
+    const call = { prompt: "p", temperature: 0.1, seed: 7, numCtx: 16_384, maxOutputTokens: 900 };
+    await (await resolveModelForUser(USERS.local, "invest-analysis")).generateText(call);
+    await (await resolveModelForUser(USERS.openai, "invest-analysis")).generateText(call);
+    await (await resolveModelForUser(USERS.cloudConsented, "invest-analysis")).generateText(call);
+
+    expect(captured.map((c) => [c.provider, c.seed, c.providerOptions])).toEqual([
+      [
+        "ollama",
+        undefined,
+        { ollama: { options: { num_predict: 900, temperature: 0.1, num_ctx: 16_384, seed: 7 } } },
+      ],
+      ["openai", 7, undefined],
+      // Anthropic takes no seed.
+      ["anthropic", undefined, undefined],
+    ]);
+    expect(captured.every((c) => c.temperature === 0.1)).toBe(true);
+  });
+
+  it("refuses a prompt over 80% of num_ctx before calling, without spending the budget", async () => {
+    reply = () => "ok";
+    const llm = await resolveModelForUser(USERS.local, "invest-analysis");
+    await expect(
+      llm.generateText({ prompt: "x".repeat(6_000), numCtx: 2_048 }),
+    ).rejects.toBeInstanceOf(LlmPromptTooLong);
+    expect(captured).toHaveLength(0);
+    for (let i = 0; i < 3; i++) await llm.generateText({ prompt: "short", numCtx: 2_048 });
+    expect(captured).toHaveLength(3);
+    // Cloud models keep their own window.
+    const cloud = await resolveModelForUser(USERS.openai, "invest-analysis");
+    await cloud.generateText({ prompt: "x".repeat(6_000), numCtx: 2_048 });
+    expect(captured).toHaveLength(4);
+  });
+
+  it("builds Ollama with a fetch that keeps the prompt whole, for the analysis only", async () => {
+    ollamaOptions.length = 0;
+    await resolveModelForUser(USERS.local, "invest-analysis");
+    await resolveModelForUser(USERS.local, "chat");
+    expect(ollamaOptions.map((o) => typeof o.fetch)).toEqual(["function", "undefined"]);
+
+    const seen: { url: string; body: unknown }[] = [];
+    const base = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      seen.push({ url: String(input), body: init?.body ? JSON.parse(String(init.body)) : null });
+      return new Response("{}");
+    }) as typeof fetch;
+    const wrapped = strictContextFetch(base);
+    await wrapped("http://127.0.0.1:11434/api/chat", {
+      method: "POST",
+      body: JSON.stringify({ model: "m", stream: false }),
+    });
+    await wrapped("http://127.0.0.1:11434/api/tags", { method: "GET" });
+    expect(seen).toEqual([
+      {
+        url: "http://127.0.0.1:11434/api/chat",
+        body: { model: "m", stream: false, truncate: false, shift: false },
+      },
+      { url: "http://127.0.0.1:11434/api/tags", body: null },
+    ]);
+  });
+
+  it("turns an answer that doesn't match the schema into LlmBadAnswer, with the text", async () => {
+    reply = () => "not json at all";
+    const llm = await resolveModelForUser(USERS.local, "invest-analysis");
+    const err = await llm
+      .generateStructured({ prompt: "p", schema: z.object({ holdings: z.array(z.string()) }) })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LlmBadAnswer);
+    expect((err as InstanceType<typeof LlmBadAnswer>).text).toBe("not json at all");
+  });
+
+  it("reads the local model's digest, and has none for cloud models", async () => {
+    const digest = "a".repeat(64);
+    const tags = (async () =>
+      new Response(
+        JSON.stringify({
+          models: [{ name: "llama-test:latest", model: "llama-test:latest", digest }],
+        }),
+      )) as typeof fetch;
+    const local = { provider: "ollama", model: "llama-test", isLocal: true } as const;
+    expect(await modelDigest(local, tags)).toBe(digest);
+    expect(await modelDigest({ ...local, model: "other" }, tags)).toBeNull();
+    expect(
+      await modelDigest({ provider: "openai", model: "gpt", isLocal: false }, tags),
+    ).toBeNull();
+    const down = (async () => {
+      throw new TypeError("fetch failed");
+    }) as typeof fetch;
+    expect(await modelDigest(local, down)).toBeNull();
   });
 });
 

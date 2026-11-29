@@ -73,6 +73,17 @@ const EnvSchema = z.object({
    * Investments runs on prices you type in. Sent only to eodhd.com.
    */
   EODHD_API_KEY: z.string().optional(),
+  /**
+   * Extra headline feeds for the Investments analysis: comma-separated https
+   * RSS URLs, read as general market news. Their hosts are allowed for news
+   * requests only.
+   */
+  INVEST_NEWS_FEEDS: z.string().optional(),
+  /**
+   * Context window (tokens) for the Investments analysis on Ollama. Prompts
+   * over 80% of it are refused rather than silently truncated.
+   */
+  INVEST_LLM_NUM_CTX: z.coerce.number().int().min(2048).max(262_144).default(16_384),
   HOST: z.string().default("127.0.0.1"),
   PORT: z.coerce.number().default(3000),
   DEFAULT_LOCALE: z.enum(["es", "en"]).default("es"),

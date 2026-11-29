@@ -9,6 +9,7 @@ import {
   listBrokers,
   listTransactions,
 } from "@/lib/investments/portfolio";
+import { getRecommendations } from "@/lib/investments/recommendations";
 import { getInvestSettings } from "@/lib/investments/settings";
 import { ensureUniverse } from "@/lib/investments/universe";
 import { InvestmentsView } from "./investments-view";
@@ -55,6 +56,14 @@ export default async function InvestmentsPage() {
     getInvestSettings(userId),
     getLocale(),
   ]);
+  // A broken read model must not take the ledger down with it.
+  const recommendations = await getRecommendations(userId, { portfolio }).catch((err: unknown) => {
+    console.error(
+      "[investments] recommendations failed:",
+      err instanceof Error ? err.message : String(err),
+    );
+    return null;
+  });
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -62,6 +71,7 @@ export default async function InvestmentsPage() {
         portfolio={portfolio}
         history={history}
         transactions={transactions}
+        recommendations={recommendations}
         brokers={brokers.map((b) => ({
           id: b.id,
           name: b.name,

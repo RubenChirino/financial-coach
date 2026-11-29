@@ -969,6 +969,7 @@
     },
     "ui": {
       "tabs": {
+        "recommendations": "Recomendaciones",
         "portfolio": "Cartera",
         "history": "Historial"
       },
@@ -1027,7 +1028,10 @@
         "rate_limited": "se alcanzó el límite de peticiones del proveedor",
         "unavailable": "el proveedor no responde",
         "bad_response": "el proveedor envió una respuesta inesperada",
-        "blocked": "la petición se bloqueó por seguridad"
+        "blocked": "la petición se bloqueó por seguridad",
+        "recommendation_not_found": "Esa recomendación ya no existe.",
+        "recommendation_not_active": "Esa recomendación ya no está activa.",
+        "cloudConsentRequired": "El modelo de IA en la nube necesita tu permiso primero."
       },
       "vehicles": {
         "etf": "ETF",
@@ -1128,7 +1132,8 @@
           "open": "precio de apertura de ese día",
           "close": "precio de cierre de ese día",
           "quote": "cotización diferida de hoy"
-        }
+        },
+        "fromRecommendation": "Vinculada a la recomendación: al guardar se marca como comprada y el asesor lo recuerda."
       },
       "cash": {
         "dividendTitle": "Registrar un dividendo",
@@ -1279,6 +1284,287 @@
         "noInstrument": "Cuenta",
         "snappedFrom": "indicada {time}",
         "edit": "Editar"
+      },
+      "recs": {
+        "loadError": "No se han podido cargar las recomendaciones. Recarga la página; si sigue fallando, revisa el registro del servidor.",
+        "tiersLabel": "Niveles de riesgo",
+        "tiers": {
+          "conservative": "Conservador",
+          "moderate": "Moderado",
+          "aggressive": "Agresivo"
+        },
+        "yourTier": "Tu nivel",
+        "tierShape": "Renta variable/resto {split} · {min}–{max} años",
+        "choice": {
+          "profile": "{tier} encaja con tu perfil de inversor.",
+          "capped": {
+            "horizon": "{tier} encaja con tu perfil de inversor: tus respuestas sobre riesgo apuntan más alto, pero tu horizonte temporal lo limita.",
+            "age": "{tier} encaja con tu perfil de inversor: tus respuestas sobre riesgo apuntan más alto, pero tu franja de edad lo limita."
+          },
+          "preference": "Elegiste {tier} como tu nivel.",
+          "preferenceVs": "Elegiste {tier} como tu nivel; tu perfil de inversor sugiere {suggested}.",
+          "default": "{tier} es el nivel neutro hasta que completes tu perfil de inversor.",
+          "fillProfile": "Completar el perfil",
+          "useProfile": "Usar el nivel de mi perfil",
+          "useDefault": "Usar el nivel neutro",
+          "makeMine": "Usar {tier} como mi nivel"
+        },
+        "analysis": {
+          "none": "Aún no se ha hecho ningún análisis. Cada nivel muestra una vista previa en directo de su plan basado en reglas.",
+          "ok": "Último análisis: {when}, afinado con {model}.",
+          "okRules": "Último análisis: {when}.",
+          "skipped": "Último análisis: {when}, sin el modelo de IA. {reason}",
+          "failed": "El último análisis ({when}) falló. Los planes que ves son de antes.",
+          "timedOut": "El último análisis ({when}) tardó demasiado y se detuvo. Los planes que ves son de antes.",
+          "skipReasons": {
+            "llm_off": "Lo hiciste sin el modelo de IA.",
+            "cloudConsentRequired": "El modelo de IA en la nube necesita tu permiso primero.",
+            "rateLimited": "Se alcanzó el límite por hora del modelo de IA. Inténtalo más tarde.",
+            "llm_unavailable": "El modelo de IA no respondió. Comprueba que está en marcha y vuelve a intentarlo.",
+            "build_emergency_fund_first": "Aún no hay nada que invertir: primero va el fondo de emergencia.",
+            "insufficient_data": "Todavía no hay suficiente historial de movimientos para calcular un importe.",
+            "horizon_too_short": "Tu horizonte temporal es demasiado corto para invertir.",
+            "other": "Los planes son los basados en reglas."
+          },
+          "run": "Analizar",
+          "runAgain": "Volver a analizar",
+          "running": "Analizando…",
+          "runningHint": "Puede tardar unos minutos. Puedes salir de la página: el análisis sigue.",
+          "steps": {
+            "market_data": "Actualizando precios y datos de mercado…",
+            "news": "Leyendo titulares recientes…",
+            "conservative": "Revisando el plan Conservador…",
+            "moderate": "Revisando el plan Moderado…",
+            "aggressive": "Revisando el plan Agresivo…",
+            "saving": "Guardando los planes…"
+          },
+          "modelLocal": "Modelo de IA: {model}, en este ordenador.",
+          "modelCloud": "Modelo de IA: {model} de {provider}, en la nube.",
+          "done": "Análisis terminado.",
+          "doneSkipped": "Análisis terminado sin el modelo de IA.",
+          "doneFailed": "El análisis falló. Se mantienen los planes anteriores.",
+          "consent": {
+            "title": "¿Usar {provider} para el análisis?",
+            "body": "Para afinar los planes enviaré a {provider} ({model}): las reglas del nivel, tus respuestas del perfil de inversor, totales redondeados (invertido, dinero nuevo, mensual), tus posiciones en porcentajes y datos de mercado y titulares públicos. Nunca se envían nombres de cuentas, notas ni importes exactos.\n\nEste permiso cubre todas las funciones de IA en la nube de la app. Puedes revocarlo en cualquier momento desde Ajustes.",
+            "cancel": "Cancelar",
+            "withoutModel": "Analizar sin IA",
+            "accept": "Permitir y analizar"
+          }
+        },
+        "plan": {
+          "title": "Plan {tier}",
+          "preview": "Vista previa",
+          "saved": "Guardado el {when}",
+          "origin": {
+            "baseline": "Basado en reglas",
+            "llm": "Afinado con IA"
+          },
+          "previewNote": "Vista previa en directo del plan basado en reglas. Haz un análisis para guardarlo y que la app recuerde qué recomendó y cómo le fue.",
+          "originNote": {
+            "baseline": "Elegido con reglas fijas: un fondo de bajo coste para cada parte de la mezcla.",
+            "llm": "El modelo de IA ajustó el plan basado en reglas dentro de los límites del nivel; el código comprobó cada peso y cada cifra."
+          },
+          "continuity": "Qué ha cambiado:",
+          "modelNote": {
+            "prompt_too_long": "En el último análisis, los datos de este nivel no cabían en el contexto del modelo de IA, así que se mantuvo el plan que ves. Un modelo más grande o un INVEST_LLM_NUM_CTX mayor ayudaría.",
+            "invalid_answer": "En el último análisis, la respuesta del modelo de IA para este nivel no pasó las comprobaciones ni tras dos correcciones, así que se mantuvo el plan que ves."
+          },
+          "missing": "No se encontró un fondo adecuado para: {sleeves}. Esa parte se queda en efectivo por ahora.",
+          "empty": "Ninguno de los instrumentos que conoce la app se puede recomendar todavía para este nivel, así que todo el plan es efectivo por ahora."
+        },
+        "sleeves": {
+          "core_equity": "Renta variable núcleo",
+          "satellite": "Satélite",
+          "fixed_income": "Renta fija",
+          "real_assets": "Activos reales",
+          "cash": "Efectivo"
+        },
+        "composition": {
+          "title": "Cómo se reparte el dinero",
+          "sub": "Los fondos núcleo sostienen el plan; los satélites, si los hay, son una pequeña apuesta adicional."
+        },
+        "orders": {
+          "title": "Qué comprar ahora",
+          "sub": "<fresh></fresh> de dinero nuevo, con <held></held> ya invertidos.",
+          "noLines": "Ahora mismo no se puede comprar ninguna línea de este plan.",
+          "nothing": "Todavía no hay nada que invertir. Escribe un importe abajo para ver qué órdenes supondría.",
+          "instrument": "Instrumento",
+          "target": "Objetivo",
+          "held": "Tienes",
+          "order": "Orden",
+          "buy": "Comprar <units></units> · <amount></amount>",
+          "sell": "Vender <units></units> · <amount></amount>",
+          "dropped": {
+            "no_price": "Sin precio aún",
+            "below_minimum": "Por debajo del mínimo del bróker",
+            "unit_too_expensive": "Una unidad cuesta más que su parte"
+          },
+          "buys": "Compras",
+          "sells": "Ventas",
+          "cash": "Queda en efectivo",
+          "outside": "Posiciones fuera de este plan",
+          "cashHint": "Las órdenes usan unidades enteras salvo que tu bróker permita fracciones, así que queda algo en efectivo. Solo se sugieren ventas si las permites y el dinero nuevo no basta para recuperar la mezcla.",
+          "tryAmount": "Probar otro importe ({currency})",
+          "recalculate": "Recalcular",
+          "reset": "Volver al importe sugerido"
+        },
+        "line": {
+          "weight": "del plan",
+          "ter": "TER {value}",
+          "distribution": {
+            "acc": "Acumulación",
+            "dist": "Distribución"
+          },
+          "horizon": {
+            "mid": "Medio plazo",
+            "long": "Largo plazo"
+          },
+          "picked": "Elegido por reglas: {reasons}.",
+          "sources": "Fuentes",
+          "noPrice": "Sin precio aún.",
+          "price": "Precio {price}",
+          "priceOn": "Precio {price} el {day}",
+          "sinceRec": "desde que se recomendó a {price}",
+          "buy": "Ahora: comprar <units></units> por unos <amount></amount>",
+          "sell": "Ahora: vender <units></units> por unos <amount></amount>",
+          "dropped": {
+            "no_price": "Sin orden: aún no hay precio.",
+            "below_minimum": "Sin orden: quedaría por debajo del mínimo de tu bróker.",
+            "unit_too_expensive": "Sin orden: una unidad cuesta más que su parte del dinero."
+          },
+          "onTarget": "Sin orden ahora: ya tienes su parte.",
+          "noOrder": "Sin orden ahora.",
+          "noMoney": "Sin orden ahora: no hay dinero nuevo que invertir.",
+          "sleeveFull": "Sin orden ahora: otras posiciones del mismo tipo ya cubren esta parte del plan.",
+          "targetVsHeld": "Objetivo <target></target> · tienes <held></held>",
+          "outDismissed": "Descartada: su parte cuenta como efectivo hasta el próximo análisis.",
+          "outBlocked": "Fuera de las órdenes de hoy: el próximo análisis la sustituye.",
+          "bought": "La he comprado",
+          "dismiss": "Descartar",
+          "keep": "Mantener",
+          "dismissTitle": "¿Descartar {symbol}?",
+          "dismissBody": "Se queda en el historial y su parte cuenta como efectivo en este plan hasta el próximo análisis.",
+          "dismissed": "{symbol} descartada."
+        },
+        "status": {
+          "accepted": "Comprada",
+          "dismissed": "Descartada",
+          "superseded": "Sustituida",
+          "held": "La tienes",
+          "replaces": "En lugar de {symbol}",
+          "blocked": "No recomendable: {reason}"
+        },
+        "blocked": {
+          "not_investable": "solo datos",
+          "not_active": "cotización inactiva",
+          "index": "es un índice",
+          "fx_cash": "es una divisa",
+          "leveraged": "apalancado o inverso",
+          "unconfirmed": "datos sin confirmar",
+          "us_fund": "fondo de EE. UU. sin documento de datos fundamentales de la UE",
+          "not_ucits": "no es UCITS",
+          "not_eu_listed": "no cotiza en la UE",
+          "penny": "precio demasiado bajo"
+        },
+        "pick": {
+          "held": "ya lo tienes",
+          "accumulating": "reinvierte los dividendos",
+          "home_currency": "cotiza en {currency}",
+          "lowest_ter": "el coste anual más bajo de su grupo",
+          "ter_unknown": "coste anual desconocido"
+        },
+        "stats": {
+          "perYear": "{value}/año",
+          "ret1m": "1 mes",
+          "ret6m": "6 meses",
+          "ret1y": "1 año",
+          "ret3y": "3 años",
+          "ret5y": "5 años",
+          "vol1y": "Volatilidad",
+          "volRatio": "Volatilidad frente a lo habitual",
+          "maxDD": "Peor caída",
+          "dd52w": "Desde el máximo anual",
+          "sma200gap": "Frente a la media de 200 sesiones",
+          "beta": "Beta",
+          "ter": "TER"
+        },
+        "projection": {
+          "title": "Dónde podría estar en {years} años",
+          "start": "Partiendo de <start></start>.",
+          "startMonthly": "Partiendo de <start></start> y añadiendo <monthly></monthly> al mes.",
+          "illustrative": "Un ejemplo con <start></start>, porque aún no hay nada que invertir.",
+          "case": "Caso",
+          "p10": "Caso flojo",
+          "p50": "Caso medio",
+          "p90": "Caso bueno",
+          "nominal": "Valor entonces",
+          "real": "En dinero de hoy",
+          "contributed": "Aportado",
+          "loss": "Probabilidad de acabar por debajo de lo aportado",
+          "realLoss": "…contando la inflación",
+          "drawdown": "Peor caída típica por el camino",
+          "expected": "Rentabilidad esperada",
+          "volatility": "Volatilidad",
+          "perYear": "{value}/año",
+          "footnote": "Usa supuestos prudentes a largo plazo para cada parte de la mezcla, no rentabilidades recientes. Caso flojo y caso bueno: 1 de cada 10 resultados queda por debajo o por encima. Es un abanico de posibilidades, no una previsión ni una promesa."
+        },
+        "sizing": {
+          "title": "Cuánto invertir",
+          "basis": "Según tu gasto medio de <spend></spend> al mes en {months, plural, one {el último mes} other {los últimos # meses}}.",
+          "noBasis": "Aún no hay historial de gastos.",
+          "adjust": "Ajustar",
+          "liquid": "Dinero en tus cuentas",
+          "emergency": "Fondo de emergencia ({months, plural, one {# mes} other {# meses}} de gasto)",
+          "emergencyBase": "{base} meses por defecto.",
+          "emergencyReasons": "{base} meses, más {reasons} (hasta {max}).",
+          "emergencyCustom": "Tu ajuste.",
+          "reasons": {
+            "dependents": "2 por personas a cargo",
+            "cautious": "1 por un perfil prudente",
+            "volatile_income": "1 por ingresos variables"
+          },
+          "buffer": "Un mes de gasto a mano",
+          "goals": "{count, plural, one {Un objetivo} other {# objetivos}} en los próximos 2 años",
+          "available": "Disponible",
+          "share": "Parte que inviertes",
+          "deployable": "Para invertir ahora",
+          "monthly": "Cada mes",
+          "monthlyHint": "{pct} de tu ahorro mensual medio de <surplus></surplus>.",
+          "monthlyPaused": "En pausa hasta que se resuelva el aviso de arriba.",
+          "noSurplus": "Todavía no hay ahorro mensual que invertir.",
+          "perMonth": "<amount></amount>/mes",
+          "guard": {
+            "build_emergency_fund_first": "Primero, el fondo de emergencia: necesita <need></need> apartados y tus cuentas tienen <have></have>.",
+            "insufficient_data": "No se puede estimar el gasto con {months, plural, =0 {ningún mes} one {# mes} other {# meses}} de movimientos; hacen falta al menos {min}. Importa más historial para obtener un importe.",
+            "horizon_too_short": "Tu perfil dice que necesitarás el dinero en menos de 3 años. El dinero que se necesita tan pronto está más seguro ahorrado que invertido."
+          },
+          "unconverted": "No se {count, plural, one {ha podido convertir una cuenta} other {han podido convertir # cuentas}} en otra divisa, así que no entran en el cálculo.",
+          "debt": "Tienes préstamos. Amortizar uno caro puede compensar más que invertir; la app no conoce sus tipos de interés, así que valóralo primero.",
+          "invested": "Ya tienes <amount></amount> invertidos; las órdenes cubren toda la cartera, no solo el dinero nuevo."
+        },
+        "sizingDialog": {
+          "title": "Ajustar los importes",
+          "description": "Cambia cuánto se queda apartado y cuánto va al plan. Los campos vacíos usan el valor automático.",
+          "months": "Fondo de emergencia, en meses de gasto",
+          "monthsHint": "Vacío: automático, de {base} a {max} meses según tu perfil y tus ingresos.",
+          "automatic": "Automático",
+          "deploy": "Parte del dinero disponible a invertir (%)",
+          "deployHint": "Del dinero por encima de tus reservas. Vacío equivale a {pct} %.",
+          "monthly": "Parte del ahorro mensual a invertir (%)",
+          "monthlyHint": "Vacío equivale a {pct} %.",
+          "allowSells": "Sugerir ventas para reequilibrar",
+          "allowSellsHint": "Solo cuando una parte de la mezcla se sale de su banda y el dinero nuevo no puede recuperarla en {months} meses.",
+          "cancel": "Cancelar",
+          "save": "Guardar",
+          "saved": "Importes actualizados."
+        },
+        "notes": {
+          "title": "Conviene saber",
+          "recomputed": "Las órdenes, los valores y las proyecciones se recalculan con los precios de hoy y tu dinero cada vez que abres esta página. Un análisis solo cambia qué instrumentos y pesos se recomiendan.",
+          "baseline": "Cada plan parte de reglas fijas: fondos UCITS diversificados y de bajo coste. Cuando se usa un modelo de IA, el código comprueba que no se salga de los límites del nivel y que cada cifra mostrada venga de datos reales.",
+          "traspasos": "En España puedes mover dinero entre fondos de inversión sin pagar impuestos hasta que vendas (un traspaso). Los ETF no se benefician: vender uno para comprar otro es una venta que tributa. Un fondo indexado que replique el mismo índice es una alternativa si eso te importa.",
+          "accumulating": "Las clases de acumulación reinvierten los dividendos, así que no tributan hasta que vendes."
+        }
       }
     }
   },

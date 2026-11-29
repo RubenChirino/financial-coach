@@ -77,7 +77,7 @@ export function PortfolioTab({ portfolio, intlLocale, canWrite, ...actions }: Pr
       : null;
 
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-1 gap-5">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
         <Tile
           label={t("value")}
@@ -124,7 +124,7 @@ export function PortfolioTab({ portfolio, intlLocale, canWrite, ...actions }: Pr
           {t("allClosed")}
         </p>
       ) : (
-        <ul className="grid gap-2">
+        <ul className="grid grid-cols-1 gap-2">
           {holdings.map((h) => (
             <HoldingCard
               key={h.key}

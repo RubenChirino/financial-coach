@@ -18,6 +18,7 @@ import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { acknowledgeDisclaimerAction, refreshMarketDataAction } from "@/lib/investments/actions";
 import type { HistoryView, HoldingView, PortfolioView, TxnRow } from "@/lib/investments/portfolio";
+import type { RecommendationsView } from "@/lib/investments/recommendations";
 import type { RefreshIssue } from "@/lib/investments/refresh";
 import { UNITS_SCALE } from "@/lib/investments/types";
 import { cn } from "@/lib/utils";
@@ -27,6 +28,7 @@ import { ActionButton, Notice, useErrorText } from "./fields";
 import { HistoryTab } from "./history-tab";
 import { PortfolioTab } from "./portfolio-tab";
 import { PriceDialog } from "./price-dialog";
+import { RecommendationsTab } from "./recommendations-tab";
 import { TradeDialog } from "./trade-dialog";
 import { TransferDialog } from "./transfer-dialog";
 import type { BrokerOption, InstrumentRef, TradeTarget } from "./view-types";
@@ -35,6 +37,8 @@ interface Props {
   portfolio: PortfolioView;
   history: HistoryView;
   transactions: TxnRow[];
+  /** Null when the read model failed; the tab says so instead of breaking the page. */
+  recommendations: RecommendationsView | null;
   brokers: BrokerOption[];
   intlLocale: string;
   /** No market data key: prices are typed by hand. */
@@ -44,7 +48,8 @@ interface Props {
   readOnly: boolean;
 }
 
-type Tab = "portfolio" | "history";
+type Tab = "recommendations" | "portfolio" | "history";
+const TABS: readonly Tab[] = ["recommendations", "portfolio", "history"];
 
 type OpenDialog =
   | { kind: "trade"; target: TradeTarget }
@@ -61,6 +66,7 @@ export function InvestmentsView({
   portfolio,
   history,
   transactions,
+  recommendations,
   brokers,
   intlLocale,
   manualMode,
@@ -72,7 +78,8 @@ export function InvestmentsView({
   const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
-  const [tab, setTab] = useState<Tab>("portfolio");
+  // Someone with no ledger yet starts where the advice is.
+  const [tab, setTab] = useState<Tab>(portfolio.hasTransactions ? "portfolio" : "recommendations");
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [issues, setIssues] = useState<RefreshIssue[]>([]);
@@ -150,6 +157,7 @@ export function InvestmentsView({
         },
         ownership: row.ownership,
         editId: row.id,
+        fromRecommendation: row.recommendationId ? { id: row.recommendationId } : undefined,
         initial: {
           instantMs: row.requestedAt ?? row.executedAt,
           units: row.unitsE8 / UNITS_SCALE,
@@ -168,7 +176,7 @@ export function InvestmentsView({
     .join(" · ");
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4">
       {!disclaimerAcked ? (
         <section className="coin-card border border-[color:var(--warning)]/40 p-5">
           <div className="flex items-start gap-3">
@@ -192,54 +200,20 @@ export function InvestmentsView({
         </section>
       ) : null}
 
-      {manualMode ? (
-        <Notice icon={<Info className="text-[color:var(--brand-primary)]" />}>
-          {t("notices.manualMode")}
-        </Notice>
-      ) : null}
-      {refreshing ? (
-        <p className="flex items-center gap-2 text-[12px] text-[color:var(--text-tertiary)]">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          {t("notices.refreshing")}
-        </p>
-      ) : null}
-      {issues.length > 0 ? (
-        <Notice tone="warning" icon={<TriangleAlert className="text-[color:var(--warning)]" />}>
-          {t("notices.refreshIssues", { details: issueText })}
-        </Notice>
-      ) : null}
-      {portfolio.problems.length > 0 ? (
-        <Notice tone="error" icon={<TriangleAlert className="text-[color:var(--error)]" />}>
-          {t("notices.problems", { count: portfolio.problems.length })}
-        </Notice>
-      ) : null}
-      {portfolio.unpricedCount > 0 ? (
-        <Notice
-          tone="warning"
-          icon={<TriangleAlert className="text-[color:var(--warning)]" />}
-          action={
-            canWrite ? (
-              <ActionButton icon={<PenLine />} onClick={() => setDialog({ kind: "price" })}>
-                {t("actions.price")}
-              </ActionButton>
-            ) : undefined
-          }
-        >
-          {t("notices.unpriced", { count: portfolio.unpricedCount })}
-        </Notice>
-      ) : null}
-      {portfolio.staleFx ? (
-        <Notice tone="warning" icon={<TriangleAlert className="text-[color:var(--warning)]" />}>
-          {t("notices.staleFx", { currency: home })}
-        </Notice>
-      ) : null}
+      <StatusNotices
+        portfolio={portfolio}
+        manualMode={manualMode}
+        refreshing={refreshing}
+        issueText={issues.length > 0 ? issueText : null}
+        onPrice={canWrite ? () => setDialog({ kind: "price" }) : undefined}
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
           role="tablist"
           className="inline-flex rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-card)] p-0.5"
         >
-          {(["portfolio", "history"] as const).map((key) => (
+          {TABS.map((key) => (
             <button
               key={key}
               type="button"
@@ -282,7 +256,14 @@ export function InvestmentsView({
         ) : null}
       </div>
 
-      {tab === "portfolio" ? (
+      {tab === "recommendations" ? (
+        <RecommendationsTab
+          view={recommendations}
+          intlLocale={intlLocale}
+          canWrite={canWrite}
+          onBuy={(target) => setDialog({ kind: "trade", target })}
+        />
+      ) : tab === "portfolio" ? (
         <PortfolioTab
           portfolio={portfolio}
           intlLocale={intlLocale}
@@ -344,5 +325,69 @@ export function InvestmentsView({
         intlLocale={intlLocale}
       />
     </div>
+  );
+}
+
+/** Data-quality notices above the tabs: manual prices, refresh issues, unpriced holdings. */
+function StatusNotices({
+  portfolio,
+  manualMode,
+  refreshing,
+  issueText,
+  onPrice,
+}: {
+  portfolio: PortfolioView;
+  manualMode: boolean;
+  refreshing: boolean;
+  /** What failed in the last refresh, or null when nothing did. */
+  issueText: string | null;
+  /** Opens the typed-price dialog; absent when the viewer can't write. */
+  onPrice?: () => void;
+}) {
+  const t = useTranslations("investments.ui");
+  return (
+    <>
+      {manualMode ? (
+        <Notice icon={<Info className="text-[color:var(--brand-primary)]" />}>
+          {t("notices.manualMode")}
+        </Notice>
+      ) : null}
+      {refreshing ? (
+        <p className="flex items-center gap-2 text-[12px] text-[color:var(--text-tertiary)]">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          {t("notices.refreshing")}
+        </p>
+      ) : null}
+      {issueText ? (
+        <Notice tone="warning" icon={<TriangleAlert className="text-[color:var(--warning)]" />}>
+          {t("notices.refreshIssues", { details: issueText })}
+        </Notice>
+      ) : null}
+      {portfolio.problems.length > 0 ? (
+        <Notice tone="error" icon={<TriangleAlert className="text-[color:var(--error)]" />}>
+          {t("notices.problems", { count: portfolio.problems.length })}
+        </Notice>
+      ) : null}
+      {portfolio.unpricedCount > 0 ? (
+        <Notice
+          tone="warning"
+          icon={<TriangleAlert className="text-[color:var(--warning)]" />}
+          action={
+            onPrice ? (
+              <ActionButton icon={<PenLine />} onClick={onPrice}>
+                {t("actions.price")}
+              </ActionButton>
+            ) : undefined
+          }
+        >
+          {t("notices.unpriced", { count: portfolio.unpricedCount })}
+        </Notice>
+      ) : null}
+      {portfolio.staleFx ? (
+        <Notice tone="warning" icon={<TriangleAlert className="text-[color:var(--warning)]" />}>
+          {t("notices.staleFx", { currency: portfolio.homeCurrency })}
+        </Notice>
+      ) : null}
+    </>
   );
 }

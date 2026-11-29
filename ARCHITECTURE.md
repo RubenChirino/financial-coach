@@ -269,6 +269,17 @@ provider maps that per model. The provider also drops `temperature`, which
 these models reject, and uses native structured output rather than forced
 tool use.
 
+Ollama's `/api/chat` reads sampling settings only from its `options` object,
+while `ollama-ai-provider-v2` sends `temperature` and the output cap as
+top-level fields that Ollama ignores. The gateway therefore passes them as
+`options.temperature` and `options.num_predict`, together with `num_ctx` and
+`seed` when a call sets them. (Until the Investments work, the temperature that
+chat, categorization and travels ask for never reached a local model.) For the
+`invest-analysis` purpose it also wraps the provider's `fetch` to add
+`truncate: false, shift: false`, so an over-long prompt fails instead of losing
+its system rules, and refuses a prompt estimated above 80% of `num_ctx` before
+sending it (`LlmPromptTooLong`).
+
 > **Decision — an SDK abstraction vs. calling each vendor's REST API directly.**
 > Four providers with four request/response shapes, four streaming protocols, and
 > four auth schemes would be four times the surface to maintain and test. The AI
@@ -678,6 +689,12 @@ tailor *framing* to the user's profile, but regulated advice is off the table. A
 financial app that hands out stock picks is a liability; one that teaches
 principles and grounds them in your real numbers is a feature.
 
+The Investments tool is the deliberate, fenced exception: its recommendations
+come from rules, with a model only refining them inside limits code enforces,
+and they live in their own tab with their own disclaimer
+([§11.3](#113-investments-recommendations-rules-first)). The chat keeps the
+hard limit.
+
 ---
 
 ## 9. Bank aggregation
@@ -973,6 +990,74 @@ All of them arrived in migration 0034.
 
 Symbols must match `CODE.EXCHANGE` before they are URL-encoded into a request.
 
+### 11.3 Investments: recommendations, rules first
+
+The Recommendations tab shows three tiers, each a set of sleeves that sum to
+10,000 bps with a band around every target
+([`tiers.ts`](src/lib/investments/tiers.ts)): Conservative 39/61, Moderate
+60/40 and Aggressive 78/22 equity/rest, three of MyInvestor's rungs. The
+investor profile picks the highlighted tier, capped by horizon and age; a
+preference in settings overrides it.
+
+> **Decision — a plan always exists without a model.**
+> [`baseline.ts`](src/lib/investments/baseline.ts) fills each core sleeve with
+> one fund by fixed rules: buyable (UCITS, EU-listed, not leveraged) with the
+> sleeve's exposure, then a fund already held, an accumulating class (Spain),
+> a home-currency listing, the lowest TER and the largest fund. The satellite
+> stays at zero. A model, when
+> one is configured, may only *refine* that plan: swap a fund for one with the
+> same exposure, allocate the satellite budget, and explain. It never invents
+> a number or a link: it cites statistics by key and headlines by opaque id,
+> and code resolves both.
+
+**Money and orders.** [`sizing.ts`](src/lib/investments/sizing.ts) turns the
+ledger and the accounts into an amount: liquid balance in the home currency,
+minus an emergency fund (3 to 6 months of spending, from the profile and how
+variable income is), a month's buffer and goals due within two years, times
+the share the user deploys. Guards stop it when history is too short, the
+horizon is under three years or the emergency fund isn't there.
+[`orders.ts`](src/lib/investments/orders.ts) plans orders for the whole
+portfolio (target value = holdings + new money): new money closes the gaps,
+underweight lines first, in whole units by default, and the change stays as
+cash. Sells appear only when a band breaks, six months of contributions
+couldn't fix it and the user allows them, capped at 10% of the holdings per
+run. [`projection.ts`](src/lib/investments/projection.ts) projects the
+mix from cautious per-sleeve assumptions ([`cma.ts`](src/lib/investments/cma.ts)),
+never trailing returns: closed-form percentiles for a lump sum, a seeded Monte
+Carlo with contributions.
+
+**The analysis** ([`analysis/run.ts`](src/lib/investments/analysis/run.ts))
+runs after the response (`after()`), one row per run in `invest_analyses`;
+the tab polls its status.
+1. Refresh prices for the universe, FX and the VIX, then compute home-currency
+   statistics and beta for every candidate.
+2. Refresh headlines ([`news.ts`](src/lib/investments/news.ts)): Google News
+   searches on fixed topics and on the curated stocks the rules rank highest,
+   so no query depends on what anyone holds.
+3. Per tier: the baseline, up to 20 candidates and 40 headlines, one
+   structured call ([`analysis/prompt.ts`](src/lib/investments/analysis/prompt.ts)),
+   then [`validate.ts`](src/lib/investments/analysis/validate.ts) (candidates
+   only, weights normalized, bands and caps enforced, citations resolved) with
+   up to two repair requests. A failed tier falls back to the baseline.
+4. [`stability.ts`](src/lib/investments/analysis/stability.ts) keeps the
+   current plan unless a sleeve moved at least 3 points, an instrument can't be
+   recommended any more, or a model-reviewed plan arrives for one the rules
+   alone produced. A rules-only run never replaces a model plan, so an outage
+   can't undo a reviewed recommendation.
+5. One `db.batch`: superseded rows, new `invest_recommendations`, journal
+   entries (`analysis_run`, `reconfirmed`) and the analysis with its prompt and
+   input hashes, model and digest.
+
+**The read model** ([`recommendations.ts`](src/lib/investments/recommendations.ts))
+shows each tier's current plan, the rows of its latest analysis, whatever
+their status, or a live baseline preview before any run. Orders and
+projections are recomputed on every read from today's prices and money; the
+order stored with a recommendation records what was advised. A buy recorded
+from a recommendation links to it in the ledger and marks it accepted (only
+the owner's own, for the same security); a dismissal keeps the row and counts
+its weight as cash. Both go to the journal, which the advisor's memory reads
+later.
+
 ---
 
 ## 12. Frontend architecture
@@ -1124,9 +1209,12 @@ src/
 │   ├── dashboard/ transactions/ categories/ goals/ accounts/       # read/write helpers per feature
 │   │                         #     (accounts/ = manual accounts + balance-history snapshots)
 │   ├── cron/ digest/         #   scheduled recompute jobs + opt-in email digest (hosted)
-│   ├── investments/          #   the Investments tool: providers/ (EODHD, allowlisted fetch),
+│   ├── investments/          #   the Investments tool: providers/ (EODHD, RSS, allowlisted fetch),
 │   │                         #     universe + symbols, market store, fx, ledger + lots,
-│   │                         #     entry price, portfolio read models, server actions
+│   │                         #     entry price, portfolio read models, server actions;
+│   │                         #     tiers, sizing, orders, baseline, stats, projections, news,
+│   │                         #     analysis/ (candidates, prompt, validate, stability, run)
+│   │                         #     and the recommendations read model
 │   ├── security/             #   csrf, rate-limit
 │   ├── i18n/ currency/ privacy/ format/ settings/                  # cross-cutting
 │   └── ...
