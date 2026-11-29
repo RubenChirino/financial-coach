@@ -19,7 +19,7 @@ Designed for Spanish banks first, English fully supported. Works as an installab
 
 **What it isn't**
 - Not a bank. It reads your data, it never moves your money.
-- Not investment advice. The coach won't tell you what to buy or sell.
+- Not investment advice. The coach chat won't tell you what to buy or sell, and the Investments tool's suggestions are automated information, not regulated advice (see the [disclaimer](#investments-disclaimer)).
 - Not an ad-supported SaaS. No telemetry, no analytics, no third-party trackers.
 
 ## Features
@@ -36,6 +36,7 @@ Designed for Spanish banks first, English fully supported. Works as an installab
 - **Travels.** Automatically detects trips — clusters of foreign-currency (or out-of-home-region) payments close in time — and labels each trip's city. Trips are recomputed on every load; only the hard-won city/country labels are cached (LLM-resolved once, then editable by you).
 - **Opportunities.** Deterministic, data-grounded money-saving suggestions (subscription overlap, top overspend, goal projections, savings runway, emergency-fund gap), each with a concrete euro impact computed from your own numbers. An optional, enum-only investor questionnaire lets the coach tailor *framing* — never specific instrument picks.
 - **Investments (Tools).** Record what you hold, bought today, years ago or at another broker, and see its current value and real gain or loss: fees, dividends with their withholding, broker transfers, and the gain split into price and currency effects. Holdings are FIFO lots per ISIN across brokers (Spain's rule for identical securities), computed on read from a transaction ledger, so editing an old buy updates every later sell. History groups realized gains by asset, month and year, with win rate, holding time and a money-weighted annual return (XIRR). Prices come from [EODHD](https://eodhd.com) with your own API key, or you type them; exchange rates come from the ECB. On by default in local mode, off in hosted mode unless `INVEST_ENABLED=on`. See the [disclaimer](#investments-disclaimer).
+  - **Recommendations.** Three risk tiers on fixed equity/rest splits (Conservative 39/61, Moderate 60/40, Aggressive 78/22), with your investor profile picking the highlighted one. Each tier always has a rules-based plan of low-cost UCITS funds, accumulating classes where there's a choice; your configured AI model may refine it within the tier's bands (swap a fund for one with the same exposure, add small satellite picks, explain why), and code checks every weight, cap and number. How much to invest comes from your own money: liquid balance minus an emergency fund, a month's buffer and goals due within two years. Orders are whole units by default, buys first, sells only if you allow them. Projections use cautious long-run assumptions (P10/P50/P90, nominal and in today's money), never recent returns. Every recommendation, and what you did with it, is kept.
 - **Spending heatmap.** Calendar-style view of daily spend and monthly savings, with red/green intensity normalized across the year.
 - **Manual entry + import history.** Add one-off cash transactions by hand; every CSV/XLSX upload is grouped into a deletable batch with an AI-assisted column mapper for unfamiliar bank export formats.
 - **Multi-currency display.** Live exchange-rate conversion of the whole UI between EUR/USD (and more), persisted per-user.
@@ -61,7 +62,7 @@ Designed for Spanish banks first, English fully supported. Works as an installab
 - **Local-first.** SQLite database on your disk. No cloud sync, no telemetry, no analytics.
 - **Encrypted at rest.** Bank tokens, account IDs, and LLM API keys are encrypted with a key derived from your PIN.
 - **Binds to 127.0.0.1.** The dev server is not exposed on your network unless you opt in, and you get a warning if you do.
-- **Market data, not your money.** The Investments tool asks EODHD for prices by ticker symbol and the ECB for exchange rates. Your amounts never leave your machine, but the symbols you track do tell EODHD what you hold.
+- **Market data, not your money.** The Investments tool asks EODHD for prices by ticker symbol and the ECB for exchange rates. Your amounts never leave your machine, but the symbols you track do tell EODHD what you hold. Headlines come from Google News searches on fixed market topics and on the curated stocks the rules put forward (the same for everyone, never your holdings) and from ECB press releases.
 
 ### Hosted mode
 - **Your Turso DB, your data.** The app stores everything in the libSQL instance you provision. No shared multi-tenant backend.
@@ -134,6 +135,8 @@ Platform one-click options (after `pnpm install`):
 | Hosted (Vercel)  | ❌ unreachable        | ✅ (Gemini auto-fallback) |
 
 Configure the default provider in `.env.local` once; then switch per-user at any time from **Settings → AI Model** without touching env files again.
+
+The Investments analysis sends one request per risk tier. On Ollama it asks for an `INVEST_LLM_NUM_CTX` context window (default 16384 tokens) and refuses a prompt that wouldn't fit instead of letting Ollama cut it; raise the value for a model with a larger window. Without a model, or when it fails, the rules-based plans still work.
 
 Full walkthrough in [`docs/llm-providers.md`](docs/llm-providers.md).
 

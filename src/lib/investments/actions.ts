@@ -4,28 +4,17 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db/client";
-import {
-  investBrokers,
-  investJournal,
-  investSettings,
-  investTransactions,
-  users,
-} from "@/db/schema";
-import { getCurrentSession } from "@/lib/auth/session";
-import { investEnabled, marketData } from "./config";
+import { investBrokers, investJournal, investSettings, investTransactions } from "@/db/schema";
+import { type ActionResult, failure, homeCurrencyOf, requireUser } from "./action-helpers";
+import { acceptRecommendation, assertRecommendationFor } from "./analysis/decisions";
+import { marketData } from "./config";
 import { type EntryPriceError, resolveEntryPrice } from "./entry-price";
 import { addDays, isDay, localDay } from "./exchanges";
 import { fxRate, syncFxRates } from "./fx";
-import {
-  addInstrument,
-  InstrumentError,
-  type InstrumentSearch,
-  searchInstruments,
-} from "./instruments";
+import { addInstrument, type InstrumentSearch, searchInstruments } from "./instruments";
 import {
   deleteTransaction,
   getListing,
-  LedgerError,
   recordTransaction,
   recordTransfer,
   type TxnInput,
@@ -43,31 +32,9 @@ import { CLOSE_REASONS, OWNERSHIPS, type PriceSource, VEHICLES } from "./types";
  * translates.
  */
 
-export type ActionResult<T = undefined> = { ok: true; data: T } | { ok: false; error: string };
+export type { ActionResult } from "./action-helpers";
 
 const PATH = "/investments";
-
-async function requireUser(): Promise<number> {
-  if (!investEnabled()) throw new Error("disabled");
-  const session = await getCurrentSession();
-  if (!session) throw new Error("unauthenticated");
-  if (session.isGuest) throw new Error("guestReadOnly");
-  return session.userId;
-}
-
-function failure(err: unknown): { ok: false; error: string } {
-  if (err instanceof LedgerError || err instanceof InstrumentError)
-    return { ok: false, error: err.code };
-  if (err instanceof z.ZodError) return { ok: false, error: "invalid_input" };
-  if (
-    err instanceof Error &&
-    ["disabled", "unauthenticated", "guestReadOnly"].includes(err.message)
-  ) {
-    return { ok: false, error: err.message };
-  }
-  console.error("[investments] action failed:", err instanceof Error ? err.message : err);
-  return { ok: false, error: "unknown" };
-}
 
 const timeZone = z
   .string()
@@ -89,14 +56,6 @@ const instant = z
   .min(Date.UTC(1990, 0, 1));
 const cents = z.number().int().min(0).max(1e13);
 const notes = z.string().trim().max(500).nullable().optional();
-
-async function homeCurrencyOf(userId: number): Promise<string> {
-  const [row] = await db
-    .select({ currency: users.currency })
-    .from(users)
-    .where(eq(users.id, userId));
-  return row?.currency ?? "EUR";
-}
 
 // ---------------------------------------------------------------------------
 // Instruments
@@ -185,6 +144,9 @@ async function prepareTrade(userId: number, raw: TradeActionInput): Promise<Prep
   const input = TradeInput.parse(raw);
   const listing = await getListing(input.listingId);
   if (!listing) return { ok: false, error: "not_found" };
+  if (input.recommendationId !== null) {
+    await assertRecommendationFor(userId, input.recommendationId, listing.securityId);
+  }
   const home = await homeCurrencyOf(userId);
 
   let executedAt = input.instantMs;
@@ -289,6 +251,9 @@ export async function recordTradeAction(
     const prepared = await prepareTrade(userId, raw);
     if (!prepared.ok) return prepared;
     const id = await recordTransaction(userId, tradeTxn(prepared));
+    if (prepared.input.recommendationId !== null) {
+      await acceptRecommendation(userId, prepared.input.recommendationId, id);
+    }
     revalidatePath(PATH);
     return { ok: true, data: { id } };
   } catch (err) {
@@ -301,7 +266,11 @@ export async function updateTradeAction(id: number, raw: TradeActionInput): Prom
     const userId = await requireUser();
     const prepared = await prepareTrade(userId, raw);
     if (!prepared.ok) return prepared;
-    await updateTransaction(userId, z.number().int().positive().parse(id), tradeTxn(prepared));
+    const txnId = z.number().int().positive().parse(id);
+    await updateTransaction(userId, txnId, tradeTxn(prepared));
+    if (prepared.input.recommendationId !== null) {
+      await acceptRecommendation(userId, prepared.input.recommendationId, txnId);
+    }
     revalidatePath(PATH);
     return { ok: true, data: undefined };
   } catch (err) {

@@ -28,6 +28,10 @@ export interface TradeTarget {
   heldUnitsE8?: number;
   /** The ledger row being edited. */
   editId?: number;
+  /** The recommendation the trade acts on: linked in the ledger and marked accepted. */
+  fromRecommendation?: { id: number };
+  /** Starting values for a new trade, such as a recommendation's order. */
+  prefill?: { units?: number; amountCents?: number };
   initial?: {
     instantMs: number;
     units: number;

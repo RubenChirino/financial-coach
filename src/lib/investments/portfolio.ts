@@ -538,6 +538,8 @@ export interface TxnRow {
   ownership: Ownership;
   closeReason: CloseReason | null;
   linkedTransactionId: number | null;
+  /** The recommendation the trade acted on; kept when the row is edited. */
+  recommendationId: number | null;
   notes: string | null;
 }
 
@@ -571,6 +573,7 @@ export async function listTransactions(userId: number): Promise<TxnRow[]> {
         ownership: r.ownership,
         closeReason: r.closeReason,
         linkedTransactionId: r.linkedTransactionId,
+        recommendationId: r.recommendationId,
         notes: r.notes,
       };
     })

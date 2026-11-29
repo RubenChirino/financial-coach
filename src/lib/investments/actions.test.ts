@@ -16,8 +16,16 @@ let session: { userId: number; isGuest?: boolean } | null = null;
 vi.mock("@/lib/auth/session", () => ({ getCurrentSession: async () => session }));
 
 const { eq } = await import("drizzle-orm");
-const { investListings, investSecurities, investSettings, investTransactions, users } =
-  await import("@/db/schema");
+const {
+  investAnalyses,
+  investJournal,
+  investListings,
+  investRecommendations,
+  investSecurities,
+  investSettings,
+  investTransactions,
+  users,
+} = await import("@/db/schema");
 const actions = await import("./actions");
 
 const USER = 1;
@@ -161,5 +169,87 @@ describe("investments actions", () => {
     const add = (day: string) => actions.addManualPriceAction({ listingId, day, close: 52 });
     expect((await add(utcDay(1))).ok).toBe(true);
     expect(await add(utcDay(2))).toEqual({ ok: false, error: "future" });
+  });
+  it("links a buy to the user's own recommendation for that security, and only that", async () => {
+    const [goldSec] = await fixture.db
+      .insert(investSecurities)
+      .values({ name: "Gold ETC", vehicle: "etc", metadataSource: "seed" })
+      .returning();
+    const [gold] = await fixture.db
+      .insert(investListings)
+      .values({
+        symbol: "GOLD.XETRA",
+        securityId: goldSec!.id,
+        exchange: "XETRA",
+        quoteCurrency: "EUR",
+        timezone: "Europe/Berlin",
+        status: "active",
+      })
+      .returning();
+    const recommend = async (userId: number, recListing: number) => {
+      const [analysis] = await fixture.db
+        .insert(investAnalyses)
+        .values({ userId, kind: "full", trigger: "manual", status: "skipped" })
+        .returning();
+      const [rec] = await fixture.db
+        .insert(investRecommendations)
+        .values({
+          userId,
+          analysisId: analysis!.id,
+          tier: "moderate",
+          listingId: recListing,
+          origin: "baseline",
+          sleeve: "core_equity",
+          weightBps: 6_000,
+          targetCents: 0,
+          currency: "EUR",
+        })
+        .returning();
+      return rec!.id;
+    };
+    const mine = await recommend(USER, listingId);
+    const theirs = await recommend(OTHER, listingId);
+    const forGold = await recommend(USER, gold!.id);
+    const ledgerSize = async () =>
+      (
+        await fixture.db
+          .select()
+          .from(investTransactions)
+          .where(eq(investTransactions.userId, USER))
+      ).length;
+    const before = await ledgerSize();
+
+    expect(await actions.recordTradeAction(buy({ recommendationId: theirs }))).toEqual({
+      ok: false,
+      error: "recommendation_not_found",
+    });
+    expect(await actions.recordTradeAction(buy({ recommendationId: forGold }))).toEqual({
+      ok: false,
+      error: "recommendation_not_found",
+    });
+    expect(await ledgerSize()).toBe(before);
+
+    const res = await actions.recordTradeAction(buy({ recommendationId: mine }));
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const [txn] = await fixture.db
+      .select()
+      .from(investTransactions)
+      .where(eq(investTransactions.id, res.data.id));
+    expect(txn).toMatchObject({ source: "recommendation", recommendationId: mine });
+    const [rec] = await fixture.db
+      .select({ status: investRecommendations.status })
+      .from(investRecommendations)
+      .where(eq(investRecommendations.id, mine));
+    expect(rec!.status).toBe("accepted");
+    const entries = await fixture.db
+      .select({ type: investJournal.type, userId: investJournal.userId })
+      .from(investJournal)
+      .where(eq(investJournal.recommendationId, mine));
+    // The trade's own entry carries the link too.
+    expect(entries).toEqual([
+      { type: "txn_recorded", userId: USER },
+      { type: "rec_accepted", userId: USER },
+    ]);
   });
 });

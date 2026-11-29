@@ -93,10 +93,15 @@ function TradeForm({
 
   const [instrument, setInstrument] = useState<InstrumentRef | null>(target.instrument ?? null);
   const [when, setWhen] = useState(() => toLocalInput(initial?.instantMs ?? Date.now()));
-  const [units, setUnits] = useState(initial ? toInputNumber(initial.units, 8, intlLocale) : "");
-  const [amount, setAmount] = useState(
-    initial ? toInputNumber(initial.amountCents / 100, 2, intlLocale) : "",
-  );
+  const prefill = initial ? undefined : target.prefill;
+  const [units, setUnits] = useState(() => {
+    if (initial) return toInputNumber(initial.units, 8, intlLocale);
+    return prefill?.units ? toInputNumber(prefill.units, 8, intlLocale) : "";
+  });
+  const [amount, setAmount] = useState(() => {
+    if (initial) return toInputNumber(initial.amountCents / 100, 2, intlLocale);
+    return prefill?.amountCents ? toInputNumber(prefill.amountCents / 100, 2, intlLocale) : "";
+  });
   const [price, setPrice] = useState("");
   const [fees, setFees] = useState(
     initial?.feesCents ? toInputNumber(initial.feesCents / 100, 2, intlLocale) : "",
@@ -153,6 +158,7 @@ function TradeForm({
       brokerId: brokerId ? Number(brokerId) : null,
       ownership,
       closeReason: side === "sell" ? closeReason : null,
+      recommendationId: target.fromRecommendation?.id ?? null,
       notes: notes.trim() || null,
     };
   }
@@ -218,6 +224,11 @@ function TradeForm({
           {side === "buy" ? t("buyDescription") : t("sellDescription")}
         </DialogDescription>
       </DialogHeader>
+      {target.fromRecommendation && !editing ? (
+        <p className="rounded-md border border-[color:var(--brand-primary-border)] bg-[color:var(--brand-primary-soft)] px-3 py-2 text-[12.5px] text-[color:var(--text-primary)]">
+          {t("fromRecommendation")}
+        </p>
+      ) : null}
 
       <div className="grid gap-3">
         <Field id="inv-instrument-search" label={t("instrument")}>

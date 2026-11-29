@@ -71,7 +71,7 @@ export function HistoryTab({ history, transactions, intlLocale, canWrite, onEdit
   const rows = showAll ? transactions : transactions.slice(0, SHOWN_ROWS);
 
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-1 gap-5">
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         <Tile label={t("realized")}>
           <span style={{ color: pnlColor(totals.realizedCents) }}>

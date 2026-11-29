@@ -3,7 +3,15 @@ import "server-only";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
-import { generateText, type LanguageModel, type ModelMessage, Output, streamText } from "ai";
+import {
+  generateText,
+  type LanguageModel,
+  type ModelMessage,
+  NoObjectGeneratedError,
+  NoOutputGeneratedError,
+  Output,
+  streamText,
+} from "ai";
 import { eq } from "drizzle-orm";
 // `ollama-ai-provider` was archived at the AI SDK v4 provider spec
 // (LanguageModelV1); `ollama-ai-provider-v2` is the maintained continuation.
@@ -38,7 +46,13 @@ import { needsCloudConsent, type ProviderInfo, resolveProvider } from "./provide
  * `Redacted` (see `@/lib/redact`) for anything bank-derived.
  */
 
-export type LlmPurpose = "chat" | "categorize" | "csv-mapping" | "travel-city" | "travel-places";
+export type LlmPurpose =
+  | "chat"
+  | "categorize"
+  | "csv-mapping"
+  | "travel-city"
+  | "travel-places"
+  | "invest-analysis";
 
 interface PurposePolicy {
   /** Operations allowed per user per window. */
@@ -49,6 +63,7 @@ interface PurposePolicy {
 }
 
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 
 const POLICY: Record<LlmPurpose, PurposePolicy> = {
   // 20 turns a minute is more than a human sustains; it caps one user's spend
@@ -62,6 +77,10 @@ const POLICY: Record<LlmPurpose, PurposePolicy> = {
   "travel-city": { limit: 30, windowMs: MINUTE, maxCalls: 1 },
   // One operation = one batch of ≤ 100 places, sent 50 at a time.
   "travel-places": { limit: 30, windowMs: MINUTE, maxCalls: 2 },
+  // One operation = one tier of an Investments analysis: a call plus up to
+  // two repairs when the answer breaks the tier's bands. A full run is three
+  // operations, so the window fits four worst-case runs an hour.
+  "invest-analysis": { limit: 12, windowMs: HOUR, maxCalls: 3 },
 };
 
 export class CloudConsentRequired extends Error {
@@ -80,6 +99,34 @@ export class LlmRateLimited extends Error {
   }
 }
 
+/**
+ * The prompt would not fit the context window the call asked for
+ * (`TextCall.numCtx`). Thrown before the call, so it costs nothing from the
+ * budget. Not a refusal: the caller can retry with less input.
+ */
+export class LlmPromptTooLong extends Error {
+  readonly code = "promptTooLong" as const;
+  constructor(
+    readonly estimatedTokens: number,
+    readonly limitTokens: number,
+  ) {
+    super(`prompt of about ${estimatedTokens} tokens is over the ${limitTokens}-token limit`);
+    this.name = "LlmPromptTooLong";
+  }
+}
+
+/**
+ * A structured answer that didn't parse or match its schema. `text` is what
+ * the model said (capped), so the caller can quote it in a repair request.
+ */
+export class LlmBadAnswer extends Error {
+  readonly code = "badAnswer" as const;
+  constructor(readonly text: string | null) {
+    super("the model's answer did not match the schema");
+    this.name = "LlmBadAnswer";
+  }
+}
+
 export type LlmRefusalCode = CloudConsentRequired["code"] | LlmRateLimited["code"];
 
 /** The refusal code when `err` is a gateway refusal, else null. */
@@ -94,6 +141,14 @@ export interface TextCall {
   temperature?: number;
   maxOutputTokens?: number;
   maxRetries?: number;
+  /**
+   * Context window to ask a local model for (Ollama `num_ctx`). The prompt
+   * must fit in `PROMPT_SHARE` of it, leaving room for the answer, or the
+   * call throws `LlmPromptTooLong`. Cloud models keep their own window.
+   */
+  numCtx?: number;
+  /** Sampling seed, for the providers that take one (Ollama, OpenAI, Google). */
+  seed?: number;
 }
 
 export interface StructuredCall<T> extends TextCall {
@@ -123,6 +178,48 @@ const EXTRACTION: ReadonlySet<LlmPurpose> = new Set([
 ]);
 
 /**
+ * Purposes whose prompt must reach a local model whole. Ollama otherwise
+ * cuts an over-long prompt from the front, which drops the system rules
+ * first, and shifts the window mid-answer. With `truncate: false` and
+ * `shift: false` it answers with an error instead.
+ */
+const STRICT_CONTEXT: ReadonlySet<LlmPurpose> = new Set(["invest-analysis"]);
+
+/** Share of `numCtx` the prompt may fill; the rest is for the answer. */
+export const PROMPT_SHARE = 0.8;
+/** A deliberately low characters-per-token ratio: numbers and JSON tokenize densely. */
+const CHARS_PER_TOKEN = 3;
+
+export function estimateTokens(text: string): number {
+  return Math.ceil(text.length / CHARS_PER_TOKEN);
+}
+
+/**
+ * A `fetch` for the Ollama provider that adds `truncate: false, shift: false`
+ * to `/api/chat` requests, which `ollama-ai-provider-v2` has no setting for.
+ * Every other request passes through untouched.
+ */
+export function strictContextFetch(base: typeof fetch = fetch): typeof fetch {
+  return (input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    let path = "";
+    try {
+      path = new URL(url).pathname;
+    } catch {
+      // Not an absolute URL: leave the request alone.
+    }
+    if (init?.method !== "POST" || typeof init.body !== "string" || !path.endsWith("/api/chat")) {
+      return base(input, init);
+    }
+    const body = JSON.parse(init.body) as Record<string, unknown>;
+    return base(input, {
+      ...init,
+      body: JSON.stringify({ ...body, truncate: false, shift: false }),
+    });
+  };
+}
+
+/**
  * Tokens added to a call's output cap on Anthropic. Current Claude models
  * think before answering, and that thinking counts toward `max_tokens`; the
  * caps at the call sites size the visible answer, so without headroom a
@@ -131,36 +228,58 @@ const EXTRACTION: ReadonlySet<LlmPurpose> = new Set([
  */
 export const ANTHROPIC_THINKING_HEADROOM = 2048;
 
+interface Sampling {
+  maxOutputTokens?: number;
+  temperature?: number;
+  numCtx?: number;
+  seed?: number;
+}
+
 /**
  * Settings a provider needs in its own shape.
  *
- * - Ollama's `/api/chat` has no top-level output limit:
- *   `ollama-ai-provider-v2` forwards `maxOutputTokens` as
- *   `max_output_tokens`, which Ollama ignores, so the cap would silently not
- *   apply. Ollama reads it as the `num_predict` model option.
+ * - Ollama's `/api/chat` reads sampling settings only from its `options`
+ *   object: `ollama-ai-provider-v2` forwards `maxOutputTokens` and
+ *   `temperature` as top-level fields, which Ollama ignores, and warns that
+ *   it has no `seed`. So the cap goes in as `num_predict`, and temperature,
+ *   `num_ctx` and the seed as options of the same name.
  * - Anthropic: extraction purposes ask for `reasoning: "none"`, which the
  *   provider maps per model (thinking off where the model allows it, else the
- *   lowest effort), and every explicit cap gets thinking headroom.
+ *   lowest effort), and every explicit cap gets thinking headroom. It takes no
+ *   seed.
+ * - OpenAI and Google take the seed as the SDK's own setting.
  */
-function providerSettings(
-  info: ProviderInfo,
-  purpose: LlmPurpose,
-  maxOutputTokens: number | undefined,
-) {
+function providerSettings(info: ProviderInfo, purpose: LlmPurpose, s: Sampling) {
   switch (info.provider) {
-    case "ollama":
-      if (maxOutputTokens === undefined) return {};
-      return { providerOptions: { ollama: { options: { num_predict: maxOutputTokens } } } };
+    case "ollama": {
+      const options = {
+        ...(s.maxOutputTokens !== undefined && { num_predict: s.maxOutputTokens }),
+        ...(s.temperature !== undefined && { temperature: s.temperature }),
+        ...(s.numCtx !== undefined && { num_ctx: s.numCtx }),
+        ...(s.seed !== undefined && { seed: s.seed }),
+      };
+      if (Object.keys(options).length === 0) return {};
+      return { providerOptions: { ollama: { options } } };
+    }
     case "anthropic":
       return {
         ...(EXTRACTION.has(purpose) && { reasoning: "none" as const }),
-        ...(maxOutputTokens !== undefined && {
-          maxOutputTokens: maxOutputTokens + ANTHROPIC_THINKING_HEADROOM,
+        ...(s.maxOutputTokens !== undefined && {
+          maxOutputTokens: s.maxOutputTokens + ANTHROPIC_THINKING_HEADROOM,
         }),
       };
+    case "openai":
+    case "google":
+      return s.seed === undefined ? {} : { seed: s.seed };
     default:
       return {};
   }
+}
+
+/** A text call in the SDK's terms: the gateway-only fields become provider settings. */
+function sdkCall(info: ProviderInfo, purpose: LlmPurpose, call: TextCall) {
+  const { numCtx, seed, ...rest } = call;
+  return { ...rest, ...providerSettings(info, purpose, { ...rest, numCtx, seed }) };
 }
 
 // A non-generic wrapper so the return type is the concrete default overload
@@ -171,7 +290,7 @@ function startStream(
   purpose: LlmPurpose,
   call: StreamCall,
 ) {
-  return streamText({ model, ...call, ...providerSettings(info, purpose, call.maxOutputTokens) });
+  return streamText({ model, ...call, ...providerSettings(info, purpose, call) });
 }
 export type LlmStream = ReturnType<typeof startStream>;
 
@@ -187,7 +306,7 @@ export interface LlmHandle {
   streamText(call: StreamCall): LlmStream;
 }
 
-function languageModelFor(info: ProviderInfo): LanguageModel {
+function languageModelFor(info: ProviderInfo, purpose: LlmPurpose): LanguageModel {
   const e = env();
   switch (info.provider) {
     case "anthropic":
@@ -201,7 +320,42 @@ function languageModelFor(info: ProviderInfo): LanguageModel {
         throw new Error("GOOGLE_GENERATIVE_AI_API_KEY is not set");
       return createGoogleGenerativeAI({ apiKey: e.GOOGLE_GENERATIVE_AI_API_KEY })(info.model);
     case "ollama":
-      return createOllama({ baseURL: `${e.OLLAMA_BASE_URL}/api` })(info.model);
+      return createOllama({
+        baseURL: `${e.OLLAMA_BASE_URL}/api`,
+        ...(STRICT_CONTEXT.has(purpose) && { fetch: strictContextFetch() }),
+      })(info.model);
+  }
+}
+
+interface OllamaTags {
+  models?: { name?: string; model?: string; digest?: string }[];
+}
+
+/**
+ * The digest of the local model behind `info` (from Ollama's `/api/tags`), so
+ * a stored analysis says exactly which weights produced it. Null for cloud
+ * providers, and when Ollama doesn't answer within a few seconds.
+ */
+export async function modelDigest(
+  info: ProviderInfo,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string | null> {
+  if (info.provider !== "ollama") return null;
+  const wanted = info.model.includes(":") ? [info.model] : [info.model, `${info.model}:latest`];
+  try {
+    const res = await fetchImpl(`${env().OLLAMA_BASE_URL}/api/tags`, {
+      signal: AbortSignal.timeout(3_000),
+    });
+    if (!res.ok) return null;
+    const tags = (await res.json()) as OllamaTags;
+    const found = tags.models?.find(
+      (m) => wanted.includes(m.name ?? "") || wanted.includes(m.model ?? ""),
+    );
+    return typeof found?.digest === "string" && /^[0-9a-f]{12,128}$/i.test(found.digest)
+      ? found.digest
+      : null;
+  } catch {
+    return null;
   }
 }
 
@@ -234,34 +388,46 @@ export async function resolveModelForUser(userId: number, purpose: LlmPurpose): 
   if (!quota.allowed) throw new LlmRateLimited(quota.resetInMs);
 
   const info = resolveProvider({ provider: user.llmProvider, model: user.llmModel });
-  const model = languageModelFor(info);
+  const model = languageModelFor(info, purpose);
 
   let calls = 0;
   const spend = () => {
     calls += 1;
     if (calls > policy.maxCalls) throw new LlmRateLimited(0);
   };
+  // Before `spend`, so a prompt that can't fit costs nothing from the budget.
+  const checkFits = (call: TextCall) => {
+    if (info.provider !== "ollama" || call.numCtx === undefined) return;
+    const estimated = estimateTokens(`${call.instructions ?? ""}${call.prompt}`);
+    const limit = Math.floor(call.numCtx * PROMPT_SHARE);
+    if (estimated > limit) throw new LlmPromptTooLong(estimated, limit);
+  };
 
   return {
     info,
     async generateText(call) {
+      checkFits(call);
       spend();
-      const { text } = await generateText({
-        model,
-        ...call,
-        ...providerSettings(info, purpose, call.maxOutputTokens),
-      });
+      const { text } = await generateText({ model, ...sdkCall(info, purpose, call) });
       return text;
     },
     async generateStructured<T>({ schema, ...call }: StructuredCall<T>): Promise<T> {
+      checkFits(call);
       spend();
-      const { output } = await generateText({
-        model,
-        ...call,
-        ...providerSettings(info, purpose, call.maxOutputTokens),
-        output: Output.object({ schema }),
-      });
-      return output as T;
+      try {
+        const { output } = await generateText({
+          model,
+          ...sdkCall(info, purpose, call),
+          output: Output.object({ schema }),
+        });
+        return output as T;
+      } catch (err) {
+        if (NoObjectGeneratedError.isInstance(err)) {
+          throw new LlmBadAnswer(err.text ? err.text.slice(0, 4_000) : null);
+        }
+        if (NoOutputGeneratedError.isInstance(err)) throw new LlmBadAnswer(null);
+        throw err;
+      }
     },
     streamText(call) {
       spend();

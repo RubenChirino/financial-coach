@@ -1,0 +1,127 @@
+import {
+  type Baseline,
+  type BaselineOptions,
+  type CoreSleeve,
+  compareForBaseline,
+  eligible,
+  type UniverseItem,
+} from "../baseline";
+import type { SeriesStats } from "../stats";
+import { TIER_SPECS } from "../tiers";
+import type { Sleeve, Tier } from "../types";
+
+/**
+ * What the model may choose from, per tier. Pure.
+ *
+ *  - Each core sleeve: the baseline's fund plus up to two alternatives with
+ *    the same exposure, ranked like the baseline (a swap must not change
+ *    what the sleeve holds, only which fund holds it).
+ *  - The satellite, where the tier has one: satellites the user holds, then
+ *    the rest ranked by risk-adjusted 12-month momentum.
+ *
+ * The satellite ranking uses market data and curation only, never holdings,
+ * so the company news fetched for its top names reveals nothing about a
+ * portfolio.
+ */
+
+export type CandidateKind = "core" | "stock" | "thematic";
+
+export interface CandidateSource extends UniverseItem {
+  stats: SeriesStats | null;
+  /** Against the tier's equity benchmark; null without enough common days. */
+  beta: number | null;
+}
+
+export interface Candidate extends CandidateSource {
+  /** The sleeve it fills in this tier. */
+  sleeve: Sleeve;
+  kind: CandidateKind;
+  /** The baseline's fund for its sleeve. */
+  baseline: boolean;
+  /** For core candidates: the exposure the sleeve keeps. */
+  exposure: string | null;
+}
+
+export const MAX_CANDIDATES = 20;
+export const CORE_ALTERNATIVES = 2;
+/** About a year of sessions: momentum needs it. */
+export const MIN_MOMENTUM_OBSERVATIONS = 250;
+
+export function satelliteKind(item: Pick<UniverseItem, "vehicle">): "stock" | "thematic" {
+  return item.vehicle === "stock" ? "stock" : "thematic";
+}
+
+/** The year's total return over its volatility; null without a year of data. */
+export function momentumScore(stats: SeriesStats | null): number | null {
+  if (!stats || stats.observations < MIN_MOMENTUM_OBSERVATIONS) return null;
+  const r = stats.returns.y1;
+  const v = stats.vol252;
+  if (r === null || v === null || v <= 0) return null;
+  return r / v;
+}
+
+/** Recommendable satellites with a score, best first. Never looks at holdings. */
+export function rankSatellites<T extends Omit<CandidateSource, "held" | "beta">>(
+  items: readonly T[],
+): T[] {
+  return items
+    .filter((i) => i.blocked === null && i.sleeve === "satellite")
+    .map((item) => ({ item, score: momentumScore(item.stats) }))
+    .filter((x): x is { item: T; score: number } => x.score !== null)
+    .sort((a, b) => b.score - a.score || a.item.symbol.localeCompare(b.item.symbol))
+    .map((x) => x.item);
+}
+
+export function selectCandidates(
+  tier: Tier,
+  items: readonly CandidateSource[],
+  baseline: Baseline,
+  opts: BaselineOptions,
+  max = MAX_CANDIDATES,
+): Candidate[] {
+  const spec = TIER_SPECS[tier];
+  const out: Candidate[] = [];
+  const seen = new Set<number>();
+  const add = (
+    item: CandidateSource,
+    fields: Omit<Candidate, keyof CandidateSource | "sleeve"> & { sleeve: Sleeve },
+  ) => {
+    if (seen.has(item.listingId) || out.length >= max) return;
+    seen.add(item.listingId);
+    out.push({ ...item, ...fields });
+  };
+
+  for (const line of baseline.lines) {
+    const pick = line.pick;
+    if (!pick) continue;
+    const sleeve = line.sleeve as CoreSleeve;
+    const own = items.find((i) => i.listingId === pick.item.listingId) ?? {
+      ...pick.item,
+      stats: null,
+      beta: null,
+    };
+    add(own, { sleeve, kind: "core", baseline: true, exposure: pick.exposure });
+    const alternatives = items
+      .filter((i) => i.listingId !== own.listingId && eligible(i, sleeve, pick.exposure))
+      .sort((a, b) => compareForBaseline(a, b, opts))
+      .slice(0, CORE_ALTERNATIVES);
+    for (const alt of alternatives) {
+      add(alt, { sleeve, kind: "core", baseline: false, exposure: pick.exposure });
+    }
+  }
+
+  if (spec.satellite.max > 0) {
+    const allowed = (i: CandidateSource) =>
+      satelliteKind(i) === "stock" ? spec.caps.stock !== null : spec.caps.thematic !== null;
+    const pool = items.filter((i) => i.sleeve === "satellite" && i.blocked === null && allowed(i));
+    const fields = (i: CandidateSource) => ({
+      sleeve: "satellite" as const,
+      kind: satelliteKind(i),
+      baseline: false,
+      exposure: i.exposureKey,
+    });
+    for (const held of pool.filter((i) => i.held)) add(held, fields(held));
+    for (const ranked of rankSatellites(pool)) add(ranked, fields(ranked));
+  }
+  return out;
+}

@@ -21,8 +21,8 @@
 ## Trust boundaries
 
 The app makes three kinds of outbound call by default, all server-side, plus
-two that only the features using them make (the email digest and the
-Investments tool's market data):
+some that only the features using them make (the email digest, and the
+Investments tool's market data and news):
 
 | Destination          | What crosses the boundary                                         |
 | -------------------- | ----------------------------------------------------------------- |
@@ -32,6 +32,7 @@ Investments tool's market data):
 | Email (Resend, opt-in) | Only when `RESEND_API_KEY` **and** a per-user `digest_email_opt_in` are set: already-redacted, pre-localized insight summaries — never raw rows or PII |
 | Market data (EODHD, Investments) | Only with an `EODHD_API_KEY`: the ticker symbols of instruments you hold or search for, and the key itself. Never amounts. The symbols polled from your IP tell EODHD what you hold. |
 | ECB (Investments) | Currency codes, to fetch the daily reference rates. Nothing about you. |
+| News (Google News search, ECB press RSS; Investments) | Fixed search terms: market topics, and the names of the curated stocks the rules put forward as candidates, identical for every user. Never your holdings, amounts or profile. |
 
 The browser talks only to the app server. The CSP `connect-src` is `'self'`
 (plus the local Ollama port in local mode), so a hypothetical XSS payload has no
@@ -62,6 +63,10 @@ exfiltration channel.
 | Unauthorized trigger of scheduled jobs | `/api/cron/*` require an `Authorization: Bearer <CRON_SECRET>` match; with no `CRON_SECRET` set they return `503` — closed by default. The jobs make no bank-API calls (no per-user key handling headlessly). |
 | Server-side request forgery or exfiltration through market-data fetches | One fetch helper for the Investments tool: a fixed host allowlist (`eodhd.com`, `data-api.ecb.europa.eu`, `www.ecb.europa.eu`, `news.google.com`), https only, manual redirects re-checked against the allowlist (at most 3), a 5 MB response cap and a timeout. Symbols must match `CODE.EXCHANGE` and are URL-encoded. |
 | Market data API key leaking | The EODHD key travels only in the `api_token` query parameter, is read from the environment, and is redacted from every error message and log line. |
+| Prompt injection through news headlines | Only titles reach the model, stripped of control characters and HTML, capped, inside a block labelled untrusted data. The model cites a headline by an opaque id (`N7`) that code resolves to a stored https link. Symbols (only the listed candidates), weights, bands, caps and amounts are enforced in code, so a headline can't change them. |
+| Model output reaching links, numbers or markup | The model names statistics by key and sources by id; the UI shows only values code computed and links it stored (https only, `rel="noopener noreferrer"`). Its rationale is rendered as plain text, and an answer that breaks the schema or a band gets at most two repair requests before the rules-based plan is used. |
+| Silent prompt truncation on a local model | Investments calls ask Ollama for a fixed context window (`num_ctx`, `INVEST_LLM_NUM_CTX`) with `truncate: false, shift: false`, and a prompt estimated above 80% of it is refused before the call, so the system rules can't be cut from the front. |
+| Runaway LLM spend from the Investments analysis | `invest-analysis` allows 12 operations per user per hour (one per tier) and at most 3 calls per operation (one answer plus two repairs). Cloud providers need the same one-time consent as the chat. |
 | Holdings disclosed to the market data provider | Accepted and disclosed: per-symbol requests reveal which instruments you track, tied to your IP. Amounts, units and transaction notes never leave the machine. The tool is off in hosted mode unless `INVEST_ENABLED=on`. |
 | Email digest leaking financial data | Doubly gated: per-user `digest_email_opt_in` (off by default) **and** a configured `RESEND_API_KEY`. Only redacted, pre-localized insight summaries are sent — never raw transactions or PII. Disabled entirely in local mode. |
 

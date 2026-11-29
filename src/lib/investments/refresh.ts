@@ -48,7 +48,7 @@ function isStale(fetchedAt: Date | null, maxAgeMs: number, now: number): boolean
   return fetchedAt === null || now - fetchedAt.getTime() > maxAgeMs;
 }
 
-function issueFor(symbol: string, err: unknown): RefreshIssue {
+export function issueFor(symbol: string, err: unknown): RefreshIssue {
   const code = err instanceof ProviderError ? err.code : "unknown";
   if (!(err instanceof ProviderError)) {
     console.error("[investments] refresh failed:", redact(String(err)));
@@ -57,7 +57,7 @@ function issueFor(symbol: string, err: unknown): RefreshIssue {
 }
 
 /** Errors that will fail every following call too: stop instead of hammering. */
-function isFatal(err: unknown): boolean {
+export function isFatal(err: unknown): boolean {
   return (
     err instanceof ProviderError &&
     (err.code === "unauthorized" || err.code === "rate_limited" || err.code === "not_configured")

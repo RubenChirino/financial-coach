@@ -969,6 +969,7 @@
     },
     "ui": {
       "tabs": {
+        "recommendations": "Recommendations",
         "portfolio": "Portfolio",
         "history": "History"
       },
@@ -1027,7 +1028,10 @@
         "rate_limited": "the provider's request limit was reached",
         "unavailable": "the provider isn't responding",
         "bad_response": "the provider sent an unexpected answer",
-        "blocked": "the request was blocked for safety"
+        "blocked": "the request was blocked for safety",
+        "recommendation_not_found": "That recommendation doesn't exist any more.",
+        "recommendation_not_active": "That recommendation is no longer active.",
+        "cloudConsentRequired": "The cloud AI model needs your permission first."
       },
       "vehicles": {
         "etf": "ETF",
@@ -1128,7 +1132,8 @@
           "open": "that day's opening price",
           "close": "that day's closing price",
           "quote": "today's delayed quote"
-        }
+        },
+        "fromRecommendation": "Linked to the recommendation: saving marks it as bought, and the advisor remembers it."
       },
       "cash": {
         "dividendTitle": "Record a dividend",
@@ -1279,6 +1284,287 @@
         "noInstrument": "Account",
         "snappedFrom": "entered {time}",
         "edit": "Edit"
+      },
+      "recs": {
+        "loadError": "The recommendations couldn't be loaded. Reload the page; if it keeps failing, check the server log.",
+        "tiersLabel": "Risk tiers",
+        "tiers": {
+          "conservative": "Conservative",
+          "moderate": "Moderate",
+          "aggressive": "Aggressive"
+        },
+        "yourTier": "Your tier",
+        "tierShape": "Equity/rest {split} · {min}–{max} years",
+        "choice": {
+          "profile": "{tier} matches your investor profile.",
+          "capped": {
+            "horizon": "{tier} matches your investor profile: your answers on risk point higher, but your time horizon caps it.",
+            "age": "{tier} matches your investor profile: your answers on risk point higher, but your age range caps it."
+          },
+          "preference": "You chose {tier} as your tier.",
+          "preferenceVs": "You chose {tier} as your tier; your investor profile suggests {suggested}.",
+          "default": "{tier} is the neutral default until you fill in your investor profile.",
+          "fillProfile": "Fill in the profile",
+          "useProfile": "Use my profile's tier",
+          "useDefault": "Use the default tier",
+          "makeMine": "Make {tier} my tier"
+        },
+        "analysis": {
+          "none": "No analysis has run yet. Each tier shows a live preview of its rules-based plan.",
+          "ok": "Last analysis {when}, refined by {model}.",
+          "okRules": "Last analysis {when}.",
+          "skipped": "Last analysis {when}, without the AI model. {reason}",
+          "failed": "The last analysis ({when}) failed. The plans shown are from before it.",
+          "timedOut": "The last analysis ({when}) took too long and was stopped. The plans shown are from before it.",
+          "skipReasons": {
+            "llm_off": "You ran it without the AI model.",
+            "cloudConsentRequired": "The cloud AI model needs your permission first.",
+            "rateLimited": "The AI model's hourly limit was reached. Try again later.",
+            "llm_unavailable": "The AI model didn't answer. Check that it's running, then try again.",
+            "build_emergency_fund_first": "There's nothing to invest yet: the emergency fund comes first.",
+            "insufficient_data": "There isn't enough transaction history yet to size an amount.",
+            "horizon_too_short": "Your time horizon is too short for investing.",
+            "other": "The plans are the rules-based ones."
+          },
+          "run": "Run analysis",
+          "runAgain": "Run again",
+          "running": "Analyzing…",
+          "runningHint": "This can take a few minutes. You can leave the page; it keeps going.",
+          "steps": {
+            "market_data": "Updating prices and market data…",
+            "news": "Reading recent headlines…",
+            "conservative": "Reviewing the Conservative plan…",
+            "moderate": "Reviewing the Moderate plan…",
+            "aggressive": "Reviewing the Aggressive plan…",
+            "saving": "Saving the plans…"
+          },
+          "modelLocal": "AI model: {model}, running on this computer.",
+          "modelCloud": "AI model: {model} from {provider}, in the cloud.",
+          "done": "Analysis finished.",
+          "doneSkipped": "Analysis finished without the AI model.",
+          "doneFailed": "The analysis failed. The previous plans are kept.",
+          "consent": {
+            "title": "Use {provider} for the analysis?",
+            "body": "To refine the plans I'll send {provider} ({model}): the tier rules, your investor profile answers, rounded totals (invested, new money, monthly), your holdings as percentages, and public market data and headlines. Account names, notes and exact amounts are never sent.\n\nThis permission covers every cloud AI feature in the app. You can revoke it anytime in Settings.",
+            "cancel": "Cancel",
+            "withoutModel": "Run without AI",
+            "accept": "Allow and run"
+          }
+        },
+        "plan": {
+          "title": "{tier} plan",
+          "preview": "Preview",
+          "saved": "Saved {when}",
+          "origin": {
+            "baseline": "Rules-based",
+            "llm": "AI-refined"
+          },
+          "previewNote": "A live preview of the rules-based plan. Run an analysis to save it, so the app remembers what it recommended and how it went.",
+          "originNote": {
+            "baseline": "Picked by fixed rules: one low-cost fund for each part of the mix.",
+            "llm": "The AI model adjusted the rules-based plan within the tier's limits; code checked every weight and number."
+          },
+          "continuity": "What changed:",
+          "modelNote": {
+            "prompt_too_long": "In the last analysis, this tier's data didn't fit in the AI model's context, so the plan shown was kept. A larger model or a higher INVEST_LLM_NUM_CTX would help.",
+            "invalid_answer": "In the last analysis, the AI model's answer for this tier failed the checks even after two corrections, so the plan shown was kept."
+          },
+          "missing": "No suitable fund was found for: {sleeves}. That share is kept as cash for now.",
+          "empty": "None of the instruments the app knows can be recommended for this tier yet, so the whole plan is cash for now."
+        },
+        "sleeves": {
+          "core_equity": "Core equity",
+          "satellite": "Satellite",
+          "fixed_income": "Fixed income",
+          "real_assets": "Real assets",
+          "cash": "Cash"
+        },
+        "composition": {
+          "title": "How the money is split",
+          "sub": "Core funds carry the plan; satellite picks, if any, are a small extra bet."
+        },
+        "orders": {
+          "title": "What to buy now",
+          "sub": "<fresh></fresh> of new money, with <held></held> already invested.",
+          "noLines": "No line of this plan can be bought right now.",
+          "nothing": "Nothing to invest yet. Type an amount below to see the orders it would mean.",
+          "instrument": "Instrument",
+          "target": "Target",
+          "held": "Held",
+          "order": "Order",
+          "buy": "Buy <units></units> · <amount></amount>",
+          "sell": "Sell <units></units> · <amount></amount>",
+          "dropped": {
+            "no_price": "No price yet",
+            "below_minimum": "Below the broker minimum",
+            "unit_too_expensive": "One unit costs more than its share"
+          },
+          "buys": "Buys",
+          "sells": "Sells",
+          "cash": "Kept as cash",
+          "outside": "Holdings outside this plan",
+          "cashHint": "Orders use whole units unless your broker allows fractions, so a little is left as cash. Sells are only suggested when you allow them and new money can't restore the mix.",
+          "tryAmount": "Try another amount ({currency})",
+          "recalculate": "Recalculate",
+          "reset": "Back to the suggested amount"
+        },
+        "line": {
+          "weight": "of the plan",
+          "ter": "TER {value}",
+          "distribution": {
+            "acc": "Accumulating",
+            "dist": "Distributing"
+          },
+          "horizon": {
+            "mid": "Mid term",
+            "long": "Long term"
+          },
+          "picked": "Chosen by rules: {reasons}.",
+          "sources": "Sources",
+          "noPrice": "No price yet.",
+          "price": "Price {price}",
+          "priceOn": "Price {price} on {day}",
+          "sinceRec": "since it was recommended at {price}",
+          "buy": "Now: buy <units></units> for about <amount></amount>",
+          "sell": "Now: sell <units></units> for about <amount></amount>",
+          "dropped": {
+            "no_price": "No order: there's no price yet.",
+            "below_minimum": "No order: it would be below your broker's minimum.",
+            "unit_too_expensive": "No order: one unit costs more than its share of the money."
+          },
+          "onTarget": "No order now: you already hold its share.",
+          "noOrder": "No order now.",
+          "noMoney": "No order now: there's no new money to invest.",
+          "sleeveFull": "No order now: other holdings of the same kind already fill this part of the plan.",
+          "targetVsHeld": "Target <target></target> · held <held></held>",
+          "outDismissed": "Dismissed: its share counts as cash until the next analysis.",
+          "outBlocked": "Not in today's orders: the next analysis replaces it.",
+          "bought": "I bought this",
+          "dismiss": "Dismiss",
+          "keep": "Keep it",
+          "dismissTitle": "Dismiss {symbol}?",
+          "dismissBody": "It stays in the history, and its share counts as cash in this plan until the next analysis.",
+          "dismissed": "{symbol} dismissed."
+        },
+        "status": {
+          "accepted": "Bought",
+          "dismissed": "Dismissed",
+          "superseded": "Replaced",
+          "held": "You hold it",
+          "replaces": "Instead of {symbol}",
+          "blocked": "Can't be recommended: {reason}"
+        },
+        "blocked": {
+          "not_investable": "data only",
+          "not_active": "listing inactive",
+          "index": "an index",
+          "fx_cash": "a currency",
+          "leveraged": "leveraged or inverse",
+          "unconfirmed": "details unconfirmed",
+          "us_fund": "US fund with no EU key information document",
+          "not_ucits": "not UCITS",
+          "not_eu_listed": "not listed in the EU",
+          "penny": "price too low"
+        },
+        "pick": {
+          "held": "you already hold it",
+          "accumulating": "reinvests dividends",
+          "home_currency": "trades in {currency}",
+          "lowest_ter": "lowest yearly cost in its group",
+          "ter_unknown": "yearly cost unknown"
+        },
+        "stats": {
+          "perYear": "{value}/yr",
+          "ret1m": "1 month",
+          "ret6m": "6 months",
+          "ret1y": "1 year",
+          "ret3y": "3 years",
+          "ret5y": "5 years",
+          "vol1y": "Volatility",
+          "volRatio": "Volatility vs usual",
+          "maxDD": "Worst fall",
+          "dd52w": "From 1-year high",
+          "sma200gap": "vs 200-day average",
+          "beta": "Beta",
+          "ter": "TER"
+        },
+        "projection": {
+          "title": "Where it could be in {years} years",
+          "start": "Starting from <start></start>.",
+          "startMonthly": "Starting from <start></start> and adding <monthly></monthly> a month.",
+          "illustrative": "An example for <start></start>, since there's nothing to invest yet.",
+          "case": "Case",
+          "p10": "Weak case",
+          "p50": "Middle case",
+          "p90": "Strong case",
+          "nominal": "Value then",
+          "real": "In today's money",
+          "contributed": "Put in",
+          "loss": "Chance of ending below what you put in",
+          "realLoss": "…once inflation is counted",
+          "drawdown": "Typical worst fall along the way",
+          "expected": "Expected return",
+          "volatility": "Volatility",
+          "perYear": "{value}/yr",
+          "footnote": "Uses cautious long-run assumptions for each part of the mix, not recent returns. Weak and strong cases: 1 in 10 outcomes ends below or above them. It's a range of possibilities, not a forecast or a promise."
+        },
+        "sizing": {
+          "title": "How much to invest",
+          "basis": "Based on your average spending of <spend></spend> a month over the last {months, plural, one {month} other {# months}}.",
+          "noBasis": "There's no spending history yet.",
+          "adjust": "Adjust",
+          "liquid": "Money in your accounts",
+          "emergency": "Emergency fund ({months, plural, one {# month} other {# months}} of spending)",
+          "emergencyBase": "{base} months by default.",
+          "emergencyReasons": "{base} months, plus {reasons} (up to {max}).",
+          "emergencyCustom": "Your setting.",
+          "reasons": {
+            "dependents": "2 for dependents",
+            "cautious": "1 for a cautious profile",
+            "volatile_income": "1 for variable income"
+          },
+          "buffer": "One month of spending on hand",
+          "goals": "{count, plural, one {A goal} other {# goals}} due within 2 years",
+          "available": "Available",
+          "share": "Share you invest",
+          "deployable": "To invest now",
+          "monthly": "Each month",
+          "monthlyHint": "{pct} of your average monthly surplus of <surplus></surplus>.",
+          "monthlyPaused": "Paused until the notice above is resolved.",
+          "noSurplus": "There's no monthly surplus to invest yet.",
+          "perMonth": "<amount></amount>/month",
+          "guard": {
+            "build_emergency_fund_first": "Build your emergency fund first: it needs <need></need> set aside, and your accounts hold <have></have>.",
+            "insufficient_data": "Spending can't be estimated from {months, plural, =0 {no months} one {# month} other {# months}} of transactions; at least {min} are needed. Import more history to get an amount.",
+            "horizon_too_short": "Your profile says you'll need the money within 3 years. Money needed that soon is safer in savings than invested."
+          },
+          "unconverted": "{count, plural, one {One account} other {# accounts}} in another currency couldn't be converted, so {count, plural, one {it isn't} other {they aren't}} counted.",
+          "debt": "You have loans. Paying down an expensive one can beat investing; the app doesn't know their interest rates, so weigh that first.",
+          "invested": "You already have <amount></amount> invested; the orders cover the whole portfolio, not just the new money."
+        },
+        "sizingDialog": {
+          "title": "Adjust the amounts",
+          "description": "Change how much stays aside and how much goes into the plan. Empty fields use the automatic value.",
+          "months": "Emergency fund, in months of spending",
+          "monthsHint": "Empty: automatic, {base} to {max} months depending on your profile and income.",
+          "automatic": "Automatic",
+          "deploy": "Share of available money to invest (%)",
+          "deployHint": "Of the money above your reserves. Empty means {pct}%.",
+          "monthly": "Share of the monthly surplus to invest (%)",
+          "monthlyHint": "Empty means {pct}%.",
+          "allowSells": "Suggest sells to rebalance",
+          "allowSellsHint": "Only when a part of the mix drifts outside its band and new money can't bring it back within {months} months.",
+          "cancel": "Cancel",
+          "save": "Save",
+          "saved": "Amounts updated."
+        },
+        "notes": {
+          "title": "Good to know",
+          "recomputed": "Orders, values and projections are recalculated from today's prices and your money every time you open this page. An analysis only changes which instruments and weights are recommended.",
+          "baseline": "Every plan starts from fixed rules: low-cost, diversified UCITS funds. When an AI model is used, code checks that it stays within the tier's limits and that every number shown comes from real data.",
+          "traspasos": "In Spain you can move money between investment funds without paying tax until you sell (a traspaso). ETFs don't qualify: selling one to buy another is a taxable sale. An index fund tracking the same index is an alternative if that matters to you.",
+          "accumulating": "Accumulating share classes reinvest dividends, so there's no tax on them until you sell."
+        }
       }
     }
   },

@@ -130,7 +130,7 @@ export class InstrumentError extends Error {
   }
 }
 
-function defaultSleeve(vehicle: Vehicle): Sleeve | null {
+export function defaultSleeve(vehicle: Vehicle): Sleeve | null {
   if (vehicle === "stock") return "satellite";
   if (vehicle === "etc") return "real_assets";
   if (vehicle === "money_market_fund") return "fixed_income";
