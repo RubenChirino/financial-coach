@@ -20,6 +20,7 @@ describe("headingFor", () => {
   it("matches a section and its sub-routes, but not a longer name", () => {
     expect(headingFor("/goals", true).title).toBe("goals.title");
     expect(headingFor("/predictions/anything", true).title).toBe("predictions.title");
+    expect(headingFor("/investments", true).title).toBe("investments.title");
     expect(headingFor("/goalsxyz", true).title).toBe("app.name");
   });
 
@@ -30,7 +31,14 @@ describe("headingFor", () => {
   });
 
   it("only names keys that exist in both languages", () => {
-    const paths = ["/", "/goals", "/opportunities", "/predictions", "/transactions"];
+    const paths = [
+      "/",
+      "/goals",
+      "/investments",
+      "/opportunities",
+      "/predictions",
+      "/transactions",
+    ];
     for (const path of paths) {
       for (const hasData of [true, false]) {
         const { title, subtitle } = headingFor(path, hasData);

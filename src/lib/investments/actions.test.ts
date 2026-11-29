@@ -1,0 +1,165 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTestDb } from "@/test/db-fixture";
+
+const fixture = await createTestDb();
+vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+const testEnv: Record<string, string | undefined> = {
+  AUTH_MODE: "local",
+  INVEST_ENABLED: undefined,
+  EODHD_API_KEY: undefined,
+};
+vi.mock("@/lib/env", () => ({ env: () => testEnv }));
+
+let session: { userId: number; isGuest?: boolean } | null = null;
+vi.mock("@/lib/auth/session", () => ({ getCurrentSession: async () => session }));
+
+const { eq } = await import("drizzle-orm");
+const { investListings, investSecurities, investSettings, investTransactions, users } =
+  await import("@/db/schema");
+const actions = await import("./actions");
+
+const USER = 1;
+const OTHER = 2;
+const GUEST = 3;
+let listingId = 0;
+
+const buy = (over: Partial<import("./actions").TradeActionInput> = {}) => ({
+  side: "buy" as const,
+  listingId,
+  instantMs: Date.parse("2026-03-02T10:00:00Z"),
+  tz: "Europe/Madrid",
+  units: 2,
+  price: 50,
+  feesCents: 100,
+  ...over,
+});
+
+beforeAll(async () => {
+  await fixture.db.insert(users).values([
+    { id: USER, encryptionSalt: "a" },
+    { id: OTHER, encryptionSalt: "b" },
+    { id: GUEST, encryptionSalt: "c", isGuest: true },
+  ]);
+  const [sec] = await fixture.db
+    .insert(investSecurities)
+    .values({ name: "World ETF", vehicle: "etf", metadataSource: "seed" })
+    .returning();
+  const [l] = await fixture.db
+    .insert(investListings)
+    .values({
+      symbol: "WRLD.XETRA",
+      securityId: sec!.id,
+      exchange: "XETRA",
+      quoteCurrency: "EUR",
+      timezone: "Europe/Berlin",
+      status: "active",
+    })
+    .returning();
+  listingId = l!.id;
+});
+
+beforeEach(() => {
+  session = { userId: USER };
+  testEnv.AUTH_MODE = "local";
+  testEnv.INVEST_ENABLED = undefined;
+});
+
+describe("investments actions", () => {
+  it("records a buy with a typed price and previews the same numbers", async () => {
+    const preview = await actions.previewTradeAction(buy());
+    expect(preview).toMatchObject({
+      ok: true,
+      data: { grossCents: 10_000, unitsE8: 200_000_000, priceSource: "user", fx: 1 },
+    });
+    const res = await actions.recordTradeAction(buy({ notes: "my note" }));
+    expect(res.ok).toBe(true);
+    const rows = await fixture.db
+      .select()
+      .from(investTransactions)
+      .where(eq(investTransactions.userId, USER));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      grossCents: 10_000,
+      feesCents: 100,
+      currency: "EUR",
+      notes: "my note",
+    });
+  });
+
+  it("refuses guests, signed-out users and the hosted default", async () => {
+    session = { userId: GUEST, isGuest: true };
+    expect(await actions.recordTradeAction(buy())).toEqual({ ok: false, error: "guestReadOnly" });
+    session = null;
+    expect(await actions.recordTradeAction(buy())).toEqual({ ok: false, error: "unauthenticated" });
+    session = { userId: USER };
+    testEnv.AUTH_MODE = "oauth";
+    expect(await actions.recordTradeAction(buy())).toEqual({ ok: false, error: "disabled" });
+    testEnv.INVEST_ENABLED = "on";
+    expect((await actions.previewTradeAction(buy())).ok).toBe(true);
+  });
+
+  it("refuses a future instant, an oversold sell and bad input", async () => {
+    const future = await actions.recordTradeAction(buy({ instantMs: Date.now() + 86_400_000 }));
+    expect(future).toEqual({ ok: false, error: "future" });
+    const oversold = await actions.recordTradeAction(
+      buy({ side: "sell", units: 5, instantMs: Date.parse("2026-03-03T10:00:00Z") }),
+    );
+    expect(oversold).toEqual({ ok: false, error: "oversold" });
+    expect(await actions.recordTradeAction(buy({ tz: "Mars/Olympus" }))).toEqual({
+      ok: false,
+      error: "invalid_input",
+    });
+    expect(
+      await actions.recordTradeAction(buy({ units: undefined, amountCents: undefined })),
+    ).toEqual({ ok: false, error: "invalid_input" });
+  });
+
+  it("keeps each user's ledger and brokers private", async () => {
+    session = { userId: OTHER };
+    const [row] = await fixture.db
+      .select()
+      .from(investTransactions)
+      .where(eq(investTransactions.userId, USER));
+    expect(await actions.deleteTransactionAction(row!.id)).toEqual({
+      ok: false,
+      error: "not_found",
+    });
+    const broker = await actions.saveBrokerAction({ name: "Mine" });
+    expect(broker.ok).toBe(true);
+    session = { userId: USER };
+    if (!broker.ok) return;
+    expect(await actions.saveBrokerAction({ id: broker.data.id, name: "Stolen" })).toEqual({
+      ok: false,
+      error: "not_found",
+    });
+    expect((await actions.recordTradeAction(buy({ brokerId: broker.data.id }))).ok).toBe(false);
+  });
+
+  it("stores the disclaimer acknowledgement", async () => {
+    expect((await actions.acknowledgeDisclaimerAction()).ok).toBe(true);
+    const [s] = await fixture.db
+      .select()
+      .from(investSettings)
+      .where(eq(investSettings.userId, USER));
+    expect(s?.disclaimerAckAt).toBeInstanceOf(Date);
+  });
+
+  it("records a typed price for manual mode, never in the future", async () => {
+    expect(
+      (await actions.addManualPriceAction({ listingId, day: "2026-03-02", close: 51 })).ok,
+    ).toBe(true);
+    expect(await actions.addManualPriceAction({ listingId, day: "2999-01-01", close: 51 })).toEqual(
+      { ok: false, error: "future" },
+    );
+  });
+
+  it("accepts today's price east of Greenwich, where the day starts before UTC's", async () => {
+    const utcDay = (offset: number) =>
+      new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    const add = (day: string) => actions.addManualPriceAction({ listingId, day, close: 52 });
+    expect((await add(utcDay(1))).ok).toBe(true);
+    expect(await add(utcDay(2))).toEqual({ ok: false, error: "future" });
+  });
+});

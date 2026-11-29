@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { fetchECBRates } from "@/lib/currency/ecb";
 
 /**
  * GET /api/exchange-rate?from=EUR&to=USD
@@ -11,32 +12,6 @@ import { NextResponse } from "next/server";
  * don't hammer the ECB endpoint.
  */
 export const revalidate = 3600; // 1 hour ISR cache
-
-const ECB_URL = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml";
-
-interface RateMap {
-  [currency: string]: number;
-}
-
-async function fetchECBRates(): Promise<RateMap> {
-  const res = await fetch(ECB_URL, {
-    next: { revalidate: 3600 },
-  });
-  if (!res.ok) throw new Error(`ECB fetch failed: ${res.status}`);
-  const xml = await res.text();
-
-  // Parse with a simple regex — the ECB XML is well-structured and consistent.
-  // Each rate looks like: <Cube currency='USD' rate='1.0823'/>
-  const rates: RateMap = { EUR: 1 };
-  const pattern = /currency='([A-Z]{3})'\s+rate='([0-9.]+)'/g;
-  let m: RegExpExecArray | null;
-  // biome-ignore lint/suspicious/noAssignInExpressions: intentional regex loop
-  while ((m = pattern.exec(xml)) !== null) {
-    const [, currency, rate] = m;
-    if (currency && rate) rates[currency] = Number.parseFloat(rate);
-  }
-  return rates;
-}
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);

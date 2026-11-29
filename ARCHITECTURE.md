@@ -892,12 +892,86 @@ configured, so the surface is closed by default.
   ([`digest/deliver.ts`](src/lib/digest/deliver.ts)).
 
 > **Decision — the email digest is the one outbound channel, so it's doubly
-> gated.** Email is the only feature that sends user-derived content off the box.
+> gated.** Email is the only feature that sends user-derived content off the box
+> (the Investments tool sends ticker symbols for market data, never amounts; see
+> [§11.2](#112-investments-a-ledger-not-positions)).
 > It fires only when *both* a per-user `digest_email_opt_in` (off by default) and
 > a `RESEND_API_KEY` are present, and it sends the same insights the dashboard
 > shows, rendered in the user's language, so no extra data is shaped for it. Delivery uses Resend's HTTPS API via `fetch` —
 > no SDK dependency added. Web push (which needs VAPID signing and a heavier
 > library) is intentionally deferred.
+
+### 11.2 Investments: a ledger, not positions
+
+`/investments` is the first entry in the sidebar's **Tools** group. It is on in
+local mode and off in hosted mode unless `INVEST_ENABLED=on`
+([`investments/config.ts`](src/lib/investments/config.ts)); every server action
+checks that, refuses guests, and validates its input with zod.
+
+> **Decision — the transaction ledger is the source of truth.** Buys, sells,
+> dividends, fees and broker transfers are rows in `invest_transactions`.
+> Holdings are never stored: [`lots.ts`](src/lib/investments/lots.ts) rebuilds
+> FIFO lots on every read, matched per (security ISIN, ownership) across all
+> brokers, which is Spain's rule for homogeneous securities (Art. 37.2 LIRPF).
+> Realized gains are computed, not saved, so editing a buy from 2021 re-prices
+> every later sell. A transfer moves lots between brokers with their original
+> dates and cost and realizes nothing. Any write that would leave a sell with
+> more units than were held at the time is refused, so the lot engine never
+> guesses.
+
+**Representation rule.**
+- **Units** are integers in `units_e8` (10⁻⁸ of a unit), so partial sells sum
+  exactly and never leave a "zombie" lot of float residue.
+- **Money** is integer cents in the home currency, with a `currency` column
+  beside it.
+- **Prices and FX rates** are `real`: observations, not balances. Prices are in
+  the quote currency's major unit, with `price_scale` applied on ingest (GBX
+  pence become GBP).
+- **Weights** are basis points.
+- **Days** are exchange-local `YYYY-MM-DD`.
+
+**Prices.** [EODHD](src/lib/investments/providers/eodhd.ts) is the market data
+provider, behind the `MarketDataProvider` interface; without an
+`EODHD_API_KEY` the tool runs in manual-price mode.
+- **Valuation** uses the raw daily close, which is on the as-executed basis, so
+  a buy from before a split stays at the price actually paid.
+- **Split-adjusted and total-return series** are computed in code from raw
+  closes, splits and unadjusted dividends
+  ([`adjust.ts`](src/lib/investments/adjust.ts)), so they can't go stale. The
+  provider's adjusted close is ignored.
+- **Typed prices.** A manual closing price never overwrites a provider bar.
+- **Entry price.** A buy recorded without a price
+  ([`entry-price.ts`](src/lib/investments/entry-price.ts)) snaps an
+  out-of-hours instant to the next session's open, as a market order would
+  have filled. It uses an intraday bar when the plan has one, otherwise the
+  daily open or close. The dialog previews the result before anything is
+  saved.
+
+**FX.** [`fx.ts`](src/lib/investments/fx.ts) stores the ECB's daily reference
+rates in `invest_fx_rates`. Crosses go through EUR, a lookup takes the latest
+rate on or before the day, and a rate more than a week older than its day is
+flagged in the UI. Value = units × price × rate. The gain splits into a price
+effect (`units × (p₁ − p₀) × fx₀`) and a currency effect (`units × p₁ ×
+(fx₁ − fx₀)`). The annual return is an XIRR over the ledger's cash flows.
+
+**Two kinds of table.**
+- **A shared market cache** with no user: securities, listings, price bars,
+  corporate actions, FX rates and news. A wipe keeps it for the seeded
+  instruments, like the city cache, and deletes the instruments a person added.
+- **Per-user tables**: settings, brokers, transactions, and, for the
+  recommendation and monitoring work that follows, analyses, recommendations,
+  alerts and the journal.
+
+All of them arrived in migration 0034.
+
+**Outbound requests** go through [`providers/http.ts`](src/lib/investments/providers/http.ts):
+- a fixed host allowlist, https only;
+- manual redirects, each re-checked against the allowlist (at most 3);
+- a 5 MB response cap and a timeout;
+- the API key redacted from every error and log line;
+- a generic User-Agent.
+
+Symbols must match `CODE.EXCHANGE` before they are URL-encoded into a request.
 
 ---
 
@@ -1025,7 +1099,8 @@ src/
 │   ├── (app)/                #   signed-in pages under one shell (layout.tsx), plus
 │   │                         #   loading.tsx and error.tsx: dashboard, transactions,
 │   │                         #   categories, subscriptions, advisor, goals, predictions,
-│   │                         #   opportunities, travels, import, banks, settings
+│   │                         #   opportunities, travels, import, banks, settings,
+│   │                         #   investments (the Tools group)
 │   ├── lock/  onboarding/    #   the two pages outside the shell
 │   └── layout.tsx            #   root: theme + intl providers, PWA register
 ├── components/               # UI. ui/ = shadcn primitives; the rest are feature components
@@ -1049,6 +1124,9 @@ src/
 │   ├── dashboard/ transactions/ categories/ goals/ accounts/       # read/write helpers per feature
 │   │                         #     (accounts/ = manual accounts + balance-history snapshots)
 │   ├── cron/ digest/         #   scheduled recompute jobs + opt-in email digest (hosted)
+│   ├── investments/          #   the Investments tool: providers/ (EODHD, allowlisted fetch),
+│   │                         #     universe + symbols, market store, fx, ledger + lots,
+│   │                         #     entry price, portfolio read models, server actions
 │   ├── security/             #   csrf, rate-limit
 │   ├── i18n/ currency/ privacy/ format/ settings/                  # cross-cutting
 │   └── ...

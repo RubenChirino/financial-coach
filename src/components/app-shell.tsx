@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  ChartCandlestick,
   Landmark,
   LayoutDashboard,
   Lightbulb,
@@ -27,6 +28,7 @@ import { getCurrentSession } from "@/lib/auth/session";
 import { getUser } from "@/lib/auth/user";
 import { getLocale } from "@/lib/i18n/locale";
 import { getVisibleInsights } from "@/lib/insights/visible";
+import { investEnabled } from "@/lib/investments/config";
 
 interface NavEntry {
   href: string;
@@ -46,6 +48,11 @@ const MAIN: readonly NavEntry[] = [
   { href: "/subscriptions", tKey: "subscriptions", Icon: Repeat },
   { href: "/travels", tKey: "travels", Icon: Plane, matchPrefix: true },
   { href: "/banks", tKey: "banks", Icon: Landmark, matchPrefix: true },
+] as const;
+
+/** Tools: each one can be switched off per installation. */
+const TOOLS: readonly NavEntry[] = [
+  { href: "/investments", tKey: "investments", Icon: ChartCandlestick, matchPrefix: true },
 ] as const;
 
 const ACCOUNT: readonly NavEntry[] = [
@@ -111,6 +118,18 @@ export async function AppShell({ children }: AppShellProps) {
     />
   ));
 
+  const toolsNav = investEnabled()
+    ? TOOLS.map(({ href, tKey, Icon, matchPrefix }) => (
+        <NavLink
+          key={href}
+          href={href}
+          label={tNav(tKey)}
+          icon={<Icon className="h-[17px] w-[17px]" strokeWidth={2} />}
+          matchPrefix={matchPrefix}
+        />
+      ))
+    : null;
+
   const accountNav = ACCOUNT.map(({ href, tKey, Icon, matchPrefix }) => (
     <NavLink
       key={href}
@@ -143,6 +162,8 @@ export async function AppShell({ children }: AppShellProps) {
       appTagline={tApp("tagline")}
       mainLabel={tShell("main")}
       mainNav={mainNav}
+      toolsLabel={tShell("tools")}
+      toolsNav={toolsNav}
       accountLabel={tShell("account")}
       accountNav={accountNav}
       footer={footer}

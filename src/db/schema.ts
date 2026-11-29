@@ -1,12 +1,44 @@
 import { relations, sql } from "drizzle-orm";
 import {
+  type AnySQLiteColumn,
   customType,
   index,
   integer,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import {
+  ALERT_ACTIONS,
+  ALERT_KINDS,
+  ALERT_ORIGINS,
+  ALERT_SEVERITIES,
+  ALERT_STATUSES,
+  ANALYSIS_KINDS,
+  ANALYSIS_STATUSES,
+  ANALYSIS_TRIGGERS,
+  BAR_SOURCES,
+  CLOSE_REASONS,
+  CORPORATE_ACTION_TYPES,
+  DISTRIBUTIONS,
+  FX_SOURCES,
+  HORIZONS,
+  JOB_STATUSES,
+  JOURNAL_TYPES,
+  JURISDICTIONS,
+  LISTING_STATUSES,
+  METADATA_SOURCES,
+  OWNERSHIPS,
+  PRICE_SOURCES,
+  REC_ORIGINS,
+  REC_STATUSES,
+  SLEEVES,
+  TIERS,
+  TXN_SOURCES,
+  TXN_TYPES,
+  VEHICLES,
+} from "../lib/investments/types";
 
 /**
  * Ciphertext column: stores AES-256-GCM encrypted values as a base64 string.
@@ -695,7 +727,8 @@ export const insightDismissals = sqliteTable(
  * Investor profile — answers to the questionnaire on /opportunities. The AI
  * Coach reads this as context to personalize the framing of educational
  * planning content (NOT to recommend specific instruments — see the system
- * prompt). At most one row per user; we upsert by `userId`.
+ * prompt), and Investments (/investments) maps it to the highlighted risk
+ * tier. At most one row per user; we upsert by `userId`.
  *
  * Storing free-text fields would invite the user to paste sensitive details;
  * we constrain everything to enums to keep the surface narrow.
@@ -846,3 +879,518 @@ export type NewTransaction = typeof transactions.$inferInsert;
 export type Category = typeof categories.$inferSelect;
 export type AdvisorConversation = typeof advisorConversations.$inferSelect;
 export type AdvisorMessage = typeof advisorMessages.$inferSelect;
+
+// ─── Investments (Tools → /investments) ──────────────────────────────────────
+//
+// Shared market cache — no user column, kept on wipe like `city_countries`:
+//   invest_securities, invest_listings, invest_price_bars,
+//   invest_corporate_actions, invest_fx_rates, invest_news.
+// Everything else is per user and cascades when the user is deleted.
+//
+// Representation rules:
+//   - money: integer cents, with a `currency` column beside it;
+//   - units: integer `units_e8` (1 unit = UNITS_SCALE = 1e8), so holdings sum
+//     exactly and a full sell leaves exactly zero;
+//   - prices and FX rates: `real` (observations, not balances), in the quote
+//     currency's major units with the listing's `price_scale` already applied;
+//   - weights: integer basis points (10_000 = 100%);
+//   - exchange-local trading days: "YYYY-MM-DD" text.
+// Holdings are never stored: lots are derived from invest_transactions (FIFO).
+
+/**
+ * One row per security — one ISIN when it has one. The places it trades are
+ * rows in `invest_listings`. Seed rows come from lib/investments/universe.ts;
+ * `ai` and `user` rows stay unconfirmed until the user confirms the metadata.
+ */
+export const investSecurities = sqliteTable(
+  "invest_securities",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** ISO 6166, checksum-validated in code. Null for indices, FX pairs and unknowns. */
+    isin: text("isin"),
+    name: text("name").notNull(),
+    vehicle: text("vehicle", { enum: VEHICLES }).notNull(),
+    /** ISO 3166-1 alpha-2 country of domicile (IE, LU, US…). */
+    domicile: text("domicile"),
+    /** Null = unknown, which keeps an ETF out of recommendations. */
+    isUcits: integer("is_ucits", { mode: "boolean" }),
+    distribution: text("distribution", { enum: DISTRIBUTIONS }),
+    /** Total expense ratio in bps; null when not curated. */
+    terBps: integer("ter_bps"),
+    /** ISO 4217 currency the share class hedges to; null = unhedged. */
+    hedgedTo: text("hedged_to"),
+    /** Index or underlying, for display ("FTSE All-World", "Gold spot"). */
+    tracks: text("tracks"),
+    /** What the holding gives exposure to (eq_global, bond_eur_gov, gold…). */
+    exposureKey: text("exposure_key"),
+    /** Sleeve the security fills by default. */
+    sleeve: text("sleeve", { enum: SLEEVES }),
+    /** Leveraged, inverse or short product: never recommended. */
+    leveraged: integer("leveraged", { mode: "boolean" }).notNull().default(false),
+    /** Approximate fund size in millions of EUR, for the baseline's liquidity tie-break. */
+    fundSizeMEur: integer("fund_size_m_eur"),
+    /** Approximate look-through currency weights in bps with an `asOf` date. */
+    ccyExposureJson: text("ccy_exposure_json"),
+    metadataSource: text("metadata_source", { enum: METADATA_SOURCES }).notNull(),
+    /** When the user confirmed AI- or user-supplied metadata; null = unconfirmed. */
+    confirmedAt: integer("confirmed_at", { mode: "timestamp_ms" }),
+    createdAt: timestamp("created_at"),
+    updatedAt: timestamp("updated_at"),
+  },
+  // SQLite allows many NULLs in a unique index, so this is "unique when present".
+  (t) => [uniqueIndex("invest_securities_isin_uniq").on(t.isin)],
+);
+
+/**
+ * One row per tradable symbol in the provider's `CODE.EXCHANGE` form
+ * (VWCE.XETRA, ASML.AS, AAPL.US). Data proxies (indices, US-domiciled ETFs,
+ * FX pairs) are listings with `investable = false`: used for stats only.
+ */
+export const investListings = sqliteTable(
+  "invest_listings",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** Uppercase, regex-checked in lib/investments/symbols.ts before any insert. */
+    symbol: text("symbol").notNull().unique(),
+    securityId: integer("security_id")
+      .notNull()
+      .references(() => investSecurities.id, { onDelete: "cascade" }),
+    /** Provider exchange code (XETRA, AS, PA, MC, LSE, US, FOREX, INDX…). */
+    exchange: text("exchange").notNull(),
+    /** ISO 4217 currency of stored prices (a GBX listing stores GBP, scale 0.01). */
+    quoteCurrency: text("quote_currency").notNull(),
+    /** Multiplier from provider prices to `quote_currency` major units, applied on ingest. */
+    priceScale: real("price_scale").notNull().default(1),
+    /** IANA timezone of the exchange: exchange-local days and session snapping. */
+    timezone: text("timezone").notNull(),
+    /** Search terms for this security's news query (fund or company name). */
+    newsQuery: text("news_query"),
+    investable: integer("investable", { mode: "boolean" }).notNull().default(true),
+    status: text("status", { enum: LISTING_STATUSES }).notNull().default("candidate"),
+    /** Why the listing is invalid or still a candidate (provider 404, no ISIN…). */
+    statusReason: text("status_reason"),
+    /** Trades on an EU regulated market (Spain: 2-month vs 1-year loss rule); null = unknown. */
+    euRegulated: integer("eu_regulated", { mode: "boolean" }),
+    lastPrice: real("last_price"),
+    /** Provider timestamp of `last_price` (delayed quote or last close). */
+    lastPriceAt: integer("last_price_at", { mode: "timestamp_ms" }),
+    previousClose: real("previous_close"),
+    /** First exchange-local day the provider has a bar for. */
+    firstBarDay: text("first_bar_day"),
+    quoteFetchedAt: integer("quote_fetched_at", { mode: "timestamp_ms" }),
+    historyFetchedAt: integer("history_fetched_at", { mode: "timestamp_ms" }),
+    actionsFetchedAt: integer("actions_fetched_at", { mode: "timestamp_ms" }),
+    createdAt: timestamp("created_at"),
+    updatedAt: timestamp("updated_at"),
+  },
+  (t) => [index("invest_listings_security_idx").on(t.securityId)],
+);
+
+/**
+ * Daily bars, raw as traded (not split- or dividend-adjusted): valuation uses
+ * `close` directly, and adjusted series are computed in code from these plus
+ * `invest_corporate_actions`, so they never go stale.
+ */
+export const investPriceBars = sqliteTable(
+  "invest_price_bars",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    listingId: integer("listing_id")
+      .notNull()
+      .references(() => investListings.id, { onDelete: "cascade" }),
+    /** Exchange-local trading day, "YYYY-MM-DD". */
+    day: text("day").notNull(),
+    open: real("open"),
+    high: real("high"),
+    low: real("low"),
+    close: real("close").notNull(),
+    volume: integer("volume"),
+    source: text("source", { enum: BAR_SOURCES }).notNull().default("provider"),
+    /** Impossible or unconfirmed bar: kept for audit, skipped by stats and triggers. */
+    badBar: integer("bad_bar", { mode: "boolean" }).notNull().default(false),
+    fetchedAt: timestamp("fetched_at"),
+  },
+  (t) => [uniqueIndex("invest_price_bars_listing_day_uniq").on(t.listingId, t.day)],
+);
+
+/** Splits and cash dividends per listing, unadjusted as announced. */
+export const investCorporateActions = sqliteTable(
+  "invest_corporate_actions",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    listingId: integer("listing_id")
+      .notNull()
+      .references(() => investListings.id, { onDelete: "cascade" }),
+    type: text("type", { enum: CORPORATE_ACTION_TYPES }).notNull(),
+    /** Exchange-local ex-date, "YYYY-MM-DD". */
+    exDate: text("ex_date").notNull(),
+    /** Split "4/1" → numerator 4 (new units), denominator 1 (old units). */
+    splitNumerator: real("split_numerator"),
+    splitDenominator: real("split_denominator"),
+    /** Dividend per unit as paid at the time (not adjusted for later splits). */
+    amountPerUnit: real("amount_per_unit"),
+    currency: text("currency"),
+    /** Exchange-local payment day, when the provider gives one. */
+    payDate: text("pay_date"),
+    source: text("source", { enum: BAR_SOURCES }).notNull().default("provider"),
+    fetchedAt: timestamp("fetched_at"),
+  },
+  (t) => [uniqueIndex("invest_corporate_actions_uniq").on(t.listingId, t.type, t.exDate)],
+);
+
+/**
+ * Daily FX reference rates: `rate` units of `quote` per one `base`. The ECB
+ * publishes EUR-based rates only, so crosses (USD→GBP) are computed in code.
+ */
+export const investFxRates = sqliteTable(
+  "invest_fx_rates",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    base: text("base").notNull(),
+    quote: text("quote").notNull(),
+    /** Publication day, "YYYY-MM-DD" (no weekends or TARGET holidays). */
+    day: text("day").notNull(),
+    rate: real("rate").notNull(),
+    source: text("source", { enum: FX_SOURCES }).notNull().default("ecb"),
+    fetchedAt: timestamp("fetched_at"),
+  },
+  (t) => [uniqueIndex("invest_fx_rates_pair_day_uniq").on(t.base, t.quote, t.day)],
+);
+
+/**
+ * Headlines from the news feeds. Titles are stripped of markup and control
+ * characters before insert and rendered as text only. Pruned after 90 days.
+ */
+export const investNews = sqliteTable(
+  "invest_news",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** Security the item was fetched for; null = general market news. */
+    securityId: integer("security_id").references(() => investSecurities.id, {
+      onDelete: "cascade",
+    }),
+    /** https only, checked before insert. */
+    url: text("url").notNull(),
+    title: text("title").notNull(),
+    publisher: text("publisher"),
+    publishedAt: integer("published_at", { mode: "timestamp_ms" }).notNull(),
+    /** Feed id the item came from (gnews-market-en, ecb-press…). */
+    feed: text("feed").notNull(),
+    language: text("language"),
+    fetchedAt: timestamp("fetched_at"),
+  },
+  (t) => [
+    uniqueIndex("invest_news_url_uniq").on(t.url),
+    index("invest_news_published_idx").on(t.publishedAt),
+    index("invest_news_security_published_idx").on(t.securityId, t.publishedAt),
+  ],
+);
+
+/**
+ * Scheduler state, one row per job ("prices", "history", "news", "backup",
+ * "review:<userId>", "analysis:<userId>"). A conditional UPDATE on the lease
+ * columns makes sure two processes on one DB file never run the same job.
+ */
+export const investJobs = sqliteTable("invest_jobs", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  key: text("key").notNull().unique(),
+  /** Set for per-user jobs so they go when the user does. */
+  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }),
+  leaseOwner: text("lease_owner"),
+  leaseUntil: integer("lease_until", { mode: "timestamp_ms" }),
+  lastRunAt: integer("last_run_at", { mode: "timestamp_ms" }),
+  lastSuccessAt: integer("last_success_at", { mode: "timestamp_ms" }),
+  lastStatus: text("last_status", { enum: JOB_STATUSES }),
+  /** Redacted (no API keys) and capped before it is stored. */
+  lastError: text("last_error"),
+  /** Consecutive failures, for exponential backoff (capped at 6 h). */
+  failures: integer("failures").notNull().default(0),
+  nextRunAt: integer("next_run_at", { mode: "timestamp_ms" }),
+  updatedAt: timestamp("updated_at"),
+});
+
+/**
+ * Per-user Investments settings, at most one row per user. Nullable numbers
+ * mean "use the default in code", so defaults can change without a migration.
+ */
+export const investSettings = sqliteTable("invest_settings", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: integer("user_id")
+    .notNull()
+    .unique()
+    .references(() => users.id, { onDelete: "cascade" }),
+  jurisdiction: text("jurisdiction", { enum: JURISDICTIONS }).notNull().default("ES"),
+  /** Overrides the tier the investor profile suggests. */
+  preferredTier: text("preferred_tier", { enum: TIERS }),
+  emergencyMonthsOverride: integer("emergency_months_override"),
+  /** Share of deployable cash to invest, in bps. */
+  maxDeployBps: integer("max_deploy_bps"),
+  /** Share of the monthly surplus suggested as a contribution, in bps. */
+  monthlyContributionBps: integer("monthly_contribution_bps"),
+  allowSells: integer("allow_sells", { mode: "boolean" }).notNull().default(false),
+  autoAnalysis: integer("auto_analysis", { mode: "boolean" }).notNull().default(true),
+  autoReview: integer("auto_review", { mode: "boolean" }).notNull().default(true),
+  /** Capital market assumption overrides per sleeve; null = defaults in cma.ts. */
+  cmaJson: text("cma_json"),
+  inflationBps: integer("inflation_bps"),
+  disclaimerAckAt: integer("disclaimer_ack_at", { mode: "timestamp_ms" }),
+  createdAt: timestamp("created_at"),
+  updatedAt: timestamp("updated_at"),
+});
+
+/** The user's brokers and their order rules. Defaults: whole units, no minimum. */
+export const investBrokers = sqliteTable(
+  "invest_brokers",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    fractional: integer("fractional", { mode: "boolean" }).notNull().default(false),
+    minOrderCents: integer("min_order_cents").notNull().default(0),
+    currency: text("currency").notNull().default("EUR"),
+    /** Brokers with transactions are archived, never deleted. */
+    archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
+    createdAt: timestamp("created_at"),
+    updatedAt: timestamp("updated_at"),
+  },
+  (t) => [
+    index("invest_brokers_user_idx").on(t.userId),
+    uniqueIndex("invest_brokers_user_name_uniq").on(t.userId, t.name),
+  ],
+);
+
+/**
+ * One analysis or review run. Hashes and inputs are kept so a recommendation
+ * can always be traced back to what the model was shown.
+ */
+export const investAnalyses = sqliteTable(
+  "invest_analyses",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ANALYSIS_KINDS }).notNull(),
+    trigger: text("trigger", { enum: ANALYSIS_TRIGGERS }).notNull(),
+    status: text("status", { enum: ANALYSIS_STATUSES }).notNull().default("running"),
+    /** Refusal code or guard state when skipped (cloud_consent_required, build_emergency_fund_first…). */
+    skipReason: text("skip_reason"),
+    /** Null when the run used the rules-based baseline only. */
+    provider: text("provider"),
+    model: text("model"),
+    modelDigest: text("model_digest"),
+    promptHash: text("prompt_hash"),
+    inputsHash: text("inputs_hash"),
+    inputsJson: text("inputs_json"),
+    baselineJson: text("baseline_json"),
+    outputJson: text("output_json"),
+    /** Repairs used, clamps applied, rejected symbols. */
+    validationJson: text("validation_json"),
+    repairs: integer("repairs").notNull().default(0),
+    startedAt: timestamp("started_at"),
+    finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("invest_analyses_user_started_idx").on(t.userId, t.startedAt)],
+);
+
+/** One row per tier × listing of an analysis. Never deleted: it is the advisor's memory. */
+export const investRecommendations = sqliteTable(
+  "invest_recommendations",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    analysisId: integer("analysis_id")
+      .notNull()
+      .references(() => investAnalyses.id, { onDelete: "cascade" }),
+    tier: text("tier", { enum: TIERS }).notNull(),
+    listingId: integer("listing_id")
+      .notNull()
+      .references(() => investListings.id),
+    origin: text("origin", { enum: REC_ORIGINS }).notNull(),
+    /** Baseline listing this one replaced in the LLM refinement ("changed vs baseline"). */
+    replacesListingId: integer("replaces_listing_id").references(() => investListings.id),
+    sleeve: text("sleeve", { enum: SLEEVES }).notNull(),
+    weightBps: integer("weight_bps").notNull(),
+    targetCents: integer("target_cents").notNull(),
+    /** Positive = buy, negative = sell, in `currency` cents. */
+    orderCents: integer("order_cents").notNull().default(0),
+    orderUnitsE8: integer("order_units_e8").notNull().default(0),
+    currency: text("currency").notNull(),
+    horizon: text("horizon", { enum: HORIZONS }),
+    /** Model prose in the user's language; null for baseline rows (templated on render). */
+    rationale: text("rationale"),
+    keyStatsJson: text("key_stats_json"),
+    sourcesJson: text("sources_json"),
+    /** Snapshot for out-of-sample tracking since the recommendation. */
+    priceAtRec: real("price_at_rec"),
+    fxAtRec: real("fx_at_rec"),
+    status: text("status", { enum: REC_STATUSES }).notNull().default("active"),
+    statusAt: integer("status_at", { mode: "timestamp_ms" }),
+    createdAt: timestamp("created_at"),
+  },
+  (t) => [
+    index("invest_recommendations_user_status_idx").on(t.userId, t.status),
+    index("invest_recommendations_analysis_idx").on(t.analysisId),
+  ],
+);
+
+/**
+ * Alerts about a holding or a sleeve, with the stats, base rates and sources
+ * behind them. `dedupe_key` stops the same condition from alerting twice.
+ */
+export const investAlerts = sqliteTable(
+  "invest_alerts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Null for portfolio-level alerts (sleeve drift). */
+    securityId: integer("security_id").references(() => investSecurities.id),
+    sleeve: text("sleeve", { enum: SLEEVES }),
+    /** Review run that produced it; null for rules-only alerts. */
+    analysisId: integer("analysis_id").references(() => investAnalyses.id, {
+      onDelete: "set null",
+    }),
+    origin: text("origin", { enum: ALERT_ORIGINS }).notNull(),
+    kind: text("kind", { enum: ALERT_KINDS }).notNull(),
+    action: text("action", { enum: ALERT_ACTIONS }).notNull(),
+    severity: text("severity", { enum: ALERT_SEVERITIES }).notNull().default("info"),
+    triggersJson: text("triggers_json").notNull().default("[]"),
+    statsJson: text("stats_json"),
+    baseRatesJson: text("base_rates_json"),
+    /** Model prose; null for rules alerts (templated and translated on render). */
+    rationale: text("rationale"),
+    /** "What would change my mind", from the review. */
+    counterpoint: text("counterpoint"),
+    sourcesJson: text("sources_json"),
+    dedupeKey: text("dedupe_key").notNull(),
+    status: text("status", { enum: ALERT_STATUSES }).notNull().default("open"),
+    statusAt: integer("status_at", { mode: "timestamp_ms" }),
+    createdAt: timestamp("created_at"),
+    updatedAt: timestamp("updated_at"),
+  },
+  (t) => [
+    uniqueIndex("invest_alerts_user_dedupe_uniq").on(t.userId, t.dedupeKey),
+    index("invest_alerts_user_status_idx").on(t.userId, t.status),
+  ],
+);
+
+/**
+ * The ledger — the source of truth for holdings. Lots, P/L and positions are
+ * derived from these rows on read (FIFO per security and ownership), so editing
+ * an old buy recomputes every later sell.
+ */
+export const investTransactions = sqliteTable(
+  "invest_transactions",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: text("type", { enum: TXN_TYPES }).notNull(),
+    /** Required for every type except broker-level fees. */
+    listingId: integer("listing_id").references(() => investListings.id),
+    /** UTC instant; for a dividend, the payment date. */
+    executedAt: integer("executed_at", { mode: "timestamp_ms" }).notNull(),
+    /** IANA timezone the user entered the time in. */
+    tz: text("tz").notNull(),
+    /** Instant the user typed, when `executed_at` was snapped to a session open. */
+    requestedAt: integer("requested_at", { mode: "timestamp_ms" }),
+    /** Units × 1e8; zero for fees, and informational for dividends. */
+    unitsE8: integer("units_e8").notNull().default(0),
+    /** Price per unit as executed (raw, unadjusted), in `price_currency` major units. */
+    price: real("price"),
+    priceCurrency: text("price_currency"),
+    priceSource: text("price_source", { enum: PRICE_SOURCES }),
+    /** `currency` per one unit of `price_currency` at `executed_at`. */
+    fxToHome: real("fx_to_home"),
+    /** Gross amount before fees, in `currency` cents (buy cost or sell proceeds, gross dividend). */
+    grossCents: integer("gross_cents").notNull(),
+    feesCents: integer("fees_cents").notNull().default(0),
+    /** Tax withheld at source on a dividend. */
+    withholdingCents: integer("withholding_cents").notNull().default(0),
+    /** Home currency the cents columns are in, at the time of recording. */
+    currency: text("currency").notNull(),
+    brokerId: integer("broker_id").references(() => investBrokers.id, { onDelete: "set null" }),
+    ownership: text("ownership", { enum: OWNERSHIPS }).notNull().default("sole"),
+    source: text("source", { enum: TXN_SOURCES }).notNull().default("manual"),
+    /** Broker reference from an import, for de-duplication. */
+    externalId: text("external_id"),
+    recommendationId: integer("recommendation_id").references(() => investRecommendations.id, {
+      onDelete: "set null",
+    }),
+    alertId: integer("alert_id").references(() => investAlerts.id, { onDelete: "set null" }),
+    closeReason: text("close_reason", { enum: CLOSE_REASONS }),
+    /** The other half of a transfer_out / transfer_in pair. */
+    linkedTransactionId: integer("linked_transaction_id").references(
+      (): AnySQLiteColumn => investTransactions.id,
+      { onDelete: "set null" },
+    ),
+    /** The user's own note; never sent to an LLM. */
+    notes: text("notes"),
+    createdAt: timestamp("created_at"),
+    updatedAt: timestamp("updated_at"),
+  },
+  (t) => [
+    index("invest_transactions_user_executed_idx").on(t.userId, t.executedAt),
+    index("invest_transactions_listing_idx").on(t.listingId),
+    uniqueIndex("invest_transactions_user_external_uniq").on(t.userId, t.externalId),
+  ],
+);
+
+/**
+ * Append-only memory: what was recommended, reconfirmed, accepted, dismissed,
+ * recorded and alerted, and when. Rows are never updated or deleted (except
+ * when the user is deleted); referenced rows going away only nulls the link.
+ */
+export const investJournal = sqliteTable(
+  "invest_journal",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: text("type", { enum: JOURNAL_TYPES }).notNull(),
+    analysisId: integer("analysis_id").references(() => investAnalyses.id, {
+      onDelete: "set null",
+    }),
+    recommendationId: integer("recommendation_id").references(() => investRecommendations.id, {
+      onDelete: "set null",
+    }),
+    alertId: integer("alert_id").references(() => investAlerts.id, { onDelete: "set null" }),
+    transactionId: integer("transaction_id").references(() => investTransactions.id, {
+      onDelete: "set null",
+    }),
+    securityId: integer("security_id").references(() => investSecurities.id, {
+      onDelete: "set null",
+    }),
+    payloadJson: text("payload_json").notNull().default("{}"),
+    createdAt: timestamp("created_at"),
+  },
+  (t) => [
+    index("invest_journal_user_created_idx").on(t.userId, t.createdAt),
+    index("invest_journal_user_security_idx").on(t.userId, t.securityId),
+  ],
+);
+
+export type InvestSecurity = typeof investSecurities.$inferSelect;
+export type NewInvestSecurity = typeof investSecurities.$inferInsert;
+export type InvestListing = typeof investListings.$inferSelect;
+export type NewInvestListing = typeof investListings.$inferInsert;
+export type InvestPriceBar = typeof investPriceBars.$inferSelect;
+export type InvestCorporateAction = typeof investCorporateActions.$inferSelect;
+export type InvestFxRate = typeof investFxRates.$inferSelect;
+export type InvestNewsItem = typeof investNews.$inferSelect;
+export type InvestSettingsRow = typeof investSettings.$inferSelect;
+export type InvestBroker = typeof investBrokers.$inferSelect;
+export type InvestTransaction = typeof investTransactions.$inferSelect;
+export type NewInvestTransaction = typeof investTransactions.$inferInsert;
+export type InvestAnalysis = typeof investAnalyses.$inferSelect;
+export type InvestRecommendation = typeof investRecommendations.$inferSelect;
+export type InvestAlert = typeof investAlerts.$inferSelect;
+export type InvestJournalEntry = typeof investJournal.$inferSelect;
