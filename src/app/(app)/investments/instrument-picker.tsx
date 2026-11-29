@@ -28,14 +28,17 @@ const ADDABLE: readonly Vehicle[] = [
 export function InstrumentPicker({
   homeCurrency,
   onPick,
+  initialQuery = "",
 }: {
   homeCurrency: string;
   onPick: (instrument: InstrumentRef) => void;
+  /** A search to start with, such as what an uploaded invoice named. */
+  initialQuery?: string;
 }) {
   const t = useTranslations("investments.ui.picker");
   const tv = useTranslations("investments.ui.vehicles");
   const errorText = useErrorText();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [options, setOptions] = useState<InstrumentOption[]>([]);
   const [providerError, setProviderError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);

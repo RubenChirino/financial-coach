@@ -53,7 +53,8 @@ export type LlmPurpose =
   | "travel-city"
   | "travel-places"
   | "invest-analysis"
-  | "invest-review";
+  | "invest-review"
+  | "invest-invoice";
 
 interface PurposePolicy {
   /** Operations allowed per user per window. */
@@ -85,6 +86,9 @@ const POLICY: Record<LlmPurpose, PurposePolicy> = {
   // One operation = one batch of up to ten holdings in an Investments review:
   // a call plus one repair for the holdings the first answer missed.
   "invest-review": { limit: 12, windowMs: HOUR, maxCalls: 2 },
+  // One operation = one uploaded trade confirmation, read in a single call.
+  // Ten in ten minutes covers a person catching up on a stack of them.
+  "invest-invoice": { limit: 10, windowMs: 10 * MINUTE, maxCalls: 1 },
 };
 
 export class CloudConsentRequired extends Error {
@@ -155,9 +159,21 @@ export interface TextCall {
   seed?: number;
 }
 
+/** A file sent beside the prompt: an image or a PDF, held in memory only. */
+export interface LlmFile {
+  data: Uint8Array;
+  /** "application/pdf" or an "image/*" type. */
+  mediaType: string;
+}
+
 export interface StructuredCall<T> extends TextCall {
   /** The shape of the answer; the provider is asked for JSON matching it. */
   schema: z.ZodType<T>;
+  /**
+   * Files the model reads along with the prompt. Check `fileInputs` first:
+   * not every model reads images or PDFs.
+   */
+  files?: readonly LlmFile[];
 }
 
 export interface StreamCall {
@@ -179,6 +195,7 @@ const EXTRACTION: ReadonlySet<LlmPurpose> = new Set([
   "csv-mapping",
   "travel-city",
   "travel-places",
+  "invest-invoice",
 ]);
 
 /**
@@ -364,6 +381,69 @@ export async function modelDigest(
 }
 
 /**
+ * A file's bytes as the provider takes them. `ollama-ai-provider-v2` 4.1
+ * unwraps the SDK's file data and then reads it as if it were still wrapped,
+ * which throws on raw bytes; a base64 string goes through untouched. The
+ * other providers take the bytes as they are.
+ */
+export function fileData(info: ProviderInfo, file: LlmFile): Uint8Array | string {
+  return info.provider === "ollama" ? Buffer.from(file.data).toString("base64") : file.data;
+}
+
+/** Which kinds of file a model reads, besides text. */
+export interface FileInputs {
+  image: boolean;
+  pdf: boolean;
+}
+
+/** Ollama model families that read images, for servers that don't report capabilities. */
+const OLLAMA_VISION_RE =
+  /llava|vision|minicpm-v|moondream|gemma3|qwen2\.5-?vl|qwen3-vl|llama4|mistral-small3\.[12]|granite3\.2-vision/i;
+
+/**
+ * Whether the model behind `info` reads images and PDFs. Cloud models are
+ * judged by name: every current Claude and Gemini model reads both; on
+ * OpenAI the GPT-4o and later families read both, GPT-4 Turbo images only,
+ * and GPT-3.5 neither. A local model is asked (Ollama's `/api/show`
+ * capabilities, then its family name); Ollama never takes a PDF.
+ */
+export async function fileInputs(
+  info: ProviderInfo,
+  fetchImpl: typeof fetch = fetch,
+): Promise<FileInputs> {
+  const model = info.model.toLowerCase();
+  switch (info.provider) {
+    case "anthropic":
+    case "google":
+      return { image: true, pdf: true };
+    case "openai": {
+      const current = /^(gpt-4o|gpt-4\.1|gpt-5|o1(?!-mini)|o3(?!-mini)|o4)/.test(model);
+      return { image: current || model.startsWith("gpt-4-turbo"), pdf: current };
+    }
+    case "ollama":
+      return { image: await ollamaReadsImages(info.model, fetchImpl), pdf: false };
+  }
+}
+
+async function ollamaReadsImages(model: string, fetchImpl: typeof fetch): Promise<boolean> {
+  try {
+    const res = await fetchImpl(`${env().OLLAMA_BASE_URL}/api/show`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model }),
+      signal: AbortSignal.timeout(3_000),
+    });
+    if (res.ok) {
+      const body = (await res.json()) as { capabilities?: unknown };
+      if (Array.isArray(body.capabilities)) return body.capabilities.includes("vision");
+    }
+  } catch {
+    // An older or unreachable server: fall back to the family name.
+  }
+  return OLLAMA_VISION_RE.test(model);
+}
+
+/**
  * Resolve the model `userId` may use for `purpose`.
  *
  * Order matters: consent is checked before the quota, so a refused call does
@@ -415,13 +495,34 @@ export async function resolveModelForUser(userId: number, purpose: LlmPurpose): 
       const { text } = await generateText({ model, ...sdkCall(info, purpose, call) });
       return text;
     },
-    async generateStructured<T>({ schema, ...call }: StructuredCall<T>): Promise<T> {
+    async generateStructured<T>({ schema, files, ...call }: StructuredCall<T>): Promise<T> {
       checkFits(call);
       spend();
+      const { prompt, ...settings } = sdkCall(info, purpose, call);
+      // With files, the prompt and the files travel as one user message.
+      const input =
+        files && files.length > 0
+          ? {
+              messages: [
+                {
+                  role: "user" as const,
+                  content: [
+                    { type: "text" as const, text: prompt },
+                    ...files.map((f) => ({
+                      type: "file" as const,
+                      data: fileData(info, f),
+                      mediaType: f.mediaType,
+                    })),
+                  ],
+                },
+              ],
+            }
+          : { prompt };
       try {
         const { output } = await generateText({
           model,
-          ...sdkCall(info, purpose, call),
+          ...settings,
+          ...input,
           output: Output.object({ schema }),
         });
         return output as T;

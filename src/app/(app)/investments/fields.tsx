@@ -13,19 +13,29 @@ const CONTROL =
 export function Field({
   id,
   label,
+  badge,
   hint,
   className,
   children,
 }: {
   id: string;
   label: string;
+  /** Shown after the label, such as a mark for a value filled by the AI. */
+  badge?: ReactNode;
   hint?: ReactNode;
   className?: string;
   children: ReactNode;
 }) {
   return (
     <div className={cn("grid content-start gap-1.5", className)}>
-      <Label htmlFor={id}>{label}</Label>
+      {badge ? (
+        <div className="flex items-center gap-1.5">
+          <Label htmlFor={id}>{label}</Label>
+          {badge}
+        </div>
+      ) : (
+        <Label htmlFor={id}>{label}</Label>
+      )}
       {children}
       {hint ? <p className="text-[12px] text-[color:var(--text-tertiary)]">{hint}</p> : null}
     </div>
