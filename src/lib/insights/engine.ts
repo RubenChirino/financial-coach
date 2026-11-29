@@ -1,14 +1,23 @@
 import "server-only";
 
-import { and, eq, gte, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { createTranslator } from "next-intl";
 import { db } from "@/db/client";
-import { accounts, goals, insightDismissals, requisitions } from "@/db/schema";
+import {
+  accounts,
+  goals,
+  insightDismissals,
+  investAlerts,
+  investJobs,
+  investSecurities,
+  requisitions,
+} from "@/db/schema";
 import {
   getMonthSummary,
   getNeedsReviewCount,
   getTopCategoriesThisMonth,
 } from "@/lib/dashboard/summary";
+import { investEnabled } from "@/lib/investments/config";
 import { listRecurringSubscriptions } from "@/lib/recurring/list";
 import en from "@/messages/en.json";
 import es from "@/messages/es.json";
@@ -26,6 +35,8 @@ import es from "@/messages/es.json";
  *   low_balance:<accountId>                   a linked account under €100
  *   goal_near:<goalId>                        a goal 80–99 % funded
  *   recurring_increase:<subscriptionId>:<cents>  a subscription's price rose
+ *   invest_alert:<alertId>                    an open Investments alert (warning or worse)
+ *   invest_paused                             Investments monitoring keeps failing
  *
  * Dismissing stores the key (`insight_dismissals`) and hides it for 30 days.
  * A key that changes — a new month, a new price — is a new insight and shows
@@ -41,7 +52,9 @@ export type InsightKind =
   | "recurring_increase"
   | "low_balance"
   | "on_track"
-  | "goal_near";
+  | "goal_near"
+  | "invest_alert"
+  | "invest_paused";
 export type InsightSeverity = "info" | "warning" | "positive";
 
 export interface InsightView {
@@ -238,6 +251,88 @@ async function ruleRecurringIncrease(ctx: RuleContext): Promise<Hit[]> {
   return hits;
 }
 
+/** The invest tables are missing: the database predates migration 0034. */
+function isMissingTable(err: unknown): boolean {
+  for (let e: unknown = err, depth = 0; e instanceof Error && depth < 5; e = e.cause, depth++) {
+    if (/no such table/i.test(e.message)) return true;
+  }
+  return false;
+}
+
+/** Investments rules stay silent when the feature is off or not migrated yet. */
+function investRule(rule: (ctx: RuleContext) => Promise<Hit[]>) {
+  return async (ctx: RuleContext): Promise<Hit[]> => {
+    if (!investEnabled()) return [];
+    try {
+      return await rule(ctx);
+    } catch (err) {
+      if (isMissingTable(err)) return [];
+      throw err;
+    }
+  };
+}
+
+/** How many open alerts the bell lists one by one. */
+const MAX_INVEST_ALERTS = 5;
+
+/**
+ * Open Investments alerts worth a notification: warnings and critical ones
+ * (an exit signal, a large drift from the plan, a suspected split). The
+ * alert itself stays open on /investments when its bell entry is dismissed.
+ */
+async function ruleInvestAlerts(ctx: RuleContext): Promise<Hit[]> {
+  const rows = await db
+    .select({
+      id: investAlerts.id,
+      kind: investAlerts.kind,
+      action: investAlerts.action,
+      severity: investAlerts.severity,
+      name: investSecurities.name,
+    })
+    .from(investAlerts)
+    .leftJoin(investSecurities, eq(investAlerts.securityId, investSecurities.id))
+    .where(
+      and(
+        eq(investAlerts.userId, ctx.userId),
+        eq(investAlerts.status, "open"),
+        inArray(investAlerts.severity, ["warning", "critical"]),
+      ),
+    )
+    .orderBy(desc(investAlerts.updatedAt))
+    .limit(MAX_INVEST_ALERTS);
+  return rows.map((a) => ({
+    key: `invest_alert:${a.id}`,
+    kind: "invest_alert",
+    severity: "warning",
+    href: "/investments?tab=alerts",
+    values: { name: a.name ?? "", kind: a.kind, action: a.action },
+  }));
+}
+
+/** Failures in a row after which monitoring counts as paused (it keeps retrying). */
+const PAUSED_AFTER_FAILURES = 3;
+
+/** The shared price and history jobs, or the user's own review, keep failing. */
+async function ruleInvestPaused(ctx: RuleContext): Promise<Hit[]> {
+  const [row] = await db
+    .select({ key: investJobs.key })
+    .from(investJobs)
+    .where(
+      and(
+        gte(investJobs.failures, PAUSED_AFTER_FAILURES),
+        or(
+          and(isNull(investJobs.userId), inArray(investJobs.key, ["prices", "history"])),
+          and(eq(investJobs.userId, ctx.userId), eq(investJobs.key, `review:${ctx.userId}`)),
+        ),
+      ),
+    )
+    .limit(1);
+  if (!row) return [];
+  return [
+    { key: "invest_paused", kind: "invest_paused", severity: "warning", href: "/investments" },
+  ];
+}
+
 const RULES = [
   ruleNeedsReview,
   ruleOverspend,
@@ -245,6 +340,8 @@ const RULES = [
   ruleLowBalance,
   ruleGoalNear,
   ruleRecurringIncrease,
+  investRule(ruleInvestAlerts),
+  investRule(ruleInvestPaused),
 ];
 
 const SEVERITY_ORDER: Record<InsightSeverity, number> = { warning: 0, positive: 1, info: 2 };

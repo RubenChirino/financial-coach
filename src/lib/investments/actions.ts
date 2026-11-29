@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db } from "@/db/client";
 import { investBrokers, investJournal, investSettings, investTransactions } from "@/db/schema";
 import { type ActionResult, failure, homeCurrencyOf, requireUser } from "./action-helpers";
+import { assertAlertFor, markAlertActed } from "./alerts";
 import { acceptRecommendation, assertRecommendationFor } from "./analysis/decisions";
 import { marketData } from "./config";
 import { type EntryPriceError, resolveEntryPrice } from "./entry-price";
@@ -112,6 +113,8 @@ const TradeInput = z
     ownership: z.enum(OWNERSHIPS).default("sole"),
     closeReason: z.enum(CLOSE_REASONS).nullable().default(null),
     recommendationId: z.number().int().positive().nullable().default(null),
+    /** The alert this trade acts on (a sell after an exit alert, a rebalance buy). */
+    alertId: z.number().int().positive().nullable().default(null),
     notes,
   })
   .refine((v) => v.units !== undefined || v.amountCents !== undefined, "units or amount");
@@ -147,6 +150,7 @@ async function prepareTrade(userId: number, raw: TradeActionInput): Promise<Prep
   if (input.recommendationId !== null) {
     await assertRecommendationFor(userId, input.recommendationId, listing.securityId);
   }
+  if (input.alertId !== null) await assertAlertFor(userId, input.alertId, listing.securityId);
   const home = await homeCurrencyOf(userId);
 
   let executedAt = input.instantMs;
@@ -238,7 +242,9 @@ function tradeTxn(prepared: Extract<Prepared, { ok: true }>): TxnInput {
     ownership: input.ownership,
     source: input.recommendationId ? "recommendation" : "manual",
     recommendationId: input.recommendationId,
-    closeReason: input.side === "sell" ? (input.closeReason ?? "manual") : null,
+    alertId: input.alertId,
+    closeReason:
+      input.side === "sell" ? (input.closeReason ?? (input.alertId ? "alert" : "manual")) : null,
     notes: input.notes ?? null,
   };
 }
@@ -254,6 +260,7 @@ export async function recordTradeAction(
     if (prepared.input.recommendationId !== null) {
       await acceptRecommendation(userId, prepared.input.recommendationId, id);
     }
+    if (prepared.input.alertId !== null) await markAlertActed(userId, prepared.input.alertId, id);
     revalidatePath(PATH);
     return { ok: true, data: { id } };
   } catch (err) {
@@ -270,6 +277,9 @@ export async function updateTradeAction(id: number, raw: TradeActionInput): Prom
     await updateTransaction(userId, txnId, tradeTxn(prepared));
     if (prepared.input.recommendationId !== null) {
       await acceptRecommendation(userId, prepared.input.recommendationId, txnId);
+    }
+    if (prepared.input.alertId !== null) {
+      await markAlertActed(userId, prepared.input.alertId, txnId);
     }
     revalidatePath(PATH);
     return { ok: true, data: undefined };
@@ -291,6 +301,8 @@ const DividendInput = z.object({
   feesCents: cents.default(0),
   brokerId: z.number().int().positive().nullable().default(null),
   ownership: z.enum(OWNERSHIPS).default("sole"),
+  /** The dividend alert that prefilled the dialog. */
+  alertId: z.number().int().positive().nullable().default(null),
   notes,
 });
 
@@ -302,6 +314,11 @@ export async function recordDividendAction(
     const input = DividendInput.parse(raw);
     if (input.withholdingCents + input.feesCents > input.grossCents) {
       return { ok: false, error: "fees_exceed_amount" };
+    }
+    if (input.alertId !== null) {
+      const listing = await getListing(input.listingId);
+      if (!listing) return { ok: false, error: "not_found" };
+      await assertAlertFor(userId, input.alertId, listing.securityId);
     }
     const id = await recordTransaction(userId, {
       type: "dividend",
@@ -320,8 +337,10 @@ export async function recordDividendAction(
       brokerId: input.brokerId,
       ownership: input.ownership,
       source: "manual",
+      alertId: input.alertId,
       notes: input.notes ?? null,
     });
+    if (input.alertId !== null) await markAlertActed(userId, input.alertId, id);
     revalidatePath(PATH);
     return { ok: true, data: { id } };
   } catch (err) {

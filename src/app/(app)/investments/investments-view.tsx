@@ -17,13 +17,15 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { acknowledgeDisclaimerAction, refreshMarketDataAction } from "@/lib/investments/actions";
+import type { AlertView } from "@/lib/investments/alerts";
 import type { HistoryView, HoldingView, PortfolioView, TxnRow } from "@/lib/investments/portfolio";
 import type { RecommendationsView } from "@/lib/investments/recommendations";
 import type { RefreshIssue } from "@/lib/investments/refresh";
 import { UNITS_SCALE } from "@/lib/investments/types";
 import { cn } from "@/lib/utils";
+import { AlertsTab } from "./alerts-tab";
 import { BrokersDialog } from "./brokers-dialog";
-import { CashDialog } from "./cash-dialog";
+import { CashDialog, type DividendPrefill } from "./cash-dialog";
 import { ActionButton, Notice, useErrorText } from "./fields";
 import { HistoryTab } from "./history-tab";
 import { PortfolioTab } from "./portfolio-tab";
@@ -39,6 +41,10 @@ interface Props {
   transactions: TxnRow[];
   /** Null when the read model failed; the tab says so instead of breaking the page. */
   recommendations: RecommendationsView | null;
+  /** Null when the read model failed. */
+  alerts: { open: AlertView[]; past: AlertView[] } | null;
+  /** From `?tab=`, as the bell links to the Alerts tab. */
+  initialTab: Tab | null;
   brokers: BrokerOption[];
   intlLocale: string;
   /** No market data key: prices are typed by hand. */
@@ -48,12 +54,13 @@ interface Props {
   readOnly: boolean;
 }
 
-type Tab = "recommendations" | "portfolio" | "history";
-const TABS: readonly Tab[] = ["recommendations", "portfolio", "history"];
+type Tab = "recommendations" | "portfolio" | "history" | "alerts";
+const TABS: readonly Tab[] = ["recommendations", "portfolio", "history", "alerts"];
 
 type OpenDialog =
   | { kind: "trade"; target: TradeTarget }
-  | { kind: "dividend" | "fee" | "brokers" }
+  | { kind: "dividend"; prefill?: DividendPrefill }
+  | { kind: "fee" | "brokers" }
   | { kind: "transfer"; holding: HoldingView }
   | { kind: "price"; instrument?: InstrumentRef }
   | null;
@@ -67,6 +74,8 @@ export function InvestmentsView({
   history,
   transactions,
   recommendations,
+  alerts,
+  initialTab,
   brokers,
   intlLocale,
   manualMode,
@@ -79,7 +88,10 @@ export function InvestmentsView({
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
   // Someone with no ledger yet starts where the advice is.
-  const [tab, setTab] = useState<Tab>(portfolio.hasTransactions ? "portfolio" : "recommendations");
+  const [tab, setTab] = useState<Tab>(
+    initialTab ?? (portfolio.hasTransactions ? "portfolio" : "recommendations"),
+  );
+  const openAlerts = alerts?.open.length ?? 0;
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [issues, setIssues] = useState<RefreshIssue[]>([]);
@@ -158,6 +170,7 @@ export function InvestmentsView({
         ownership: row.ownership,
         editId: row.id,
         fromRecommendation: row.recommendationId ? { id: row.recommendationId } : undefined,
+        fromAlert: row.alertId ? { id: row.alertId } : undefined,
         initial: {
           instantMs: row.requestedAt ?? row.executedAt,
           units: row.unitsE8 / UNITS_SCALE,
@@ -228,6 +241,11 @@ export function InvestmentsView({
               )}
             >
               {t(`tabs.${key}`)}
+              {key === "alerts" && openAlerts > 0 ? (
+                <span className="ml-1.5 rounded-full bg-[color:var(--warning-soft)] px-1.5 text-[11px] tabular-nums text-[color:var(--text-primary)]">
+                  {openAlerts}
+                </span>
+              ) : null}
             </button>
           ))}
         </div>
@@ -274,6 +292,28 @@ export function InvestmentsView({
           onTransfer={(h) => setDialog({ kind: "transfer", holding: h })}
           onPrice={(h) => setDialog({ kind: "price", instrument: instrumentOf(h) })}
         />
+      ) : tab === "alerts" ? (
+        <AlertsTab
+          alerts={alerts}
+          holdings={portfolio.holdings}
+          home={home}
+          intlLocale={intlLocale}
+          canWrite={canWrite}
+          onSell={(holding, alertId) =>
+            setDialog({
+              kind: "trade",
+              target: {
+                side: "sell",
+                instrument: instrumentOf(holding),
+                ownership: holding.ownership,
+                heldUnitsE8: holding.unitsE8,
+                fromAlert: { id: alertId },
+              },
+            })
+          }
+          onDividend={(prefill) => setDialog({ kind: "dividend", prefill })}
+          onShowPlan={() => setTab("recommendations")}
+        />
       ) : (
         <HistoryTab
           history={history}
@@ -299,6 +339,7 @@ export function InvestmentsView({
       />
       <CashDialog
         mode={dialog?.kind === "dividend" || dialog?.kind === "fee" ? dialog.kind : null}
+        prefill={dialog?.kind === "dividend" ? dialog.prefill : undefined}
         onClose={() => setDialog(null)}
         instruments={instruments}
         brokers={brokers}

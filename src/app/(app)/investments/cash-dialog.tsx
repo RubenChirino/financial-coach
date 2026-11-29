@@ -17,14 +17,29 @@ import {
 import { Input } from "@/components/ui/input";
 import { formatAmount } from "@/lib/format";
 import { recordDividendAction, recordFeeAction } from "@/lib/investments/actions";
-import { browserTimeZone, instantForDay, parseCents, toLocalDay } from "@/lib/investments/input";
+import {
+  browserTimeZone,
+  instantForDay,
+  parseCents,
+  toInputNumber,
+  toLocalDay,
+} from "@/lib/investments/input";
 import { OWNERSHIPS, type Ownership } from "@/lib/investments/types";
 import { Field, FormError, Select, Textarea, useErrorText } from "./fields";
 import type { BrokerOption, InstrumentRef } from "./view-types";
 
+/** A dividend alert's expected payment, for the user to confirm. */
+export interface DividendPrefill {
+  alertId: number;
+  listingId: number;
+  /** Expected gross in the home currency; null without an exchange rate. */
+  grossCents: number | null;
+}
+
 interface Props {
   /** Which event is being recorded; null when closed. */
   mode: "dividend" | "fee" | null;
+  prefill?: DividendPrefill;
   onClose: () => void;
   instruments: InstrumentRef[];
   brokers: BrokerOption[];
@@ -50,6 +65,7 @@ export function CashDialog({ mode, onClose, ...rest }: Props) {
 
 function CashForm({
   mode,
+  prefill,
   onDone,
   instruments,
   brokers,
@@ -65,11 +81,18 @@ function CashForm({
   const active = brokers.filter((b) => !b.archived);
   const isDividend = mode === "dividend";
 
+  const fromAlert = isDividend ? prefill : undefined;
   const [listingId, setListingId] = useState(
-    isDividend && instruments.length === 1 ? String(instruments[0]?.listingId) : "",
+    fromAlert
+      ? String(fromAlert.listingId)
+      : isDividend && instruments.length === 1
+        ? String(instruments[0]?.listingId)
+        : "",
   );
   const [day, setDay] = useState(() => toLocalDay(Date.now()));
-  const [gross, setGross] = useState("");
+  const [gross, setGross] = useState(() =>
+    fromAlert?.grossCents ? toInputNumber(fromAlert.grossCents / 100, 2, intlLocale) : "",
+  );
   const [withholding, setWithholding] = useState("");
   const [fees, setFees] = useState("");
   const [brokerId, setBrokerId] = useState(active.length === 1 ? String(active[0]?.id) : "");
@@ -108,6 +131,7 @@ function CashForm({
             withholdingCents,
             feesCents,
             ownership,
+            alertId: fromAlert?.alertId ?? null,
           })
         : await recordFeeAction({
             ...common,
@@ -133,6 +157,12 @@ function CashForm({
           {isDividend ? t("dividendDescription") : t("feeDescription")}
         </DialogDescription>
       </DialogHeader>
+
+      {fromAlert ? (
+        <p className="rounded-md border border-[color:var(--brand-primary-border)] bg-[color:var(--brand-primary-soft)] px-3 py-2 text-[12.5px] text-[color:var(--text-primary)]">
+          {t("fromAlert")}
+        </p>
+      ) : null}
 
       <div className="grid gap-3">
         <Field

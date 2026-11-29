@@ -190,6 +190,7 @@ const USERS = {
   batch: 7,
   down: 8,
   investQuota: 9,
+  reviewQuota: 10,
 };
 
 let accountByUser: Record<number, number> = {};
@@ -232,6 +233,7 @@ beforeAll(async () => {
     { id: USERS.batch, encryptionSalt: "7", llmProvider: "ollama" },
     { id: USERS.down, encryptionSalt: "8", llmProvider: "ollama" },
     { id: USERS.investQuota, encryptionSalt: "9", llmProvider: "ollama" },
+    { id: USERS.reviewQuota, encryptionSalt: "10", llmProvider: "ollama" },
   ]);
   await d.insert(schema.categories).values([
     { slug: "groceries", nameEs: "Súper", nameEn: "Groceries", icon: "x", color: "#000" },
@@ -519,6 +521,20 @@ describe("gateway Investments analysis", () => {
     expect(captured).toHaveLength(3);
   });
 
+  it("allows 12 reviews an hour, each a batch call plus one repair", async () => {
+    for (let i = 0; i < 12; i++) await resolveModelForUser(USERS.reviewQuota, "invest-review");
+    await expect(resolveModelForUser(USERS.reviewQuota, "invest-review")).rejects.toBeInstanceOf(
+      LlmRateLimited,
+    );
+
+    reply = () => "ok";
+    const llm = await resolveModelForUser(USERS.budget, "invest-review");
+    await llm.generateText({ prompt: "batch" });
+    await llm.generateText({ prompt: "repair" });
+    await expect(llm.generateText({ prompt: "third" })).rejects.toBeInstanceOf(LlmRateLimited);
+    expect(captured).toHaveLength(2);
+  });
+
   it("sends temperature, seed and num_ctx where each provider reads them", async () => {
     reply = () => "ok";
     const call = { prompt: "p", temperature: 0.1, seed: 7, numCtx: 16_384, maxOutputTokens: 900 };
@@ -554,11 +570,12 @@ describe("gateway Investments analysis", () => {
     expect(captured).toHaveLength(4);
   });
 
-  it("builds Ollama with a fetch that keeps the prompt whole, for the analysis only", async () => {
+  it("builds Ollama with a fetch that keeps the prompt whole, for Investments only", async () => {
     ollamaOptions.length = 0;
     await resolveModelForUser(USERS.local, "invest-analysis");
+    await resolveModelForUser(USERS.local, "invest-review");
     await resolveModelForUser(USERS.local, "chat");
-    expect(ollamaOptions.map((o) => typeof o.fetch)).toEqual(["function", "undefined"]);
+    expect(ollamaOptions.map((o) => typeof o.fetch)).toEqual(["function", "function", "undefined"]);
 
     const seen: { url: string; body: unknown }[] = [];
     const base = (async (input: RequestInfo | URL, init?: RequestInit) => {

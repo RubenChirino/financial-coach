@@ -3,6 +3,11 @@ import { createTestDb } from "@/test/db-fixture";
 
 const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
+const invest = vi.hoisted(() => ({ enabled: true }));
+vi.mock("@/lib/investments/config", () => ({
+  investEnabled: () => invest.enabled,
+  marketData: () => null,
+}));
 
 const { eq } = await import("drizzle-orm");
 const { accounts, insightDismissals, insights, institutions, requisitions, transactions, users } =
@@ -173,5 +178,61 @@ describe("recurring_increase", () => {
       .map((i) => i.key)
       .filter((k) => k.startsWith("recurring_increase:"));
     expect(keys).toEqual([`recurring_increase:${hiked?.id}:1300`]);
+  });
+});
+
+describe("investments", () => {
+  it("lists open warning alerts and failing monitoring, only while the feature is on", async () => {
+    const { investAlerts, investJobs, investSecurities } = await import("@/db/schema");
+    const [sec] = await fixture.db
+      .insert(investSecurities)
+      .values({ name: "Acme Robotics", vehicle: "stock", metadataSource: "seed" })
+      .returning({ id: investSecurities.id });
+    const alert = (dedupeKey: string, over: Partial<typeof investAlerts.$inferInsert>) => ({
+      userId: USER,
+      securityId: sec!.id,
+      origin: "ai" as const,
+      kind: "exit" as const,
+      action: "close" as const,
+      severity: "warning" as const,
+      dedupeKey,
+      ...over,
+    });
+    const [open] = await fixture.db
+      .insert(investAlerts)
+      .values([
+        alert("exit:1", {}),
+        alert("context:1", { kind: "context", action: "hold", severity: "info" }),
+        alert("exit:2", { status: "dismissed" }),
+        alert("exit:3", { userId: OTHER }),
+      ])
+      .returning({ id: investAlerts.id });
+    await fixture.db.insert(investJobs).values([
+      { key: "prices", failures: 2 },
+      { key: `review:${OTHER}`, userId: OTHER, failures: 5 },
+    ]);
+
+    const investKeys = async (userId: number) =>
+      (await computeInsights(userId, "en", MARCH_20)).filter((i) => i.kind.startsWith("invest_"));
+    const mine = await investKeys(USER);
+    expect(mine.map((i) => i.key)).toEqual([`invest_alert:${open?.id}`]);
+    expect(mine[0]).toMatchObject({
+      severity: "warning",
+      title: "Consider selling Acme Robotics",
+      actionHref: "/investments?tab=alerts",
+    });
+
+    // Three failures in a row on a shared job: monitoring counts as paused.
+    await fixture.db.update(investJobs).set({ failures: 3 }).where(eq(investJobs.key, "prices"));
+    expect((await investKeys(USER)).map((i) => i.key)).toContain("invest_paused");
+
+    invest.enabled = false;
+    try {
+      expect(await investKeys(USER)).toEqual([]);
+    } finally {
+      invest.enabled = true;
+    }
+    await fixture.db.delete(investAlerts);
+    await fixture.db.delete(investJobs);
   });
 });

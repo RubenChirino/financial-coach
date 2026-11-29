@@ -17,6 +17,7 @@ vi.mock("@/lib/auth/session", () => ({ getCurrentSession: async () => session })
 
 const { eq } = await import("drizzle-orm");
 const {
+  investAlerts,
   investAnalyses,
   investJournal,
   investListings,
@@ -27,6 +28,7 @@ const {
   users,
 } = await import("@/db/schema");
 const actions = await import("./actions");
+const alertActions = await import("./alert-actions");
 
 const USER = 1;
 const OTHER = 2;
@@ -251,5 +253,91 @@ describe("investments actions", () => {
       { type: "txn_recorded", userId: USER },
       { type: "rec_accepted", userId: USER },
     ]);
+  });
+});
+
+describe("alert actions", () => {
+  async function openAlert(userId: number, dedupeKey: string) {
+    const [listing] = await fixture.db
+      .select({ securityId: investListings.securityId })
+      .from(investListings)
+      .where(eq(investListings.id, listingId));
+    const [row] = await fixture.db
+      .insert(investAlerts)
+      .values({
+        userId,
+        securityId: listing!.securityId,
+        origin: "rules",
+        kind: "exit",
+        action: "consider_close",
+        severity: "warning",
+        dedupeKey,
+      })
+      .returning();
+    return row!;
+  }
+
+  it("links a sell to its alert, marks it acted on and frees its key", async () => {
+    const alert = await openAlert(USER, "exit:sell");
+    const sell = await actions.recordTradeAction(
+      buy({
+        side: "sell",
+        units: 0.5,
+        instantMs: Date.parse("2026-03-10T10:00:00Z"),
+        alertId: alert.id,
+      }),
+    );
+    expect(sell.ok).toBe(true);
+    if (!sell.ok) return;
+    const [txn] = await fixture.db
+      .select()
+      .from(investTransactions)
+      .where(eq(investTransactions.id, sell.data.id));
+    expect(txn).toMatchObject({ alertId: alert.id, closeReason: "alert" });
+    const [after] = await fixture.db
+      .select()
+      .from(investAlerts)
+      .where(eq(investAlerts.id, alert.id));
+    expect(after).toMatchObject({ status: "acted", dedupeKey: `exit:sell#${alert.id}` });
+    const acted = await fixture.db
+      .select()
+      .from(investJournal)
+      .where(eq(investJournal.alertId, alert.id));
+    expect(acted.map((j) => j.type).sort()).toEqual(["alert_acted", "txn_recorded"]);
+  });
+
+  it("refuses another user's alert, on trades and on dismissals", async () => {
+    const theirs = await openAlert(OTHER, "exit:theirs");
+    expect(await actions.recordTradeAction(buy({ alertId: theirs.id }))).toEqual({
+      ok: false,
+      error: "alert_not_found",
+    });
+    expect(await alertActions.dismissAlertAction(theirs.id)).toEqual({
+      ok: false,
+      error: "alert_not_found",
+    });
+    const [still] = await fixture.db
+      .select()
+      .from(investAlerts)
+      .where(eq(investAlerts.id, theirs.id));
+    expect(still?.status).toBe("open");
+  });
+
+  it("dismisses an open alert once, and refuses guests", async () => {
+    const alert = await openAlert(USER, "exit:dismiss");
+    session = { userId: GUEST, isGuest: true };
+    expect(await alertActions.dismissAlertAction(alert.id)).toEqual({
+      ok: false,
+      error: "guestReadOnly",
+    });
+    session = { userId: USER };
+    expect(await alertActions.dismissAlertAction(alert.id)).toEqual({ ok: true, data: undefined });
+    expect(await alertActions.dismissAlertAction(alert.id)).toEqual({
+      ok: false,
+      error: "alert_not_open",
+    });
+    const [row] = await fixture.db.select().from(investAlerts).where(eq(investAlerts.id, alert.id));
+    // Dismissed keeps its key: the same condition doesn't alert again unless it worsens.
+    expect(row).toMatchObject({ status: "dismissed", dedupeKey: "exit:dismiss" });
   });
 });

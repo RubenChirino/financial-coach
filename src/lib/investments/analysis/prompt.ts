@@ -3,7 +3,7 @@ import { equityRest, type TierSpec } from "../tiers";
 import type { Sleeve, Tier } from "../types";
 import type { Candidate } from "./candidates";
 import { formatStatForPrompt, statValues } from "./stat-keys";
-import { CASH_SYMBOL, type Issue } from "./validate";
+import { CASH_SYMBOL } from "./validate";
 
 /**
  * The analysis prompt. Pure.
@@ -158,7 +158,11 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
 const MAX_ECHO_CHARS = 4_000;
 
 /** The prompt again, with the rejected answer and what to fix. */
-export function repairPrompt(base: string, previous: unknown, issues: readonly Issue[]): string {
+export function repairPrompt(
+  base: string,
+  previous: unknown,
+  issues: readonly { code: string; detail: string }[],
+): string {
   const echo = previous === null ? "(not valid JSON for the schema)" : JSON.stringify(previous);
   return [
     base,

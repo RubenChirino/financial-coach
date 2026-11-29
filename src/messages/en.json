@@ -971,7 +971,8 @@
       "tabs": {
         "recommendations": "Recommendations",
         "portfolio": "Portfolio",
-        "history": "History"
+        "history": "History",
+        "alerts": "Alerts"
       },
       "actions": {
         "buy": "Record buy",
@@ -1031,7 +1032,9 @@
         "blocked": "the request was blocked for safety",
         "recommendation_not_found": "That recommendation doesn't exist any more.",
         "recommendation_not_active": "That recommendation is no longer active.",
-        "cloudConsentRequired": "The cloud AI model needs your permission first."
+        "cloudConsentRequired": "The cloud AI model needs your permission first.",
+        "alert_not_found": "That alert no longer exists, or it's about another instrument.",
+        "alert_not_open": "That alert isn't open anymore."
       },
       "vehicles": {
         "etf": "ETF",
@@ -1133,7 +1136,8 @@
           "close": "that day's closing price",
           "quote": "today's delayed quote"
         },
-        "fromRecommendation": "Linked to the recommendation: saving marks it as bought, and the advisor remembers it."
+        "fromRecommendation": "Linked to the recommendation: saving marks it as bought, and the advisor remembers it.",
+        "fromAlert": "Linked to the alert: saving marks it as acted on, and the advisor remembers it."
       },
       "cash": {
         "dividendTitle": "Record a dividend",
@@ -1158,7 +1162,8 @@
         "cancel": "Cancel",
         "save": "Save",
         "dividendSaved": "Dividend recorded",
-        "feeSaved": "Fee recorded"
+        "feeSaved": "Fee recorded",
+        "fromAlert": "Prefilled from the dividend alert with the expected gross. Check it against what your broker paid, and add the withholding."
       },
       "transfer": {
         "title": "Transfer {name}",
@@ -1565,6 +1570,109 @@
           "traspasos": "In Spain you can move money between investment funds without paying tax until you sell (a traspaso). ETFs don't qualify: selling one to buy another is a taxable sale. An index fund tracking the same index is an alternative if that matters to you.",
           "accumulating": "Accumulating share classes reinvest dividends, so there's no tax on them until you sell."
         }
+      },
+      "alerts": {
+        "loadError": "The alerts couldn't be loaded. Your ledger is fine; try again in a moment.",
+        "title": "Alerts",
+        "intro": "The monitor checks what you hold after each price update and every few hours: falls, trend breaks, volatility, one-day shocks and risk headlines. Satellite holdings, metals and currencies can get a sell call. Core holdings (broad funds, bonds, cash) get context and rebalancing instead, because selling them in a fall is what the plan avoids.",
+        "check": "Check now",
+        "checking": "Checking…",
+        "checked": "Checked: {raised, plural, =0 {no new alerts} one {# new alert} other {# new alerts}}, {resolved, plural, =0 {none cleared} one {# cleared} other {# cleared}}.",
+        "llm": {
+          "llm_off": "Model reviews are off, so these are rules alerts only.",
+          "cloudConsentRequired": "Your model is a cloud provider you haven't allowed yet, so these are rules alerts only. Allow it on the Recommendations tab.",
+          "rateLimited": "The model's hourly limit was reached; rules alerts stand until the next review.",
+          "llm_unavailable": "The model couldn't be reached; rules alerts stand until the next review.",
+          "prompt_too_long": "The review didn't fit in the model's context; rules alerts stand. A model with a larger context (INVEST_LLM_NUM_CTX) helps.",
+          "invalid_answer": "The model's answer didn't pass the checks; rules alerts stand."
+        },
+        "empty": "No open alerts. The monitor keeps watching.",
+        "dismiss": "Dismiss",
+        "keep": "Keep it",
+        "dismissTitle": "Dismiss this alert?",
+        "dismissBody": "It moves to the history. The same condition alerts again only if it gets worse.",
+        "dismissed": "Alert dismissed.",
+        "recordSale": "Record a sale",
+        "recordDividend": "Record the dividend",
+        "seePlan": "See the plan",
+        "past": "Last 90 days",
+        "status": {
+          "open": "Open",
+          "dismissed": "Dismissed",
+          "acted": "Acted on",
+          "resolved": "Cleared"
+        },
+        "severity": {
+          "info": "Info",
+          "warning": "Warning",
+          "critical": "Critical"
+        },
+        "origin": {
+          "ai": "AI review",
+          "rules": "Rules"
+        },
+        "titles": {
+          "exit_close": "Consider selling",
+          "exit_consider": "Worth a second look",
+          "context": "A fall, in context",
+          "rebalance": "Rebalancing opportunity",
+          "drift": "Your portfolio has drifted from the plan",
+          "take_profit": "Grown past its cap",
+          "data_stale": "The price data needs a look",
+          "dividend": "A dividend to record"
+        },
+        "rules": {
+          "exit": "Severe signals fired and no model could review them, so here are the facts on their own. Weigh them against why you bought it.",
+          "context": "This is a core holding, so no sell call: falls like this are part of investing in it, and the plan is built to ride them out. Below is how this one compares with its own history.",
+          "rebalance": "A part of your portfolio is below its band. New money, or a contribution, can go there first.",
+          "drift": "Part of your portfolio is past its 5/25 band (5 points off, or a quarter off its target share). New contributions go to the parts that are short first; sells are suggested only when that can't close the gap in about six months.",
+          "take_profit": "It has done well and now weighs more than its cap allows. Trimming it back to its share keeps one position from deciding your results.",
+          "data_stale": "Prices for this holding look stale or jumped like a split the data feed hasn't recorded. Its signals wait until the data is checked.",
+          "dividend": "It went ex-dividend while you held it. Record what your broker paid, net of withholding, so your returns include it."
+        },
+        "counterpoint": "What would change this view:",
+        "baseRates": {
+          "title": "What happened after similar signals",
+          "none": "{trigger}: no earlier event in the available history.",
+          "events": "{trigger}: {count, plural, one {# earlier time} other {# earlier times}}",
+          "m3": "median after 3 months {value}",
+          "m6": "6 months {value}",
+          "m12": "12 months {value}",
+          "up12": "higher a year later in {up} of {count}"
+        },
+        "triggers": {
+          "dd_entry": "Fall from your entry",
+          "dd_peak": "Fall from the peak",
+          "sma200_break": "Below the 200-day average",
+          "death_cross": "50-day average under the 200-day",
+          "vol_spike": "Volatility spike",
+          "big_move": "One-day shock",
+          "news_risk": "Risk headlines"
+        },
+        "facts": {
+          "dd_entry": "{value} from your average entry price (alerts at {threshold}).",
+          "dd_peak": "{value} from its peak since you bought (alerts at {threshold}).",
+          "sma200_break": "{value} against its 200-day average, after weeks above it.",
+          "death_cross": "Its 50-day average crossed below its 200-day average ({value}).",
+          "vol_spike": "Volatility is {value}× its one-year level (alerts at {threshold}×).",
+          "big_move": "{value} in one day, more than {threshold} standard deviations.",
+          "news_risk": "{value} risk headlines within 24 hours.",
+          "take_profit": "Now {value} of your portfolio, above {threshold}.",
+          "stale": "No new price for {value} days.",
+          "split_suspect": "A {value} jump in one day, like an unrecorded split.",
+          "drift": "{group}: {current} now, {target} in the plan.",
+          "groups": {
+            "equity": "Equity",
+            "fixed_income": "Fixed income",
+            "real_assets": "Real assets"
+          },
+          "dividend": "Ex-dividend on {exDate}: {amount} per unit on {units} units.",
+          "dividendGross": "About {gross} gross.",
+          "since": "(since {day})"
+        },
+        "sources": "Sources",
+        "raised": "Raised {raised}",
+        "raisedUpdated": "Raised {raised} · updated {updated}"
       }
     }
   },
@@ -1598,6 +1706,16 @@
       "title": "{merchant} got more expensive",
       "body": "Your latest {merchant} charge was {latest} — {pct}% above its {average} average.",
       "action": "View subscriptions"
+    },
+    "invest_alert": {
+      "title": "{action, select, close {Consider selling {name}} consider_close {Take a second look at {name}} rebalance {Your portfolio drifted from the plan} other {Check {name}}}",
+      "body": "{kind, select, exit {The investment monitor flagged it. See why, with the numbers and sources.} rebalance {A part of your portfolio is well off its target share.} data_stale {Its price jumped like a split the data feed hasn't recorded.} other {There's an open investment alert.}}",
+      "action": "View alert"
+    },
+    "invest_paused": {
+      "title": "Investment monitoring keeps failing",
+      "body": "Price or review updates failed several times in a row. They retry on their own; the Investments page shows what's wrong.",
+      "action": "Open Investments"
     }
   }
 }

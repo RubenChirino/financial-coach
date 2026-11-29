@@ -1,0 +1,268 @@
+import { and, eq } from "drizzle-orm";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { createTestDb } from "@/test/db-fixture";
+
+const fixture = await createTestDb();
+vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
+const testEnv: Record<string, unknown> = {
+  AUTH_MODE: "local",
+  LLM_PROVIDER: "ollama",
+  OLLAMA_MODEL: "test-model",
+  OLLAMA_BASE_URL: "http://127.0.0.1:11434",
+  INVEST_LLM_NUM_CTX: 16_384,
+  INVEST_NEWS_FEEDS: undefined,
+};
+vi.mock("@/lib/env", () => ({ env: () => testEnv }));
+vi.mock("@/lib/investments/universe", () => ({ ensureUniverse: async () => {} }));
+
+const schema = await import("@/db/schema");
+const { runReview, severeReviewPending } = await import("./run");
+type LlmHandle = import("@/lib/llm/gateway").LlmHandle;
+type ReviewAnswer = import("./schema").ReviewAnswer;
+
+const NOW = Date.parse("2026-11-20T12:00:00Z");
+
+/** Weekdays ending on `lastDay`. */
+function weekdays(count: number, lastDay: string): string[] {
+  const days: string[] = [];
+  const d = new Date(`${lastDay}T00:00:00Z`);
+  while (days.length < count) {
+    const dow = d.getUTCDay();
+    if (dow !== 0 && dow !== 6) days.unshift(d.toISOString().slice(0, 10));
+    d.setUTCDate(d.getUTCDate() - 1);
+  }
+  return days;
+}
+
+const DAYS = weekdays(300, "2026-11-19");
+/** A slow climb to about 110, then a 25% slide over the last month. */
+const CLOSES = DAYS.map((_, i) => {
+  const wiggle = 1 + 0.004 * Math.sin(i * 1.3);
+  if (i < 280) return (100 + i * 0.035) * wiggle;
+  const top = 100 + 279 * 0.035;
+  return top * (1 - 0.25 * ((i - 279) / 20)) * wiggle;
+});
+const BUY_DAY = DAYS[200] as string;
+
+const ids = { acmeSec: 0, acme: 0, worldSec: 0, world: 0 };
+
+async function instrument(
+  symbol: string,
+  vehicle: "stock" | "etf",
+  sleeve: "satellite" | "core_equity",
+) {
+  const [sec] = await fixture.db
+    .insert(schema.investSecurities)
+    .values({
+      name: `${symbol} test`,
+      vehicle,
+      sleeve,
+      metadataSource: "seed",
+      exposureKey: symbol,
+    })
+    .returning();
+  const [listing] = await fixture.db
+    .insert(schema.investListings)
+    .values({
+      symbol,
+      securityId: sec!.id,
+      exchange: "AS",
+      quoteCurrency: "EUR",
+      timezone: "Europe/Amsterdam",
+      status: "active",
+    })
+    .returning();
+  await fixture.db
+    .insert(schema.investPriceBars)
+    .values(DAYS.map((day, i) => ({ listingId: listing!.id, day, close: CLOSES[i] as number })));
+  return { sec: sec!.id, listing: listing!.id };
+}
+
+beforeAll(async () => {
+  const acme = await instrument("ACME.AS", "stock", "satellite");
+  const world = await instrument("WRLD.AS", "etf", "core_equity");
+  Object.assign(ids, {
+    acmeSec: acme.sec,
+    acme: acme.listing,
+    worldSec: world.sec,
+    world: world.listing,
+  });
+});
+
+let nextUser = 1;
+
+/** A user who bought 10 units of each at the close of BUY_DAY. */
+async function holder(): Promise<number> {
+  const id = nextUser++;
+  await fixture.db.insert(schema.users).values({ id, encryptionSalt: `salt-${id}` });
+  const price = CLOSES[200] as number;
+  for (const listingId of [ids.acme, ids.world]) {
+    await fixture.db.insert(schema.investTransactions).values({
+      userId: id,
+      type: "buy",
+      listingId,
+      executedAt: new Date(`${BUY_DAY}T15:00:00Z`),
+      tz: "Europe/Madrid",
+      unitsE8: 10 * 100_000_000,
+      price,
+      priceCurrency: "EUR",
+      fxToHome: 1,
+      grossCents: Math.round(price * 1_000),
+      currency: "EUR",
+    });
+  }
+  return id;
+}
+
+function scripted(answer: (symbols: string[]) => ReviewAnswer) {
+  let calls = 0;
+  const resolveModel = async (): Promise<LlmHandle> => ({
+    info: { provider: "ollama", model: "test-model", isLocal: true },
+    generateText: async () => "",
+    generateStructured: async <T>(call: { prompt: string }) => {
+      calls += 1;
+      const symbols = [...call.prompt.matchAll(/^- ([A-Z0-9.]+) \|/gm)].map((m) => m[1] as string);
+      return answer(symbols) as T;
+    },
+    streamText: () => {
+      throw new Error("not used");
+    },
+  });
+  return { resolveModel, calls: () => calls };
+}
+
+const deps = (resolveModel?: () => Promise<LlmHandle>) => ({
+  provider: null,
+  resolveModel,
+  modelDigest: async () => null,
+});
+
+async function alertsOf(userId: number) {
+  return fixture.db
+    .select()
+    .from(schema.investAlerts)
+    .where(eq(schema.investAlerts.userId, userId));
+}
+
+describe("review run", () => {
+  it("raises a rules alert for a severe satellite fall without a model, once", async () => {
+    const user = await holder();
+    expect(await severeReviewPending(user, NOW)).toBe(true);
+
+    const first = await runReview(
+      { userId: user, trigger: "manual", useLlm: false, now: NOW },
+      deps(),
+    );
+    expect(first).toMatchObject({ candidates: 1, reviewed: 0, llm: "llm_off" });
+    const alerts = await alertsOf(user);
+    const exit = alerts.find((a) => a.kind === "exit");
+    expect(exit).toMatchObject({
+      dedupeKey: `exit:${ids.acmeSec}`,
+      origin: "rules",
+      status: "open",
+      securityId: ids.acmeSec,
+    });
+    expect(exit?.severity).not.toBe("info");
+    const facts = JSON.parse(exit?.triggersJson ?? "[]") as { code: string }[];
+    expect(facts.map((f) => f.code)).toEqual(expect.arrayContaining(["dd_entry", "dd_peak"]));
+    expect(JSON.parse(exit?.baseRatesJson ?? "[]")).not.toEqual([]);
+
+    // The core fund falls just as far but gets context, not a sell call (D5).
+    const context = alerts.find((a) => a.securityId === ids.worldSec);
+    expect(context).toMatchObject({ kind: "context", action: "hold", severity: "info" });
+    expect(alerts.filter((a) => a.securityId === ids.worldSec && a.kind === "exit")).toEqual([]);
+
+    // A rules alert covers the holding until the model can look.
+    expect(await severeReviewPending(user, NOW + 60_000)).toBe(false);
+    const again = await runReview(
+      { userId: user, trigger: "schedule", useLlm: false, now: NOW + 60_000 },
+      deps(),
+    );
+    expect(again.raised).toBe(0);
+    expect((await alertsOf(user)).length).toBe(alerts.length);
+    const journal = await fixture.db
+      .select({ type: schema.investJournal.type })
+      .from(schema.investJournal)
+      .where(
+        and(eq(schema.investJournal.userId, user), eq(schema.investJournal.type, "alert_raised")),
+      );
+    expect(journal.length).toBe(alerts.length);
+  });
+
+  it("stores the model's close call with its reasoning and the cited stats", async () => {
+    const user = await holder();
+    const model = scripted((symbols) => ({
+      decisions: symbols.map((symbol) => ({
+        symbol,
+        action: "close",
+        reason: "The fall broke the trend and the base rates are weak.",
+        counterpoint: "A close back above the 200-day average.",
+        stats: ["ret1y", "nope"],
+        sources: [],
+      })),
+    }));
+    const result = await runReview(
+      { userId: user, trigger: "manual", now: NOW },
+      deps(model.resolveModel),
+    );
+    expect(result).toMatchObject({ candidates: 1, reviewed: 1, llm: "used" });
+    expect(model.calls()).toBe(1);
+    const exit = (await alertsOf(user)).find((a) => a.kind === "exit");
+    expect(exit).toMatchObject({
+      origin: "ai",
+      action: "close",
+      rationale: "The fall broke the trend and the base rates are weak.",
+      counterpoint: "A close back above the 200-day average.",
+    });
+    const stats = JSON.parse(exit?.statsJson ?? "[]") as { key: string }[];
+    expect(stats.map((s) => s.key)).toEqual(["ret1y"]);
+    const [row] = await fixture.db
+      .select()
+      .from(schema.investAnalyses)
+      .where(and(eq(schema.investAnalyses.userId, user), eq(schema.investAnalyses.kind, "review")));
+    expect(row).toMatchObject({ status: "ok", provider: "ollama", model: "test-model" });
+  });
+
+  it("journals a hold, raises no exit alert, and doesn't ask again while it stands", async () => {
+    const user = await holder();
+    const model = scripted((symbols) => ({
+      decisions: symbols.map((symbol) => ({
+        symbol,
+        action: "hold",
+        reason: "A satellite position within its cap; the plan allows the drawdown.",
+        counterpoint: "A second leg down below the March low.",
+        stats: [],
+        sources: [],
+      })),
+    }));
+    await runReview({ userId: user, trigger: "manual", now: NOW }, deps(model.resolveModel));
+    expect((await alertsOf(user)).filter((a) => a.kind === "exit")).toEqual([]);
+    const holds = await fixture.db
+      .select()
+      .from(schema.investJournal)
+      .where(
+        and(eq(schema.investJournal.userId, user), eq(schema.investJournal.type, "review_hold")),
+      );
+    expect(holds).toHaveLength(1);
+    expect(holds[0]?.securityId).toBe(ids.acmeSec);
+
+    const later = await runReview(
+      { userId: user, trigger: "schedule", now: NOW + 6 * 3_600_000 },
+      deps(model.resolveModel),
+    );
+    expect(later.llm).toBe("not_needed");
+    expect(model.calls()).toBe(1);
+    expect(await severeReviewPending(user, NOW + 6 * 3_600_000)).toBe(false);
+  });
+
+  it("keeps the rules alert when the model is unreachable", async () => {
+    const user = await holder();
+    const down = async (): Promise<LlmHandle> => {
+      throw new Error("connect ECONNREFUSED 127.0.0.1:11434");
+    };
+    const result = await runReview({ userId: user, trigger: "manual", now: NOW }, deps(down));
+    expect(result.llm).toBe("llm_unavailable");
+    const exit = (await alertsOf(user)).find((a) => a.kind === "exit");
+    expect(exit?.origin).toBe("rules");
+  });
+});

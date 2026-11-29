@@ -52,7 +52,8 @@ export type LlmPurpose =
   | "csv-mapping"
   | "travel-city"
   | "travel-places"
-  | "invest-analysis";
+  | "invest-analysis"
+  | "invest-review";
 
 interface PurposePolicy {
   /** Operations allowed per user per window. */
@@ -81,6 +82,9 @@ const POLICY: Record<LlmPurpose, PurposePolicy> = {
   // two repairs when the answer breaks the tier's bands. A full run is three
   // operations, so the window fits four worst-case runs an hour.
   "invest-analysis": { limit: 12, windowMs: HOUR, maxCalls: 3 },
+  // One operation = one batch of up to ten holdings in an Investments review:
+  // a call plus one repair for the holdings the first answer missed.
+  "invest-review": { limit: 12, windowMs: HOUR, maxCalls: 2 },
 };
 
 export class CloudConsentRequired extends Error {
@@ -183,7 +187,7 @@ const EXTRACTION: ReadonlySet<LlmPurpose> = new Set([
  * first, and shifts the window mid-answer. With `truncate: false` and
  * `shift: false` it answers with an error instead.
  */
-const STRICT_CONTEXT: ReadonlySet<LlmPurpose> = new Set(["invest-analysis"]);
+const STRICT_CONTEXT: ReadonlySet<LlmPurpose> = new Set(["invest-analysis", "invest-review"]);
 
 /** Share of `numCtx` the prompt may fill; the rest is for the answer. */
 export const PROMPT_SHARE = 0.8;

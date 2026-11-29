@@ -88,6 +88,7 @@ function TradeForm({
 
   const { side, initial } = target;
   const editing = target.editId !== undefined;
+  const fromAlert = target.fromAlert !== undefined;
   const choosable = brokers.filter((b) => !b.archived || b.id === initial?.brokerId);
   const onlyBroker = choosable.length === 1 ? choosable[0] : undefined;
 
@@ -157,8 +158,9 @@ function TradeForm({
       feesCents: f,
       brokerId: brokerId ? Number(brokerId) : null,
       ownership,
-      closeReason: side === "sell" ? closeReason : null,
+      closeReason: side === "sell" ? (fromAlert ? "alert" : closeReason) : null,
       recommendationId: target.fromRecommendation?.id ?? null,
+      alertId: target.fromAlert?.id ?? null,
       notes: notes.trim() || null,
     };
   }
@@ -224,6 +226,11 @@ function TradeForm({
           {side === "buy" ? t("buyDescription") : t("sellDescription")}
         </DialogDescription>
       </DialogHeader>
+      {fromAlert && !editing ? (
+        <p className="rounded-md border border-[color:var(--warning)]/40 bg-[color:var(--warning)]/10 px-3 py-2 text-[12.5px] text-[color:var(--text-primary)]">
+          {t("fromAlert")}
+        </p>
+      ) : null}
       {target.fromRecommendation && !editing ? (
         <p className="rounded-md border border-[color:var(--brand-primary-border)] bg-[color:var(--brand-primary-soft)] px-3 py-2 text-[12.5px] text-[color:var(--text-primary)]">
           {t("fromRecommendation")}
@@ -366,7 +373,7 @@ function TradeForm({
           </Field>
         </div>
 
-        {side === "sell" ? (
+        {side === "sell" && !fromAlert ? (
           <Field id="inv-trade-reason" label={t("closeReason")}>
             <Select
               id="inv-trade-reason"
