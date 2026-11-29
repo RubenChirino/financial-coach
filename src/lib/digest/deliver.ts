@@ -101,7 +101,10 @@ export async function deliverDigests(): Promise<DigestDeliverySummary> {
 
   for (const u of recipients) {
     if (!u.email) continue;
-    const rows = await listActiveInsights(u.id, u.language);
+    // Holdings stay on this machine: Investments notices are never emailed.
+    const rows = (await listActiveInsights(u.id, u.language)).filter(
+      (r) => !r.kind.startsWith("invest_"),
+    );
     if (rows.length === 0) {
       summary.skipped += 1;
       continue;

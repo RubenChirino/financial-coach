@@ -13,6 +13,7 @@ const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 vi.mock("@/lib/i18n/locale", () => ({ getLocale: async () => "en" }));
+vi.mock("@/lib/investments/config", () => ({ investEnabled: () => false, marketData: () => null }));
 
 let currentUserId = 0;
 vi.mock("@/lib/auth/session", () => {

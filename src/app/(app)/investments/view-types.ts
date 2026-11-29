@@ -30,6 +30,8 @@ export interface TradeTarget {
   editId?: number;
   /** The recommendation the trade acts on: linked in the ledger and marked accepted. */
   fromRecommendation?: { id: number };
+  /** The alert the trade acts on: linked in the ledger and marked acted on. */
+  fromAlert?: { id: number };
   /** Starting values for a new trade, such as a recommendation's order. */
   prefill?: { units?: number; amountCents?: number };
   initial?: {

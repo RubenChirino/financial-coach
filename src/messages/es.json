@@ -971,7 +971,8 @@
       "tabs": {
         "recommendations": "Recomendaciones",
         "portfolio": "Cartera",
-        "history": "Historial"
+        "history": "Historial",
+        "alerts": "Alertas"
       },
       "actions": {
         "buy": "Registrar compra",
@@ -1031,7 +1032,9 @@
         "blocked": "la petición se bloqueó por seguridad",
         "recommendation_not_found": "Esa recomendación ya no existe.",
         "recommendation_not_active": "Esa recomendación ya no está activa.",
-        "cloudConsentRequired": "El modelo de IA en la nube necesita tu permiso primero."
+        "cloudConsentRequired": "El modelo de IA en la nube necesita tu permiso primero.",
+        "alert_not_found": "Esa alerta ya no existe o es de otro instrumento.",
+        "alert_not_open": "Esa alerta ya no está abierta."
       },
       "vehicles": {
         "etf": "ETF",
@@ -1133,7 +1136,8 @@
           "close": "precio de cierre de ese día",
           "quote": "cotización diferida de hoy"
         },
-        "fromRecommendation": "Vinculada a la recomendación: al guardar se marca como comprada y el asesor lo recuerda."
+        "fromRecommendation": "Vinculada a la recomendación: al guardar se marca como comprada y el asesor lo recuerda.",
+        "fromAlert": "Vinculada a la alerta: al guardar se marca como atendida y el asesor lo recuerda."
       },
       "cash": {
         "dividendTitle": "Registrar un dividendo",
@@ -1158,7 +1162,8 @@
         "cancel": "Cancelar",
         "save": "Guardar",
         "dividendSaved": "Dividendo registrado",
-        "feeSaved": "Comisión registrada"
+        "feeSaved": "Comisión registrada",
+        "fromAlert": "Rellenado desde la alerta de dividendo con el bruto esperado. Compruébalo con lo que pagó tu bróker y añade la retención."
       },
       "transfer": {
         "title": "Traspasar {name}",
@@ -1565,6 +1570,109 @@
           "traspasos": "En España puedes mover dinero entre fondos de inversión sin pagar impuestos hasta que vendas (un traspaso). Los ETF no se benefician: vender uno para comprar otro es una venta que tributa. Un fondo indexado que replique el mismo índice es una alternativa si eso te importa.",
           "accumulating": "Las clases de acumulación reinvierten los dividendos, así que no tributan hasta que vendes."
         }
+      },
+      "alerts": {
+        "loadError": "No se pudieron cargar las alertas. Tus operaciones están bien; inténtalo de nuevo en un momento.",
+        "title": "Alertas",
+        "intro": "El monitor revisa lo que tienes tras cada actualización de precios y cada pocas horas: caídas, rupturas de tendencia, volatilidad, sacudidas de un día y titulares de riesgo. Las posiciones satélite, los metales y las divisas pueden recibir una recomendación de venta. Las posiciones núcleo (fondos amplios, bonos, efectivo) reciben contexto y reequilibrio, porque venderlas en una caída es justo lo que el plan evita.",
+        "check": "Revisar ahora",
+        "checking": "Revisando…",
+        "checked": "Revisado: {raised, plural, =0 {ninguna alerta nueva} one {# alerta nueva} other {# alertas nuevas}}, {resolved, plural, =0 {ninguna resuelta} one {# resuelta} other {# resueltas}}.",
+        "llm": {
+          "llm_off": "Las revisiones con el modelo están desactivadas, así que solo hay alertas por reglas.",
+          "cloudConsentRequired": "Tu modelo es un proveedor en la nube que aún no has autorizado, así que solo hay alertas por reglas. Autorízalo en la pestaña Recomendaciones.",
+          "rateLimited": "Se alcanzó el límite horario del modelo; las alertas por reglas se mantienen hasta la próxima revisión.",
+          "llm_unavailable": "No se pudo contactar con el modelo; las alertas por reglas se mantienen hasta la próxima revisión.",
+          "prompt_too_long": "La revisión no cabía en el contexto del modelo; se mantienen las alertas por reglas. Un modelo con más contexto (INVEST_LLM_NUM_CTX) ayuda.",
+          "invalid_answer": "La respuesta del modelo no pasó las comprobaciones; se mantienen las alertas por reglas."
+        },
+        "empty": "No hay alertas abiertas. El monitor sigue vigilando.",
+        "dismiss": "Descartar",
+        "keep": "Mantener",
+        "dismissTitle": "¿Descartar esta alerta?",
+        "dismissBody": "Pasa al historial. La misma situación solo vuelve a avisar si empeora.",
+        "dismissed": "Alerta descartada.",
+        "recordSale": "Registrar una venta",
+        "recordDividend": "Registrar el dividendo",
+        "seePlan": "Ver el plan",
+        "past": "Últimos 90 días",
+        "status": {
+          "open": "Abierta",
+          "dismissed": "Descartada",
+          "acted": "Atendida",
+          "resolved": "Resuelta"
+        },
+        "severity": {
+          "info": "Información",
+          "warning": "Aviso",
+          "critical": "Crítica"
+        },
+        "origin": {
+          "ai": "Revisión con IA",
+          "rules": "Reglas"
+        },
+        "titles": {
+          "exit_close": "Plantéate vender",
+          "exit_consider": "Merece una segunda mirada",
+          "context": "Una caída, en contexto",
+          "rebalance": "Oportunidad de reequilibrio",
+          "drift": "Tu cartera se ha desviado del plan",
+          "take_profit": "Ha crecido por encima de su límite",
+          "data_stale": "Hay que revisar los datos de precio",
+          "dividend": "Un dividendo por registrar"
+        },
+        "rules": {
+          "exit": "Saltaron señales graves y ningún modelo pudo revisarlas, así que aquí tienes los datos sin más. Compáralos con el motivo por el que lo compraste.",
+          "context": "Es una posición núcleo, así que no hay recomendación de venta: caídas así forman parte de invertir en ella, y el plan está pensado para aguantarlas. Debajo tienes cómo se compara con su propia historia.",
+          "rebalance": "Una parte de tu cartera está por debajo de su banda. El dinero nuevo, o una aportación, puede ir ahí primero.",
+          "drift": "Una parte de tu cartera ha salido de su banda 5/25 (5 puntos de diferencia, o una cuarta parte de su peso objetivo). Las nuevas aportaciones van primero a las partes que faltan; solo se sugieren ventas si así no se cierra la diferencia en unos seis meses.",
+          "take_profit": "Le ha ido bien y ahora pesa más de lo que permite su límite. Recortarla hasta su peso evita que una sola posición decida tus resultados.",
+          "data_stale": "Los precios de esta posición parecen desactualizados o saltaron como en un split que la fuente de datos no ha registrado. Sus señales esperan hasta que se revisen los datos.",
+          "dividend": "Pasó la fecha ex-dividendo mientras la tenías. Registra lo que pagó tu bróker, neto de retenciones, para que tu rentabilidad lo incluya."
+        },
+        "counterpoint": "Qué cambiaría esta opinión:",
+        "baseRates": {
+          "title": "Qué pasó tras señales parecidas",
+          "none": "{trigger}: ningún caso anterior en la historia disponible.",
+          "events": "{trigger}: {count, plural, one {# vez anterior} other {# veces anteriores}}",
+          "m3": "mediana a 3 meses {value}",
+          "m6": "6 meses {value}",
+          "m12": "12 meses {value}",
+          "up12": "más alto un año después en {up} de {count}"
+        },
+        "triggers": {
+          "dd_entry": "Caída desde tu entrada",
+          "dd_peak": "Caída desde el máximo",
+          "sma200_break": "Por debajo de la media de 200 sesiones",
+          "death_cross": "Media de 50 sesiones bajo la de 200",
+          "vol_spike": "Pico de volatilidad",
+          "big_move": "Sacudida de un día",
+          "news_risk": "Titulares de riesgo"
+        },
+        "facts": {
+          "dd_entry": "{value} desde tu precio medio de entrada (avisa a partir de {threshold}).",
+          "dd_peak": "{value} desde su máximo desde que compraste (avisa a partir de {threshold}).",
+          "sma200_break": "{value} frente a su media de 200 sesiones, tras semanas por encima.",
+          "death_cross": "Su media de 50 sesiones cruzó por debajo de la de 200 ({value}).",
+          "vol_spike": "La volatilidad es {value}× su nivel de un año (avisa a partir de {threshold}×).",
+          "big_move": "{value} en un día, más de {threshold} desviaciones típicas.",
+          "news_risk": "{value} titulares de riesgo en 24 horas.",
+          "take_profit": "Ahora es el {value} de tu cartera, por encima del {threshold}.",
+          "stale": "Sin precio nuevo desde hace {value} días.",
+          "split_suspect": "Un salto de {value} en un día, como un split sin registrar.",
+          "drift": "{group}: {current} ahora, {target} en el plan.",
+          "groups": {
+            "equity": "Renta variable",
+            "fixed_income": "Renta fija",
+            "real_assets": "Activos reales"
+          },
+          "dividend": "Ex-dividendo el {exDate}: {amount} por participación sobre {units} participaciones.",
+          "dividendGross": "Unos {gross} brutos.",
+          "since": "(desde el {day})"
+        },
+        "sources": "Fuentes",
+        "raised": "Creada el {raised}",
+        "raisedUpdated": "Creada el {raised} · actualizada el {updated}"
       }
     }
   },
@@ -1598,6 +1706,16 @@
       "title": "{merchant} subió de precio",
       "body": "El último cargo de {merchant} fue {latest}, un {pct}% más que su media de {average}.",
       "action": "Ver suscripciones"
+    },
+    "invest_alert": {
+      "title": "{action, select, close {Plantéate vender {name}} consider_close {Revisa de nuevo {name}} rebalance {Tu cartera se ha desviado del plan} other {Revisa {name}}}",
+      "body": "{kind, select, exit {El monitor de inversiones la ha marcado. Mira por qué, con los datos y las fuentes.} rebalance {Una parte de tu cartera está bastante lejos de su peso objetivo.} data_stale {Su precio saltó como en un split que la fuente de datos no ha registrado.} other {Hay una alerta de inversión abierta.}}",
+      "action": "Ver alerta"
+    },
+    "invest_paused": {
+      "title": "El seguimiento de inversiones sigue fallando",
+      "body": "Las actualizaciones de precios o las revisiones fallaron varias veces seguidas. Se reintentan solas; la página de Inversiones muestra qué ocurre.",
+      "action": "Abrir Inversiones"
     }
   }
 }

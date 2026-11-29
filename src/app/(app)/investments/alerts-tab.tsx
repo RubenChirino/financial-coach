@@ -1,0 +1,463 @@
+"use client";
+
+import {
+  BellOff,
+  ExternalLink,
+  HandCoins,
+  Loader2,
+  RefreshCw,
+  Scale,
+  TrendingDown,
+  X,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { useState, useTransition } from "react";
+import { useToast } from "@/components/toaster";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { formatAmount } from "@/lib/format";
+import { dismissAlertAction, runReviewAction } from "@/lib/investments/alert-actions";
+import type { AlertFact, AlertView } from "@/lib/investments/alerts";
+import type { BaseRate } from "@/lib/investments/base-rates";
+import type { HoldingView } from "@/lib/investments/portfolio";
+import { cn } from "@/lib/utils";
+import type { DividendPrefill } from "./cash-dialog";
+import { ActionButton, Notice, useErrorText } from "./fields";
+import { fmtDay, fmtNumber, fmtPct, fmtPrice, fmtUnits } from "./format";
+import { Badge, useStatText } from "./rec-line-card";
+
+/**
+ * The Alerts tab: what the monitor found in the holdings, why, the numbers
+ * and headlines behind it, and what to do. Open alerts first (most severe on
+ * top), then the last 90 days of dismissed, acted-on and resolved ones.
+ */
+
+interface Props {
+  alerts: { open: AlertView[]; past: AlertView[] } | null;
+  holdings: HoldingView[];
+  home: string;
+  intlLocale: string;
+  canWrite: boolean;
+  onSell: (holding: HoldingView, alertId: number) => void;
+  onDividend: (prefill: DividendPrefill) => void;
+  onShowPlan: () => void;
+}
+
+export function AlertsTab({
+  alerts,
+  holdings,
+  home,
+  intlLocale,
+  canWrite,
+  onSell,
+  onDividend,
+  onShowPlan,
+}: Props) {
+  const t = useTranslations("investments.ui.alerts");
+  const errorText = useErrorText();
+  const router = useRouter();
+  const toast = useToast();
+  const [isPending, startTransition] = useTransition();
+  const confirm = useConfirm();
+  const [checking, setChecking] = useState(false);
+
+  if (!alerts) {
+    return (
+      <Notice tone="error" icon={<BellOff className="text-[color:var(--error)]" />}>
+        {t("loadError")}
+      </Notice>
+    );
+  }
+
+  function check() {
+    setChecking(true);
+    startTransition(async () => {
+      const res = await runReviewAction();
+      setChecking(false);
+      if (!res.ok) {
+        toast.error({ title: errorText(res.error) });
+        return;
+      }
+      const { raised, resolved, llm } = res.data;
+      toast.success({
+        title: t("checked", { raised, resolved }),
+        description: llm === "used" || llm === "not_needed" ? undefined : t(`llm.${llm}`),
+      });
+      router.refresh();
+    });
+  }
+
+  async function dismiss(alert: AlertView) {
+    const ok = await confirm({
+      title: t("dismissTitle"),
+      description: t("dismissBody"),
+      confirmLabel: t("dismiss"),
+      cancelLabel: t("keep"),
+    });
+    if (!ok) return;
+    startTransition(async () => {
+      const res = await dismissAlertAction(alert.id);
+      if (!res.ok) {
+        toast.error({ title: errorText(res.error) });
+        return;
+      }
+      toast.success({ title: t("dismissed") });
+      router.refresh();
+    });
+  }
+
+  const holdingFor = (securityId: number | null) =>
+    securityId === null
+      ? undefined
+      : [...holdings]
+          .filter((h) => h.securityId === securityId && h.unitsE8 > 0)
+          .sort((a, b) => b.unitsE8 - a.unitsE8)[0];
+
+  return (
+    <div className="grid gap-4">
+      <section className="coin-card flex flex-col gap-3 p-5 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h3 className="text-[15px] font-semibold">{t("title")}</h3>
+          <p className="mt-1 text-[13px] leading-relaxed text-[color:var(--text-secondary)]">
+            {t("intro")}
+          </p>
+        </div>
+        {canWrite ? (
+          <ActionButton
+            icon={checking ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+            onClick={check}
+            disabled={isPending}
+          >
+            {checking ? t("checking") : t("check")}
+          </ActionButton>
+        ) : null}
+      </section>
+
+      {alerts.open.length === 0 ? (
+        <p className="coin-card p-5 text-[13px] text-[color:var(--text-secondary)]">{t("empty")}</p>
+      ) : (
+        alerts.open.map((a) => {
+          const holding = holdingFor(a.securityId);
+          return (
+            <AlertCard
+              key={a.id}
+              alert={a}
+              home={home}
+              intlLocale={intlLocale}
+              actions={
+                canWrite ? (
+                  <>
+                    <ActionButton icon={<X />} onClick={() => void dismiss(a)} disabled={isPending}>
+                      {t("dismiss")}
+                    </ActionButton>
+                    {a.kind === "exit" && holding ? (
+                      <ActionButton
+                        primary
+                        icon={<TrendingDown />}
+                        onClick={() => onSell(holding, a.id)}
+                        disabled={isPending}
+                      >
+                        {t("recordSale")}
+                      </ActionButton>
+                    ) : null}
+                    {a.kind === "dividend" ? (
+                      <DividendButton alert={a} onDividend={onDividend} disabled={isPending} />
+                    ) : null}
+                    {a.kind === "rebalance" && a.securityId === null ? (
+                      <ActionButton icon={<Scale />} onClick={onShowPlan}>
+                        {t("seePlan")}
+                      </ActionButton>
+                    ) : null}
+                  </>
+                ) : null
+              }
+            />
+          );
+        })
+      )}
+
+      {alerts.past.length > 0 ? (
+        <section className="coin-card p-5">
+          <h3 className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
+            {t("past")}
+          </h3>
+          <ul className="mt-2 divide-y divide-[color:var(--border-default)]">
+            {alerts.past.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
+                <div className="min-w-0 text-[13px]">
+                  {a.symbol ? <span className="font-mono font-semibold">{a.symbol}</span> : null}{" "}
+                  <span className="text-[color:var(--text-secondary)]">{titleOf(t, a)}</span>
+                </div>
+                <div className="flex items-center gap-2 text-[12px] text-[color:var(--text-tertiary)]">
+                  <Badge tone={a.status === "acted" ? "success" : "neutral"}>
+                    {t(`status.${a.status}`)}
+                  </Badge>
+                  {fmtDay(a.statusAt ?? a.updatedAt, intlLocale)}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+type T = ReturnType<typeof useTranslations<"investments.ui.alerts">>;
+
+function titleOf(t: T, a: AlertView): string {
+  if (a.kind === "exit") return t(`titles.exit_${a.action === "close" ? "close" : "consider"}`);
+  if (a.kind === "rebalance" && a.securityId === null) return t("titles.drift");
+  return t(`titles.${a.kind}`);
+}
+
+function DividendButton({
+  alert,
+  onDividend,
+  disabled,
+}: {
+  alert: AlertView;
+  onDividend: (prefill: DividendPrefill) => void;
+  disabled: boolean;
+}) {
+  const t = useTranslations("investments.ui.alerts");
+  const fact = alert.facts.find((f) => f.code === "dividend");
+  if (fact?.code !== "dividend") return null;
+  return (
+    <ActionButton
+      primary
+      icon={<HandCoins />}
+      onClick={() =>
+        onDividend({ alertId: alert.id, listingId: fact.listingId, grossCents: fact.grossCents })
+      }
+      disabled={disabled}
+    >
+      {t("recordDividend")}
+    </ActionButton>
+  );
+}
+
+function AlertCard({
+  alert: a,
+  home,
+  intlLocale,
+  actions,
+}: {
+  alert: AlertView;
+  home: string;
+  intlLocale: string;
+  actions: React.ReactNode;
+}) {
+  const t = useTranslations("investments.ui.alerts");
+  const ts = useTranslations("investments.ui.recs.stats");
+  const statText = useStatText(intlLocale);
+  const tone = a.severity === "info" ? "neutral" : "warning";
+
+  return (
+    <article
+      className={cn(
+        "coin-card p-4",
+        a.severity === "critical" && "border border-[color:var(--error)]/40",
+        a.severity === "warning" && "border border-[color:var(--warning)]/40",
+      )}
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        {a.symbol ? <span className="font-mono text-[13px] font-semibold">{a.symbol}</span> : null}
+        <Badge tone={tone}>{t(`severity.${a.severity}`)}</Badge>
+        <Badge tone={a.origin === "ai" ? "brand" : "neutral"}>{t(`origin.${a.origin}`)}</Badge>
+      </div>
+      <h4 className="mt-1 text-[14px] font-medium leading-snug">
+        {titleOf(t, a)}
+        {a.name ? <span className="text-[color:var(--text-secondary)]"> · {a.name}</span> : null}
+      </h4>
+
+      <p className="mt-2 text-[13px] leading-relaxed text-[color:var(--text-secondary)]">
+        {a.rationale ??
+          t(`rules.${a.kind === "rebalance" && a.securityId === null ? "drift" : a.kind}`)}
+      </p>
+
+      {a.facts.length > 0 ? (
+        <ul className="mt-2 grid gap-1 text-[12.5px] leading-snug">
+          {a.facts.map((f) => (
+            <li key={factKey(f)} className="flex gap-2">
+              <span aria-hidden className="text-[color:var(--text-tertiary)]">
+                •
+              </span>
+              <span>
+                <FactText fact={f} home={home} intlLocale={intlLocale} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {a.counterpoint ? (
+        <p className="mt-2 text-[12.5px] leading-relaxed text-[color:var(--text-secondary)]">
+          <span className="font-medium text-[color:var(--text-primary)]">{t("counterpoint")}</span>{" "}
+          {a.counterpoint}
+        </p>
+      ) : null}
+
+      {a.baseRates.length > 0 ? (
+        <div className="mt-3">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
+            {t("baseRates.title")}
+          </div>
+          <ul className="mt-1 grid gap-1 text-[12.5px] leading-snug">
+            {a.baseRates.map((b) => (
+              <li key={b.trigger}>
+                <BaseRateText rate={b} intlLocale={intlLocale} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {a.stats.length > 0 ? (
+        <ul className="mt-3 flex flex-wrap gap-1.5">
+          {a.stats.map((s) => (
+            <li
+              key={s.key}
+              className="rounded-md bg-[color:var(--surface-app)] px-2 py-1 text-[12px] leading-none"
+            >
+              <span className="text-[color:var(--text-tertiary)]">{ts(s.key)}</span>{" "}
+              <span className="font-medium tabular-nums">{statText(s)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {a.sources.length > 0 ? (
+        <div className="mt-3">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
+            {t("sources")}
+          </div>
+          <ul className="mt-1 grid gap-1">
+            {a.sources.map((s) => (
+              <li key={s.id} className="text-[12.5px] leading-snug">
+                <a
+                  href={s.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-start gap-1 text-[color:var(--brand-primary)] hover:underline"
+                >
+                  <span>{s.title}</span>
+                  <ExternalLink className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                </a>
+                <span className="text-[color:var(--text-tertiary)]">
+                  {[s.publisher, s.publishedAt > 0 ? fmtDay(s.publishedAt, intlLocale) : null]
+                    .filter(Boolean)
+                    .map((x) => ` · ${x}`)
+                    .join("")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <div className="mt-3 flex flex-col gap-3 border-t border-[color:var(--border-default)] pt-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-[12px] text-[color:var(--text-tertiary)]">
+          {a.updatedAt > a.createdAt + 60_000
+            ? t("raisedUpdated", {
+                raised: fmtDay(a.createdAt, intlLocale),
+                updated: fmtDay(a.updatedAt, intlLocale),
+              })
+            : t("raised", { raised: fmtDay(a.createdAt, intlLocale) })}
+        </p>
+        {actions ? <div className="flex shrink-0 flex-wrap gap-2">{actions}</div> : null}
+      </div>
+    </article>
+  );
+}
+
+/** Facts are unique per alert by code, except drift lines (one per group). */
+function factKey(f: AlertFact): string {
+  if (f.code === "drift") return `drift:${f.group}`;
+  if (f.code === "dividend") return `dividend:${f.exDate}`;
+  return f.code;
+}
+
+function day(value: string | null, intlLocale: string): string | null {
+  if (!value) return null;
+  const ms = Date.parse(`${value}T12:00:00Z`);
+  return Number.isFinite(ms) ? fmtDay(ms, intlLocale, "UTC") : null;
+}
+
+function FactText({
+  fact: f,
+  home,
+  intlLocale,
+}: {
+  fact: AlertFact;
+  home: string;
+  intlLocale: string;
+}) {
+  const t = useTranslations("investments.ui.alerts.facts");
+  const pct = (v: number, signed = true) => fmtPct(v, intlLocale, signed);
+  switch (f.code) {
+    case "drift":
+      return (
+        <span className={cn(f.off && "font-medium")}>
+          {t("drift", {
+            group: t(`groups.${f.group}`),
+            current: pct(f.currentBps / 10_000, false),
+            target: pct(f.targetBps / 10_000, false),
+          })}
+        </span>
+      );
+    case "dividend":
+      return (
+        <>
+          {t("dividend", {
+            exDate: day(f.exDate, intlLocale) ?? f.exDate,
+            amount: fmtPrice(f.amountPerUnit, f.currency, intlLocale),
+            units: fmtUnits(f.unitsE8, intlLocale),
+          })}
+          {f.grossCents !== null
+            ? ` ${t("dividendGross", { gross: formatAmount(f.grossCents, home, intlLocale) })}`
+            : null}
+        </>
+      );
+    default: {
+      const since = day(f.since, intlLocale);
+      const values: Record<string, string | number> = {
+        value: pct(f.value),
+        threshold: pct(f.threshold),
+      };
+      if (f.code === "vol_spike") {
+        values.value = fmtNumber(f.value, intlLocale, 1);
+        values.threshold = fmtNumber(f.threshold, intlLocale, 1);
+      } else if (f.code === "big_move") {
+        values.threshold = fmtNumber(Math.abs(f.threshold), intlLocale, 1);
+      } else if (f.code === "news_risk" || f.code === "stale") {
+        values.value = f.value;
+        values.threshold = f.threshold;
+      } else if (f.code === "take_profit") {
+        values.value = pct(f.value, false);
+        values.threshold = pct(f.threshold, false);
+      }
+      return (
+        <>
+          {t(f.code, values)}
+          {since && f.code !== "stale" ? ` ${t("since", { day: since })}` : null}
+        </>
+      );
+    }
+  }
+}
+
+function BaseRateText({ rate: b, intlLocale }: { rate: BaseRate; intlLocale: string }) {
+  const t = useTranslations("investments.ui.alerts.baseRates");
+  const tt = useTranslations("investments.ui.alerts.triggers");
+  const pct = (v: number) => fmtPct(v, intlLocale, true);
+  if (b.events === 0) return <>{t("none", { trigger: tt(b.trigger) })}</>;
+  const parts = [
+    t("events", { trigger: tt(b.trigger), count: b.events }),
+    ...(b.m3 !== null ? [t("m3", { value: pct(b.m3) })] : []),
+    ...(b.m6 !== null ? [t("m6", { value: pct(b.m6) })] : []),
+    ...(b.m12 !== null ? [t("m12", { value: pct(b.m12) })] : []),
+    ...(b.events12 > 0 ? [t("up12", { up: b.up12, count: b.events12 })] : []),
+  ];
+  return <>{parts.join(" · ")}</>;
+}

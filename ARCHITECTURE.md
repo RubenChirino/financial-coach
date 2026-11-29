@@ -1058,6 +1058,66 @@ the owner's own, for the same security); a dismissal keeps the row and counts
 its weight as cash. Both go to the journal, which the advisor's memory reads
 later.
 
+### 11.4 Investments: monitoring and alerts
+
+**Triggers** ([`review/triggers.ts`](src/lib/investments/review/triggers.ts))
+are pure measurements on the home-currency series: a fall from the average
+entry or from the peak since the first buy (thresholds per tier), two closes
+under the 200-day average after weeks above it, a confirmed death cross, the
+month's volatility at 1.8× the year's, a 3σ one-day fall that the next bar
+keeps, and two risk headlines (English or Spanish keywords) within a day.
+A spike the next bar takes back is a bad tick; a jump the size of a split
+ratio is flagged as missing data and holds every other signal back.
+
+> **Sleeve policy (D5).** Core holdings (broad equity, bonds, cash) never get
+> an exit signal: a fall is shown in context, with how it compares to the
+> fund's own history, and drift past the 5/25 bands becomes a rebalancing
+> alert. Only satellites, real assets and foreign cash get sell calls.
+
+**Base rates** ([`base-rates.ts`](src/lib/investments/base-rates.ts)) replay
+each trigger over five years of the holding's history and report what
+followed: the number of earlier episodes and the median return 3, 6 and 12
+months later. The count always travels with the medians.
+
+**The review** ([`review/run.ts`](src/lib/investments/review/run.ts)) loads a
+snapshot ([`review/signals.ts`](src/lib/investments/review/signals.ts)),
+writes the rules alerts (context, drift, take profit, stale data, dividends
+to record), and sends holdings with exit signals to the model in batches of
+ten (`invest-review`: 12 operations an hour, one repair each). The model
+answers hold, consider_close or close per holding, citing stat keys and
+headline ids that code resolves; a hold goes to the journal and stands for a
+week unless a new or more severe signal appears. With no model, a severe
+signal still gets a `rules` alert with the facts.
+
+**Alerts** ([`alerts.ts`](src/lib/investments/alerts.ts)) are keyed by the
+condition (`exit:<securityId>`, `drift:<tier>`, `dividend:<listing>:<exDate>`),
+one per user and key. A dismissed alert comes back only when it escalates; a
+cleared or acted-on one keeps its row with the key released, so nothing is
+deleted and every step is in the journal. A sell or dividend recorded from
+an alert links to it and marks it acted on. Warnings and worse appear in the
+bell (`invest_alert:<id>`), as does `invest_paused` when the shared price or
+history job, or the user's review, has failed three times in a row. The
+email digest leaves both out.
+
+**The scheduler** ([`scheduler/`](src/lib/investments/scheduler)) starts from
+[`src/instrumentation.ts`](src/instrumentation.ts) on the Node.js runtime
+only: not during `next build`, on Vercel, in tests, with the feature off or
+with `INVEST_SCHEDULER=off`, and not on a database without the invest tables
+(it logs "run pnpm db:migrate" once). A `globalThis` singleton survives hot
+reloads, every job runs under a lease in `invest_jobs` (one conditional
+upsert, so two servers on one file never run the same job), the timer is
+unref'd, and a tick runs at most four jobs so a catch-up after days offline
+is spread out. Failures back off 1, 2, 4… minutes, up to six hours.
+
+| Job | When |
+|---|---|
+| `prices` | Every `INVEST_PRICE_REFRESH_MIN` minutes while a held listing's exchange is open, and once after the close |
+| `history` | Every six hours: bars, splits, dividends and FX for what is held |
+| `news` | Every two hours, when anyone holds a stock: the curated stocks' feeds, the same list for everyone |
+| `review:<user>` | Every `INVEST_REVIEW_HOURS`, and at once when a refresh finds an unreviewed severe signal |
+| `analysis:<user>` | `INVEST_ANALYSIS_HOURS` after the user's last analysis (never the first one) |
+| `backup` | Weekly `VACUUM INTO data/backups/financial-coach-YYYY-MM-DD.db`, owner-only, newest eight kept ([`backup/snapshot.ts`](src/lib/backup/snapshot.ts), shared with `/api/backup`) |
+
 ---
 
 ## 12. Frontend architecture
@@ -1214,7 +1274,10 @@ src/
 │   │                         #     entry price, portfolio read models, server actions;
 │   │                         #     tiers, sizing, orders, baseline, stats, projections, news,
 │   │                         #     analysis/ (candidates, prompt, validate, stability, run)
-│   │                         #     and the recommendations read model
+│   │                         #     and the recommendations read model; review/ (triggers,
+│   │                         #     signals, prompt, validate, run), base rates, alerts and
+│   │                         #     scheduler/ (guards, lease, jobs, tick loop)
+│   ├── backup/               #   VACUUM INTO snapshots (download route + weekly backups)
 │   ├── security/             #   csrf, rate-limit
 │   ├── i18n/ currency/ privacy/ format/ settings/                  # cross-cutting
 │   └── ...

@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getLocale } from "@/lib/i18n/locale";
+import { listAlerts } from "@/lib/investments/alerts";
 import { investEnabled, marketData } from "@/lib/investments/config";
 import {
   getHistory,
@@ -24,7 +25,20 @@ function isMissingTable(err: unknown): boolean {
   return false;
 }
 
-export default async function InvestmentsPage() {
+const TABS = ["recommendations", "portfolio", "history", "alerts"] as const;
+type TabParam = (typeof TABS)[number];
+
+function tabParam(value: string | string[] | undefined): TabParam | null {
+  return typeof value === "string" && (TABS as readonly string[]).includes(value)
+    ? (value as TabParam)
+    : null;
+}
+
+export default async function InvestmentsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const session = await getCurrentSession();
   if (!session) redirect("/lock");
   if (!investEnabled()) notFound();
@@ -64,6 +78,11 @@ export default async function InvestmentsPage() {
     );
     return null;
   });
+  const alerts = await listAlerts(userId).catch((err: unknown) => {
+    console.error("[investments] alerts failed:", err instanceof Error ? err.message : String(err));
+    return null;
+  });
+  const tab = tabParam((await searchParams).tab);
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -72,6 +91,8 @@ export default async function InvestmentsPage() {
         history={history}
         transactions={transactions}
         recommendations={recommendations}
+        alerts={alerts}
+        initialTab={tab}
         brokers={brokers.map((b) => ({
           id: b.id,
           name: b.name,

@@ -84,6 +84,19 @@ const EnvSchema = z.object({
    * over 80% of it are refused rather than silently truncated.
    */
   INVEST_LLM_NUM_CTX: z.coerce.number().int().min(2048).max(262_144).default(16_384),
+  /**
+   * The Investments monitor that runs inside the server process (`pnpm dev` /
+   * `pnpm start`): prices, history, company news, reviews, the weekly
+   * analysis and the weekly database backup. "off" stops it; the app then
+   * refreshes only when /investments is open.
+   */
+  INVEST_SCHEDULER: z.enum(["on", "off"]).default("on"),
+  /** Minutes between delayed-quote refreshes while a held listing's exchange is open. */
+  INVEST_PRICE_REFRESH_MIN: z.coerce.number().int().min(5).max(240).default(15),
+  /** Hours between reviews of what you hold (sooner when a severe signal fires). */
+  INVEST_REVIEW_HOURS: z.coerce.number().int().min(1).max(168).default(6),
+  /** Hours between automatic analyses, counted from the last one (none before the first). */
+  INVEST_ANALYSIS_HOURS: z.coerce.number().int().min(24).max(2_160).default(168),
   HOST: z.string().default("127.0.0.1"),
   PORT: z.coerce.number().default(3000),
   DEFAULT_LOCALE: z.enum(["es", "en"]).default("es"),

@@ -153,6 +153,9 @@ export function zScoreOfLast(returns: readonly number[], lookback = TRADING_DAYS
   return sd > 0 ? (last - mean(prior)) / sd : null;
 }
 
+/** Closes needed in the last year before the fall from its high is reported. */
+const MIN_HIGH_OBSERVATIONS = 21;
+
 export function seriesStats(
   total: readonly SeriesPoint[],
   price: readonly SeriesPoint[],
@@ -165,8 +168,10 @@ export function seriesStats(
   const vol252 = volatility(totalReturns, TRADING_DAYS);
   const yearAgo = addDays(last.day, -365);
   let high = 0;
+  let inYear = 0;
   for (let i = price.length - 1; i >= 0 && (price[i] as SeriesPoint).day >= yearAgo; i--) {
     high = Math.max(high, (price[i] as SeriesPoint).value);
+    inYear += 1;
   }
   const sma200 = sma(price, 200);
   return {
@@ -178,7 +183,8 @@ export function seriesStats(
     vol252,
     volRatio: vol21 !== null && vol252 !== null && vol252 > 0 ? vol21 / vol252 : null,
     maxDrawdown: maxDrawdown(total),
-    drawdown52w: high > 0 ? last.value / high - 1 : null,
+    // A "1-year high" over a few typed prices would read as no fall at all.
+    drawdown52w: high > 0 && inYear >= MIN_HIGH_OBSERVATIONS ? last.value / high - 1 : null,
     sma50: sma(price, 50),
     sma200,
     sma200Gap: sma200 !== null && sma200 > 0 ? last.value / sma200 - 1 : null,
