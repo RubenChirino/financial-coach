@@ -37,11 +37,17 @@ describe("backups", () => {
     const now = new Date("2026-06-10T03:00:00Z");
     const first = await writeBackup(now, dbPath);
     expect(first).toEqual({ file: path.join(backups, "financial-coach-2026-06-10.db"), pruned: 1 });
-    const stat = await fs.stat(first.file as string);
-    expect(stat.mode & 0o777).toBe(0o600);
-    // A real SQLite file, not a placeholder.
-    const head = (await fs.readFile(first.file as string)).subarray(0, 15).toString();
-    expect(head).toBe("SQLite format 3");
+    // One handle for the mode and the header, so both describe the same file.
+    const handle = await fs.open(first.file as string, "r");
+    try {
+      expect((await handle.stat()).mode & 0o777).toBe(0o600);
+      // A real SQLite file, not a placeholder.
+      const head = Buffer.alloc(15);
+      await handle.read(head, 0, head.length, 0);
+      expect(head.toString()).toBe("SQLite format 3");
+    } finally {
+      await handle.close();
+    }
     const left = (await fs.readdir(backups)).filter((n) => n.endsWith(".db"));
     expect(left).toHaveLength(KEEP_BACKUPS);
     expect(left).not.toContain("financial-coach-2026-01-01.db");
