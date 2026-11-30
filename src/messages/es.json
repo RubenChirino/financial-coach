@@ -1180,6 +1180,14 @@
         "fromRecommendation": "Vinculada a la recomendación: al guardar se marca como comprada y el asesor lo recuerda.",
         "fromAlert": "Vinculada a la alerta: al guardar se marca como atendida y el asesor lo recuerda.",
         "invoice": {
+          "consent": {
+            "title": "¿Usar {provider} para leer la factura?",
+            "titleGeneric": "¿Usar tu modelo de IA en la nube para leer la factura?",
+            "body": "Para rellenar el formulario enviaré a {provider} ({model}) la factura: el texto de un PDF con los números de cuenta y de tarjeta, emails, números de identificación, teléfonos y direcciones ocultos, o la imagen o el PDF escaneado tal cual. Solo se lee para rellenar este formulario y no se guarda.\n\nEste permiso cubre todas las funciones de IA en la nube de la app.",
+            "bodyGeneric": "Para rellenar el formulario enviaré a tu modelo de IA en la nube la factura: el texto de un PDF con los números de cuenta y de tarjeta, emails, números de identificación, teléfonos y direcciones ocultos, o la imagen o el PDF escaneado tal cual. Solo se lee para rellenar este formulario y no se guarda.\n\nEste permiso cubre todas las funciones de IA en la nube de la app.",
+            "cancel": "Ahora no",
+            "accept": "Permitir y leer"
+          },
           "title": "Rellenar desde una factura",
           "hint": "PDF o foto de la confirmación de tu bróker, hasta 1,5 MB. La lee tu modelo de IA (los PDF con texto, con los datos personales ocultos) y el archivo no se guarda.",
           "upload": "Subir factura",
