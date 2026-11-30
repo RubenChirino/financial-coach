@@ -1,7 +1,7 @@
 import { jsPDF } from "jspdf";
 import { describe, expect, it, vi } from "vitest";
 import { CloudConsentRequired, LlmBadAnswer, type LlmHandle } from "@/lib/llm/gateway";
-import { pdfText, readInvoice, sniffInvoiceType } from "./read";
+import { describeLlmError, pdfText, readInvoice, sniffInvoiceType } from "./read";
 import { MAX_INVOICE_BYTES } from "./schema";
 
 vi.mock("@/lib/env", () => ({ env: () => ({ OLLAMA_BASE_URL: "http://127.0.0.1:11434" }) }));
@@ -34,11 +34,11 @@ const ANSWER = {
   side: "buy",
   instrumentName: "NVIDIA Corp.",
   isin: "US67066G1040",
-  ticker: null,
-  exchange: null,
+  ticker: "",
+  exchange: "",
   tradeDate: "2026-11-27",
   tradeTime: "15:32",
-  timeZone: null,
+  timeZone: "",
   units: 10,
   price: 182.35,
   priceCurrency: "USD",
@@ -49,8 +49,8 @@ const ANSWER = {
   totalAmount: 1716.43,
   totalCurrency: "EUR",
   fxRate: null,
-  fxFrom: null,
-  fxTo: null,
+  fxFrom: "",
+  fxTo: "",
   broker: "Trade Republic Bank GmbH",
 };
 
@@ -201,5 +201,17 @@ describe("readInvoice", () => {
         inputs: async () => all,
       }),
     ).rejects.toBeInstanceOf(CloudConsentRequired);
+  });
+});
+
+describe("describeLlmError", () => {
+  it("names the kind and the HTTP status, never the message", () => {
+    const err = Object.assign(new Error("Schema is too complex for compilation."), {
+      name: "AI_APICallError",
+      statusCode: 400,
+    });
+    expect(describeLlmError(err)).toBe("AI_APICallError 400");
+    expect(describeLlmError(new TypeError("fetch failed"))).toBe("TypeError");
+    expect(describeLlmError("boom")).toBe("error");
   });
 });

@@ -3,8 +3,12 @@
  * checked. Client-safe.
  *
  * Two layers. `InvoiceAnswerSchema` is what the model is asked for: a flat
- * object of strings, numbers and nulls, which every provider's structured
- * output accepts and small local models fill reliably. `normalizeInvoice`
+ * object of strings and numbers, which every provider's structured output
+ * accepts and small local models fill reliably. Text the document doesn't
+ * show is an empty string, not null: Anthropic compiles the schema and
+ * refuses more than 16 union-typed properties per request, and a nullable
+ * field (`"type": ["string", "null"]`) is a union. Only the numbers stay
+ * nullable, since 0 can be a real value (fees). `normalizeInvoice`
  * then checks each field on its own against a strict schema and drops the
  * ones that fail, so one misread field (a date in the wrong format) costs that
  * field, not the whole answer. The document is untrusted input: nothing in
@@ -17,14 +21,27 @@ import { isValidIsin } from "../symbols";
 /** Largest file the server reads. Server actions accept 2 MB in all. */
 export const MAX_INVOICE_BYTES = 1_500_000;
 
-const text = (what: string) => z.string().nullable().describe(what);
+/**
+ * Text field: "" when the document doesn't show it (see above for why not
+ * null). The schema the model sees is a plain string; a stray null in the
+ * answer is still read as "" rather than failing the whole answer.
+ */
+const text = (what: string) =>
+  z.preprocess((v) => v ?? "", z.string()).describe(`${what} Empty string when not shown.`);
 const number = (what: string) => z.number().nullable().describe(what);
+
+/**
+ * Anthropic's per-request limits for a strict schema: properties that are
+ * unions (anyOf, or a type array such as ["number", "null"]), and properties
+ * left out of `required`. Over either, the call fails with a 400.
+ */
+export const ANTHROPIC_SCHEMA_LIMITS = { unionProperties: 16, optionalProperties: 24 } as const;
 
 export const InvoiceAnswerSchema = z.object({
   isTradeConfirmation: z
     .boolean()
     .describe("True when the document records a buy or a sell of a security."),
-  side: z.enum(["buy", "sell"]).nullable(),
+  side: z.enum(["buy", "sell", "unknown"]),
   instrumentName: text("Security name as printed."),
   isin: text("12-character ISIN, if printed."),
   ticker: text("Ticker symbol, without any exchange suffix."),
