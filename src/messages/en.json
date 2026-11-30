@@ -1180,6 +1180,14 @@
         "fromRecommendation": "Linked to the recommendation: saving marks it as bought, and the advisor remembers it.",
         "fromAlert": "Linked to the alert: saving marks it as acted on, and the advisor remembers it.",
         "invoice": {
+          "consent": {
+            "title": "Use {provider} to read the invoice?",
+            "titleGeneric": "Use your cloud AI model to read the invoice?",
+            "body": "To fill the form I'll send {provider} ({model}) the invoice: a PDF's text with account and card numbers, emails, ID numbers, phone numbers and addresses masked, or the image or scanned PDF as it is. It's only read to fill this form and isn't stored.\n\nThis permission covers every cloud AI feature in the app.",
+            "bodyGeneric": "To fill the form I'll send your cloud AI model the invoice: a PDF's text with account and card numbers, emails, ID numbers, phone numbers and addresses masked, or the image or scanned PDF as it is. It's only read to fill this form and isn't stored.\n\nThis permission covers every cloud AI feature in the app.",
+            "cancel": "Not now",
+            "accept": "Allow and read"
+          },
           "title": "Fill from an invoice",
           "hint": "PDF or photo of your broker's confirmation, up to 1.5 MB. Your AI model reads it (text PDFs with personal data masked) and the file isn't stored.",
           "upload": "Upload invoice",

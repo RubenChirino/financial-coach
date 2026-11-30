@@ -4,6 +4,19 @@ import { FileText, Loader2, Sparkles, Upload } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type DragEvent, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  getAdvisorProviderStateAction,
+  grantCloudLlmConsentAction,
+  type ProviderState,
+} from "@/lib/advisor/actions";
 import { type InvoiceResult, readInvoiceAction } from "@/lib/investments/invoice/actions";
 import type { InvoiceField, InvoicePrefill } from "@/lib/investments/invoice/prefill";
 import { MAX_INVOICE_BYTES } from "@/lib/investments/invoice/schema";
@@ -67,6 +80,9 @@ export function InvoiceUpload({
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [isPending, startTransition] = useTransition();
+  /** Set while asking to use the cloud model: the file waits to be read after. */
+  const [consent, setConsent] = useState<{ file: File; llm: ProviderState | null } | null>(null);
+  const [granting, setGranting] = useState(false);
 
   function read(file: File | undefined) {
     if (!file || isPending) return;
@@ -82,11 +98,38 @@ export function InvoiceUpload({
       if (lookupInstrument) form.set("lookup", "1");
       const res = await readInvoiceAction(form);
       if (!res.ok) {
+        if (res.error === "cloudConsentRequired") {
+          // Ask here, like the analysis does, instead of a dead-end error.
+          const llm = await getAdvisorProviderStateAction().catch(() => null);
+          setConsent({ file, llm });
+          return;
+        }
         setError(res.error);
         return;
       }
       onRead(res.data, file.name);
     });
+  }
+
+  async function allowAndRead() {
+    if (!consent) return;
+    setGranting(true);
+    try {
+      const res = await grantCloudLlmConsentAction();
+      if (!res.ok) {
+        setConsent(null);
+        setError(res.error ?? "unknown");
+        return;
+      }
+      const { file } = consent;
+      setConsent(null);
+      read(file);
+    } catch {
+      setConsent(null);
+      setError("unknown");
+    } finally {
+      setGranting(false);
+    }
   }
 
   function onDrop(e: DragEvent<HTMLDivElement>) {
@@ -145,6 +188,42 @@ export function InvoiceUpload({
         />
       </div>
       <FormError message={error ? errorText(error) : null} />
+
+      <Dialog
+        open={consent !== null}
+        onOpenChange={(open) => {
+          if (!open && !granting) setConsent(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {consent?.llm
+                ? t("consent.title", { provider: consent.llm.provider })
+                : t("consent.titleGeneric")}
+            </DialogTitle>
+            <DialogDescription className="whitespace-pre-line">
+              {consent?.llm
+                ? t("consent.body", { provider: consent.llm.provider, model: consent.llm.model })
+                : t("consent.bodyGeneric")}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setConsent(null)}
+              disabled={granting}
+            >
+              {t("consent.cancel")}
+            </Button>
+            <Button type="button" onClick={allowAndRead} disabled={granting} aria-busy={granting}>
+              {granting ? <Loader2 className="animate-spin" /> : null}
+              {t("consent.accept")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
