@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { InvoiceAnswerSchema, looksLikeTrade, normalizeInvoice } from "./schema";
+import { z } from "zod";
+import {
+  ANTHROPIC_SCHEMA_LIMITS,
+  InvoiceAnswerSchema,
+  looksLikeTrade,
+  normalizeInvoice,
+} from "./schema";
 
 const answer = {
   isTradeConfirmation: true,
@@ -26,13 +32,37 @@ const answer = {
   broker: "Trade Republic Bank GmbH",
 };
 
+/** The model's "nothing shown" answer: "" for text, null for numbers. */
+const emptyAnswer = Object.fromEntries(
+  Object.entries(answer).map(([k, v]) => [
+    k,
+    k === "isTradeConfirmation"
+      ? false
+      : k === "side"
+        ? "unknown"
+        : typeof v === "number"
+          ? null
+          : "",
+  ]),
+);
+
 describe("InvoiceAnswerSchema", () => {
-  it("accepts a full answer and an all-null one", () => {
+  it("accepts a full answer and an empty one", () => {
     expect(InvoiceAnswerSchema.safeParse(answer).success).toBe(true);
-    const empty = Object.fromEntries(
-      Object.keys(answer).map((k) => [k, k === "isTradeConfirmation" ? false : null]),
-    );
-    expect(InvoiceAnswerSchema.safeParse(empty).success).toBe(true);
+    expect(InvoiceAnswerSchema.safeParse(emptyAnswer).success).toBe(true);
+  });
+
+  it("stays within Anthropic's limits for a strict schema", () => {
+    // Over them, Claude refuses the request with a 400 and the upload fails.
+    const json = z.toJSONSchema(InvoiceAnswerSchema, { target: "draft-7" }) as {
+      properties: Record<string, { type?: unknown; anyOf?: unknown }>;
+      required?: string[];
+    };
+    const props = Object.entries(json.properties);
+    const unions = props.filter(([, p]) => Array.isArray(p.type) || p.anyOf !== undefined);
+    const optional = props.filter(([k]) => !json.required?.includes(k));
+    expect(unions.length).toBeLessThanOrEqual(ANTHROPIC_SCHEMA_LIMITS.unionProperties);
+    expect(optional.length).toBeLessThanOrEqual(ANTHROPIC_SCHEMA_LIMITS.optionalProperties);
   });
 });
 
@@ -127,5 +157,21 @@ describe("looksLikeTrade", () => {
     expect(looksLikeTrade(denied, normalizeInvoice(denied))).toBe(true);
     const thin = { ...denied, units: null };
     expect(looksLikeTrade(thin, normalizeInvoice(thin))).toBe(false);
+  });
+});
+
+describe("normalizeInvoice with empty answers", () => {
+  it('reads an empty string and "unknown" as not shown', () => {
+    const data = normalizeInvoice(emptyAnswer);
+    expect(data.side).toBeNull();
+    expect(data.instrument).toEqual({ name: null, isin: null, ticker: null, exchange: null });
+    expect([data.date, data.time, data.timeZone, data.broker]).toEqual([null, null, null, null]);
+    expect([data.price, data.gross, data.fees, data.total, data.fx]).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
   });
 });
