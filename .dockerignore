@@ -1,0 +1,21 @@
+# Keep the build context small and free of secrets and host packages.
+node_modules
+**/node_modules
+.venv
+venv
+.git
+.env
+.env.*
+!.env.example
+.next
+dist
+build
+coverage
+.turbo
+.cache
+.claude
+
+# local data and backups
+data
+*.db
+*.fcbk
