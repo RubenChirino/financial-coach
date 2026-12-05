@@ -124,21 +124,49 @@ export function InvestmentsView({
   }
   const instruments = [...known.values()].sort((a, b) => a.name.localeCompare(b.name));
 
-  // Freshness kicker: refresh what the user holds once per visit; the server
-  // skips anything fetched recently, and the page re-renders only on news.
-  const kicked = useRef(false);
+  // Freshness kicker: refresh what the user holds once per visit, and again
+  // when a holding appears that the last run didn't cover (a buy of a new
+  // instrument has no quote yet). The server skips anything fetched recently,
+  // and the page re-renders only on news.
+  const kickedFor = useRef<ReadonlySet<number> | null>(null);
+  const kicker = useRef({ running: false, again: false });
   const hasLedger = portfolio.hasTransactions;
+  const heldKey = portfolio.holdings
+    .map((h) => h.listingId)
+    .sort((a, b) => a - b)
+    .join(",");
   useEffect(() => {
-    if (kicked.current || readOnly || !hasLedger) return;
-    kicked.current = true;
-    setRefreshing(true);
-    void refreshMarketDataAction().then((res) => {
-      setRefreshing(false);
-      if (!res.ok) return;
-      setIssues(res.data.issues);
-      if (res.data.changed) router.refresh();
-    });
-  }, [readOnly, hasLedger, router]);
+    if (readOnly || !hasLedger) return;
+    const held = heldKey ? heldKey.split(",").map(Number) : [];
+    const covered = kickedFor.current;
+    if (covered && held.every((id) => covered.has(id))) return;
+    kickedFor.current = new Set(held);
+    const state = kicker.current;
+    // The server shares one run per user, and a run already going started
+    // before this holding existed: go again once it ends.
+    if (state.running) {
+      state.again = true;
+      return;
+    }
+    const kick = () => {
+      state.running = true;
+      state.again = false;
+      setRefreshing(true);
+      void refreshMarketDataAction().then((res) => {
+        if (res.ok) {
+          setIssues(res.data.issues);
+          if (res.data.changed) router.refresh();
+        }
+        if (state.again) {
+          kick();
+          return;
+        }
+        state.running = false;
+        setRefreshing(false);
+      });
+    };
+    kick();
+  }, [readOnly, hasLedger, heldKey, router]);
 
   function acknowledge() {
     startTransition(async () => {

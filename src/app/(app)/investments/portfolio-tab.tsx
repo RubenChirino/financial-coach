@@ -14,6 +14,7 @@ import { useState } from "react";
 import { ConvertedAmount } from "@/components/converted-amount";
 import { PrivacyAmount } from "@/components/privacy-amount";
 import { formatAmount } from "@/lib/format";
+import { useDisplayTimeZone } from "@/lib/i18n/use-display-time-zone";
 import type { HoldingView, LotView, PortfolioView, XirrState } from "@/lib/investments/portfolio";
 import { usePrivacy } from "@/lib/privacy/use-privacy";
 import { ActionButton, Tile } from "./fields";
@@ -153,6 +154,7 @@ function HoldingCard({
   onPrice,
 }: Omit<Props, "portfolio"> & { holding: HoldingView; home: string }) {
   const t = useTranslations("investments.ui.portfolio");
+  const tz = useDisplayTimeZone();
   const tv = useTranslations("investments.ui.vehicles");
   const to = useTranslations("investments.ui.ownership");
   const [open, setOpen] = useState(false);
@@ -171,7 +173,7 @@ function HoldingCard({
   if (h.price?.at != null) {
     priceNote =
       h.price.source === "quote"
-        ? t("priceQuote", { time: fmtDateTime(h.price.at, intlLocale) })
+        ? t("priceQuote", { time: fmtDateTime(h.price.at, intlLocale, tz) })
         : h.price.source === "manual"
           ? t("priceManual", { day: fmtDay(h.price.at, intlLocale, "UTC") })
           : t("priceClose", { day: fmtDay(h.price.at, intlLocale, "UTC") });
@@ -229,7 +231,7 @@ function HoldingCard({
           />
         </span>
         {h.price ? (
-          <span className="tabular-nums" suppressHydrationWarning>
+          <span className="tabular-nums">
             {fmtPrice(h.price.value, h.price.currency, intlLocale)}
             {h.price.dayChangePct !== null ? (
               <span style={{ color: pnlColor(h.price.dayChangePct) }}>
@@ -300,6 +302,7 @@ function LotsTable({
   intlLocale: string;
 }) {
   const t = useTranslations("investments.ui.portfolio");
+  const tz = useDisplayTimeZone();
   return (
     <div className="mt-3 overflow-x-auto">
       <table className="w-full min-w-[560px] text-[12px]">
@@ -318,9 +321,7 @@ function LotsTable({
           {lots.map((l, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a static list in server order; a transfer there and back can repeat (buy, broker).
             <tr key={`${l.buyTxnId}:${l.brokerId ?? "none"}:${i}`}>
-              <td className="py-1.5 pr-3" suppressHydrationWarning>
-                {fmtDay(l.openedAt, intlLocale)}
-              </td>
+              <td className="py-1.5 pr-3">{fmtDay(l.openedAt, intlLocale, tz)}</td>
               <td className="py-1.5 pr-3">{l.brokerName ?? "—"}</td>
               <td className="py-1.5 pr-3 text-right">
                 <PrivacyAmount value={fmtUnits(l.unitsE8, intlLocale)} />

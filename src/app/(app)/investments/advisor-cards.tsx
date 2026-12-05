@@ -7,6 +7,7 @@ import { useState, useTransition } from "react";
 import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useDisplayTimeZone } from "@/lib/i18n/use-display-time-zone";
 import { type MemoryEvent, memoryForDisplay } from "@/lib/investments/memory-digest";
 import type { ProposalView } from "@/lib/investments/proposals";
 import { confirmProposalAction, rejectProposalAction } from "@/lib/investments/recommend-actions";
@@ -225,6 +226,7 @@ export function MemoryCard({
   intlLocale: string;
 }) {
   const t = useTranslations("investments.ui.memory");
+  const tz = useDisplayTimeZone();
   const tt = useTranslations("investments.ui.alerts.triggers");
   const shown = memoryForDisplay(events, tier, 20);
   const detail = (e: MemoryEvent): string => {
@@ -258,7 +260,7 @@ export function MemoryCard({
           {shown.map((e) => (
             <li key={e.key} className="leading-snug">
               <span className="tabular-nums text-[color:var(--text-tertiary)]">
-                {fmtDay(e.at, intlLocale)}
+                {fmtDay(e.at, intlLocale, tz)}
               </span>{" "}
               {t(`kinds.${e.kind}`, { symbol: e.symbol ?? "—", detail: detail(e) || "none" })}
             </li>
@@ -312,6 +314,7 @@ function ProposalRow({
   intlLocale: string;
 }) {
   const t = useTranslations("investments.ui.proposals");
+  const tz = useDisplayTimeZone();
   const tiers = useTranslations("investments.ui.recs.tiers");
   const vehicles = useTranslations("investments.ui.vehicles");
   const errorText = useErrorText();
@@ -343,7 +346,7 @@ function ProposalRow({
         <span className="text-[13px]">{p.name}</span>
         <span className="text-[12px] text-[color:var(--text-tertiary)]">
           {vehicles(p.vehicle)} · {p.exchange} · {p.currency}
-          {p.tier ? ` · ${tiers(p.tier)}` : ""} · {fmtDay(p.proposedAt, intlLocale)}
+          {p.tier ? ` · ${tiers(p.tier)}` : ""} · {fmtDay(p.proposedAt, intlLocale, tz)}
         </span>
       </div>
       {p.reason ? (

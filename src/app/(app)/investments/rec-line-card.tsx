@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { ConvertedAmount } from "@/components/converted-amount";
 import { PrivacyAmount } from "@/components/privacy-amount";
+import { useDisplayTimeZone } from "@/lib/i18n/use-display-time-zone";
 import { STAT_FORMAT, type StatValue } from "@/lib/investments/analysis/stat-keys";
 import type { OrderLineView, RecLine } from "@/lib/investments/recommendations";
 import { BPS } from "@/lib/investments/types";
@@ -82,6 +83,7 @@ export function RecLineCard({
   onDismiss,
 }: Props) {
   const t = useTranslations("investments.ui.recs");
+  const tz = useDisplayTimeZone();
   const tv = useTranslations("investments.ui.vehicles");
   const statText = useStatText(intlLocale);
 
@@ -162,7 +164,7 @@ export function RecLineCard({
                   <ExternalLink className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
                 </a>
                 <span className="text-[color:var(--text-tertiary)]">
-                  {[s.publisher, s.publishedAt > 0 ? fmtDay(s.publishedAt, intlLocale) : null]
+                  {[s.publisher, s.publishedAt > 0 ? fmtDay(s.publishedAt, intlLocale, tz) : null]
                     .filter(Boolean)
                     .map((x) => ` · ${x}`)
                     .join("")}
@@ -236,7 +238,10 @@ function PriceRow({ line, intlLocale }: { line: RecLine; intlLocale: string }) {
   return (
     <p className="mt-3 text-[12px] text-[color:var(--text-tertiary)]">
       {line.priceDay
-        ? t("priceOn", { price, day: fmtDay(Date.parse(`${line.priceDay}T12:00:00Z`), intlLocale) })
+        ? t("priceOn", {
+            price,
+            day: fmtDay(Date.parse(`${line.priceDay}T12:00:00Z`), intlLocale, "UTC"),
+          })
         : t("price", { price })}
       {line.changeSinceRec !== null && line.priceAtRec !== null ? (
         <>
