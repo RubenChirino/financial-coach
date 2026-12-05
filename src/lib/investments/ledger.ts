@@ -436,6 +436,60 @@ export async function updateTransaction(
   });
 }
 
+/** Row types whose broker can be set after the fact; transfers carry theirs. */
+const BROKER_ASSIGNABLE: readonly TxnType[] = ["buy", "sell", "dividend", "fee"];
+
+/**
+ * Sets the broker on some of the user's buys, sells, dividends and fees, such
+ * as everything recorded before they added their brokers. Other ids are
+ * ignored. Refused when a later transfer would no longer find its units.
+ */
+export async function setTransactionsBroker(
+  userId: number,
+  ids: readonly number[],
+  brokerId: number,
+): Promise<number> {
+  const [broker] = await db
+    .select({ id: investBrokers.id })
+    .from(investBrokers)
+    .where(and(eq(investBrokers.id, brokerId), eq(investBrokers.userId, userId)));
+  if (!broker) throw new LedgerError("broker_not_found");
+  const rows = await db
+    .select()
+    .from(investTransactions)
+    .where(
+      and(
+        eq(investTransactions.userId, userId),
+        inArray(investTransactions.id, [...new Set(ids)]),
+        inArray(investTransactions.type, [...BROKER_ASSIGNABLE]),
+      ),
+    );
+  const changing = rows.filter((r) => r.brokerId !== brokerId);
+  if (changing.length === 0) return 0;
+  const changed = new Set(changing.map((r) => r.id));
+  await assertNoNewOversell(userId, (all) =>
+    all.map((r) => (changed.has(r.id) ? { ...r, brokerId } : r)),
+  );
+  const now = new Date();
+  await db.batch([
+    db
+      .update(investTransactions)
+      .set({ brokerId, updatedAt: now })
+      .where(
+        and(eq(investTransactions.userId, userId), inArray(investTransactions.id, [...changed])),
+      ),
+    ...changing.map((r) =>
+      db.insert(investJournal).values({
+        userId,
+        type: "txn_edited",
+        transactionId: r.id,
+        payloadJson: journalPayload(r),
+      }),
+    ),
+  ]);
+  return changing.length;
+}
+
 /** Deletes a transaction (both halves of a transfer). Refused if a later sell would be oversold. */
 export async function deleteTransaction(userId: number, id: number): Promise<void> {
   const row = await ownRow(userId, id);

@@ -8,6 +8,7 @@ import { investBrokers, investJournal, investSettings, investTransactions } from
 import { type ActionResult, failure, homeCurrencyOf, requireUser } from "./action-helpers";
 import { assertAlertFor, markAlertActed } from "./alerts";
 import { acceptRecommendation, assertRecommendationFor } from "./analysis/decisions";
+import { catalogBroker, matchCatalog } from "./broker-catalog";
 import { marketData } from "./config";
 import { type EntryPriceError, resolveEntryPrice } from "./entry-price";
 import { addDays, isDay, localDay } from "./exchanges";
@@ -18,6 +19,7 @@ import {
   getListing,
   recordTransaction,
   recordTransfer,
+  setTransactionsBroker,
   type TxnInput,
   updateTransaction,
 } from "./ledger";
@@ -506,6 +508,70 @@ export async function archiveBrokerAction(id: number): Promise<ActionResult> {
     }
     revalidatePath(PATH);
     return { ok: true, data: undefined };
+  } catch (err) {
+    return failure(err);
+  }
+}
+
+/**
+ * The person's broker for a popular one, added with its usual order rules the
+ * first time it's picked. One they already have under any of its names is
+ * reused (and brought back if it was archived), so picking it twice is safe.
+ */
+export async function addCatalogBrokerAction(key: string): Promise<ActionResult<{ id: number }>> {
+  try {
+    const userId = await requireUser();
+    const entry = catalogBroker(z.string().max(40).parse(key));
+    if (!entry) return { ok: false, error: "not_found" };
+    const mine = await db.select().from(investBrokers).where(eq(investBrokers.userId, userId));
+    const same = mine
+      .filter((b) => matchCatalog(b.name)?.key === entry.key)
+      .sort((a, b) => Number(a.archivedAt !== null) - Number(b.archivedAt !== null));
+    const existing = same[0] ?? mine.find((b) => b.name === entry.name);
+    if (existing) {
+      if (existing.archivedAt !== null) {
+        await db
+          .update(investBrokers)
+          .set({ archivedAt: null, updatedAt: new Date() })
+          .where(and(eq(investBrokers.id, existing.id), eq(investBrokers.userId, userId)));
+        revalidatePath(PATH);
+      }
+      return { ok: true, data: { id: existing.id } };
+    }
+    const [row] = await db
+      .insert(investBrokers)
+      .values({
+        userId,
+        name: entry.name,
+        fractional: entry.fractional,
+        minOrderCents: Math.round(entry.minOrder * 100),
+        currency: entry.currency,
+      })
+      .onConflictDoNothing()
+      .returning({ id: investBrokers.id });
+    if (!row) return { ok: false, error: "duplicate" };
+    revalidatePath(PATH);
+    return { ok: true, data: { id: row.id } };
+  } catch (err) {
+    return failure(err);
+  }
+}
+
+const AssignBrokerInput = z.object({
+  ids: z.array(z.number().int().positive()).min(1).max(5000),
+  brokerId: z.number().int().positive(),
+});
+
+/** Sets one broker on several past buys, sells, dividends and fees. */
+export async function assignBrokerAction(
+  raw: z.input<typeof AssignBrokerInput>,
+): Promise<ActionResult<{ updated: number }>> {
+  try {
+    const userId = await requireUser();
+    const input = AssignBrokerInput.parse(raw);
+    const updated = await setTransactionsBroker(userId, input.ids, input.brokerId);
+    revalidatePath(PATH);
+    return { ok: true, data: { updated } };
   } catch (err) {
     return failure(err);
   }
