@@ -8,6 +8,7 @@ import { ConvertedAmount } from "@/components/converted-amount";
 import { PrivacyAmount } from "@/components/privacy-amount";
 import { useToast } from "@/components/toaster";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useDisplayTimeZone } from "@/lib/i18n/use-display-time-zone";
 import { deleteTransactionAction } from "@/lib/investments/actions";
 import type { HistoryView, RealizedGroup, TxnRow } from "@/lib/investments/portfolio";
 import { cn } from "@/lib/utils";
@@ -44,6 +45,7 @@ function cashCents(row: TxnRow): number | null {
 
 export function HistoryTab({ history, transactions, intlLocale, canWrite, onEdit }: Props) {
   const t = useTranslations("investments.ui.history");
+  const tz = useDisplayTimeZone();
   const [grouping, setGrouping] = useState<Grouping>("asset");
   const [showAll, setShowAll] = useState(false);
   const { totals, homeCurrency: home } = history;
@@ -168,8 +170,8 @@ export function HistoryTab({ history, transactions, intlLocale, canWrite, onEdit
               <tbody className="divide-y divide-[color:var(--border-default)] tabular-nums">
                 {history.sells.map((s) => (
                   <tr key={s.sellTxnId}>
-                    <td className="whitespace-nowrap py-1.5 pr-3" suppressHydrationWarning>
-                      {fmtDay(s.closedAt, intlLocale)}
+                    <td className="whitespace-nowrap py-1.5 pr-3">
+                      {fmtDay(s.closedAt, intlLocale, tz)}
                     </td>
                     <td className="max-w-[220px] truncate py-1.5 pr-3" title={s.symbol}>
                       {s.name || s.symbol}
@@ -205,11 +207,8 @@ export function HistoryTab({ history, transactions, intlLocale, canWrite, onEdit
               >
                 <span className="min-w-0">
                   <span className="block truncate">{d.name || d.symbol}</span>
-                  <span
-                    className="block text-[12px] text-[color:var(--text-tertiary)]"
-                    suppressHydrationWarning
-                  >
-                    {fmtDay(d.paidAt, intlLocale)}
+                  <span className="block text-[12px] text-[color:var(--text-tertiary)]">
+                    {fmtDay(d.paidAt, intlLocale, tz)}
                     {d.withholdingCents > 0 ? (
                       <>
                         {" "}
