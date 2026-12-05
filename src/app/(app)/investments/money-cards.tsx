@@ -3,6 +3,7 @@
 import { Coins, Landmark } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { formatAmount } from "@/lib/format";
+import { useDisplayTimeZone } from "@/lib/i18n/use-display-time-zone";
 import type { CurrencyExposure } from "@/lib/investments/exposure";
 import type { TaxView } from "@/lib/investments/tax";
 import { fmtDay, fmtPct } from "./format";
@@ -97,6 +98,7 @@ export function CurrencyExposureCard({
 
 export function TaxCard({ tax, intlLocale }: { tax: TaxView; intlLocale: string }) {
   const t = useTranslations("investments.ui.tax");
+  const tz = useDisplayTimeZone();
   if (tax.status === "not_modelled") return null;
   const eur = (cents: number) => formatAmount(cents, "EUR", intlLocale);
   return (
@@ -196,7 +198,7 @@ export function TaxCard({ tax, intlLocale }: { tax: TaxView; intlLocale: string 
                   <li key={d.sellTxnId}>
                     <span className="font-mono font-semibold">{d.symbol}</span>{" "}
                     {t("washLine", {
-                      day: fmtDay(d.at, intlLocale),
+                      day: fmtDay(d.at, intlLocale, tz),
                       loss: eur(Math.abs(d.lossCents)),
                       deferred: eur(Math.abs(d.deferredCents)),
                       months: d.windowMonths,
