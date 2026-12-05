@@ -1,11 +1,12 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull, or } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, importBatches, requisitions } from "@/db/schema";
+import { accountNumberDigest } from "@/lib/accounts/link";
 import { encryptField, FIELD } from "@/lib/crypto";
-import { formatIban } from "@/lib/format/iban";
+import { formatIban, maskAccountNumber } from "@/lib/format/iban";
 import { upsertInstitution } from "@/lib/ingest/institutions";
 import { type IngestRow, ingestTransactions } from "@/lib/ingest/pipeline";
 import type { ParsedCsvRow } from "./csv";
@@ -39,10 +40,17 @@ export interface EnsureImportedAccountResult {
  * already exist, otherwise creates them. Encrypts the placeholder IDs with the
  * session key so decryptField() stays uniform across the codebase.
  *
- * When `iban` is supplied, the account is keyed by the formatted IBAN so
- * imports from different banks/cards land in distinct accounts. When omitted,
- * a single shared "Imported Transactions" fallback is used (for files that
- * don't expose any account identifier).
+ * When `iban` is supplied, the account is keyed by the IBAN's keyed digest
+ * (`iban_hash`, a per-user blind index) so imports from different banks/cards
+ * land in distinct accounts, and its plaintext name shows only a masked
+ * number ("ES91 •••• 1332"); the full IBAN is stored encrypted only. When
+ * omitted, a single shared "Imported Transactions" fallback is used (for files
+ * that don't expose any account identifier).
+ *
+ * Accounts created before this were named with the full formatted IBAN. Such
+ * an account is still found by that name, and is then renamed to the masked
+ * form and given its digest, so the plaintext IBAN leaves the database on the
+ * next import from that account.
  */
 export async function ensureImportedAccount(opts: {
   userId: number;
@@ -95,24 +103,38 @@ export async function ensureImportedAccount(opts: {
 
   if (!requisitionRowId) throw new Error("failed to ensure imported requisition");
 
-  const accountName = opts.iban ? formatIban(opts.iban) : "Imported Transactions";
+  const accountName = opts.iban ? maskAccountNumber(opts.iban) : "Imported Transactions";
   const ibanLast4 = opts.iban ? opts.iban.slice(-4) : null;
+  const ibanHash = opts.iban ? accountNumberDigest(opts.iban, opts.encryptionKey) : null;
 
-  // Match an existing account by the user-visible name within the imported
-  // requisition. Names are deterministic (formatted IBAN or the fallback
-  // string), so this gives us a stable, plaintext-searchable key without
-  // needing to decrypt every `providerAccountId` cipher.
-  const existingAcc = await db
-    .select({ id: accounts.id })
-    .from(accounts)
-    .where(
-      and(
-        eq(accounts.userId, userId),
-        eq(accounts.requisitionId, requisitionRowId),
-        eq(accounts.name, accountName),
-      ),
-    )
-    .limit(1);
+  // Find the account within the imported requisition without decrypting
+  // every `providerAccountId`: by digest when there is an IBAN, otherwise by
+  // the fixed fallback name.
+  const inImported = and(eq(accounts.userId, userId), eq(accounts.requisitionId, requisitionRowId));
+  const byKey = ibanHash
+    ? and(inImported, eq(accounts.ibanHash, ibanHash))
+    : and(inImported, eq(accounts.name, accountName));
+  let existingAcc = await db.select({ id: accounts.id }).from(accounts).where(byKey).limit(1);
+
+  if (!existingAcc[0] && opts.iban) {
+    // A row from before digests: named with the full IBAN, or already masked
+    // by `scripts/mask-account-ibans.ts` but without a digest (that script has
+    // no data key). Adopt it, give it the digest and drop the plaintext IBAN.
+    const legacyName = formatIban(opts.iban);
+    existingAcc = await db
+      .update(accounts)
+      .set({ name: accountName, ibanHash })
+      .where(
+        and(
+          inImported,
+          or(
+            eq(accounts.name, legacyName),
+            and(eq(accounts.name, accountName), isNull(accounts.ibanHash)),
+          ),
+        ),
+      )
+      .returning({ id: accounts.id });
+  }
 
   const accountRowId =
     existingAcc[0]?.id ??
@@ -128,6 +150,7 @@ export async function ensureImportedAccount(opts: {
             FIELD.accountRef,
           ),
           ibanLast4,
+          ibanHash,
           name: accountName,
           ownerName: null,
           balanceCents: 0,

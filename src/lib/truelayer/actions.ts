@@ -1,12 +1,13 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
 import { and, eq } from "drizzle-orm";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { db } from "@/db/client";
 import { requisitions } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth/session";
 import { env } from "@/lib/env";
+import { bindLinkState, linkStateMatches, newLinkState } from "@/lib/security/link-state";
+import { callbackOrigin } from "@/lib/security/origin";
 import { TrueLayerClient, type TrueLayerCredentials, TrueLayerError } from "./client";
 import {
   deleteTrueLayerCredentials,
@@ -55,9 +56,7 @@ function humanizeError(err: unknown): string {
 
 async function originFromHeaders(): Promise<string> {
   const h = await headers();
-  const proto = h.get("x-forwarded-proto") ?? "http";
-  const host = h.get("host") ?? `${env().HOST}:${env().PORT}`;
-  return `${proto}://${host}`;
+  return callbackOrigin({ siteUrl: process.env.NEXT_PUBLIC_SITE_URL, host: h.get("host") });
 }
 
 export async function saveTrueLayerCredentialsAction(formData: FormData): Promise<TLActionResult> {
@@ -117,7 +116,8 @@ export async function startTrueLayerLinkAction(
       country: country ?? "GB",
     });
 
-    const reference = `tl-${Date.now()}-${randomBytes(4).toString("hex")}`;
+    const reference = newLinkState("tl");
+    bindLinkState(await cookies(), reference);
     await createTrueLayerPendingConnection({
       userId: session.userId,
       reference,
@@ -145,6 +145,9 @@ export async function finalizeTrueLayerLinkAction(
 ): Promise<TLActionResult<{ accountCount: number; pendingChoices: number }>> {
   try {
     const session = await requireSession();
+    // Only the browser that started this consent may finish it (login CSRF).
+    if (!linkStateMatches(await cookies(), reference))
+      return { ok: false, error: "linkStateMismatch" };
     const client = await requireClient(session.userId, session.encryptionKey);
 
     const row = await db
@@ -160,6 +163,8 @@ export async function finalizeTrueLayerLinkAction(
       .limit(1);
     const req = row[0];
     if (!req) return { ok: false, error: "requisitionNotFound" };
+    // Single use: a linked consent can't have its tokens replaced by a replayed callback.
+    if (req.status !== "created") return { ok: false, error: "alreadyLinked" };
 
     const origin = await originFromHeaders();
     const redirectUri = `${origin}/settings/bank/truelayer/callback`;
