@@ -1075,7 +1075,9 @@
         "invoice_needs_text_pdf": "Este PDF es un escaneo y tu modelo de IA no lee PDF. Sube una foto o captura de pantalla, o rellena el formulario a mano.",
         "invoice_too_long": "El documento es demasiado largo para tu modelo local. Sube solo la página de la confirmación.",
         "invoice_ai_failed": "El modelo de IA no ha respondido. Inténtalo de nuevo o rellena el formulario a mano.",
-        "rateLimited": "Has leído demasiadas facturas en poco tiempo. Espera unos minutos y vuelve a intentarlo."
+        "rateLimited": "Has leído demasiadas facturas en poco tiempo. Espera unos minutos y vuelve a intentarlo.",
+        "pick_broker": "Elige un bróker.",
+        "pick_rows": "Selecciona al menos una operación."
       },
       "vehicles": {
         "etf": "ETF",
@@ -1220,7 +1222,8 @@
             "time_missing": "La factura no indica la hora, así que se ha puesto a las 12:00. Revísala.",
             "time_zone_assumed": "La factura no indica la zona horaria, así que la hora se lee como tu hora local.",
             "future_date": "La fecha de la factura ({date}) es futura, así que se deja como estaba.",
-            "broker_unknown": "La factura es de {broker}, que no está en tus brókers. Añádelo en Brókers o elige uno."
+            "broker_unknown": "La factura es de {broker}, que no está en tus brókers. Añádelo en Brókers o elige uno.",
+            "broker_new": "La factura es de {broker}. Se añadirá a tus brókers al guardar."
           }
         }
       },
@@ -1253,8 +1256,7 @@
       "transfer": {
         "title": "Traspasar {name}",
         "description": "Mueve participaciones a otro bróker. Las fechas y el coste se mantienen, así que no hay venta ni ganancia realizada.",
-        "noBrokerLots": "Estas participaciones no tienen bróker. Edita sus compras en el Historial para indicarlo y después traspásalas.",
-        "needSecondBroker": "Añade primero el bróker de destino.",
+        "noBrokerLots": "Estas participaciones no tienen bróker. Usa «Asignar bróker» en Cartera o edita sus compras, y después traspásalas.",
         "manageBrokers": "Gestionar brókers",
         "from": "Desde",
         "to": "Hacia",
@@ -1329,7 +1331,9 @@
         "opened": "Compra",
         "broker": "Bróker",
         "entryPrice": "Precio de entrada",
-        "pnl": "Ganancia/pérdida"
+        "pnl": "Ganancia/pérdida",
+        "noBroker": "Sin bróker",
+        "editLot": "Editar esta compra"
       },
       "history": {
         "realized": "Ganancia realizada",
@@ -1373,7 +1377,8 @@
         "joint": "conjunta",
         "noInstrument": "Cuenta",
         "snappedFrom": "indicada {time}",
-        "edit": "Editar"
+        "edit": "Editar",
+        "noBroker": "Sin bróker"
       },
       "recs": {
         "loadError": "No se han podido cargar las recomendaciones. Recarga la página; si sigue fallando, revisa el registro del servidor.",
@@ -1890,6 +1895,55 @@
         "washReleased": "Liberada: esas participaciones ya se vendieron.",
         "windowGuessed": "(plazo deducido del mercado)",
         "disclaimer": "Solo a partir de tus operaciones registradas, en euros, con la escala de la base del ahorro de cada año (19 % hasta 6.000 €, después 21 %, 23 %, 27 % y 30 % por encima de 300.000 € desde 2025). Las pérdidas se compensan con ganancias, después hasta el 25 % de los dividendos, y el resto en los cuatro años siguientes. No tiene en cuenta tus otras rentas, la deducción por doble imposición ni nada que no esté registrado aquí. Compruébalo con Renta Web o un asesor antes de presentar."
+      },
+      "brokerCatalog": {
+        "pick": "Elige un bróker…",
+        "yours": "Tus brókers",
+        "popularEurope": "Populares en Europa",
+        "popularOther": "Otros brókers populares",
+        "quickAdd": "Añade un bróker popular",
+        "fee": {
+          "unknown": "Comisiones variables: mira su tarifa",
+          "none": "Sin comisión",
+          "fixed": "{amount} por orden",
+          "pct": "{pct} por orden",
+          "pctMin": "{pct} por orden (mín. {min})",
+          "pctMax": "{pct} por orden (máx. {max})",
+          "freeFrom": "Gratis desde {from}; si no, {order}",
+          "fx": "{pct} por cambio de divisa"
+        }
+      },
+      "byBroker": {
+        "title": "Por bróker",
+        "subtitle": "Dónde están tus inversiones y cuánto te cuesta cada bróker.",
+        "unassigned": "{count, plural, one {# operación no tiene} other {# operaciones no tienen}} bróker. Indícalo para ver los totales y las comisiones de cada uno.",
+        "assign": "Asignar bróker",
+        "noBroker": "Sin bróker",
+        "unknownBroker": "Bróker eliminado",
+        "archived": "archivado",
+        "holdings": "{count, plural, =0 {sin posiciones} one {# posición} other {# posiciones}}",
+        "orders": "{count, plural, one {# orden} other {# órdenes}}",
+        "invested": "Invertido",
+        "feesPaid": "Comisiones pagadas",
+        "adviceTitle": "Podría costarte menos",
+        "advice": "En <b>{broker}</b> pagaste <paid></paid> en comisiones por {orders, plural, one {# orden} other {# órdenes}}. Esas mismas órdenes en <b>{alternative}</b> habrían costado unos <estimate></estimate>: <savings></savings> menos.",
+        "paidShare": "Es un {pct} de lo que operaste.",
+        "pricing": "Tarifas",
+        "adviceNote": "Las estimaciones usan las tarifas públicas de cada bróker para acciones y ETF cotizados en la UE (revisadas en {checked}). No incluyen diferenciales, cánones de bolsa, operaciones gratuitas ni ventajas de cada plan. Cambiar solo afecta a lo que te cuesten las órdenes futuras; revisa las tarifas actuales del bróker antes de moverte."
+      },
+      "assignBroker": {
+        "title": "Asignar un bróker",
+        "description": "Indica el bróker de las operaciones registradas sin él. Las ganancias, fechas y costes no cambian.",
+        "broker": "Bróker",
+        "picked": "{count} de {total} seleccionadas",
+        "pickAll": "Seleccionar todas",
+        "pickNone": "Quitar selección",
+        "pickRow": "Incluir {name}",
+        "noInstrument": "Comisión de cuenta",
+        "editRow": "Editar esta operación",
+        "cancel": "Cancelar",
+        "save": "{count, plural, one {Asignar a # operación} other {Asignar a # operaciones}}",
+        "saved": "{count, plural, =0 {Nada que cambiar} one {Bróker asignado a # operación} other {Bróker asignado a # operaciones}}"
       }
     }
   },

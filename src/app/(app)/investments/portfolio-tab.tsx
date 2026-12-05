@@ -6,11 +6,12 @@ import {
   ChevronDown,
   ChevronRight,
   Minus,
+  Pencil,
   PenLine,
   Plus,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { ConvertedAmount } from "@/components/converted-amount";
 import { PrivacyAmount } from "@/components/privacy-amount";
 import { formatAmount } from "@/lib/format";
@@ -37,9 +38,13 @@ interface Props {
   onSell: (holding: HoldingView) => void;
   onTransfer: (holding: HoldingView) => void;
   onPrice: (holding: HoldingView) => void;
+  /** Opens the edit dialog for the buy that opened a lot. */
+  onEditLot: (buyTxnId: number) => void;
+  /** The by-broker card, shown under the totals. */
+  byBroker?: ReactNode;
 }
 
-export function PortfolioTab({ portfolio, intlLocale, canWrite, ...actions }: Props) {
+export function PortfolioTab({ portfolio, intlLocale, canWrite, byBroker, ...actions }: Props) {
   const t = useTranslations("investments.ui.portfolio");
   const { totals, holdings, homeCurrency: home } = portfolio;
   const money = (cents: number, signed = false) => (
@@ -120,6 +125,8 @@ export function PortfolioTab({ portfolio, intlLocale, canWrite, ...actions }: Pr
         </Tile>
       </div>
 
+      {byBroker}
+
       {holdings.length === 0 ? (
         <p className="rounded-xl border border-dashed px-4 py-8 text-center text-[13px] text-[color:var(--text-secondary)]">
           {t("allClosed")}
@@ -152,7 +159,8 @@ function HoldingCard({
   onSell,
   onTransfer,
   onPrice,
-}: Omit<Props, "portfolio"> & { holding: HoldingView; home: string }) {
+  onEditLot,
+}: Omit<Props, "portfolio" | "byBroker"> & { holding: HoldingView; home: string }) {
   const t = useTranslations("investments.ui.portfolio");
   const tz = useDisplayTimeZone();
   const tv = useTranslations("investments.ui.vehicles");
@@ -284,6 +292,7 @@ function HoldingCard({
           quoteCurrency={h.quoteCurrency}
           home={home}
           intlLocale={intlLocale}
+          onEdit={canWrite ? onEditLot : undefined}
         />
       ) : null}
     </li>
@@ -295,11 +304,13 @@ function LotsTable({
   quoteCurrency,
   home,
   intlLocale,
+  onEdit,
 }: {
   lots: LotView[];
   quoteCurrency: string;
   home: string;
   intlLocale: string;
+  onEdit?: (buyTxnId: number) => void;
 }) {
   const t = useTranslations("investments.ui.portfolio");
   const tz = useDisplayTimeZone();
@@ -315,6 +326,11 @@ function LotsTable({
             <th className="py-1 pr-3 text-right font-medium">{t("cost")}</th>
             <th className="py-1 pr-3 text-right font-medium">{t("value")}</th>
             <th className="py-1 text-right font-medium">{t("pnl")}</th>
+            {onEdit ? (
+              <th className="w-8 py-1">
+                <span className="sr-only">{t("editLot")}</span>
+              </th>
+            ) : null}
           </tr>
         </thead>
         <tbody className="divide-y divide-[color:var(--border-default)] tabular-nums">
@@ -322,7 +338,11 @@ function LotsTable({
             // biome-ignore lint/suspicious/noArrayIndexKey: a static list in server order; a transfer there and back can repeat (buy, broker).
             <tr key={`${l.buyTxnId}:${l.brokerId ?? "none"}:${i}`}>
               <td className="py-1.5 pr-3">{fmtDay(l.openedAt, intlLocale, tz)}</td>
-              <td className="py-1.5 pr-3">{l.brokerName ?? "—"}</td>
+              <td className="py-1.5 pr-3">
+                {l.brokerName ?? (
+                  <span className="italic text-[color:var(--warning)]">{t("noBroker")}</span>
+                )}
+              </td>
               <td className="py-1.5 pr-3 text-right">
                 <PrivacyAmount value={fmtUnits(l.unitsE8, intlLocale)} />
               </td>
@@ -351,6 +371,19 @@ function LotsTable({
                   "—"
                 )}
               </td>
+              {onEdit ? (
+                <td className="py-1 pl-1 text-right">
+                  <button
+                    type="button"
+                    onClick={() => onEdit(l.buyTxnId)}
+                    aria-label={t("editLot")}
+                    title={t("editLot")}
+                    className="rounded-md p-1 text-[color:var(--text-tertiary)] hover:bg-[color:var(--brand-primary-soft)] hover:text-[color:var(--text-primary)]"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                </td>
+              ) : null}
             </tr>
           ))}
         </tbody>

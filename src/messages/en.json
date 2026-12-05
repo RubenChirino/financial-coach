@@ -1075,7 +1075,9 @@
         "invoice_needs_text_pdf": "This PDF is a scan, and your AI model can't read PDFs. Upload a photo or screenshot of it instead, or fill the form by hand.",
         "invoice_too_long": "That document is too long for your local model. Upload only the confirmation page.",
         "invoice_ai_failed": "The AI model didn't answer. Try again, or fill the form by hand.",
-        "rateLimited": "Too many invoices read in a short time. Wait a few minutes and try again."
+        "rateLimited": "Too many invoices read in a short time. Wait a few minutes and try again.",
+        "pick_broker": "Choose a broker.",
+        "pick_rows": "Select at least one transaction."
       },
       "vehicles": {
         "etf": "ETF",
@@ -1220,7 +1222,8 @@
             "time_missing": "The invoice shows no time, so it's set to 12:00. Check it.",
             "time_zone_assumed": "The invoice doesn't say which time zone, so the time is read as your local time.",
             "future_date": "The invoice date ({date}) is in the future, so it's left as it was.",
-            "broker_unknown": "The invoice is from {broker}, which isn't in your brokers. Add it under Brokers, or pick one."
+            "broker_unknown": "The invoice is from {broker}, which isn't in your brokers. Add it under Brokers, or pick one.",
+            "broker_new": "The invoice is from {broker}. It will be added to your brokers when you save."
           }
         }
       },
@@ -1253,8 +1256,7 @@
       "transfer": {
         "title": "Transfer {name}",
         "description": "Move units to another broker. Dates and cost stay the same, so nothing is sold and no gain is realized.",
-        "noBrokerLots": "These units have no broker set. Edit their buys in History to set one, then transfer them.",
-        "needSecondBroker": "Add the broker you're moving to first.",
+        "noBrokerLots": "These units have no broker set. Use “Assign broker” in Portfolio, or edit their buys, then transfer them.",
         "manageBrokers": "Manage brokers",
         "from": "From",
         "to": "To",
@@ -1329,7 +1331,9 @@
         "opened": "Bought",
         "broker": "Broker",
         "entryPrice": "Entry price",
-        "pnl": "Gain/loss"
+        "pnl": "Gain/loss",
+        "noBroker": "No broker",
+        "editLot": "Edit this buy"
       },
       "history": {
         "realized": "Realized gain",
@@ -1373,7 +1377,8 @@
         "joint": "joint",
         "noInstrument": "Account",
         "snappedFrom": "entered {time}",
-        "edit": "Edit"
+        "edit": "Edit",
+        "noBroker": "No broker"
       },
       "recs": {
         "loadError": "The recommendations couldn't be loaded. Reload the page; if it keeps failing, check the server log.",
@@ -1890,6 +1895,55 @@
         "washReleased": "Released: those units have been sold.",
         "windowGuessed": "(window guessed from the exchange)",
         "disclaimer": "From your recorded transactions only, in euros, with the savings-base scale of each year (19% up to €6,000, then 21%, 23%, 27% and 30% above €300,000 from 2025). Losses net against gains, then up to 25% of dividends, and carry forward four years. It ignores your other income, deductions for foreign withholding and anything not recorded here. Check with the tax agency's tools or an adviser before filing."
+      },
+      "brokerCatalog": {
+        "pick": "Choose a broker…",
+        "yours": "Your brokers",
+        "popularEurope": "Popular in Europe",
+        "popularOther": "Other popular brokers",
+        "quickAdd": "Add a popular broker",
+        "fee": {
+          "unknown": "Fees vary: see its price list",
+          "none": "No commission",
+          "fixed": "{amount} per order",
+          "pct": "{pct} per order",
+          "pctMin": "{pct} per order (min. {min})",
+          "pctMax": "{pct} per order (max. {max})",
+          "freeFrom": "Free from {from}, otherwise {order}",
+          "fx": "{pct} currency conversion"
+        }
+      },
+      "byBroker": {
+        "title": "By broker",
+        "subtitle": "Where your investments are, and what each broker costs you.",
+        "unassigned": "{count, plural, one {# transaction has} other {# transactions have}} no broker. Set it to see each broker's totals and fees.",
+        "assign": "Assign broker",
+        "noBroker": "No broker",
+        "unknownBroker": "Removed broker",
+        "archived": "archived",
+        "holdings": "{count, plural, =0 {no holdings} one {# holding} other {# holdings}}",
+        "orders": "{count, plural, one {# order} other {# orders}}",
+        "invested": "Invested",
+        "feesPaid": "Fees paid",
+        "adviceTitle": "Could cost less",
+        "advice": "At <b>{broker}</b> you paid <paid></paid> in fees on {orders, plural, one {# order} other {# orders}}. The same orders at <b>{alternative}</b> would have cost about <estimate></estimate>: <savings></savings> less.",
+        "paidShare": "That's {pct} of what you traded.",
+        "pricing": "Price list",
+        "adviceNote": "Estimates use each broker's public list prices for EU-listed shares and ETFs (checked {checked}). They leave out spreads, exchange fees, free-trade allowances and plan perks. Switching only changes what future orders cost; check the broker's current prices before you move."
+      },
+      "assignBroker": {
+        "title": "Assign a broker",
+        "description": "Set the broker for transactions recorded without one. Gains, dates and costs stay the same.",
+        "broker": "Broker",
+        "picked": "{count} of {total} selected",
+        "pickAll": "Select all",
+        "pickNone": "Select none",
+        "pickRow": "Include {name}",
+        "noInstrument": "Account fee",
+        "editRow": "Edit this transaction",
+        "cancel": "Cancel",
+        "save": "{count, plural, one {Assign to # transaction} other {Assign to # transactions}}",
+        "saved": "{count, plural, =0 {Nothing to change} one {Broker set on # transaction} other {Broker set on # transactions}}"
       }
     }
   },

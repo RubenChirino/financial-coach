@@ -303,15 +303,6 @@ function LedgerRow({
     });
   }
 
-  const details = [
-    row.unitsE8 > 0 ? t("unitsOf", { units: fmtUnits(row.unitsE8, intlLocale) }) : null,
-    row.price !== null && row.priceCurrency
-      ? `@ ${fmtPrice(row.price, row.priceCurrency, intlLocale)}`
-      : null,
-    row.brokerName,
-    row.ownership === "joint" ? t("joint") : null,
-  ].filter(Boolean);
-
   return (
     <li className="flex items-start justify-between gap-3 py-2.5 text-[13px]">
       <div className="min-w-0 flex-1">
@@ -332,11 +323,7 @@ function LedgerRow({
             ? ` · ${t("snappedFrom", { time: fmtDateTime(row.requestedAt, intlLocale, row.tz) })}`
             : ""}
         </div>
-        {details.length > 0 ? (
-          <div className="mt-0.5 text-[12px] text-[color:var(--text-secondary)]">
-            <PrivacyAmount value={details.join(" · ")} />
-          </div>
-        ) : null}
+        <RowDetails row={row} intlLocale={intlLocale} />
         {row.notes ? (
           <div className="mt-0.5 text-[12px] italic text-[color:var(--text-tertiary)]">
             {row.notes}
@@ -377,5 +364,32 @@ function LedgerRow({
         ) : null}
       </div>
     </li>
+  );
+}
+
+/** Units, price, broker and ownership of a ledger row; flags a missing broker. */
+function RowDetails({ row, intlLocale }: { row: TxnRow; intlLocale: string }) {
+  const t = useTranslations("investments.ui.history");
+  const details = [
+    row.unitsE8 > 0 ? t("unitsOf", { units: fmtUnits(row.unitsE8, intlLocale) }) : null,
+    row.price !== null && row.priceCurrency
+      ? `@ ${fmtPrice(row.price, row.priceCurrency, intlLocale)}`
+      : null,
+    row.brokerName,
+    row.ownership === "joint" ? t("joint") : null,
+  ].filter(Boolean);
+  const missingBroker =
+    row.brokerId === null && row.type !== "transfer_in" && row.type !== "transfer_out";
+  if (details.length === 0 && !missingBroker) return null;
+  return (
+    <div className="mt-0.5 text-[12px] text-[color:var(--text-secondary)]">
+      {details.length > 0 ? <PrivacyAmount value={details.join(" · ")} /> : null}
+      {missingBroker ? (
+        <span className="italic text-[color:var(--warning)]">
+          {details.length > 0 ? " · " : ""}
+          {t("noBroker")}
+        </span>
+      ) : null}
+    </div>
   );
 }

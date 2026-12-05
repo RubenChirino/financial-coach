@@ -190,12 +190,28 @@ describe("invoiceToForm", () => {
     expect(out.warnings[0]?.code).toBe("looks_like_sell");
   });
 
-  it("names a broker that isn't in the list instead of guessing", () => {
-    const out = invoiceToForm(data({ broker: "Scalable Capital" }), ctx());
+  it("names a broker it doesn't know instead of guessing", () => {
+    const out = invoiceToForm(data({ broker: "Acme Brokerage" }), ctx());
     expect(out.values.brokerId).toBeUndefined();
     expect(out.warnings).toEqual([
-      { code: "broker_unknown", values: { broker: "Scalable Capital" } },
+      { code: "broker_unknown", values: { broker: "Acme Brokerage" } },
     ]);
+  });
+
+  it("picks a popular broker that isn't in the list yet, to add on save", () => {
+    const out = invoiceToForm(data({ broker: "Scalable Capital GmbH" }), ctx());
+    expect(out.values.brokerId).toBe("catalog:scalable-capital");
+    expect(out.filled).toContain("broker");
+    expect(out.warnings).toEqual([{ code: "broker_new", values: { broker: "Scalable Capital" } }]);
+  });
+
+  it("finds the person's broker under another name of the same company", () => {
+    const out = invoiceToForm(
+      data({ broker: "Interactive Brokers Ireland Limited" }),
+      ctx({ brokers: [{ id: 7, name: "IBKR", archived: false }] }),
+    );
+    expect(out.values.brokerId).toBe("7");
+    expect(out.warnings).toEqual([]);
   });
 
   it("lists what the document didn't show", () => {
