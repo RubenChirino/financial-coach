@@ -1,0 +1,12 @@
+{
+  // Lets Antigravity / any VS Code-family editor attach to the `dev` service,
+  // so IntelliSense sees the packages that live only inside the container.
+  "name": "financial-coach dev",
+  "dockerComposeFile": ["../compose.yaml"],
+  "service": "dev",
+  "workspaceFolder": "/app",
+  "remoteUser": "node",
+  // Keep the container alive while attached; start the dev server from the editor terminal.
+  "overrideCommand": true,
+  "shutdownAction": "stopCompose"
+}

@@ -1,0 +1,40 @@
+# Dev container (local development only; nothing is installed or run on the host).
+# Packages live in named volumes, never on the Mac.
+#   docker compose run --rm dev pnpm install --frozen-lockfile
+#   docker compose up dev            → http://127.0.0.1:3000
+#   docker compose exec dev pnpm test
+#
+# Secrets: `next dev` reads the project's .env.local from the bind mount
+# itself. It is deliberately NOT passed as env_file, so one-off commands
+# (tests, scripts, migrations) never inherit DATABASE_URL or API keys.
+services:
+  dev:
+    build:
+      context: .
+      dockerfile: .devcontainer/Dockerfile
+      args:
+        NODE_VERSION: "24.15.0"
+        PNPM_VERSION: "9.15.4"
+    working_dir: /app
+    # Bind to 0.0.0.0 inside the container; the host side stays on 127.0.0.1.
+    command: pnpm exec next dev -H 0.0.0.0 -p 3000
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      CI: "true"
+      WATCHPACK_POLLING: "true"
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+      - next_build:/app/.next
+      - pnpm-store:/home/node/.local/share/pnpm
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  node_modules:
+  next_build:
+  pnpm-store:
