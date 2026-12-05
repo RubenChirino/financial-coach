@@ -123,7 +123,7 @@ Platform one-click options (after `pnpm install`):
 ## System requirements
 
 - Node.js **24** (`engines` in `package.json`; `.nvmrc` pins the exact release)
-- pnpm 9+
+- pnpm 12+
 - ~500 MB disk for the app and its dependencies
 - RAM:
   - 4 GB if you use a cloud LLM (Claude, OpenAI, Gemini)

@@ -25,7 +25,7 @@ fi
 if ! command -v pnpm >/dev/null 2>&1; then
   say "activating pnpm via corepack…"
   corepack enable
-  corepack prepare pnpm@9.15.4 --activate
+  corepack prepare pnpm@12.26.0 --activate
 fi
 
 # ---- .env.local ------------------------------------------------------------
