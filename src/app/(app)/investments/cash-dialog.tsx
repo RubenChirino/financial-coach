@@ -25,6 +25,7 @@ import {
   toLocalDay,
 } from "@/lib/investments/input";
 import { OWNERSHIPS, type Ownership } from "@/lib/investments/types";
+import { BrokerSelect, resolveBrokerChoice } from "./broker-select";
 import { Field, FormError, Select, Textarea, useErrorText } from "./fields";
 import type { BrokerOption, InstrumentRef } from "./view-types";
 
@@ -116,14 +117,10 @@ function CashForm({
     if (!grossCents || withholdingCents === undefined || feesCents === undefined) {
       return setError("invalid_number");
     }
-    const common = {
-      tz: browserTimeZone(),
-      brokerId: brokerId ? Number(brokerId) : null,
-      notes: notes.trim() || null,
-    };
-    startTransition(async () => {
-      const res = isDividend
-        ? await recordDividendAction({
+    const record = (broker: number | null) => {
+      const common = { tz: browserTimeZone(), brokerId: broker, notes: notes.trim() || null };
+      return isDividend
+        ? recordDividendAction({
             ...common,
             listingId: Number(listingId),
             paidAtMs: atMs,
@@ -133,12 +130,16 @@ function CashForm({
             ownership,
             alertId: fromAlert?.alertId ?? null,
           })
-        : await recordFeeAction({
+        : recordFeeAction({
             ...common,
             atMs,
             amountCents: grossCents,
             listingId: listingId ? Number(listingId) : null,
           });
+    };
+    startTransition(async () => {
+      const broker = await resolveBrokerChoice(brokerId, setBrokerId);
+      const res = broker.ok ? await record(broker.id) : broker;
       if (!res.ok) {
         setError(res.error);
         return;
@@ -236,18 +237,13 @@ function CashForm({
 
         <div className="grid gap-3 sm:grid-cols-2">
           <Field id="inv-cash-broker" label={t("broker")}>
-            <Select
+            <BrokerSelect
               id="inv-cash-broker"
               value={brokerId}
-              onChange={(e) => setBrokerId(e.target.value)}
-            >
-              <option value="">{t("none")}</option>
-              {active.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </Select>
+              onChange={setBrokerId}
+              brokers={active}
+              noneLabel={t("none")}
+            />
           </Field>
           {isDividend ? (
             <Field id="inv-cash-ownership" label={t("ownership")}>

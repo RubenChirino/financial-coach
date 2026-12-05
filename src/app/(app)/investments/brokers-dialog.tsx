@@ -15,8 +15,14 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { formatAmount } from "@/lib/format";
-import { archiveBrokerAction, saveBrokerAction } from "@/lib/investments/actions";
+import {
+  addCatalogBrokerAction,
+  archiveBrokerAction,
+  saveBrokerAction,
+} from "@/lib/investments/actions";
+import { type CatalogBroker, matchCatalog } from "@/lib/investments/broker-catalog";
 import { parseCents, toInputNumber } from "@/lib/investments/input";
+import { catalogNotAdded, useFeeText } from "./broker-select";
 import { Field, FormError, useErrorText } from "./fields";
 import type { BrokerOption } from "./view-types";
 
@@ -45,8 +51,23 @@ export function BrokersDialog({ open, onClose, brokers, homeCurrency, intlLocale
   const [isPending, startTransition] = useTransition();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const tc = useTranslations("investments.ui.brokerCatalog");
+  const feeText = useFeeText(intlLocale);
   const active = brokers.filter((b) => !b.archived);
   const archived = brokers.filter((b) => b.archived);
+  const popular = catalogNotAdded(brokers);
+
+  function addPopular(entry: CatalogBroker) {
+    setError(null);
+    startTransition(async () => {
+      const res = await addCatalogBrokerAction(entry.key);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      router.refresh();
+    });
+  }
 
   const blank: Draft = {
     id: null,
@@ -126,6 +147,11 @@ export function BrokersDialog({ open, onClose, brokers, homeCurrency, intlLocale
                       ? ` · ${t("minOrderShort", { amount: formatAmount(b.minOrderCents, b.currency, intlLocale) })}`
                       : ""}
                   </div>
+                  {matchCatalog(b.name)?.fees ? (
+                    <div className="truncate text-[12px] text-[color:var(--text-tertiary)]">
+                      {feeText(matchCatalog(b.name)?.fees ?? null)}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="flex shrink-0 gap-1">
                   <Button
@@ -165,6 +191,38 @@ export function BrokersDialog({ open, onClose, brokers, homeCurrency, intlLocale
         ) : (
           <p className="text-[13px] text-[color:var(--text-secondary)]">{t("empty")}</p>
         )}
+
+        {!draft && (popular.europe.length > 0 || popular.others.length > 0) ? (
+          <div className="grid gap-2">
+            <div className="text-[12px] font-semibold text-[color:var(--text-secondary)]">
+              {tc("quickAdd")}
+            </div>
+            {[popular.europe, popular.others].map((list, i) =>
+              list.length > 0 ? (
+                <div key={i === 0 ? "europe" : "others"} className="grid gap-1.5">
+                  <div className="text-[11px] uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
+                    {i === 0 ? tc("popularEurope") : tc("popularOther")}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {list.map((c) => (
+                      <button
+                        key={c.key}
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => addPopular(c)}
+                        title={feeText(c.fees)}
+                        className="inline-flex items-center gap-1 rounded-full border border-[color:var(--border-default)] bg-[color:var(--surface-card)] px-2.5 py-1 text-[12px] text-[color:var(--text-secondary)] hover:border-[color:var(--brand-primary-border)] hover:text-[color:var(--text-primary)] disabled:opacity-60"
+                      >
+                        <Plus className="h-3 w-3" />
+                        {c.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null,
+            )}
+          </div>
+        ) : null}
 
         {archived.length > 0 ? (
           <p className="text-[12px] text-[color:var(--text-tertiary)]">

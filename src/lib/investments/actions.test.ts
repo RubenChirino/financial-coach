@@ -19,6 +19,7 @@ const { eq } = await import("drizzle-orm");
 const {
   investAlerts,
   investAnalyses,
+  investBrokers,
   investJournal,
   investListings,
   investRecommendations,
@@ -380,5 +381,134 @@ describe("advisor settings action", () => {
     expect(res.ok).toBe(false);
     expect(await stored()).toEqual({ core_equity: { returnBps: 550 } });
     expect(({} as Record<string, unknown>).returnBps).toBeUndefined();
+  });
+});
+
+describe("broker catalog and assignment actions", () => {
+  const ME = 4;
+  const SOMEONE = 5;
+
+  beforeAll(async () => {
+    await fixture.db.insert(users).values([
+      { id: ME, encryptionSalt: "d" },
+      { id: SOMEONE, encryptionSalt: "e" },
+    ]);
+  });
+
+  const mine = () => fixture.db.select().from(investBrokers).where(eq(investBrokers.userId, ME));
+
+  it("adds a popular broker with its order rules, once", async () => {
+    session = { userId: ME };
+    const first = await actions.addCatalogBrokerAction("trade-republic");
+    expect(first.ok).toBe(true);
+    const again = await actions.addCatalogBrokerAction("trade-republic");
+    expect(again).toEqual(first);
+    expect(await mine()).toMatchObject([
+      { name: "Trade Republic", fractional: true, minOrderCents: 100, currency: "EUR" },
+    ]);
+    expect(await actions.addCatalogBrokerAction("nope")).toEqual({
+      ok: false,
+      error: "not_found",
+    });
+  });
+
+  it("reuses a broker added under another name, and brings back an archived one", async () => {
+    session = { userId: ME };
+    const ibkr = await actions.saveBrokerAction({ name: "IBKR" });
+    if (!ibkr.ok) throw new Error("save failed");
+    expect(await actions.addCatalogBrokerAction("interactive-brokers")).toEqual(ibkr);
+    await actions.archiveBrokerAction(ibkr.data.id);
+    // Without transactions archiving deletes it, so archive one by hand.
+    const [degiro] = await fixture.db
+      .insert(investBrokers)
+      .values({ userId: ME, name: "Degiro", archivedAt: new Date() })
+      .returning();
+    expect(await actions.addCatalogBrokerAction("degiro")).toEqual({
+      ok: true,
+      data: { id: degiro!.id },
+    });
+    const [row] = await fixture.db
+      .select()
+      .from(investBrokers)
+      .where(eq(investBrokers.id, degiro!.id));
+    expect(row!.archivedAt).toBeNull();
+  });
+
+  it("sets a broker on past rows recorded without one", async () => {
+    session = { userId: ME };
+    const tradeRes = await actions.recordTradeAction(buy());
+    const feeRes = await actions.recordFeeAction({
+      atMs: Date.parse("2026-03-05T10:00:00Z"),
+      tz: "Europe/Madrid",
+      amountCents: 300,
+    });
+    if (!tradeRes.ok || !feeRes.ok) throw new Error("record failed");
+    const broker = await actions.addCatalogBrokerAction("trade-republic");
+    if (!broker.ok) throw new Error("add failed");
+
+    const res = await actions.assignBrokerAction({
+      ids: [tradeRes.data.id, feeRes.data.id],
+      brokerId: broker.data.id,
+    });
+    expect(res).toEqual({ ok: true, data: { updated: 2 } });
+    const rows = await fixture.db
+      .select({ brokerId: investTransactions.brokerId })
+      .from(investTransactions)
+      .where(eq(investTransactions.userId, ME));
+    expect(rows.every((r) => r.brokerId === broker.data.id)).toBe(true);
+    const edits = await fixture.db
+      .select()
+      .from(investJournal)
+      .where(eq(investJournal.transactionId, tradeRes.data.id));
+    expect(edits.map((e) => e.type)).toEqual(["txn_recorded", "txn_edited"]);
+  });
+
+  it("never touches someone else's rows or brokers, and refuses guests", async () => {
+    session = { userId: SOMEONE };
+    const theirs = await actions.recordTradeAction(buy());
+    const theirBroker = await actions.saveBrokerAction({ name: "Theirs" });
+    if (!theirs.ok || !theirBroker.ok) throw new Error("setup failed");
+
+    session = { userId: ME };
+    const [myBroker] = await mine();
+    expect(
+      await actions.assignBrokerAction({ ids: [theirs.data.id], brokerId: myBroker!.id }),
+    ).toEqual({ ok: true, data: { updated: 0 } });
+    const [mineRow] = await fixture.db
+      .select()
+      .from(investTransactions)
+      .where(eq(investTransactions.userId, ME));
+    expect(
+      await actions.assignBrokerAction({ ids: [mineRow!.id], brokerId: theirBroker.data.id }),
+    ).toEqual({ ok: false, error: "broker_not_found" });
+
+    session = { userId: GUEST, isGuest: true };
+    expect(await actions.assignBrokerAction({ ids: [1], brokerId: 1 })).toEqual({
+      ok: false,
+      error: "guestReadOnly",
+    });
+  });
+
+  it("refuses a change that would leave a later transfer without its units", async () => {
+    session = { userId: SOMEONE };
+    const a = await actions.saveBrokerAction({ name: "A" });
+    const b = await actions.saveBrokerAction({ name: "B" });
+    if (!a.ok || !b.ok) throw new Error("setup failed");
+    const bought = await actions.recordTradeAction(
+      buy({ brokerId: a.data.id, instantMs: Date.parse("2026-03-10T10:00:00Z") }),
+    );
+    if (!bought.ok) throw new Error("buy failed");
+    const moved = await actions.recordTransferAction({
+      listingId,
+      units: 2,
+      fromBrokerId: a.data.id,
+      toBrokerId: b.data.id,
+      atMs: Date.parse("2026-03-11T10:00:00Z"),
+      tz: "Europe/Madrid",
+    });
+    expect(moved.ok).toBe(true);
+    expect(
+      await actions.assignBrokerAction({ ids: [bought.data.id], brokerId: b.data.id }),
+    ).toEqual({ ok: false, error: "oversold" });
   });
 });

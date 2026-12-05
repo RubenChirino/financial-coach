@@ -8,6 +8,7 @@
  * only with the rate printed on the document; otherwise it is left empty and
  * a warning says what the document showed, so nothing is silently mixed up.
  */
+import { CATALOG_PREFIX, looseName, matchCatalog } from "../broker-catalog";
 import { localParts, zonedToUtc } from "../exchanges";
 import { toInputNumber } from "../input";
 import type { InstrumentOption } from "../instruments";
@@ -46,7 +47,8 @@ export type InvoiceWarningCode =
   | "time_missing"
   | "time_zone_assumed"
   | "future_date"
-  | "broker_unknown";
+  | "broker_unknown"
+  | "broker_new";
 
 export interface InvoiceWarning {
   code: InvoiceWarningCode;
@@ -130,14 +132,7 @@ export function priceFor(data: InvoiceData, currency: string, locale: string): s
   return toInputNumber(data.price.amount, 6, locale);
 }
 
-/** Lower-case letters and digits only, accents dropped: for loose name matches. */
-export function looseName(s: string): string {
-  return s
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
-}
+export { looseName };
 
 /** The broker an invoice names, among the person's own; null unless exactly one fits. */
 export function matchBroker(
@@ -338,8 +333,14 @@ function mapFees(d: Draft) {
 function mapBroker(d: Draft) {
   if (!d.data.broker) return;
   const broker = matchBroker(d.data.broker, d.ctx.brokers);
-  if (broker) fill(d, "broker", "brokerId", String(broker.id));
-  else warn(d, "broker_unknown", { broker: d.data.broker });
+  if (broker) return fill(d, "broker", "brokerId", String(broker.id));
+  // A popular broker: one of theirs under another name, or a new one to add on save.
+  const known = matchCatalog(d.data.broker);
+  if (!known) return warn(d, "broker_unknown", { broker: d.data.broker });
+  const own = d.ctx.brokers.filter((b) => !b.archived && matchCatalog(b.name)?.key === known.key);
+  if (own.length === 1 && own[0]) return fill(d, "broker", "brokerId", String(own[0].id));
+  fill(d, "broker", "brokerId", `${CATALOG_PREFIX}${known.key}`);
+  warn(d, "broker_new", { broker: known.name });
 }
 
 /**

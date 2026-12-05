@@ -14,11 +14,12 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { acknowledgeDisclaimerAction, refreshMarketDataAction } from "@/lib/investments/actions";
 import type { AlertView } from "@/lib/investments/alerts";
+import { adviseFees, summarizeBrokers } from "@/lib/investments/broker-summary";
 import type { HistoryView, HoldingView, PortfolioView, TxnRow } from "@/lib/investments/portfolio";
 import type { RecommendationsView } from "@/lib/investments/recommendations";
 import type { RefreshIssue } from "@/lib/investments/refresh";
@@ -26,6 +27,8 @@ import { UNITS_SCALE } from "@/lib/investments/types";
 import { cn } from "@/lib/utils";
 import { AdvisorSettingsDialog } from "./advisor-settings-dialog";
 import { AlertsTab } from "./alerts-tab";
+import { AssignBrokerDialog } from "./assign-broker-dialog";
+import { BrokersCard } from "./brokers-card";
 import { BrokersDialog } from "./brokers-dialog";
 import { CashDialog, type DividendPrefill } from "./cash-dialog";
 import { ActionButton, Notice, useErrorText } from "./fields";
@@ -68,6 +71,7 @@ type OpenDialog =
   | { kind: "fee" | "brokers" | "settings" }
   | { kind: "transfer"; holding: HoldingView }
   | { kind: "price"; instrument?: InstrumentRef }
+  | { kind: "assign" }
   | null;
 
 function instrumentOf(h: HoldingView): InstrumentRef {
@@ -108,6 +112,11 @@ export function InvestmentsView({
   const home = portfolio.homeCurrency;
   const canWrite = !readOnly && disclaimerAcked;
   const activeBrokers = brokers.filter((b) => !b.archived);
+  const byBroker = useMemo(
+    () => summarizeBrokers(portfolio.holdings, transactions, brokers),
+    [portfolio.holdings, transactions, brokers],
+  );
+  const feeAdvice = useMemo(() => adviseFees(transactions, brokers), [transactions, brokers]);
 
   // Every instrument the ledger has touched: for dividends and typed prices.
   const known = new Map<number, InstrumentRef>();
@@ -192,6 +201,11 @@ export function InvestmentsView({
         },
       },
     });
+  }
+
+  function editLot(buyTxnId: number) {
+    const row = transactions.find((r) => r.id === buyTxnId);
+    if (row) editRow(row);
   }
 
   const issueText = [...new Map(issues.map((i) => [`${i.symbol}:${i.code}`, i])).values()]
@@ -304,11 +318,22 @@ export function InvestmentsView({
             portfolio={portfolio}
             intlLocale={intlLocale}
             canWrite={canWrite}
-            canTransfer={activeBrokers.length >= 2}
+            canTransfer={activeBrokers.length >= 1}
             onBuy={(h) => openTrade("buy", h)}
             onSell={(h) => openTrade("sell", h)}
             onTransfer={(h) => setDialog({ kind: "transfer", holding: h })}
             onPrice={(h) => setDialog({ kind: "price", instrument: instrumentOf(h) })}
+            onEditLot={editLot}
+            byBroker={
+              <BrokersCard
+                summary={byBroker}
+                advice={feeAdvice}
+                home={home}
+                intlLocale={intlLocale}
+                canWrite={canWrite}
+                onAssign={() => setDialog({ kind: "assign" })}
+              />
+            }
           />
           {extras.exposure ? (
             <CurrencyExposureCard exposure={extras.exposure} home={home} intlLocale={intlLocale} />
@@ -389,6 +414,13 @@ export function InvestmentsView({
         settings={extras.settings}
         intlLocale={intlLocale}
         onManageBrokers={() => setDialog({ kind: "brokers" })}
+      />
+      <AssignBrokerDialog
+        rows={dialog?.kind === "assign" ? byBroker.unassigned : null}
+        onClose={() => setDialog(null)}
+        onEdit={editRow}
+        brokers={brokers}
+        intlLocale={intlLocale}
       />
       <BrokersDialog
         open={dialog?.kind === "brokers"}
