@@ -6,7 +6,7 @@ import { headers } from "next/headers";
 import { db } from "@/db/client";
 import { accounts, institutions, requisitions, users } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth/session";
-import { decrypt } from "@/lib/crypto";
+import { decryptField, FIELD } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { GoCardlessClient, GoCardlessError } from "./client";
 import {
@@ -157,7 +157,11 @@ export async function finalizeBankLinkAction(
     const req = row[0];
     if (!req) return { ok: false, error: "requisitionNotFound" };
 
-    const gcId = decrypt(req.providerRequisitionId, session.encryptionKey);
+    const gcId = decryptField(
+      req.providerRequisitionId,
+      session.encryptionKey,
+      FIELD.requisitionRef,
+    );
 
     const linked = await linkRequisitionAccounts(client, {
       userId: session.userId,
@@ -265,7 +269,11 @@ export async function deleteBankConnectionAction(requisitionId: number): Promise
       const client = await requireClient(session.userId, session.encryptionKey).catch(() => null);
       if (client) {
         try {
-          const gcId = decrypt(req.providerRequisitionId, session.encryptionKey);
+          const gcId = decryptField(
+            req.providerRequisitionId,
+            session.encryptionKey,
+            FIELD.requisitionRef,
+          );
           await client.deleteRequisition(gcId);
         } catch (err) {
           console.warn("remote requisition delete failed (continuing)", err);

@@ -8,15 +8,16 @@ import { db } from "@/db/client";
 import { sessions, users } from "@/db/schema";
 import {
   CryptoError,
-  decrypt,
+  decryptField,
   deriveKey,
-  encrypt,
+  encryptField,
   generateDataKey,
   generateSalt,
 } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { INACTIVITY_MS, SESSION_COOKIE } from "./constants";
 import { oauthKeySource, resolveDataKey } from "./keys";
+import { upgradeLegacyCiphertextsOnce } from "./reencrypt";
 
 export { INACTIVITY_MS, SESSION_COOKIE };
 
@@ -102,13 +103,22 @@ function wrapKey(): Buffer {
   return wrapKeyCache;
 }
 
-function wrapEncryptionKey(ek: Buffer): string {
-  return encrypt(ek.toString("base64"), wrapKey());
+/**
+ * The wrapped key is bound to its own row (the token hash is in the
+ * associated data), so it can't be copied into another session row. Rows from
+ * before the versioned format are read as legacy until they expire (15 min).
+ */
+function wrapContext(tokenHash: string): string {
+  return `sessions.wrapped_key:${tokenHash}`;
 }
 
-function unwrapEncryptionKey(wrapped: string): Buffer | null {
+function wrapEncryptionKey(ek: Buffer, tokenHash: string): string {
+  return encryptField(ek.toString("base64"), wrapKey(), wrapContext(tokenHash));
+}
+
+function unwrapEncryptionKey(wrapped: string, tokenHash: string): Buffer | null {
   try {
-    const b64 = decrypt(wrapped, wrapKey());
+    const b64 = decryptField(wrapped, wrapKey(), wrapContext(tokenHash));
     return Buffer.from(b64, "base64");
   } catch (err) {
     if (err instanceof CryptoError) return null;
@@ -118,13 +128,14 @@ function unwrapEncryptionKey(wrapped: string): Buffer | null {
 
 function newSession(userId: number, encryptionKey: Buffer) {
   const token = randomBytes(32).toString("hex");
+  const tokenHash = hashToken(token);
   const at = new Date();
   return {
     token,
     values: {
-      tokenHash: hashToken(token),
+      tokenHash,
       userId,
-      wrappedKey: wrapEncryptionKey(encryptionKey),
+      wrappedKey: wrapEncryptionKey(encryptionKey, tokenHash),
       createdAt: at,
       lastActivityAt: at,
     },
@@ -172,7 +183,7 @@ export async function getSessionByToken(token: string | undefined): Promise<Sess
     return null;
   }
 
-  const encryptionKey = unwrapEncryptionKey(row.wrappedKey);
+  const encryptionKey = unwrapEncryptionKey(row.wrappedKey, tokenHash);
   if (!encryptionKey) {
     // APP_SECRET rotated or row corrupted — kill the session so the user
     // re-authenticates with a fresh wrapping.
@@ -342,6 +353,7 @@ async function getOAuthSession(): Promise<SessionData | null> {
     console.error("data key unavailable for user", userId, err.message);
     return null;
   }
+  await upgradeLegacyCiphertextsOnce(userId, encryptionKey);
   const now = Date.now();
   return {
     userId,

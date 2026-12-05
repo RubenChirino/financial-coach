@@ -88,7 +88,7 @@ export function BackupCard({ labels }: { labels: Labels }) {
         <input
           ref={fileRef}
           type="file"
-          accept=".db,.sqlite,.sqlite3,application/vnd.sqlite3"
+          accept=".fcbk,.db,.sqlite,.sqlite3,application/vnd.sqlite3"
           className="hidden"
           onChange={onFile}
           aria-label={labels.pickFile}

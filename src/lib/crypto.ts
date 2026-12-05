@@ -39,19 +39,97 @@ export function deriveKey(secret: string, salt: string): Buffer {
   });
 }
 
-export function hashPin(pin: string, salt: string): string {
-  return deriveKey(pin, salt).toString("hex");
-}
+// ---------------------------------------------------------------------------
+// APP_SECRET subkeys.
+//
+// APP_SECRET is never used as a key directly by new code: each purpose gets
+// its own 32-byte subkey through HKDF-SHA256, so a key used for one job (PIN
+// pepper, backups...) can never be confused with another.
+// ---------------------------------------------------------------------------
 
-export function verifyPin(pin: string, salt: string, expectedHash: string): boolean {
-  const actual = deriveKey(pin, salt);
-  const expected = Buffer.from(expectedHash, "hex");
-  if (actual.length !== expected.length) return false;
-  return timingSafeEqual(actual, expected);
+/** A 32-byte subkey of `appSecret` for one `purpose` (HKDF-SHA256, domain-separated). */
+export function deriveAppSubkey(appSecret: string, purpose: string): Buffer {
+  if (!appSecret) throw new CryptoError("secret must be non-empty");
+  if (!purpose) throw new CryptoError("purpose must be non-empty");
+  return Buffer.from(
+    hkdfSync("sha256", appSecret, Buffer.alloc(0), `fc:app-subkey:v1:${purpose}`, KEY_LEN),
+  );
 }
 
 /**
- * Encrypts plaintext with AES-256-GCM. Returns base64(iv || tag || ciphertext).
+ * A short public identifier of `key` (8 bytes, hex), safe to store next to
+ * data it protects: it tells which key to use without revealing the key.
+ */
+export function keyId(key: Buffer): string {
+  return Buffer.from(hkdfSync("sha256", key, Buffer.alloc(0), "fc:key-id:v1", 8)).toString("hex");
+}
+
+// ---------------------------------------------------------------------------
+// PIN verifier.
+//
+// v2 (current): `v2:` + hex(HMAC-SHA256(pepper, scrypt(PIN, pinSalt))), where
+// the pepper is an APP_SECRET subkey. The database (or a backup) alone is no
+// longer enough to brute-force a 4-digit PIN offline: APP_SECRET is needed too.
+// Legacy (no prefix): hex(scrypt(PIN, pinSalt)). Still verified, and upgraded
+// to v2 on the next successful unlock.
+// ---------------------------------------------------------------------------
+
+const PIN_HASH_PREFIX = "v2:";
+
+/** Legacy PIN verifier (no pepper). Only for reading old rows and for tests. */
+export function legacyPinHash(pin: string, salt: string): string {
+  return deriveKey(pin, salt).toString("hex");
+}
+
+function pepperPin(stretched: Buffer, pepper: Buffer): Buffer {
+  if (pepper.length !== KEY_LEN) throw new CryptoError(`pepper must be ${KEY_LEN} bytes`);
+  return createHmac("sha256", pepper).update(stretched).digest();
+}
+
+/** The v2 PIN verifier to store for `pin`. */
+export function hashPin(pin: string, salt: string, pepper: Buffer): string {
+  return PIN_HASH_PREFIX + pepperPin(deriveKey(pin, salt), pepper).toString("hex");
+}
+
+export type PinCheck = { ok: false } | { ok: true; upgrade: boolean };
+
+function sameBytes(a: Buffer, b: Buffer): boolean {
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
+ * Check `pin` against a stored verifier. `peppers` lists the current pepper
+ * first, then any previous one (APP_SECRET rotation). `upgrade` is true when
+ * the PIN is right but the stored verifier is legacy or uses an old pepper:
+ * the caller should store `hashPin(pin, salt, peppers[0])`.
+ */
+export function verifyPin(
+  pin: string,
+  salt: string,
+  stored: string,
+  peppers: readonly Buffer[],
+): PinCheck {
+  if (peppers.length === 0) throw new CryptoError("at least one pepper is required");
+  const stretched = deriveKey(pin, salt);
+  if (!stored.startsWith(PIN_HASH_PREFIX)) {
+    return sameBytes(stretched, Buffer.from(stored, "hex"))
+      ? { ok: true, upgrade: true }
+      : { ok: false };
+  }
+  const expected = Buffer.from(stored.slice(PIN_HASH_PREFIX.length), "hex");
+  let match = -1;
+  // Check every pepper (no early exit), so timing does not reveal which matched.
+  peppers.forEach((pepper, i) => {
+    if (sameBytes(pepperPin(stretched, pepper), expected) && match < 0) match = i;
+  });
+  if (match < 0) return { ok: false };
+  return { ok: true, upgrade: match > 0 };
+}
+
+/**
+ * LEGACY column format: AES-256-GCM, base64(iv || tag || ciphertext), no
+ * version tag and no associated data. New code writes {@link encryptField};
+ * this stays so old rows (and tests that build them) keep working.
  */
 export function encrypt(plaintext: string, key: Buffer): string {
   if (key.length !== KEY_LEN) throw new CryptoError(`key must be ${KEY_LEN} bytes`);
@@ -62,6 +140,7 @@ export function encrypt(plaintext: string, key: Buffer): string {
   return Buffer.concat([iv, tag, enc]).toString("base64");
 }
 
+/** LEGACY counterpart of {@link encrypt}; {@link decryptField} calls it for untagged values. */
 export function decrypt(ciphertext: string, key: Buffer): string {
   if (key.length !== KEY_LEN) throw new CryptoError(`key must be ${KEY_LEN} bytes`);
   const buf = Buffer.from(ciphertext, "base64");
@@ -203,4 +282,96 @@ export function blindIndex(value: string, dataKey: Buffer, purpose: string): str
     hkdfSync("sha256", dataKey, Buffer.alloc(0), `fc:blind-index:v1:${purpose}`, KEY_LEN),
   );
   return createHmac("sha256", subkey).update(value, "utf8").digest("base64url");
+}
+
+// ---------------------------------------------------------------------------
+// Versioned, context-bound field encryption (current format).
+//
+// Stored value: `<version>:` + base64(iv || tag || ciphertext). The version
+// names a cipher suite in FIELD_SUITES, so a future algorithm is one new entry
+// plus a lazy re-encryption, not a redesign. The associated data binds the
+// ciphertext to its `context` (table.column, or more), so a value copied into
+// another column or row fails to decrypt instead of being misread.
+//
+// Untagged values are the legacy format and are still read. base64 never
+// contains ":", so a legacy value can't be mistaken for a tagged one.
+// ---------------------------------------------------------------------------
+
+interface FieldSuite {
+  cipher: "aes-256-gcm";
+  ivLen: number;
+  tagLen: number;
+}
+
+const FIELD_SUITES: Record<string, FieldSuite> = {
+  v2: { cipher: "aes-256-gcm", ivLen: 12, tagLen: 16 },
+};
+
+/** The suite new writes use. */
+export const CURRENT_FIELD_VERSION = "v2";
+
+/**
+ * Contexts of the encrypted columns. These strings are part of every stored
+ * ciphertext's associated data: never change one without a re-encryption.
+ */
+export const FIELD = {
+  providerCredentials: "provider_credentials.encrypted_key",
+  requisitionRef: "requisitions.provider_requisition_id",
+  accountRef: "accounts.provider_account_id",
+  linkChoicePayload: "account_link_choices.payload",
+} as const;
+
+function fieldAad(version: string, context: string): Buffer {
+  return Buffer.from(`fc:field:${version}:${context}`, "utf8");
+}
+
+/** Encrypt `plaintext` for the column (or row) named by `context`. */
+export function encryptField(plaintext: string, key: Buffer, context: string): string {
+  if (key.length !== KEY_LEN) throw new CryptoError(`key must be ${KEY_LEN} bytes`);
+  if (!context) throw new CryptoError("context must be non-empty");
+  const version = CURRENT_FIELD_VERSION;
+  const suite = FIELD_SUITES[version] as FieldSuite;
+  const iv = randomBytes(suite.ivLen);
+  const cipher = createCipheriv(suite.cipher, key, iv, { authTagLength: suite.tagLen });
+  cipher.setAAD(fieldAad(version, context));
+  const enc = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  return `${version}:${Buffer.concat([iv, cipher.getAuthTag(), enc]).toString("base64")}`;
+}
+
+/** True for a value in the legacy, untagged format (a candidate for re-encryption). */
+export function isLegacyCiphertext(value: string): boolean {
+  return !value.includes(":");
+}
+
+/**
+ * Decrypt a value written by {@link encryptField} for the same `context`, or a
+ * legacy untagged value. Throws `CryptoError` on a wrong key, a wrong context,
+ * an unknown version, malformed input or any tampering. The error never
+ * includes the value, the key or the plaintext.
+ */
+export function decryptField(value: string, key: Buffer, context: string): string {
+  if (key.length !== KEY_LEN) throw new CryptoError(`key must be ${KEY_LEN} bytes`);
+  if (!context) throw new CryptoError("context must be non-empty");
+  const sep = value.indexOf(":");
+  if (sep < 0) return decrypt(value, key);
+  const version = value.slice(0, sep);
+  const suite = FIELD_SUITES[version];
+  if (!suite) throw new CryptoError("unknown ciphertext version");
+  const body = value.slice(sep + 1);
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(body)) throw new CryptoError("malformed ciphertext");
+  const buf = Buffer.from(body, "base64");
+  if (buf.length < suite.ivLen + suite.tagLen) throw new CryptoError("ciphertext too short");
+  const decipher = createDecipheriv(suite.cipher, key, buf.subarray(0, suite.ivLen), {
+    authTagLength: suite.tagLen,
+  });
+  decipher.setAAD(fieldAad(version, context));
+  decipher.setAuthTag(buf.subarray(suite.ivLen, suite.ivLen + suite.tagLen));
+  try {
+    return Buffer.concat([
+      decipher.update(buf.subarray(suite.ivLen + suite.tagLen)),
+      decipher.final(),
+    ]).toString("utf8");
+  } catch {
+    throw new CryptoError("decryption failed (bad key, wrong context or tampered ciphertext)");
+  }
 }

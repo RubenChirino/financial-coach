@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { users } from "@/db/schema";
-import { CryptoError, generateDataKey, generateSalt, hashPin, verifyPin } from "@/lib/crypto";
+import { CryptoError, generateDataKey, generateSalt } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { isLocale, type Locale } from "@/lib/i18n/config";
 import { setLocale } from "@/lib/i18n/locale";
@@ -18,6 +18,8 @@ import {
 } from "@/lib/security/rate-limit";
 import { SESSION_COOKIE } from "./constants";
 import { pinKeySource, resolveDataKey } from "./keys";
+import { checkPin, pinVerifier, upgradePinVerifier } from "./pin";
+import { upgradeLegacyCiphertextsOnce } from "./reencrypt";
 import {
   clearSessionCookie,
   createSession,
@@ -73,7 +75,7 @@ export async function setupPinAction(formData: FormData): Promise<ActionResult> 
 
   const pinSalt = generateSalt();
   const encryptionSalt = generateSalt();
-  const pinHash = hashPin(pin, pinSalt);
+  const pinHash = pinVerifier(pin, pinSalt);
 
   const inserted = await db
     .insert(users)
@@ -136,12 +138,17 @@ export async function unlockWithPinAction(formData: FormData): Promise<ActionRes
     return { ok: false, error: "wrongPin" };
   }
 
-  if (!verifyPin(pin, user.pinSalt, user.pinHash)) {
+  const check = checkPin(pin, user.pinSalt, user.pinHash);
+  if (!check.ok) {
     recordFailure(PIN_UNLOCK_BUCKET);
     return { ok: false, error: "wrongPin" };
   }
 
   recordSuccess(PIN_UNLOCK_BUCKET);
+
+  // A legacy (unpeppered) verifier, or one under the previous APP_SECRET:
+  // replace it now that the PIN is proven.
+  if (check.upgrade) await upgradePinVerifier(user.id, pin, user.pinSalt, user.pinHash);
 
   // The PIN is proven; now unwrap the data key (wrapping it first for a
   // legacy user). A stored key that does not unwrap fails closed.
@@ -153,6 +160,7 @@ export async function unlockWithPinAction(formData: FormData): Promise<ActionRes
     console.error("data key unavailable for user", user.id, err.message);
     return { ok: false, error: "keyUnavailable" };
   }
+  await upgradeLegacyCiphertextsOnce(user.id, encryptionKey);
   const token = await createSession(user.id, encryptionKey);
   await setSessionCookie(token);
 

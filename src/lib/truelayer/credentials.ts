@@ -3,7 +3,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { providerCredentials } from "@/db/schema";
-import { decrypt, encrypt } from "@/lib/crypto";
+import { decryptField, encryptField, FIELD } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import type { TrueLayerCredentials } from "./client";
 
@@ -31,7 +31,7 @@ export async function loadTrueLayerCredentials(
 
   const stored = row[0];
   if (stored) {
-    const raw = decrypt(stored.encryptedKey, encryptionKey);
+    const raw = decryptField(stored.encryptedKey, encryptionKey, FIELD.providerCredentials);
     const parsed = JSON.parse(raw) as StoredCreds;
     if (parsed.clientId && parsed.clientSecret) {
       return {
@@ -63,7 +63,7 @@ export async function saveTrueLayerCredentials(
     clientSecret: creds.clientSecret,
     environment: creds.environment,
   } satisfies StoredCreds);
-  const ciphertext = encrypt(payload, encryptionKey);
+  const ciphertext = encryptField(payload, encryptionKey, FIELD.providerCredentials);
 
   const existing = await db
     .select({ id: providerCredentials.id })

@@ -6,6 +6,15 @@ const EnvSchema = z.object({
     .string()
     .min(32, "APP_SECRET must be at least 32 chars (use `openssl rand -hex 32`)"),
   /**
+   * Only while rotating APP_SECRET: the old value. Keys, PIN verifiers and
+   * backups that only open with it are moved to the new APP_SECRET as users
+   * unlock. Remove it once the rotation is done (docs/pqc-readiness.md).
+   */
+  APP_SECRET_PREVIOUS: z
+    .string()
+    .min(32, "APP_SECRET_PREVIOUS must be at least 32 chars")
+    .optional(),
+  /**
    * Which authentication mode the app runs in.
    *  - "local"  (default): single-user PIN flow, local-first. No Auth.js.
    *  - "oauth": multi-user, Google + Microsoft sign-in via Auth.js. PIN
@@ -137,6 +146,10 @@ export function env(): Env {
     if (missing.length > 0) {
       throw new Error(`AUTH_MODE=oauth requires:\n${missing.map((m) => `  - ${m}`).join("\n")}\n`);
     }
+  }
+
+  if (cached.APP_SECRET_PREVIOUS && cached.APP_SECRET_PREVIOUS === cached.APP_SECRET) {
+    throw new Error("APP_SECRET_PREVIOUS must differ from APP_SECRET (it is the old value).");
   }
 
   if (cached.HOST === "0.0.0.0") {

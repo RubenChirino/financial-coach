@@ -4,7 +4,7 @@ import { and, eq, ne, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { db } from "@/db/client";
 import { accountLinkChoices, accounts, institutions, requisitions } from "@/db/schema";
-import { blindIndex, decrypt, encrypt } from "@/lib/crypto";
+import { blindIndex, decryptField, encryptField, FIELD } from "@/lib/crypto";
 
 /**
  * Linking a consent's accounts, with re-link continuity.
@@ -81,9 +81,9 @@ async function loadConsent(userId: number, requisitionId: number): Promise<Conse
   return row ?? null;
 }
 
-function tryDecrypt(cipher: string, key: Buffer): string | null {
+function tryDecrypt(cipher: string, key: Buffer, context: string): string | null {
   try {
-    return decrypt(cipher, key);
+    return decryptField(cipher, key, context);
   } catch {
     return null;
   }
@@ -145,7 +145,7 @@ async function candidateAccounts(
     );
   return rows.map(({ cipher, ...r }) => ({
     ...r,
-    providerAccountId: tryDecrypt(cipher, encryptionKey),
+    providerAccountId: tryDecrypt(cipher, encryptionKey, FIELD.accountRef),
   }));
 }
 
@@ -164,7 +164,11 @@ function adoptStatement(opts: {
     .update(accounts)
     .set({
       requisitionId: opts.requisitionId,
-      providerAccountId: encrypt(account.providerAccountId, opts.encryptionKey),
+      providerAccountId: encryptField(
+        account.providerAccountId,
+        opts.encryptionKey,
+        FIELD.accountRef,
+      ),
       ibanHash: opts.digest ?? target.ibanHash,
       ibanLast4: account.ibanLast4 ?? target.ibanLast4,
       ownerName: account.ownerName,
@@ -205,7 +209,11 @@ function insertAccountValues(opts: {
   return {
     userId: opts.userId,
     requisitionId: opts.requisitionId,
-    providerAccountId: encrypt(account.providerAccountId, opts.encryptionKey),
+    providerAccountId: encryptField(
+      account.providerAccountId,
+      opts.encryptionKey,
+      FIELD.accountRef,
+    ),
     ibanHash: opts.digest,
     ibanLast4: account.ibanLast4,
     name: account.name,
@@ -315,11 +323,11 @@ async function seenUnderConsent(
   ]);
   const seen = new Set<string>();
   for (const a of linkedHere) {
-    const id = tryDecrypt(a.cipher, encryptionKey);
+    const id = tryDecrypt(a.cipher, encryptionKey, FIELD.accountRef);
     if (id) seen.add(id);
   }
   for (const c of waitingHere) {
-    const json = tryDecrypt(c.payload, encryptionKey);
+    const json = tryDecrypt(c.payload, encryptionKey, FIELD.linkChoicePayload);
     if (json) seen.add(parseLinkedAccount(json).providerAccountId);
   }
   return { seen, waiting: waitingHere.length };
@@ -360,7 +368,7 @@ export async function linkProviderAccounts(input: LinkInput): Promise<LinkResult
       db.insert(accountLinkChoices).values({
         userId,
         requisitionId: consent.id,
-        payload: encrypt(JSON.stringify(c.account), encryptionKey),
+        payload: encryptField(JSON.stringify(c.account), encryptionKey, FIELD.linkChoicePayload),
       }),
     ),
     ...(creates.length > 0
@@ -429,7 +437,7 @@ export async function listLinkChoices(
 
   const out: LinkChoiceView[] = [];
   for (const r of rows) {
-    const json = tryDecrypt(r.payload, encryptionKey);
+    const json = tryDecrypt(r.payload, encryptionKey, FIELD.linkChoicePayload);
     if (!json) continue;
     const account = parseLinkedAccount(json);
     const candidates = await candidateAccounts(
@@ -493,7 +501,9 @@ export async function resolveLinkChoice(opts: {
     .limit(1);
   if (!row) return { ok: false, error: "notFound" };
 
-  const account = parseLinkedAccount(decrypt(row.payload, encryptionKey));
+  const account = parseLinkedAccount(
+    decryptField(row.payload, encryptionKey, FIELD.linkChoicePayload),
+  );
   const digest = accountNumberDigest(account.accountNumber, encryptionKey);
   const consent = {
     id: row.requisitionId,

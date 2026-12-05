@@ -1,16 +1,23 @@
 import fs from "node:fs";
 import path from "node:path";
 import { type NextRequest, NextResponse } from "next/server";
+import { appSubkeys } from "@/lib/auth/app-keys";
 import { getCurrentSession } from "@/lib/auth/session";
+import { decryptBackup, isEncryptedBackup } from "@/lib/backup/envelope";
+import { CryptoError } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { guardCsrf } from "@/lib/security/csrf";
 
 /**
- * POST /api/backup/restore — accepts a SQLite database file as multipart
- * upload (field: "file") and replaces `data/financial-coach.db` with it.
+ * POST /api/backup/restore — accepts a backup as multipart upload (field:
+ * "file") and replaces `data/financial-coach.db` with it.
  *
  * Strategy:
- *   1. Validate auth + file magic header (`SQLite format 3\0`).
+ *   1. Validate auth. An encrypted `.fcbk` backup is decrypted in memory with
+ *      the backup key of APP_SECRET (or APP_SECRET_PREVIOUS); nothing is
+ *      written unless its authentication tag verifies. A plain SQLite file
+ *      (backups from before encryption) is still accepted. Either way the
+ *      result must carry the SQLite magic header (`SQLite format 3\0`).
  *   2. Write the upload to `data/financial-coach.db.restore` (staging).
  *   3. On success, write a marker file `.restore-pending` and rely on the
  *      server operator restarting the process — we do NOT hot-swap the open
@@ -53,7 +60,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "bad_size" }, { status: 400 });
   }
 
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  let bytes: Uint8Array = new Uint8Array(await file.arrayBuffer());
+  if (isEncryptedBackup(bytes)) {
+    try {
+      bytes = decryptBackup(bytes, appSubkeys("backup"));
+    } catch (err) {
+      if (!(err instanceof CryptoError)) throw err;
+      return NextResponse.json({ error: "backup_unreadable" }, { status: 400 });
+    }
+  }
   // SQLite format 3 magic header — 16 bytes starting with "SQLite format 3\0".
   const magic = "SQLite format 3\0";
   for (let i = 0; i < magic.length; i++) {
@@ -70,9 +85,10 @@ export async function POST(req: NextRequest) {
     mode: 0o600,
   });
 
+  // Relative path only: the absolute one would disclose the server's layout.
   return NextResponse.json({
     ok: true,
-    staged: stagingPath,
+    staged: "data/financial-coach.db.restore",
     next: "Stop the server, run `mv data/financial-coach.db.restore data/financial-coach.db`, then restart.",
   });
 }
