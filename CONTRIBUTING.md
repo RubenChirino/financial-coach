@@ -67,10 +67,12 @@ blocks. To let a reviewed false positive through, end the added line with a
 version of the line is an added line and needs the comment too.
 
 Each clone or worktree gets its own dependency volume
-(`financial-coach-hooks-<id>_node_modules`), so hooks in two checkouts never
-share one; the pnpm store is shared. To free the space of a checkout you have
-deleted: `docker volume ls --filter name=financial-coach-hooks-` and
-`docker volume rm <name>`.
+(`financial-coach-hooks-<id>_node_modules`) and hook image
+(`financial-coach-hooks:<id>`), so hooks in two checkouts never share one; the
+pnpm store is shared. Within a checkout, one hook run at a time holds
+`.git/precommit.lock`. To free the space of a checkout you have deleted:
+`docker volume ls --filter name=financial-coach-hooks-` and
+`docker volume rm <name>`, then `docker image rm financial-coach-hooks:<id>`.
 
 Requirements: Node.js 24 LTS, pnpm 12+. `.nvmrc` pins the Node version if you use nvm or fnm.
 

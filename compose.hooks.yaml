@@ -10,7 +10,7 @@
 #     .env.local lives). The hook mounts a snapshot of the staged files only.
 #   - network only for `install`; `check` and `gitleaks` run with none
 #
-# The hook sets HOOK_SNAPSHOT and HOOK_FILES and runs these services itself:
+# The hook sets HOOK_SNAPSHOT, HOOK_FILES and HOOK_ID and runs these services itself:
 #   docker compose -f compose.hooks.yaml -p financial-coach-hooks-<id> run --rm <service>
 name: financial-coach-hooks
 
@@ -27,7 +27,9 @@ x-hardened: &hardened
 
 x-node: &node
   <<: *hardened
-  image: financial-coach-hooks:24.15.0
+  # Per checkout, so another checkout's build can't swap the image between
+  # this run's install and check.
+  image: financial-coach-hooks:${HOOK_ID:?run by .githooks/pre-commit}
   build:
     context: .devcontainer
     dockerfile: hooks.Dockerfile
@@ -80,9 +82,11 @@ services:
     user: "65534:65534"
     network_mode: none
     entrypoint: [/bin/sh, -c]
+    # The hook marks added lines with "~" (git --output-indicator-new), so
+    # file headers ("+++ b/path") never match and no added line is dropped.
     command:
       - >-
-        grep -E '^[+]' | grep -vE '^[+]{3} ' |
+        grep '^~' |
         gitleaks stdin --redact --no-banner --verbose
 
 volumes:

@@ -41,6 +41,10 @@ case "$endpoint" in
   unix://* | npipe://*) ;;
   *) refuse_remote "$endpoint" ;;
 esac
+# Every later docker call uses the endpoint that passed the check, even if
+# the active context changes while the hook runs.
+DOCKER_HOST=$endpoint
+export DOCKER_HOST
 
 if ! docker info >/dev/null 2>&1; then
   printf '%s\n' \
@@ -51,9 +55,22 @@ if ! docker info >/dev/null 2>&1; then
 fi
 
 root=$(git rev-parse --show-toplevel)
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/precommit.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
+
+# One hook run at a time per checkout, from install through check, so a
+# second run (started by hand, say) can't rewrite this checkout's
+# dependency volume or image while the first one uses them.
+lock=$(git rev-parse --path-format=absolute --git-path precommit.lock)
+if ! mkdir "$lock" 2>/dev/null; then
+  printf '%s\n' \
+    "pre-commit: another run of this hook holds $lock." \
+    "Wait for it to finish. If none is running (it was killed), remove that" \
+    "folder and commit again." >&2
+  exit 1
+fi
+tmp=
+trap 'rm -rf "$tmp"; rmdir "$lock"' EXIT
 trap 'exit 130' INT TERM
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/precommit.XXXXXX")
 # Everything below must be readable by the containers' user (uid 1000),
 # whatever the host's uid and umask. The mktemp folder itself stays private.
 umask 022
@@ -66,19 +83,24 @@ git checkout-index --all --prefix="$tmp/snap/"
 git diff --cached --name-only -z --diff-filter=ACMR >"$tmp/files"
 # The staged diff for gitleaks, written first so a failing git diff stops
 # the hook instead of handing the scanner empty input.
-git diff --cached --no-color --no-ext-diff --unified=0 >"$tmp/diff"
+# Added lines are marked with "~" instead of "+", so they can't be mistaken
+# for the "+++ b/path" file headers (an added line "++ x" would print as
+# "+++ x"). No diff header starts with "~".
+git diff --cached --no-color --no-ext-diff --unified=0 \
+  --output-indicator-new='~' >"$tmp/diff"
 # An empty env file, so compose never reads the project's .env.
 : >"$tmp/empty.env"
 
-# One compose project per checkout (a hash of its path), so the dependency
-# volume of one clone or worktree is never rewritten by another one's hook.
+# One compose project and hook image per checkout (a hash of its path), so
+# one clone or worktree's hook never rewrites another one's dependency volume
+# or image.
 # The pnpm store stays shared; pnpm handles concurrent use of it.
 id=$(printf '%s' "$root" | git hash-object --stdin)
 id=${id%"${id#????????????}"}
-
 HOOK_SNAPSHOT="$tmp/snap"
 HOOK_FILES="$tmp/files"
-export HOOK_SNAPSHOT HOOK_FILES
+HOOK_ID=$id
+export HOOK_SNAPSHOT HOOK_FILES HOOK_ID
 
 hooks() {
   docker compose --env-file "$tmp/empty.env" -f "$root/compose.hooks.yaml" \
