@@ -77,6 +77,8 @@ LAUNCHER_PID=$$
     kill -0 "$LAUNCHER_PID" 2>/dev/null || exit 0
     if curl -fsS --noproxy '*' --connect-timeout 2 --max-time 120 "$URL/api/health" 2>/dev/null |
       grep -q '"app":"financial-coach"'; then
+      # The server may have exited while that request was in flight.
+      kill -0 "$LAUNCHER_PID" 2>/dev/null || exit 0
       if command -v open >/dev/null 2>&1; then
         open "$URL" >/dev/null 2>&1 || true
       elif command -v xdg-open >/dev/null 2>&1; then

@@ -64,11 +64,12 @@ echo.
 rem Open the browser once this app answers, not before: a failed start
 rem leaves no empty page behind. Its /api/health names it, so another
 rem program on the port never gets the tab. The waiter only lives while this
-rem launch's server does: it stops once the marker file below is gone.
+rem launch's server does: it stops once the marker file below is gone,
+rem checked again after each answer, before the browser opens.
 rem Gives up after 10 minutes (a rebuild comes first sometimes).
 set "LAUNCH_MARK=%TEMP%\financial-coach-launch-%RANDOM%%RANDOM%.tmp"
 type nul > "%LAUNCH_MARK%"
-start "" /b powershell -NoProfile -Command "$m=$env:LAUNCH_MARK;for($i=0;$i -lt 600 -and (Test-Path -LiteralPath $m);$i++){try{$r=Invoke-RestMethod -UseBasicParsing -TimeoutSec 120 'http://%HOST%:%PORT%/api/health';if($r.app -eq 'financial-coach'){Start-Process 'http://%HOST%:%PORT%';exit}}catch{};Start-Sleep 1}"
+start "" /b powershell -NoProfile -Command "$m=$env:LAUNCH_MARK;for($i=0;$i -lt 600 -and (Test-Path -LiteralPath $m);$i++){try{$r=Invoke-RestMethod -UseBasicParsing -TimeoutSec 120 'http://%HOST%:%PORT%/api/health';if($r.app -eq 'financial-coach' -and (Test-Path -LiteralPath $m)){Start-Process 'http://%HOST%:%PORT%';exit}}catch{};Start-Sleep 1}"
 
 rem Prefer a production start if already built; otherwise dev. A build older
 rem than any of its inputs (a pull changed the code or the dependencies)
