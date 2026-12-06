@@ -14,7 +14,7 @@ where pnpm >nul 2>&1
 if errorlevel 1 (
   echo.
   echo   pnpm is not installed. Install Node 24+ from nodejs.org then run:
-  echo     corepack enable ^&^& corepack prepare pnpm@9.15.4 --activate
+  echo     corepack enable ^&^& corepack prepare pnpm@12.26.0 --activate
   echo.
   exit /b 1
 )

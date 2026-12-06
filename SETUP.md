@@ -38,7 +38,7 @@ Estimated time: 20–30 minutes, most of it waiting for the LLM model to downloa
 4. Verify:
    ```sh
    node --version   # should print v20.x.x or newer (v24 recommended)
-   pnpm --version   # should print 9.x.x or 10.x.x
+   pnpm --version   # should print 12.x.x
    ```
 
 ### Windows
