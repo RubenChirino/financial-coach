@@ -16,9 +16,15 @@ if ! command -v pnpm >/dev/null 2>&1; then
   exit 1
 fi
 
-if [[ ! -d node_modules ]]; then
-  printf "\n➤  installing dependencies (first run)…\n"
-  pnpm install
+# Sync dependencies with the lockfile on every start, not only the first
+# one: after a pull that changes them, `pnpm start` / `pnpm dev` would stop
+# with ERR_PNPM_VERIFY_DEPS_BEFORE_RUN (verifyDepsBeforeRun: error). When
+# nothing changed this is a quick no-op.
+printf "\n➤  checking dependencies…\n"
+if ! pnpm install --frozen-lockfile --prefer-offline; then
+  printf "\n\033[33m✗\033[0m  Couldn't install dependencies. Fix the error above, then run:\n\n"
+  printf "   pnpm install --frozen-lockfile\n\n"
+  exit 1
 fi
 
 if [[ ! -f data/financial-coach.db ]]; then
@@ -42,14 +48,24 @@ URL="http://${HOST}:${PORT}"
 
 printf "\n➤  starting Financial Coach at %s\n\n" "$URL"
 
-# Open browser (best effort, non-fatal).
+# Open the browser once the server answers (best effort, non-fatal). The
+# server below replaces this shell (exec), so it keeps this PID: stop waiting
+# as soon as it exits, and never open a page with no server behind it.
+LAUNCHER_PID=$$
 (
-  sleep 2
-  if command -v open >/dev/null 2>&1; then
-    open "$URL" >/dev/null 2>&1 || true
-  elif command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "$URL" >/dev/null 2>&1 || true
-  fi
+  command -v curl >/dev/null 2>&1 || exit 0
+  for _ in $(seq 1 180); do
+    kill -0 "$LAUNCHER_PID" 2>/dev/null || exit 0
+    if curl -s -o /dev/null --connect-timeout 2 --max-time 120 "$URL"; then
+      if command -v open >/dev/null 2>&1; then
+        open "$URL" >/dev/null 2>&1 || true
+      elif command -v xdg-open >/dev/null 2>&1; then
+        xdg-open "$URL" >/dev/null 2>&1 || true
+      fi
+      exit 0
+    fi
+    sleep 1
+  done
 ) &
 
 # Prefer a production start if already built; otherwise dev.

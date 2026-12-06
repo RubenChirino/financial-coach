@@ -229,7 +229,18 @@ cd financial-coach
 pnpm start:prod
 ```
 
-Or use the one-click launchers: `start.command` (macOS), `start.sh` (Linux/WSL), `start.bat` (Windows).
+Or use the one-click launchers: `start.command` (macOS), `start.sh` (Linux/WSL), `start.bat` (Windows). They bring the dependencies in line with the lockfile on every start and open the browser once the server is up.
+
+### After updating the project
+
+When a `git pull` (or a newer ZIP) changes the dependencies, install them before starting the app by hand:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm start:prod
+```
+
+The app's scripts never install on their own. If you skip this step, `pnpm start:prod` and `pnpm dev` stop with `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN` (see [Troubleshooting](#err_pnpm_verify_deps_before_run-when-starting)). The one-click launchers run the install for you.
 
 ---
 
@@ -515,6 +526,15 @@ OLLAMA_MODEL=llama3.2:3b   # example — much smaller, less capable
 ```
 
 Restart the app after editing `.env.local`.
+
+### `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN` when starting
+
+The installed dependencies don't match `pnpm-lock.yaml`, usually right after a `git pull`. Install them, then start again:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm start:prod
+```
 
 ### "Port 3000 is already in use"
 
