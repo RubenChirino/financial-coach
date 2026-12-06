@@ -45,18 +45,18 @@ describe("backups", () => {
       file: path.join(backups, "financial-coach-2026-06-10.fcbk"),
       pruned: 1,
     });
-    // One handle for the mode and the header, so both describe the same file.
+    // One handle for the mode and the bytes, so both describe the same file.
     const handle = await fs.open(first.file as string, "r");
+    let bytes: Buffer;
     try {
       expect((await handle.stat()).mode & 0o777).toBe(0o600);
-      // Encrypted on disk, and a real SQLite file once decrypted.
-      const head = Buffer.alloc(4);
-      await handle.read(head, 0, head.length, 0);
-      expect(head.toString()).toBe("FCBK");
+      bytes = await handle.readFile();
     } finally {
       await handle.close();
     }
-    const plain = decryptBackup(await fs.readFile(first.file as string), [backupKey]);
+    // Encrypted on disk, and a real SQLite file once decrypted.
+    expect(bytes.subarray(0, 4).toString()).toBe("FCBK");
+    const plain = decryptBackup(bytes, [backupKey]);
     expect(plain.subarray(0, 15).toString()).toBe("SQLite format 3");
     // Old plaintext backups and new encrypted ones share the retention.
     const left = (await fs.readdir(backups)).filter((n) => /\.(db|fcbk)$/.test(n));

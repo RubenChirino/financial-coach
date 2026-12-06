@@ -43,8 +43,14 @@ describe("encrypted backups", () => {
     const dst = path.join(dir, "db.fcbk");
     await fs.writeFile(src, SQLITE);
     await encryptBackupFile(src, dst, current);
-    expect((await fs.stat(dst)).mode & 0o777).toBe(0o600);
-    expect(decryptBackup(await fs.readFile(dst), [current]).equals(SQLITE)).toBe(true);
+    // One handle for the mode and the bytes, so both describe the same file.
+    const handle = await fs.open(dst, "r");
+    try {
+      expect((await handle.stat()).mode & 0o777).toBe(0o600);
+      expect(decryptBackup(await handle.readFile(), [current]).equals(SQLITE)).toBe(true);
+    } finally {
+      await handle.close();
+    }
     // Never overwrites an existing file.
     await expect(encryptBackupFile(src, dst, current)).rejects.toThrow();
   });
