@@ -1,7 +1,9 @@
 import fs from "node:fs/promises";
 import { type NextRequest, NextResponse } from "next/server";
 import { localDbPath } from "@/db/client";
+import { currentAppSubkey } from "@/lib/auth/app-keys";
 import { getCurrentSession } from "@/lib/auth/session";
+import { ENCRYPTED_BACKUP_EXT, encryptBackupFile } from "@/lib/backup/envelope";
 import { tempSnapshotPath, vacuumInto } from "@/lib/backup/snapshot";
 import { env } from "@/lib/env";
 import { guardCsrf } from "@/lib/security/csrf";
@@ -21,6 +23,10 @@ import { guardCsrf } from "@/lib/security/csrf";
  * Consistency: the snapshot is a `VACUUM INTO` copy (see
  * `@/lib/backup/snapshot`), written next to the database (the private data
  * directory) and removed after reading.
+ *
+ * The download is an encrypted `.fcbk` file (`@/lib/backup/envelope`): the
+ * plain SQLite copy holds the PIN verifier and every non-secret column, so it
+ * never leaves the server unencrypted. Restoring needs the same APP_SECRET.
  */
 export async function GET(req: NextRequest) {
   // Same-origin gate: prevents a malicious site from triggering a cross-origin
@@ -58,21 +64,24 @@ export async function GET(req: NextRequest) {
   }
 
   const snapshot = tempSnapshotPath(localDbPath);
+  const sealed = `${snapshot}${ENCRYPTED_BACKUP_EXT}`;
   try {
     await vacuumInto(snapshot);
-    const buf = await fs.readFile(snapshot);
-    const filename = `financial-coach-${new Date().toISOString().slice(0, 10)}.db`;
+    await encryptBackupFile(snapshot, sealed, currentAppSubkey("backup"));
+    const buf = await fs.readFile(sealed);
+    const filename = `financial-coach-${new Date().toISOString().slice(0, 10)}${ENCRYPTED_BACKUP_EXT}`;
     return new NextResponse(new Uint8Array(buf), {
       headers: {
-        "content-type": "application/vnd.sqlite3",
+        "content-type": "application/octet-stream",
         "content-disposition": `attachment; filename="${filename}"`,
         "cache-control": "no-store",
       },
     });
   } catch (err) {
-    console.error("backup failed", err);
+    console.error("backup failed", err instanceof Error ? err.name : "unknown error");
     return NextResponse.json({ error: "backup_failed" }, { status: 500 });
   } finally {
     await fs.rm(snapshot, { force: true });
+    await fs.rm(sealed, { force: true });
   }
 }

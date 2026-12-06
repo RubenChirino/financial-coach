@@ -205,6 +205,24 @@ describe("invoiceToForm", () => {
     expect(out.warnings).toEqual([{ code: "broker_new", values: { broker: "Scalable Capital" } }]);
   });
 
+  it("leaves the broker for the person when several of theirs fit", () => {
+    const out = invoiceToForm(
+      data({ broker: "Interactive Brokers Ireland Limited" }),
+      ctx({
+        brokers: [
+          { id: 7, name: "IBKR Personal", archived: false },
+          { id: 8, name: "IBKR Joint", archived: false },
+        ],
+      }),
+    );
+    // Cleared, so a broker picked before the upload isn't kept by mistake.
+    expect(out.values.brokerId).toBe("");
+    expect(out.filled).not.toContain("broker");
+    expect(out.warnings).toEqual([
+      { code: "broker_ambiguous", values: { broker: "Interactive Brokers" } },
+    ]);
+  });
+
   it("finds the person's broker under another name of the same company", () => {
     const out = invoiceToForm(
       data({ broker: "Interactive Brokers Ireland Limited" }),

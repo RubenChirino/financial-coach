@@ -553,6 +553,24 @@ architectural shape of it.
 [`src/lib/crypto.ts`](src/lib/crypto.ts) is small, pure, and unit-tested.
 
 - **Cipher:** AES-256-GCM (authenticated — tampering is detected on decrypt).
+- **Versioned, context-bound values:** columns are written by `encryptField` as
+  `v2:` + base64(iv ∥ tag ∥ ciphertext), with `fc:field:v2:<table.column>` as
+  associated data. The version names a cipher suite, so a future algorithm is a
+  new suite plus a lazy re-encryption, not a redesign. Legacy untagged values
+  are still read, and are rewritten for a user after their next unlock
+  ([`src/lib/auth/reencrypt.ts`](src/lib/auth/reencrypt.ts)) — there is no
+  offline bulk migration, because a PIN user's data key needs the PIN.
+- **APP_SECRET subkeys:** new uses of `APP_SECRET` take a purpose-specific
+  HKDF-SHA256 subkey ([`src/lib/auth/app-keys.ts`](src/lib/auth/app-keys.ts)):
+  the PIN pepper and the backup key. `APP_SECRET_PREVIOUS` supports a rotation:
+  readers fall back to it and move what they open to the current secret.
+- **PIN verifier:** `v2:` + HMAC-SHA256(pepper, scrypt(PIN, salt)); legacy
+  verifiers are upgraded on unlock.
+- **Backups:** `.fcbk` envelope ([`src/lib/backup/envelope.ts`](src/lib/backup/envelope.ts)).
+- **Post-quantum position:** all of the above is symmetric, so quantum
+  computers weaken it only by Grover's square root (AES-256 → ~128-bit). The
+  quantum-vulnerable part is TLS key exchange, owned by Node.js, Vercel and the
+  providers; see [docs/pqc-readiness.md](docs/pqc-readiness.md).
 - **KDF:** `scrypt` with `N = 2^16`, deliberately expensive to make brute force
   costly.
 - **Envelope encryption** ([`src/lib/auth/keys.ts`](src/lib/auth/keys.ts)): each
@@ -595,8 +613,9 @@ Persisted in the `sessions` table ([`src/lib/auth/session.ts`](src/lib/auth/sess
 - The cookie holds a 256-bit random token; the DB stores only its **SHA-256
   hash**, so DB theft doesn't yield a usable cookie.
 - The session's data key (the user's DEK) is **wrapped** with an `APP_SECRET`-derived key
-  before storage — unwrapping needs `APP_SECRET`. Rotate `APP_SECRET` and all
-  sessions die (fail-safe).
+  before storage — unwrapping needs `APP_SECRET`, and the token hash is part of
+  the associated data, so a wrapped key can't be moved to another session row.
+  Rotate `APP_SECRET` and all sessions die (fail-safe).
 - 15-minute inactivity timeout; stale rows are deleted on access.
 
 > **Decision — DB-backed sessions vs. the original in-memory `Map`.** Early on,

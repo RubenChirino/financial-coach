@@ -637,9 +637,9 @@
     "backupTitle": "Backup & restore",
     "backupDescription": "Export your entire local database or restore a previous backup. Everything stays on this device.",
     "backupDownload": "Download backup",
-    "backupDownloadHint": "Streams the full SQLite database. The file is still encrypted at rest per column — keep it safe.",
+    "backupDownloadHint": "Downloads the full database as an encrypted .fcbk file. Restoring it needs this installation's APP_SECRET, so keep a copy of that secret somewhere safe too.",
     "backupRestore": "Restore from file",
-    "backupRestoreHint": "Upload a previous .db file. It is staged next to the live database — stop the server, swap the file in, then restart.",
+    "backupRestoreHint": "Upload a previous .fcbk (or older .db) backup. It is staged next to the live database — stop the server, swap the file in, then restart.",
     "backupRestoreStaged": "Backup staged.",
     "backupRestoreFailed": "Restore failed.",
     "backupPickFile": "Pick backup file",
@@ -1077,7 +1077,8 @@
         "invoice_ai_failed": "The AI model didn't answer. Try again, or fill the form by hand.",
         "rateLimited": "Too many invoices read in a short time. Wait a few minutes and try again.",
         "pick_broker": "Choose a broker.",
-        "pick_rows": "Select at least one transaction."
+        "pick_rows": "Select at least one transaction.",
+        "too_many_rows": "Select at most 5,000 transactions at a time; save, then assign the rest."
       },
       "vehicles": {
         "etf": "ETF",
@@ -1223,6 +1224,7 @@
             "time_zone_assumed": "The invoice doesn't say which time zone, so the time is read as your local time.",
             "future_date": "The invoice date ({date}) is in the future, so it's left as it was.",
             "broker_unknown": "The invoice is from {broker}, which isn't in your brokers. Add it under Brokers, or pick one.",
+            "broker_ambiguous": "The invoice is from {broker}, and you have more than one broker there. Pick the right one.",
             "broker_new": "The invoice is from {broker}. It will be added to your brokers when you save."
           }
         }
@@ -1924,6 +1926,7 @@
         "holdings": "{count, plural, =0 {no holdings} one {# holding} other {# holdings}}",
         "orders": "{count, plural, one {# order} other {# orders}}",
         "invested": "Invested",
+        "unconverted": "{count, plural, one {# order or fee in another currency is} other {# orders or fees in another currency are}} left out of the fees paid and the amount traded: there is no exchange rate for its day. The invested amount still counts its cost in its own currency.",
         "feesPaid": "Fees paid",
         "adviceTitle": "Could cost less",
         "advice": "At <b>{broker}</b> you paid <paid></paid> in fees on {orders, plural, one {# order} other {# orders}}. The same orders at <b>{alternative}</b> would have cost about <estimate></estimate>: <savings></savings> less.",

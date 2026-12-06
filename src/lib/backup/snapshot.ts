@@ -4,6 +4,8 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { client, localDbPath } from "@/db/client";
+import { currentAppSubkey } from "@/lib/auth/app-keys";
+import { ENCRYPTED_BACKUP_EXT, encryptBackupFile } from "./envelope";
 
 /**
  * Snapshots of the local SQLite database.
@@ -14,6 +16,10 @@ import { client, localDbPath } from "@/db/client";
  * the database, in its private data directory: a temporary one for the
  * download endpoint, and the weekly ones the Investments scheduler keeps in
  * `backups/` (the newest eight). Nothing here leaves the machine.
+ *
+ * Every copy that is kept or handed out is encrypted (`./envelope.ts`, key
+ * from APP_SECRET): the plaintext copy exists only as a temporary file next
+ * to the database, owner-only, and is removed right after.
  */
 
 /** Writes a consistent copy of the database to `target`, which must not exist yet. */
@@ -28,10 +34,11 @@ export function tempSnapshotPath(dbPath: string): string {
 
 export const BACKUP_DIR = "backups";
 export const KEEP_BACKUPS = 8;
-const BACKUP_NAME = /^financial-coach-\d{4}-\d{2}-\d{2}\.db$/;
+/** Current encrypted backups, and plaintext `.db` ones from before encryption (pruned alike). */
+const BACKUP_NAME = /^financial-coach-\d{4}-\d{2}-\d{2}\.(db|fcbk)$/;
 
 export function backupName(now: Date): string {
-  return `financial-coach-${now.toISOString().slice(0, 10)}.db`;
+  return `financial-coach-${now.toISOString().slice(0, 10)}${ENCRYPTED_BACKUP_EXT}`;
 }
 
 /** The backups to delete: all but the newest `keep`, by the date in the name. Pure. */
@@ -54,6 +61,7 @@ export interface BackupResult {
 export async function writeBackup(
   now: Date = new Date(),
   dbPath: string | null = localDbPath,
+  backupKey: () => Buffer = () => currentAppSubkey("backup"),
 ): Promise<BackupResult> {
   if (!dbPath) return { file: null, pruned: 0, skipped: "remote_database" };
   const dir = path.join(path.dirname(dbPath), BACKUP_DIR);
@@ -64,13 +72,17 @@ export async function writeBackup(
     () => false,
   );
   if (exists) return { file, pruned: 0, skipped: "exists" };
-  const tmp = path.join(dir, `.${randomBytes(6).toString("hex")}.tmp`);
+  const tag = randomBytes(6).toString("hex");
+  const tmp = path.join(dir, `.${tag}.tmp`);
+  const sealed = path.join(dir, `.${tag}.sealed`);
   try {
     await vacuumInto(tmp);
     await fs.chmod(tmp, 0o600);
-    await fs.rename(tmp, file);
+    await encryptBackupFile(tmp, sealed, backupKey());
+    await fs.rename(sealed, file);
   } finally {
     await fs.rm(tmp, { force: true });
+    await fs.rm(sealed, { force: true });
   }
   const prune = backupsToPrune(await fs.readdir(dir));
   for (const name of prune) await fs.rm(path.join(dir, name), { force: true });

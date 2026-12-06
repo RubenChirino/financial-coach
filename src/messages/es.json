@@ -637,9 +637,9 @@
     "backupTitle": "Copia de seguridad y restauración",
     "backupDescription": "Exporta toda tu base de datos local o restaura una copia anterior. Todo se mantiene en este dispositivo.",
     "backupDownload": "Descargar copia",
-    "backupDownloadHint": "Descarga la base de datos SQLite completa. Cada columna sensible sigue cifrada — guárdala en un sitio seguro.",
+    "backupDownloadHint": "Descarga la base de datos completa como un archivo cifrado .fcbk. Para restaurarlo hace falta el APP_SECRET de esta instalación, así que guarda también una copia de ese secreto en un sitio seguro.",
     "backupRestore": "Restaurar desde archivo",
-    "backupRestoreHint": "Sube un archivo .db anterior. Se prepara junto a la base de datos en uso — detén el servidor, sustituye el archivo y reinicia.",
+    "backupRestoreHint": "Sube una copia anterior .fcbk (o .db antigua). Se prepara junto a la base de datos en uso — detén el servidor, sustituye el archivo y reinicia.",
     "backupRestoreStaged": "Copia preparada.",
     "backupRestoreFailed": "No se pudo restaurar.",
     "backupPickFile": "Seleccionar archivo",
@@ -1077,7 +1077,8 @@
         "invoice_ai_failed": "El modelo de IA no ha respondido. Inténtalo de nuevo o rellena el formulario a mano.",
         "rateLimited": "Has leído demasiadas facturas en poco tiempo. Espera unos minutos y vuelve a intentarlo.",
         "pick_broker": "Elige un bróker.",
-        "pick_rows": "Selecciona al menos una operación."
+        "pick_rows": "Selecciona al menos una operación.",
+        "too_many_rows": "Selecciona como máximo 5.000 operaciones a la vez; guarda y luego asigna el resto."
       },
       "vehicles": {
         "etf": "ETF",
@@ -1223,6 +1224,7 @@
             "time_zone_assumed": "La factura no indica la zona horaria, así que la hora se lee como tu hora local.",
             "future_date": "La fecha de la factura ({date}) es futura, así que se deja como estaba.",
             "broker_unknown": "La factura es de {broker}, que no está en tus brókers. Añádelo en Brókers o elige uno.",
+            "broker_ambiguous": "La factura es de {broker} y tienes más de un bróker allí. Elige el correcto.",
             "broker_new": "La factura es de {broker}. Se añadirá a tus brókers al guardar."
           }
         }
@@ -1924,6 +1926,7 @@
         "holdings": "{count, plural, =0 {sin posiciones} one {# posición} other {# posiciones}}",
         "orders": "{count, plural, one {# orden} other {# órdenes}}",
         "invested": "Invertido",
+        "unconverted": "{count, plural, one {# orden o comisión en otra divisa queda} other {# órdenes o comisiones en otra divisa quedan}} fuera de las comisiones pagadas y del importe operado: no hay tipo de cambio para su día. El importe invertido sigue contando su coste en su propia divisa.",
         "feesPaid": "Comisiones pagadas",
         "adviceTitle": "Podría costarte menos",
         "advice": "En <b>{broker}</b> pagaste <paid></paid> en comisiones por {orders, plural, one {# orden} other {# órdenes}}. Esas mismas órdenes en <b>{alternative}</b> habrían costado unos <estimate></estimate>: <savings></savings> menos.",

@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, requisitions } from "@/db/schema";
 import { type LinkResult, linkProviderAccounts, normalizeAccountNumber } from "@/lib/accounts/link";
-import { decrypt, encrypt } from "@/lib/crypto";
+import { decryptField, encryptField, FIELD } from "@/lib/crypto";
 import { upsertInstitution as upsertInstitutionRow } from "@/lib/ingest/institutions";
 import {
   type AccountIngest,
@@ -64,7 +64,7 @@ export async function createRequisition(
     user_language: opts.language,
   });
 
-  const encryptedId = encrypt(req.id, opts.encryptionKey);
+  const encryptedId = encryptField(req.id, opts.encryptionKey, FIELD.requisitionRef);
   const expiresAt = new Date(Date.now() + MAX_HISTORY_DAYS * 24 * 60 * 60 * 1000);
 
   const inserted = await db
@@ -187,7 +187,7 @@ export async function syncGoCardlessAccounts(
   let failed = 0;
   for (const r of rows) {
     try {
-      const providerAccountId = decrypt(r.cipher, opts.encryptionKey);
+      const providerAccountId = decryptField(r.cipher, opts.encryptionKey, FIELD.accountRef);
       const since = syncWindowStart(r.lastSyncedAt);
       parts.push({
         accountId: r.accountRowId,

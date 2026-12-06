@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { recordTransferAction } from "@/lib/investments/actions";
+import { CATALOG_PREFIX, matchCatalog } from "@/lib/investments/broker-catalog";
 import {
   browserTimeZone,
   fromLocalInput,
@@ -57,6 +58,19 @@ export function TransferDialog({ holding, onClose, ...rest }: Props) {
   );
 }
 
+/**
+ * Whether the destination value `to` names the source broker `fromId`: its
+ * id, or the popular-broker entry (`catalog:<key>`) that resolves to it,
+ * which `resolveBrokerChoice` would turn into the source on save.
+ */
+function isSameBroker(to: string, fromId: string, brokers: readonly BrokerOption[]): boolean {
+  if (to === fromId) return true;
+  if (!to.startsWith(CATALOG_PREFIX)) return false;
+  const source = brokers.find((b) => String(b.id) === fromId);
+  const key = source ? matchCatalog(source.name)?.key : undefined;
+  return key !== undefined && to === `${CATALOG_PREFIX}${key}`;
+}
+
 function TransferForm({
   holding,
   onDone,
@@ -78,6 +92,7 @@ function TransferForm({
   const sources = brokers.filter((b) => unitsAt.has(b.id));
   const [from, setFrom] = useState(sources[0] ? String(sources[0].id) : "");
   const destinations = brokers.filter((b) => !b.archived && String(b.id) !== from);
+  const source = brokers.filter((b) => String(b.id) === from);
   const [toBroker, setToBroker] = useState(destinations[0] ? String(destinations[0].id) : "");
   const available = unitsAt.get(Number(from)) ?? 0;
   const [units, setUnits] = useState(() => toInputNumber(available / UNITS_SCALE, 8, intlLocale));
@@ -157,7 +172,7 @@ function TransferForm({
                   setFrom(e.target.value);
                   const next = unitsAt.get(Number(e.target.value)) ?? 0;
                   setUnits(toInputNumber(next / UNITS_SCALE, 8, intlLocale));
-                  if (e.target.value === toBroker) setToBroker("");
+                  if (isSameBroker(toBroker, e.target.value, brokers)) setToBroker("");
                 }}
               >
                 {sources.map((b) => (
@@ -173,6 +188,7 @@ function TransferForm({
                 value={toBroker}
                 onChange={setToBroker}
                 brokers={destinations}
+                exclude={source}
               />
             </Field>
           </div>

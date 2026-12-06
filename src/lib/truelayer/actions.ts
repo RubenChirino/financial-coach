@@ -1,12 +1,13 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
 import { and, eq } from "drizzle-orm";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { db } from "@/db/client";
-import { requisitions } from "@/db/schema";
+import { accountLinkChoices, accounts, requisitions } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth/session";
 import { env } from "@/lib/env";
+import { bindLinkState, linkStateMatches, newLinkState } from "@/lib/security/link-state";
+import { callbackOrigin, siteHostMismatch } from "@/lib/security/origin";
 import { TrueLayerClient, type TrueLayerCredentials, TrueLayerError } from "./client";
 import {
   deleteTrueLayerCredentials,
@@ -55,9 +56,17 @@ function humanizeError(err: unknown): string {
 
 async function originFromHeaders(): Promise<string> {
   const h = await headers();
-  const proto = h.get("x-forwarded-proto") ?? "http";
-  const host = h.get("host") ?? `${env().HOST}:${env().PORT}`;
-  return `${proto}://${host}`;
+  return callbackOrigin({ siteUrl: process.env.NEXT_PUBLIC_SITE_URL, host: h.get("host") });
+}
+
+/**
+ * A message when this request isn't on NEXT_PUBLIC_SITE_URL's host: the bank
+ * returns to that host, where this browser's link-state cookie wouldn't be.
+ */
+async function startedOffSite(): Promise<string | null> {
+  const h = await headers();
+  const site = siteHostMismatch({ siteUrl: process.env.NEXT_PUBLIC_SITE_URL, host: h.get("host") });
+  return site ? `Open the app at ${site} to connect a bank: the bank sends you back there.` : null;
 }
 
 export async function saveTrueLayerCredentialsAction(formData: FormData): Promise<TLActionResult> {
@@ -117,7 +126,10 @@ export async function startTrueLayerLinkAction(
       country: country ?? "GB",
     });
 
-    const reference = `tl-${Date.now()}-${randomBytes(4).toString("hex")}`;
+    const elsewhere = await startedOffSite();
+    if (elsewhere) return { ok: false, error: elsewhere };
+    const reference = newLinkState("tl");
+    bindLinkState(await cookies(), reference);
     await createTrueLayerPendingConnection({
       userId: session.userId,
       reference,
@@ -134,6 +146,29 @@ export async function startTrueLayerLinkAction(
   }
 }
 
+/** What a finished TrueLayer link holds: its accounts and the ones still waiting for the user. */
+async function linkedSummary(
+  userId: number,
+  requisitionId: number,
+): Promise<{ accountCount: number; pendingChoices: number }> {
+  const [linked, waiting] = await Promise.all([
+    db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(and(eq(accounts.userId, userId), eq(accounts.requisitionId, requisitionId))),
+    db
+      .select({ id: accountLinkChoices.id })
+      .from(accountLinkChoices)
+      .where(
+        and(
+          eq(accountLinkChoices.userId, userId),
+          eq(accountLinkChoices.requisitionId, requisitionId),
+        ),
+      ),
+  ]);
+  return { accountCount: linked.length, pendingChoices: waiting.length };
+}
+
 /**
  * Handle the OAuth callback: exchange the `code` for tokens, list accounts,
  * and persist everything. Called from the callback page after TrueLayer
@@ -145,6 +180,9 @@ export async function finalizeTrueLayerLinkAction(
 ): Promise<TLActionResult<{ accountCount: number; pendingChoices: number }>> {
   try {
     const session = await requireSession();
+    // Only the browser that started this consent may finish it (login CSRF).
+    if (!linkStateMatches(await cookies(), reference))
+      return { ok: false, error: "linkStateMismatch" };
     const client = await requireClient(session.userId, session.encryptionKey);
 
     const row = await db
@@ -160,6 +198,14 @@ export async function finalizeTrueLayerLinkAction(
       .limit(1);
     const req = row[0];
     if (!req) return { ok: false, error: "requisitionNotFound" };
+    // Single use: a linked consent can't have its tokens replaced by a
+    // replayed callback. Reloading the callback page of a finished link
+    // (same browser, state cookie still valid) reports that link again
+    // instead of exchanging the code a second time.
+    if (req.status === "linked") {
+      return { ok: true, data: await linkedSummary(session.userId, req.id) };
+    }
+    if (req.status !== "created") return { ok: false, error: "alreadyLinked" };
 
     const origin = await originFromHeaders();
     const redirectUri = `${origin}/settings/bank/truelayer/callback`;

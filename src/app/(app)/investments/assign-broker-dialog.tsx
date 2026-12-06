@@ -3,8 +3,9 @@
 import { Loader2, Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { ConvertedAmount } from "@/components/converted-amount";
+import { PrivacyAmount } from "@/components/privacy-amount";
 import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { assignBrokerAction } from "@/lib/investments/actions";
 import type { TxnRow } from "@/lib/investments/portfolio";
+import { MAX_BULK_ASSIGN } from "@/lib/investments/types";
 import { BrokerSelect, resolveBrokerChoice } from "./broker-select";
 import { Field, FormError, useErrorText } from "./fields";
 import { fmtDay, fmtUnits } from "./format";
@@ -34,15 +36,19 @@ interface Props {
 
 /** Sets a broker on past transactions recorded without one, all at once or a few. */
 export function AssignBrokerDialog({ rows, onClose, ...rest }: Props) {
+  // While a save is in flight the dialog can't be dismissed: its completion
+  // calls onClose, which would otherwise close whatever dialog the person
+  // opened in the meantime (and lose what they typed there).
+  const [saving, setSaving] = useState(false);
   return (
     <Dialog
       open={rows !== null}
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open && !saving) onClose();
       }}
     >
       <DialogContent className="max-h-[92dvh] max-w-lg overflow-y-auto">
-        {rows ? <AssignForm rows={rows} onDone={onClose} {...rest} /> : null}
+        {rows ? <AssignForm rows={rows} onDone={onClose} onSaving={setSaving} {...rest} /> : null}
       </DialogContent>
     </Dialog>
   );
@@ -54,16 +60,28 @@ function AssignForm({
   onEdit,
   brokers,
   intlLocale,
-}: Omit<Props, "rows" | "onClose"> & { rows: TxnRow[]; onDone: () => void }) {
+  onSaving,
+}: Omit<Props, "rows" | "onClose"> & {
+  rows: TxnRow[];
+  onDone: () => void;
+  onSaving: (saving: boolean) => void;
+}) {
   const t = useTranslations("investments.ui.assignBroker");
   const tt = useTranslations("investments.ui.types");
   const errorText = useErrorText();
   const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
+  useEffect(() => {
+    onSaving(isPending);
+    return () => onSaving(false);
+  }, [isPending, onSaving]);
   const active = brokers.filter((b) => !b.archived);
   const [brokerId, setBrokerId] = useState(active.length === 1 ? String(active[0]?.id) : "");
-  const [picked, setPicked] = useState<ReadonlySet<number>>(() => new Set(rows.map((r) => r.id)));
+  // One request changes at most MAX_BULK_ASSIGN rows: "all" means the first
+  // that many, and the count above the list says so ("5,000 of 5,210").
+  const pickable = () => new Set(rows.slice(0, MAX_BULK_ASSIGN).map((r) => r.id));
+  const [picked, setPicked] = useState<ReadonlySet<number>>(pickable);
   const [error, setError] = useState<string | null>(null);
 
   function toggle(id: number) {
@@ -79,6 +97,7 @@ function AssignForm({
     setError(null);
     if (!brokerId) return setError("pick_broker");
     if (picked.size === 0) return setError("pick_rows");
+    if (picked.size > MAX_BULK_ASSIGN) return setError("too_many_rows");
     startTransition(async () => {
       const broker = await resolveBrokerChoice(brokerId, setBrokerId);
       if (!broker.ok || broker.id === null) {
@@ -96,7 +115,7 @@ function AssignForm({
     });
   }
 
-  const allPicked = picked.size === rows.length;
+  const allPicked = picked.size === Math.min(rows.length, MAX_BULK_ASSIGN);
 
   return (
     <>
@@ -123,7 +142,7 @@ function AssignForm({
           <button
             type="button"
             className="font-medium text-[color:var(--brand-primary)] hover:underline"
-            onClick={() => setPicked(allPicked ? new Set() : new Set(rows.map((r) => r.id)))}
+            onClick={() => setPicked(allPicked ? new Set() : pickable())}
           >
             {allPicked ? t("pickNone") : t("pickAll")}
           </button>
@@ -153,7 +172,12 @@ function AssignForm({
                     suppressHydrationWarning
                   >
                     {fmtDay(r.executedAt, intlLocale, r.tz)}
-                    {r.unitsE8 > 0 ? ` · ${fmtUnits(r.unitsE8, intlLocale)}` : ""}
+                    {r.unitsE8 > 0 ? (
+                      <>
+                        {" · "}
+                        <PrivacyAmount value={fmtUnits(r.unitsE8, intlLocale)} />
+                      </>
+                    ) : null}
                   </div>
                 </div>
                 <span className="shrink-0 tabular-nums">
@@ -166,12 +190,14 @@ function AssignForm({
                 {editable ? (
                   <button
                     type="button"
+                    // A save in flight would close the editor this opens when it finishes.
+                    disabled={isPending}
                     onClick={() => {
                       onDone();
                       onEdit(r);
                     }}
                     aria-label={t("editRow")}
-                    className="shrink-0 rounded-md p-1.5 text-[color:var(--text-tertiary)] hover:bg-[color:var(--brand-primary-soft)] hover:text-[color:var(--text-primary)]"
+                    className="shrink-0 rounded-md p-1.5 text-[color:var(--text-tertiary)] hover:bg-[color:var(--brand-primary-soft)] hover:text-[color:var(--text-primary)] disabled:pointer-events-none disabled:opacity-40"
                   >
                     <Pencil className="h-4 w-4" />
                   </button>

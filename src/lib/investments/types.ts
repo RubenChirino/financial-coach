@@ -13,6 +13,9 @@ export const UNITS_SCALE = 100_000_000;
 /** Basis points in 100%. Weights and percentages are stored in bps. */
 export const BPS = 10_000;
 
+/** Most transactions one "assign a broker" request may change. */
+export const MAX_BULK_ASSIGN = 5_000;
+
 export const TIERS = ["conservative", "moderate", "aggressive"] as const;
 export type Tier = (typeof TIERS)[number];
 

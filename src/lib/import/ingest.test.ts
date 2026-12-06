@@ -106,3 +106,95 @@ describe("CSV import identity", () => {
     expect(await countFor(userId)).toBe(5_000);
   }, 60_000);
 });
+
+describe("imported accounts keep no plaintext IBAN", () => {
+  const IBAN = "ES9121000418450200051332";
+  const OTHER = "ES7921000813610123456789";
+  const USER = 41;
+
+  beforeAll(async () => {
+    await fixture.db.insert(users).values({ id: USER, encryptionSalt: "iban" });
+  });
+
+  async function accountRow(id: number) {
+    const { accounts } = await import("@/db/schema");
+    const [r] = await fixture.db.select().from(accounts).where(eq(accounts.id, id));
+    if (!r) throw new Error("no account");
+    return r;
+  }
+
+  it("stores a masked name and a digest, and finds the account again by digest", async () => {
+    const { decryptField, FIELD } = await import("@/lib/crypto");
+    const first = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban: IBAN });
+    const again = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban: IBAN });
+    const other = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban: OTHER });
+    expect(again.accountRowId).toBe(first.accountRowId);
+    expect(other.accountRowId).not.toBe(first.accountRowId);
+
+    const row = await accountRow(first.accountRowId);
+    expect(row.name).toBe("ES91 •••• 1332");
+    expect(row.name).not.toContain("2100");
+    expect(row.ibanHash).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(decryptField(row.providerAccountId, KEY, FIELD.accountRef)).toBe(IBAN);
+  });
+
+  it("adopts and masks an account named with the full IBAN (before masking)", async () => {
+    const { accounts } = await import("@/db/schema");
+    const legacyIban = "ES1000492352082414205416";
+    const created = await ensureImportedAccount({
+      userId: USER,
+      encryptionKey: KEY,
+      iban: legacyIban,
+    });
+    await fixture.db
+      .update(accounts)
+      .set({ name: "ES 10 0049 2352 0824 1420 5416", ibanHash: null })
+      .where(eq(accounts.id, created.accountRowId));
+
+    const found = await ensureImportedAccount({
+      userId: USER,
+      encryptionKey: KEY,
+      iban: legacyIban,
+    });
+    expect(found.accountRowId).toBe(created.accountRowId);
+    const row = await accountRow(found.accountRowId);
+    expect(row.name).toBe("ES10 •••• 5416");
+    expect(row.ibanHash).not.toBeNull();
+  });
+
+  it("adopts an account masked by the script (no digest yet)", async () => {
+    const { accounts } = await import("@/db/schema");
+    const iban = "ES6621000418401234567891";
+    const created = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban });
+    await fixture.db
+      .update(accounts)
+      .set({ ibanHash: null })
+      .where(eq(accounts.id, created.accountRowId));
+
+    const found = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban });
+    expect(found.accountRowId).toBe(created.accountRowId);
+    expect((await accountRow(found.accountRowId)).ibanHash).not.toBeNull();
+  });
+
+  it("never adopts another IBAN's account that only shares the masked name", async () => {
+    const { accounts } = await import("@/db/schema");
+    // Synthetic numbers that both mask to "ES13 •••• 1234".
+    const a = "ES1321000000610000001234";
+    const b = "ES1321000010310000001234";
+    const first = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban: a });
+    await fixture.db
+      .update(accounts)
+      .set({ ibanHash: null })
+      .where(eq(accounts.id, first.accountRowId));
+
+    const other = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban: b });
+    expect(other.accountRowId).not.toBe(first.accountRowId);
+    expect((await accountRow(first.accountRowId)).ibanHash).toBeNull();
+
+    const again = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban: a });
+    expect(again.accountRowId).toBe(first.accountRowId);
+    expect((await accountRow(first.accountRowId)).ibanHash).not.toBe(
+      (await accountRow(other.accountRowId)).ibanHash,
+    );
+  });
+});

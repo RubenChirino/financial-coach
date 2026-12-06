@@ -6,16 +6,10 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { users } from "@/db/schema";
-import {
-  CryptoError,
-  derivePinKek,
-  generateSalt,
-  hashPin,
-  verifyPin,
-  wrapDataKey,
-} from "@/lib/crypto";
+import { CryptoError, derivePinKek, generateSalt, wrapDataKey } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { pinKeySource, readDataKey } from "./keys";
+import { checkPin, pinVerifier } from "./pin";
 import {
   clearSessionCookie,
   getCurrentSession,
@@ -76,7 +70,7 @@ export async function changePinAction(formData: FormData): Promise<SecurityActio
     return { ok: false, error: "pinNotConfigured" };
   }
 
-  if (!verifyPin(currentPin, user.pinSalt, user.pinHash)) {
+  if (!checkPin(currentPin, user.pinSalt, user.pinHash).ok) {
     return { ok: false, error: "wrongPin" };
   }
 
@@ -90,7 +84,7 @@ export async function changePinAction(formData: FormData): Promise<SecurityActio
   }
 
   const newPinSalt = generateSalt();
-  const newPinHash = hashPin(newPin, newPinSalt);
+  const newPinHash = pinVerifier(newPin, newPinSalt);
   const wrappedDek = wrapDataKey(
     dataKey,
     derivePinKek(newPin, env().APP_SECRET, user.encryptionSalt),
@@ -150,7 +144,7 @@ export async function deleteAllDataAction(formData: FormData): Promise<SecurityA
     return { ok: false, error: "pinNotConfigured" };
   }
 
-  if (!verifyPin(pin, user.pinSalt, user.pinHash)) {
+  if (!checkPin(pin, user.pinSalt, user.pinHash).ok) {
     return { ok: false, error: "wrongPin" };
   }
 

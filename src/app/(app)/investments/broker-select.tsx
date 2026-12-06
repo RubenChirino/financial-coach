@@ -38,6 +38,7 @@ export function BrokerSelect({
   value,
   onChange,
   brokers,
+  exclude = [],
   noneLabel,
   disabled,
 }: {
@@ -46,12 +47,21 @@ export function BrokerSelect({
   onChange: (value: string) => void;
   /** The person's brokers that may be picked here. */
   brokers: readonly BrokerOption[];
+  /**
+   * Brokers that may not be picked and that aren't in `brokers` (a transfer's
+   * source): their popular-broker entries are left out too.
+   */
+  exclude?: readonly BrokerOption[];
   /** Label of the empty choice; omit to require a broker. */
   noneLabel?: string;
   disabled?: boolean;
 }) {
   const t = useTranslations("investments.ui.brokerCatalog");
-  const { europe, others } = catalogNotAdded(brokers);
+  // An excluded broker hides its popular entry even when archived.
+  const { europe, others } = catalogNotAdded([
+    ...brokers,
+    ...exclude.map((b) => ({ name: b.name, archived: false })),
+  ]);
   return (
     <Select id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
       {noneLabel !== undefined ? (

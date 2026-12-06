@@ -40,8 +40,8 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
-      - name: Dependency audit (non-blocking)
-        run: pnpm audit --prod || true
+      - name: Dependency audit (high and critical fail the build)
+        run: pnpm audit --prod --audit-level=high
 
       - name: Restore Next.js build cache
         uses: actions/cache@v6
