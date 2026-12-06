@@ -135,7 +135,7 @@ function PinField({
   autoComplete: string;
 }) {
   return (
-    <label className="flex flex-col gap-1.5">
+    <label className="flex flex-col justify-end gap-1.5">
       <span className="text-[12px] font-medium text-[color:var(--text-secondary)]">{label}</span>
       <input
         type="password"

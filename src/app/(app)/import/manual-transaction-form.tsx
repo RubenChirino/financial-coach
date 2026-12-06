@@ -138,7 +138,7 @@ export function ManualTransactionForm({ labels, categories, locale }: Props) {
 
       {/* Row 1: date + amount + currency */}
       <div className="grid grid-cols-[1fr_1fr_80px] gap-3">
-        <label className="block space-y-1">
+        <label className="flex flex-col justify-end gap-1">
           <span className="block text-xs font-medium text-[color:var(--text-secondary)]">
             {labels.dateLabel}
           </span>
@@ -148,10 +148,10 @@ export function ManualTransactionForm({ labels, categories, locale }: Props) {
             onChange={(e) => setDate(e.target.value)}
             required
             disabled={pending}
-            className="w-full rounded-md border border-[color:var(--border-default)] bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+            className="h-9.5 w-full rounded-md border border-[color:var(--border-default)] bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
           />
         </label>
-        <label className="block space-y-1">
+        <label className="flex flex-col justify-end gap-1">
           <span className="block text-xs font-medium text-[color:var(--text-secondary)]">
             {labels.amountLabel}
           </span>
@@ -165,10 +165,10 @@ export function ManualTransactionForm({ labels, categories, locale }: Props) {
             onChange={(e) => setAmount(e.target.value)}
             required
             disabled={pending}
-            className="w-full rounded-md border border-[color:var(--border-default)] bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+            className="h-9.5 w-full rounded-md border border-[color:var(--border-default)] bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
           />
         </label>
-        <label className="block space-y-1">
+        <label className="flex flex-col justify-end gap-1">
           <span className="block text-xs font-medium text-[color:var(--text-secondary)]">
             {labels.currencyLabel}
           </span>
@@ -178,14 +178,14 @@ export function ManualTransactionForm({ labels, categories, locale }: Props) {
             value={currency}
             onChange={(e) => setCurrency(e.target.value.toUpperCase())}
             disabled={pending}
-            className="w-full rounded-md border border-[color:var(--border-default)] bg-background px-3 py-2 text-sm uppercase shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+            className="h-9.5 w-full rounded-md border border-[color:var(--border-default)] bg-background px-3 py-2 text-sm uppercase shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
           />
         </label>
       </div>
 
       {/* Row 2: merchant + description */}
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block space-y-1">
+        <label className="flex flex-col justify-end gap-1">
           <span className="block text-xs font-medium text-[color:var(--text-secondary)]">
             {labels.merchantLabel}
           </span>
@@ -195,10 +195,10 @@ export function ManualTransactionForm({ labels, categories, locale }: Props) {
             value={merchant}
             onChange={(e) => setMerchant(e.target.value)}
             disabled={pending}
-            className="w-full rounded-md border border-[color:var(--border-default)] bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+            className="h-9.5 w-full rounded-md border border-[color:var(--border-default)] bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
           />
         </label>
-        <label className="block space-y-1">
+        <label className="flex flex-col justify-end gap-1">
           <span className="block text-xs font-medium text-[color:var(--text-secondary)]">
             {labels.descriptionLabel} <span className="text-red-500">*</span>
           </span>
@@ -209,13 +209,13 @@ export function ManualTransactionForm({ labels, categories, locale }: Props) {
             onChange={(e) => setDescription(e.target.value)}
             required
             disabled={pending}
-            className="w-full rounded-md border border-[color:var(--border-default)] bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+            className="h-9.5 w-full rounded-md border border-[color:var(--border-default)] bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
           />
         </label>
       </div>
 
       {/* Row 3: category */}
-      <label className="block space-y-1">
+      <label className="flex flex-col justify-end gap-1">
         <span className="block text-xs font-medium text-[color:var(--text-secondary)]">
           {labels.categoryLabel}
         </span>
@@ -223,7 +223,7 @@ export function ManualTransactionForm({ labels, categories, locale }: Props) {
           value={categoryId ?? ""}
           onChange={(e) => setCategoryId(e.target.value ? Number(e.target.value) : null)}
           disabled={pending}
-          className="w-full rounded-md border border-[color:var(--border-default)] bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+          className="h-9.5 w-full rounded-md border border-[color:var(--border-default)] bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
         >
           <option value="">{labels.categoryNone}</option>
           {categories.map((c) => (

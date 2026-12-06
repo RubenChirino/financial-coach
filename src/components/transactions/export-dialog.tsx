@@ -377,7 +377,7 @@ function StepRange({
       </div>
       {rangeKey === "custom" ? (
         <div className="mt-2 grid grid-cols-2 gap-3">
-          <div>
+          <div className="flex flex-col justify-end">
             <label
               htmlFor="export-from"
               className="mb-1 block text-[12px] font-medium text-[color:var(--text-secondary)]"
@@ -389,10 +389,10 @@ function StepRange({
               type="date"
               value={customFrom}
               onChange={(e) => onCustomFrom(e.target.value)}
-              className="w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13px] outline-none focus:border-[color:var(--brand-primary)]"
+              className="h-9.5 w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13px] outline-none focus:border-[color:var(--brand-primary)]"
             />
           </div>
-          <div>
+          <div className="flex flex-col justify-end">
             <label
               htmlFor="export-to"
               className="mb-1 block text-[12px] font-medium text-[color:var(--text-secondary)]"
@@ -404,7 +404,7 @@ function StepRange({
               type="date"
               value={customTo}
               onChange={(e) => onCustomTo(e.target.value)}
-              className="w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13px] outline-none focus:border-[color:var(--brand-primary)]"
+              className="h-9.5 w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13px] outline-none focus:border-[color:var(--brand-primary)]"
             />
           </div>
         </div>
