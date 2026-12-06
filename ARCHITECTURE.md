@@ -1287,9 +1287,10 @@ The testing strategy is a pyramid weighted toward the layers where bugs *hurt*:
 **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint →
 typecheck → test → `pnpm audit` → build on every push and PR, plus a dedicated
 **gitleaks** job. **CodeQL** and **Dependabot** cover code scanning and dependency
-updates. A **Husky** pre-commit hook runs gitleaks locally so a secret never
-reaches a commit. The lockfile is committed; supply-chain risk is treated as a
-first-class threat ([§7](#7-security-architecture)).
+updates. A pre-commit hook ([`.githooks/pre-commit`](.githooks/pre-commit)) runs
+gitleaks, lint and typecheck in hardened, network-less containers
+([`compose.hooks.yaml`](compose.hooks.yaml)) so a secret never reaches a commit.
+The lockfile is committed; supply-chain risk is treated as a first-class threat ([§7](#7-security-architecture)).
 
 > **Decision — Biome over ESLint + Prettier.** Two tools (lint + format) with
 > overlapping concerns, plugin sprawl, and config that drifts between machines,

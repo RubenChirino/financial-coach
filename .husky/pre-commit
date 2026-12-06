@@ -1,17 +1,6 @@
-#!/usr/bin/env bash
-set -e
-
-printf "\n● gitleaks…\n"
-if command -v gitleaks >/dev/null 2>&1; then
-  gitleaks protect --staged --redact --verbose
-else
-  printf "  \033[33m!\033[0m gitleaks not installed — skipping. Install with:\n"
-  printf "    brew install gitleaks   (macOS)\n"
-  printf "    https://github.com/gitleaks/gitleaks  (other platforms)\n"
-fi
-
-printf "\n● biome check…\n"
-pnpm biome check --staged --no-errors-on-unmatched
-
-printf "\n● typecheck…\n"
-pnpm typecheck
+#!/bin/sh
+# Migration shim, not a Husky hook. Clones set up by the old Husky hook still
+# have core.hooksPath=.husky/_ and run this file; hand over to the
+# containerized hook so they keep their checks, and say how to switch.
+printf '%s\n' "pre-commit: switch this clone to the new hook:  git config core.hooksPath .githooks" >&2
+exec "$(git rev-parse --show-toplevel)/.githooks/pre-commit" "$@"

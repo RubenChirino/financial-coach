@@ -1,0 +1,118 @@
+#!/bin/sh
+# Pre-commit: gitleaks, lint and typecheck on what is being committed.
+#
+# This file is the only part that runs on the host. It is plain POSIX sh
+# and calls git and docker (plus mktemp, mkdir and rm for a scratch folder).
+# The checks themselves run in the hardened containers of compose.hooks.yaml,
+# against a snapshot of the staged files, never the working tree.
+#
+# Turn it on once per clone:  git config core.hooksPath .githooks
+set -eu
+
+# A fixed PATH, so nothing in the project (node_modules/.bin) can stand in
+# for git or docker.
+# $HOME/.docker/bin is where Docker Desktop puts its CLI in per-user installs.
+PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin:$HOME/.docker/bin
+export PATH
+
+if ! command -v docker >/dev/null 2>&1; then
+  printf '%s\n' \
+    "pre-commit: the docker CLI isn't installed or isn't on PATH, so the" \
+    "checks can't run here. CI runs the same checks (gitleaks, lint," \
+    "typecheck) on every pull request." >&2
+  exit 1
+fi
+# The staged diff and files go to the Docker daemon, so it must be this
+# machine's (a unix socket or a Windows named pipe), never a remote one.
+refuse_remote() {
+  printf '%s\n' \
+    "pre-commit: Docker points at a remote daemon ($1)." \
+    "The hook sends your staged changes to Docker, so it only runs against a" \
+    "local one. Unset DOCKER_HOST or switch context (docker context use" \
+    "default / desktop-linux) and commit again." >&2
+  exit 1
+}
+if [ -n "${DOCKER_HOST:-}" ]; then
+  endpoint=$DOCKER_HOST
+else
+  endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null) || endpoint=unknown
+fi
+case "$endpoint" in
+  unix://* | npipe://*) ;;
+  *) refuse_remote "$endpoint" ;;
+esac
+# Every later docker call uses the endpoint that passed the check, even if
+# the active context changes while the hook runs.
+DOCKER_HOST=$endpoint
+export DOCKER_HOST
+
+if ! docker info >/dev/null 2>&1; then
+  printf '%s\n' \
+    "pre-commit: Docker isn't running, so the checks can't run here." \
+    "Start Docker and commit again. CI runs the same checks (gitleaks, lint," \
+    "typecheck) on every pull request." >&2
+  exit 1
+fi
+
+root=$(git rev-parse --show-toplevel)
+
+# One hook run at a time per checkout, from install through check, so a
+# second run (started by hand, say) can't rewrite this checkout's
+# dependency volume or image while the first one uses them.
+lock=$(git rev-parse --path-format=absolute --git-path precommit.lock)
+if ! mkdir "$lock" 2>/dev/null; then
+  printf '%s\n' \
+    "pre-commit: another run of this hook holds $lock." \
+    "Wait for it to finish. If none is running (it was killed), remove that" \
+    "folder and commit again." >&2
+  exit 1
+fi
+tmp=
+trap 'rm -rf "$tmp"; rmdir "$lock"' EXIT
+trap 'exit 130' INT TERM
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/precommit.XXXXXX")
+# Everything below must be readable by the containers' user (uid 1000),
+# whatever the host's uid and umask. The mktemp folder itself stays private.
+umask 022
+
+# The staged tree, as it will be committed. node_modules is the mount point
+# of the dependency volume, which can't be created inside a read-only mount.
+mkdir "$tmp/snap" "$tmp/snap/node_modules"
+git checkout-index --all --prefix="$tmp/snap/"
+# Staged files to lint, NUL-separated (paths here contain spaces and parens).
+git diff --cached --name-only -z --diff-filter=ACMR >"$tmp/files"
+# The staged diff for gitleaks, written first so a failing git diff stops
+# the hook instead of handing the scanner empty input.
+# Added lines are marked with "~" instead of "+", so they can't be mistaken
+# for the "+++ b/path" file headers (an added line "++ x" would print as
+# "+++ x"). No diff header starts with "~".
+git diff --cached --no-color --no-ext-diff --unified=0 \
+  --output-indicator-new='~' >"$tmp/diff"
+# An empty env file, so compose never reads the project's .env.
+: >"$tmp/empty.env"
+
+# One compose project and hook image per checkout (a hash of its path), so
+# one clone or worktree's hook never rewrites another one's dependency volume
+# or image.
+# The pnpm store stays shared; pnpm handles concurrent use of it.
+id=$(printf '%s' "$root" | git hash-object --stdin)
+id=${id%"${id#????????????}"}
+HOOK_SNAPSHOT="$tmp/snap"
+HOOK_FILES="$tmp/files"
+HOOK_ID=$id
+export HOOK_SNAPSHOT HOOK_FILES HOOK_ID
+
+hooks() {
+  docker compose --env-file "$tmp/empty.env" -f "$root/compose.hooks.yaml" \
+    -p "financial-coach-hooks-$id" "$@"
+}
+
+printf '\n● gitleaks (staged changes, no network)…\n'
+hooks run --rm -T gitleaks <"$tmp/diff"
+
+printf '\n● dependencies (lockfile, network)…\n'
+hooks build --quiet install
+hooks run --rm -T install
+
+printf '\n● biome + typecheck (no network)…\n'
+hooks run --rm -T check

@@ -36,8 +36,7 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx scripts/seed-dev.ts",
-    "gitleaks": "gitleaks detect --source . --verbose --redact",
-    "prepare": "husky || true"
+    "gitleaks": "gitleaks detect --source . --verbose --redact"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.103",
@@ -82,7 +81,6 @@
     "@types/react-dom": "^19.3.0",
     "@vitest/ui": "^4.1.12",
     "drizzle-kit": "^0.31.11",
-    "husky": "^9.1.7",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
