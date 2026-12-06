@@ -5,7 +5,7 @@ Thanks for considering a contribution. This project aims to be a calm, well-craf
 ## Ground rules
 
 1. **Privacy first.** Any change that adds outbound network calls, telemetry, or persisted data requires explicit discussion in an issue first.
-2. **No secrets, ever.** `.env.local` stays on your machine. Run `pnpm gitleaks` locally before pushing.
+2. **No secrets, ever.** `.env.local` stays on your machine. Once you turn on the [pre-commit hook](#pre-commit-hook), it scans each commit with gitleaks before it is made; CI scans the whole history of every pull request.
 3. **Test what you change.** Crypto, redaction, categorization, and bank-sync logic must ship with tests.
 4. **i18n lockstep.** Any user-facing string added to `src/messages/es.json` must also go into `en.json`.
 
@@ -27,6 +27,52 @@ pnpm db:migrate
 pnpm db:seed                                         # optional: synthetic data for local dev
 pnpm dev
 ```
+
+### Pre-commit hook
+
+The hook in [`.githooks/pre-commit`](.githooks/pre-commit) runs gitleaks, Biome
+and the typecheck before each commit. Turn it on once per clone:
+
+```bash
+git config core.hooksPath .githooks
+git config core.hooksPath          # check: prints .githooks
+```
+
+Clones set up before this hook have `core.hooksPath` set to `.husky/_` (the
+old Husky hook). `.husky/pre-commit` now hands over to the new hook and prints
+the command above, so those clones keep their checks until they switch. An
+older checkout from before the switch has no `.githooks/`, so no hook runs
+there.
+
+It needs a local Docker (it refuses a remote `DOCKER_HOST` or context, since it
+sends your staged changes to the daemon). Only the hook script runs on your machine, and it calls only
+`git` and `docker`. The checks run in the hardened containers of
+[`compose.hooks.yaml`](compose.hooks.yaml) against a snapshot of the staged
+files, never your working tree, so `.env.local` is never mounted:
+
+- non-root user, read-only root filesystem, all capabilities dropped,
+  `no-new-privileges`, pids/memory/CPU limits, images pinned by digest;
+- dependencies install from the lockfile, with no dependency scripts, in the
+  only step that has network;
+- gitleaks, lint and typecheck run with no network and no secrets.
+
+If Docker isn't running, the hook stops and says so. CI runs the same checks on
+every pull request.
+
+The hook scans only the lines a commit adds, not git history, so
+`.gitleaksignore` (whose fingerprints name a commit) doesn't apply to it.
+Removed and unchanged lines are never scanned, so deleting a secret never
+blocks. To let a reviewed false positive through, end the added line with a
+`gitleaks:allow` comment; when you edit a line that already holds one, the new
+version of the line is an added line and needs the comment too.
+
+Each clone or worktree gets its own dependency volume
+(`financial-coach-hooks-<id>_node_modules`) and hook image
+(`financial-coach-hooks:<id>`), so hooks in two checkouts never share one; the
+pnpm store is shared. Within a checkout, one hook run at a time holds
+`.git/precommit.lock`. To free the space of a checkout you have deleted:
+`docker volume ls --filter name=financial-coach-hooks-` and
+`docker volume rm <name>`, then `docker image rm financial-coach-hooks:<id>`.
 
 Requirements: Node.js 24 LTS, pnpm 12+. `.nvmrc` pins the Node version if you use nvm or fnm.
 
