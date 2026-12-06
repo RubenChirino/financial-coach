@@ -1,0 +1,6 @@
+#!/bin/sh
+# Migration shim, not a Husky hook. Clones set up by the old Husky hook still
+# have core.hooksPath=.husky/_ and run this file; hand over to the
+# containerized hook so they keep their checks, and say how to switch.
+printf '%s\n' "pre-commit: switch this clone to the new hook:  git config core.hooksPath .githooks" >&2
+exec "$(git rev-parse --show-toplevel)/.githooks/pre-commit" "$@"

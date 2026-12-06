@@ -22,6 +22,26 @@ if ! command -v docker >/dev/null 2>&1; then
     "typecheck) on every pull request." >&2
   exit 1
 fi
+# The staged diff and files go to the Docker daemon, so it must be this
+# machine's (a unix socket or a Windows named pipe), never a remote one.
+refuse_remote() {
+  printf '%s\n' \
+    "pre-commit: Docker points at a remote daemon ($1)." \
+    "The hook sends your staged changes to Docker, so it only runs against a" \
+    "local one. Unset DOCKER_HOST or switch context (docker context use" \
+    "default / desktop-linux) and commit again." >&2
+  exit 1
+}
+if [ -n "${DOCKER_HOST:-}" ]; then
+  endpoint=$DOCKER_HOST
+else
+  endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null) || endpoint=unknown
+fi
+case "$endpoint" in
+  unix://* | npipe://*) ;;
+  *) refuse_remote "$endpoint" ;;
+esac
+
 if ! docker info >/dev/null 2>&1; then
   printf '%s\n' \
     "pre-commit: Docker isn't running, so the checks can't run here." \
@@ -44,19 +64,29 @@ mkdir "$tmp/snap" "$tmp/snap/node_modules"
 git checkout-index --all --prefix="$tmp/snap/"
 # Staged files to lint, NUL-separated (paths here contain spaces and parens).
 git diff --cached --name-only -z --diff-filter=ACMR >"$tmp/files"
+# The staged diff for gitleaks, written first so a failing git diff stops
+# the hook instead of handing the scanner empty input.
+git diff --cached --no-color --no-ext-diff --unified=0 >"$tmp/diff"
 # An empty env file, so compose never reads the project's .env.
 : >"$tmp/empty.env"
+
+# One compose project per checkout (a hash of its path), so the dependency
+# volume of one clone or worktree is never rewritten by another one's hook.
+# The pnpm store stays shared; pnpm handles concurrent use of it.
+id=$(printf '%s' "$root" | git hash-object --stdin)
+id=${id%"${id#????????????}"}
 
 HOOK_SNAPSHOT="$tmp/snap"
 HOOK_FILES="$tmp/files"
 export HOOK_SNAPSHOT HOOK_FILES
 
 hooks() {
-  docker compose --env-file "$tmp/empty.env" -f "$root/compose.hooks.yaml" "$@"
+  docker compose --env-file "$tmp/empty.env" -f "$root/compose.hooks.yaml" \
+    -p "financial-coach-hooks-$id" "$@"
 }
 
 printf '\n● gitleaks (staged changes, no network)…\n'
-git diff --cached --no-color --no-ext-diff | hooks run --rm -T gitleaks
+hooks run --rm -T gitleaks <"$tmp/diff"
 
 printf '\n● dependencies (lockfile, network)…\n'
 hooks build --quiet install

@@ -11,7 +11,7 @@
 #   - network only for `install`; `check` and `gitleaks` run with none
 #
 # The hook sets HOOK_SNAPSHOT and HOOK_FILES and runs these services itself:
-#   docker compose -f compose.hooks.yaml run --rm <service>
+#   docker compose -f compose.hooks.yaml -p financial-coach-hooks-<id> run --rm <service>
 name: financial-coach-hooks
 
 x-hardened: &hardened
@@ -72,14 +72,22 @@ services:
       - ${HOOK_FILES:?run by .githooks/pre-commit}:/hook/files:ro
       - node_modules:/snap/node_modules:ro
 
-  # Scans the staged diff, which the hook pipes in, with no network.
+  # Scans the lines the staged diff adds, with no network. Removed lines are
+  # left out: deleting a secret (or a reviewed false positive) never blocks.
   gitleaks:
     <<: *hardened
     image: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
     user: "65534:65534"
     network_mode: none
-    command: [stdin, --redact, --no-banner, --verbose]
+    entrypoint: [/bin/sh, -c]
+    command:
+      - >-
+        grep -E '^[+]' | grep -vE '^[+]{3} ' |
+        gitleaks stdin --redact --no-banner --verbose
 
 volumes:
+  # Per checkout: the hook runs this file as project financial-coach-hooks-<id>.
   node_modules:
+  # Shared by every checkout's hook runs (a content-addressed cache).
   pnpm-store:
+    name: financial-coach-hooks_pnpm-store
