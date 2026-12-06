@@ -178,17 +178,16 @@ async function loadContext(userId: number) {
     : undefined;
   const fx = currencies.size > 1 ? await loadFxTable(currencies, firstDay) : buildFxTable([]);
   let staleFx = false;
-  const txns = toLedgerTxns(
-    ledger,
-    converter(fx, home, ledger, () => {
-      staleFx = true;
-    }),
-  );
+  const convert = converter(fx, home, ledger, () => {
+    staleFx = true;
+  });
+  const txns = toLedgerTxns(ledger, convert);
   return {
     home,
     ledger,
     fx,
     txns,
+    convert,
     staleFx: () => staleFx,
     markStale: () => {
       staleFx = true;
@@ -533,6 +532,9 @@ export interface TxnRow {
   feesCents: number;
   withholdingCents: number;
   currency: string;
+  /** `grossCents` and `feesCents` in the current home currency, as the portfolio converts them. */
+  homeGrossCents: number;
+  homeFeesCents: number;
   brokerId: number | null;
   brokerName: string | null;
   ownership: Ownership;
@@ -547,7 +549,7 @@ export interface TxnRow {
 
 /** The whole ledger, newest first, for the transactions list and its edit dialogs. */
 export async function listTransactions(userId: number): Promise<TxnRow[]> {
-  const ledger = await loadLedger(userId);
+  const { ledger, convert } = await loadContext(userId);
   const brokers = await brokerNames(userId);
   return ledger.rows
     .map((r) => {
@@ -570,6 +572,8 @@ export async function listTransactions(userId: number): Promise<TxnRow[]> {
         feesCents: r.feesCents,
         withholdingCents: r.withholdingCents,
         currency: r.currency,
+        homeGrossCents: convert(r.grossCents, r),
+        homeFeesCents: convert(r.feesCents, r),
         brokerId: r.brokerId,
         brokerName: r.brokerId === null ? null : (brokers.get(r.brokerId) ?? null),
         ownership: r.ownership,

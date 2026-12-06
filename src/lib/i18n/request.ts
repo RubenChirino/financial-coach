@@ -1,5 +1,6 @@
 import { getRequestConfig } from "next-intl/server";
 import { getLocale } from "./locale";
+import { APP_TIME_ZONE } from "./time-zone";
 
 export default getRequestConfig(async () => {
   const locale = await getLocale();
@@ -7,7 +8,7 @@ export default getRequestConfig(async () => {
   return {
     locale,
     messages,
-    timeZone: "Europe/Madrid",
+    timeZone: APP_TIME_ZONE,
     now: new Date(),
   };
 });

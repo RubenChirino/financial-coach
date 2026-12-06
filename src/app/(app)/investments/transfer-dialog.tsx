@@ -25,6 +25,7 @@ import {
 } from "@/lib/investments/input";
 import type { HoldingView } from "@/lib/investments/portfolio";
 import { UNITS_SCALE } from "@/lib/investments/types";
+import { BrokerSelect, resolveBrokerChoice } from "./broker-select";
 import { Field, FormError, Select, Textarea, useErrorText } from "./fields";
 import { fmtUnits } from "./format";
 import type { BrokerOption } from "./view-types";
@@ -77,6 +78,7 @@ function TransferForm({
   const sources = brokers.filter((b) => unitsAt.has(b.id));
   const [from, setFrom] = useState(sources[0] ? String(sources[0].id) : "");
   const destinations = brokers.filter((b) => !b.archived && String(b.id) !== from);
+  const source = brokers.filter((b) => String(b.id) === from);
   const [toBroker, setToBroker] = useState(destinations[0] ? String(destinations[0].id) : "");
   const available = unitsAt.get(Number(from)) ?? 0;
   const [units, setUnits] = useState(() => toInputNumber(available / UNITS_SCALE, 8, intlLocale));
@@ -92,11 +94,17 @@ function TransferForm({
     if (!u) return setError("invalid_number");
     if (!from || !toBroker) return setError("pick_brokers");
     startTransition(async () => {
+      // A popular broker picked as the destination is added first.
+      const to = await resolveBrokerChoice(toBroker, setToBroker);
+      if (!to.ok || to.id === null) {
+        setError(to.ok ? "pick_brokers" : to.error);
+        return;
+      }
       const res = await recordTransferAction({
         listingId: holding.listingId,
         units: u,
         fromBrokerId: Number(from),
-        toBrokerId: Number(toBroker),
+        toBrokerId: to.id,
         atMs,
         tz: browserTimeZone(),
         ownership: holding.ownership,
@@ -112,12 +120,8 @@ function TransferForm({
     });
   }
 
-  const blocked =
-    sources.length === 0
-      ? t("noBrokerLots")
-      : destinations.length === 0
-        ? t("needSecondBroker")
-        : null;
+  // Popular brokers are always there as destinations, so only the source can be missing.
+  const blocked = sources.length === 0 ? t("noBrokerLots") : null;
 
   return (
     <>
@@ -165,18 +169,13 @@ function TransferForm({
               </Select>
             </Field>
             <Field id="inv-transfer-to" label={t("to")}>
-              <Select
+              <BrokerSelect
                 id="inv-transfer-to"
                 value={toBroker}
-                onChange={(e) => setToBroker(e.target.value)}
-              >
-                <option value="">{t("pick")}</option>
-                {destinations.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </Select>
+                onChange={setToBroker}
+                brokers={destinations}
+                exclude={source}
+              />
             </Field>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">

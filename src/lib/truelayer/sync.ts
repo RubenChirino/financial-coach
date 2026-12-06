@@ -141,21 +141,29 @@ export async function finalizeTrueLayerConnection(
     country: guessCountryFromProviderId(first.provider.provider_id),
   });
 
+  // Tokens and institution first, status last: "linked" means the accounts
+  // are linked too. If linking them fails, the consent stays "created", so a
+  // new callback for it is still accepted (`finalizeTrueLayerLinkAction`
+  // refuses only completed links), and sync, which starts from linked
+  // accounts, doesn't treat it as done.
+  const where = and(
+    eq(requisitions.userId, opts.userId),
+    eq(requisitions.id, opts.requisitionRowId),
+  );
   await db
     .update(requisitions)
     .set({
       institutionId: institutionRowId,
-      status: "linked",
       providerRequisitionId: encryptField(
         serializeTokens(tokens),
         opts.encryptionKey,
         FIELD.requisitionRef,
       ),
     })
-    .where(and(eq(requisitions.userId, opts.userId), eq(requisitions.id, opts.requisitionRowId)));
+    .where(where);
 
   const byId = new Map(tlAccounts.map((acc) => [acc.account_id, acc]));
-  return linkProviderAccounts({
+  const result = await linkProviderAccounts({
     userId: opts.userId,
     requisitionId: opts.requisitionRowId,
     encryptionKey: opts.encryptionKey,
@@ -179,6 +187,8 @@ export async function finalizeTrueLayerConnection(
       };
     },
   });
+  await db.update(requisitions).set({ status: "linked" }).where(where);
+  return result;
 }
 
 /**
