@@ -20,15 +20,21 @@ HOST=${HOST:-127.0.0.1}
 PORT=${PORT:-3000}
 URL="http://${HOST}:${PORT}"
 
-# Refuse before touching anything if a server already answers there: most
-# likely another launch from this checkout, and the install below would swap
-# node_modules underneath it.
-if command -v curl >/dev/null 2>&1 &&
-  curl -s -o /dev/null --connect-timeout 2 --max-time 5 "$URL"; then
-  printf "\n\033[33m✗\033[0m  Something is already running at %s.\n" "$URL"
-  printf "   If it's Financial Coach, use that window. Otherwise stop it, or start on\n"
-  printf "   another port, for example:  PORT=3018 ./start.sh\n\n"
-  exit 1
+# Refuse before touching anything unless the port is plainly free: most
+# likely another launch from this checkout holds it, and the install below
+# would swap node_modules underneath it. Only "connection refused" (curl exit
+# 7) counts as free; an answer, or a timeout from a busy server, does not.
+# --noproxy keeps a configured HTTP proxy from answering in its place.
+if command -v curl >/dev/null 2>&1; then
+  probe=0
+  curl -s -o /dev/null --noproxy '*' --connect-timeout 2 --max-time 5 "$URL" || probe=$?
+  if [[ $probe -ne 7 ]]; then
+    printf "\n\033[33m✗\033[0m  Something is already listening at %s" "$URL"
+    [[ $probe -ne 0 ]] && printf " (curl exit %d)" "$probe"
+    printf ".\n   If it's Financial Coach, use that window. Otherwise stop it, or start on\n"
+    printf "   another port, for example:  PORT=3018 ./start.sh\n\n"
+    exit 1
+  fi
 fi
 
 # Sync dependencies with the lockfile on every start, not only the first
@@ -69,7 +75,7 @@ LAUNCHER_PID=$$
   command -v curl >/dev/null 2>&1 || exit 0
   for _ in $(seq 1 600); do
     kill -0 "$LAUNCHER_PID" 2>/dev/null || exit 0
-    if curl -fsS --connect-timeout 2 --max-time 120 "$URL/api/health" 2>/dev/null |
+    if curl -fsS --noproxy '*' --connect-timeout 2 --max-time 120 "$URL/api/health" 2>/dev/null |
       grep -q '"app":"financial-coach"'; then
       if command -v open >/dev/null 2>&1; then
         open "$URL" >/dev/null 2>&1 || true
@@ -83,11 +89,12 @@ LAUNCHER_PID=$$
 ) &
 
 # Prefer a production start if already built; otherwise dev. A build older
-# than the lockfile was made against other dependencies (a pull changed them,
-# and the install above just applied that): rebuild before serving it.
+# than any of its inputs (a pull changed the code or the dependencies, and
+# the install above just applied that) would serve stale code: rebuild first.
+BUILD_INPUTS=(src public package.json pnpm-lock.yaml next.config.ts postcss.config.mjs tsconfig.json)
 if [[ -f .next/BUILD_ID ]]; then
-  if [[ pnpm-lock.yaml -nt .next/BUILD_ID ]]; then
-    printf "➤  dependencies changed since the last build; rebuilding…\n\n"
+  if [[ -n "$(find "${BUILD_INPUTS[@]}" -newer .next/BUILD_ID -print -quit 2>/dev/null)" ]]; then
+    printf "➤  the code or dependencies changed since the last build; rebuilding…\n\n"
     exec pnpm start:prod
   fi
   exec pnpm start

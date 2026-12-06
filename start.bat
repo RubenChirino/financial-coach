@@ -71,14 +71,15 @@ type nul > "%LAUNCH_MARK%"
 start "" /b powershell -NoProfile -Command "$m=$env:LAUNCH_MARK;for($i=0;$i -lt 600 -and (Test-Path -LiteralPath $m);$i++){try{$r=Invoke-RestMethod -UseBasicParsing -TimeoutSec 120 'http://%HOST%:%PORT%/api/health';if($r.app -eq 'financial-coach'){Start-Process 'http://%HOST%:%PORT%';exit}}catch{};Start-Sleep 1}"
 
 rem Prefer a production start if already built; otherwise dev. A build older
-rem than the lockfile was made against other dependencies: rebuild first.
+rem than any of its inputs (a pull changed the code or the dependencies)
+rem would serve stale code: rebuild first.
 set "FC_REBUILD="
 if exist ".next\BUILD_ID" (
-  powershell -NoProfile -Command "if((Get-Item -LiteralPath 'pnpm-lock.yaml').LastWriteTime -gt (Get-Item -LiteralPath '.next\BUILD_ID').LastWriteTime){exit 1}"
+  powershell -NoProfile -Command "$b=(Get-Item -LiteralPath '.next\BUILD_ID').LastWriteTime;$n=Get-ChildItem -LiteralPath 'src','public','package.json','pnpm-lock.yaml','next.config.ts','postcss.config.mjs','tsconfig.json' -Recurse -File -ErrorAction SilentlyContinue | Where-Object {$_.LastWriteTime -gt $b} | Select-Object -First 1;if($n){exit 1}"
   if errorlevel 1 set "FC_REBUILD=1"
 )
 if defined FC_REBUILD (
-  echo   dependencies changed since the last build; rebuilding...
+  echo   the code or dependencies changed since the last build; rebuilding...
   echo.
   call pnpm start:prod
 ) else if exist ".next\BUILD_ID" (
