@@ -272,6 +272,15 @@ describe("field encryption (v2)", () => {
     }
   });
 
+  it("treats Object.prototype names as unknown versions, with a CryptoError", () => {
+    const value = encryptField("hello", key, ctx);
+    const body = value.slice(value.indexOf(":") + 1);
+    for (const name of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+      expect(() => decryptField(`${name}:${body}`, key, ctx)).toThrow(CryptoError);
+      expect(() => decryptField(`${name}:${body}`, key, ctx)).toThrow(/unknown ciphertext version/);
+    }
+  });
+
   it("rejects unknown versions, a downgrade to legacy, truncation and garbage", () => {
     const value = encryptField("hello", key, ctx);
     const body = value.slice(value.indexOf(":") + 1);

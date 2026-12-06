@@ -355,7 +355,8 @@ export function decryptField(value: string, key: Buffer, context: string): strin
   const sep = value.indexOf(":");
   if (sep < 0) return decrypt(value, key);
   const version = value.slice(0, sep);
-  const suite = FIELD_SUITES[version];
+  // Own keys only: "constructor:" or "__proto__:" must not reach Object.prototype.
+  const suite = Object.hasOwn(FIELD_SUITES, version) ? FIELD_SUITES[version] : undefined;
   if (!suite) throw new CryptoError("unknown ciphertext version");
   const body = value.slice(sep + 1);
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(body)) throw new CryptoError("malformed ciphertext");

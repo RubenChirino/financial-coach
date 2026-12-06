@@ -36,6 +36,8 @@ const SALT_LEN = 32;
 const IV_LEN = 12;
 const TAG_LEN = 16;
 export const BACKUP_HEADER_LEN = MAGIC.length + 1 + 1 + KEY_ID_LEN + SALT_LEN + IV_LEN;
+/** Bytes an encrypted backup adds to the SQLite file: header plus tag (74). */
+export const BACKUP_OVERHEAD = BACKUP_HEADER_LEN + TAG_LEN;
 const FILE_KEY_INFO = "fc:backup:v1";
 
 export const ENCRYPTED_BACKUP_EXT = ".fcbk";

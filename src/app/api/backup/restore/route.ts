@@ -3,7 +3,7 @@ import path from "node:path";
 import { type NextRequest, NextResponse } from "next/server";
 import { appSubkeys } from "@/lib/auth/app-keys";
 import { getCurrentSession } from "@/lib/auth/session";
-import { decryptBackup, isEncryptedBackup } from "@/lib/backup/envelope";
+import { BACKUP_OVERHEAD, decryptBackup, isEncryptedBackup } from "@/lib/backup/envelope";
 import { CryptoError } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { guardCsrf } from "@/lib/security/csrf";
@@ -27,6 +27,9 @@ import { guardCsrf } from "@/lib/security/csrf";
  * UI should tell the user to stop the dev server, move the staged file over,
  * and restart. This is the safe boundary for a local-first app.
  */
+/** Largest database a restore accepts (500 MiB). */
+const MAX_DB_BYTES = 500 * 1024 * 1024;
+
 export async function POST(req: NextRequest) {
   // CRITICAL: this endpoint replaces the entire database. Without an Origin
   // check a malicious site could submit a hostile .db file via a crafted
@@ -56,7 +59,9 @@ export async function POST(req: NextRequest) {
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "missing_file" }, { status: 400 });
   }
-  if (file.size === 0 || file.size > 500 * 1024 * 1024) {
+  // The limit is on the SQLite database. An encrypted backup of a database at
+  // the limit is BACKUP_OVERHEAD bytes larger, so the upload may be too.
+  if (file.size === 0 || file.size > MAX_DB_BYTES + BACKUP_OVERHEAD) {
     return NextResponse.json({ error: "bad_size" }, { status: 400 });
   }
 
@@ -68,6 +73,9 @@ export async function POST(req: NextRequest) {
       if (!(err instanceof CryptoError)) throw err;
       return NextResponse.json({ error: "backup_unreadable" }, { status: 400 });
     }
+  }
+  if (bytes.byteLength > MAX_DB_BYTES) {
+    return NextResponse.json({ error: "bad_size" }, { status: 400 });
   }
   // SQLite format 3 magic header — 16 bytes starting with "SQLite format 3\0".
   const magic = "SQLite format 3\0";
