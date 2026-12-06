@@ -20,6 +20,11 @@ const withNextIntl = createNextIntlPlugin("./src/lib/i18n/request.ts");
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // `next dev` blocks its dev resources (HMR socket) for any host but
+  // localhost, and Next 16 then never hydrates the page: buttons and the
+  // PIN pad stop responding. The dev container publishes the app on
+  // 127.0.0.1:3000, so that host must be allowed. Dev only; loopback only.
+  allowedDevOrigins: ["127.0.0.1"],
   experimental: {
     serverActions: {
       bodySizeLimit: "2mb",
