@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
+import { cronSecret } from "@/lib/cron/auth";
 import { isCronAuthorized } from "@/lib/cron/jobs";
 import { deliverDigests } from "@/lib/digest/deliver";
-import { env } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -13,7 +13,7 @@ export const maxDuration = 60;
  * configured.
  */
 export async function GET(req: Request) {
-  if (!env().CRON_SECRET) {
+  if (!cronSecret()) {
     return NextResponse.json({ error: "cron_disabled" }, { status: 503 });
   }
   if (!isCronAuthorized(req)) {

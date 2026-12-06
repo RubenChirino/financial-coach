@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
+import { cronSecret } from "@/lib/cron/auth";
 import { isCronAuthorized, recomputeAllUsers } from "@/lib/cron/jobs";
-import { env } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 // Give the batch room to run across all users without hitting the default
@@ -14,7 +14,7 @@ export const maxDuration = 60;
  * one has it open. See `recomputeAllUsers`.
  */
 export async function GET(req: Request) {
-  if (!env().CRON_SECRET) {
+  if (!cronSecret()) {
     return NextResponse.json({ error: "cron_disabled" }, { status: 503 });
   }
   if (!isCronAuthorized(req)) {

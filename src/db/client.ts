@@ -5,36 +5,35 @@ import path from "node:path";
 import { type Client, createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import * as schema from "./schema";
+import { resolveDbUrl } from "./url";
 
 const DATA_DIR = path.resolve(process.cwd(), "data");
 const RAW_URL = process.env.DATABASE_URL ?? path.join(DATA_DIR, "financial-coach.db");
 
-/**
- * Normalize the configured DATABASE_URL into a libSQL-acceptable URL.
- * - `libsql://...` / `http(s)://...`  → remote Turso, used as-is
- * - `file:...`                        → explicit local file, used as-is
- * - any other value                   → assumed to be a filesystem path
- */
-function resolveUrl(url: string): string {
-  if (
-    url.startsWith("libsql:") ||
-    url.startsWith("file:") ||
-    url.startsWith("http:") ||
-    url.startsWith("https:") ||
-    url === ":memory:"
-  ) {
-    return url;
-  }
-  return `file:${url}`;
-}
-
-const DB_URL = resolveUrl(RAW_URL);
+const DB_URL = resolveDbUrl(RAW_URL);
 const IS_LOCAL_FILE = DB_URL.startsWith("file:");
 
+/**
+ * The data directory and the database file hold everything: keep them
+ * private to the owner (0700 / 0600), also when they already existed with
+ * looser modes. Best effort: a filesystem that doesn't support modes (or a
+ * file owned by someone else) is left as it is.
+ */
 function ensureDataDir() {
   if (!IS_LOCAL_FILE) return;
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+  }
+  const dbFile = DB_URL.replace(/^file:/, "");
+  for (const [target, mode] of [
+    [DATA_DIR, 0o700],
+    [dbFile, 0o600],
+  ] as const) {
+    try {
+      if (fs.existsSync(target)) fs.chmodSync(target, mode);
+    } catch {
+      // Not ours to change; nothing else depends on it.
+    }
   }
 }
 

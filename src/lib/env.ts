@@ -114,6 +114,15 @@ const EnvSchema = z.object({
 
 export type Env = z.infer<typeof EnvSchema>;
 
+/** Hosts whose plain-http traffic never leaves this machine (or its Docker VM). */
+const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]", "host.docker.internal"]);
+
+/** True when the Ollama URL sends prompts unencrypted to another machine. */
+export function insecureOllama(url: string): boolean {
+  const u = new URL(url);
+  return u.protocol === "http:" && !LOCAL_HOSTS.has(u.hostname);
+}
+
 let cached: Env | null = null;
 
 export function env(): Env {
@@ -150,6 +159,24 @@ export function env(): Env {
 
   if (cached.APP_SECRET_PREVIOUS && cached.APP_SECRET_PREVIOUS === cached.APP_SECRET) {
     throw new Error("APP_SECRET_PREVIOUS must differ from APP_SECRET (it is the old value).");
+  }
+
+  // Key separation: Auth.js derives its session keys from AUTH_SECRET; the
+  // at-rest keys come from APP_SECRET. One leaked value must not give both.
+  if (cached.AUTH_SECRET && cached.AUTH_SECRET === cached.APP_SECRET) {
+    console.warn(
+      "\n⚠️  WARNING: AUTH_SECRET equals APP_SECRET. Use two independent values\n" +
+        "   (openssl rand -hex 32 for each); rotate AUTH_SECRET, which only signs\n" +
+        "   everyone out. Never change APP_SECRET without the rotation runbook.\n",
+    );
+  }
+
+  if (insecureOllama(cached.OLLAMA_BASE_URL)) {
+    console.warn(
+      "\n⚠️  WARNING: OLLAMA_BASE_URL uses plain http to another machine. Prompts\n" +
+        "   (redacted, but still about your finances) cross the network unencrypted.\n" +
+        "   Put Ollama behind https, or keep it on this machine.\n",
+    );
   }
 
   if (cached.HOST === "0.0.0.0") {
