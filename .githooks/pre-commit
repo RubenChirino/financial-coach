@@ -11,9 +11,17 @@ set -eu
 
 # A fixed PATH, so nothing in the project (node_modules/.bin) can stand in
 # for git or docker.
-PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin
+# $HOME/.docker/bin is where Docker Desktop puts its CLI in per-user installs.
+PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin:$HOME/.docker/bin
 export PATH
 
+if ! command -v docker >/dev/null 2>&1; then
+  printf '%s\n' \
+    "pre-commit: the docker CLI isn't installed or isn't on PATH, so the" \
+    "checks can't run here. CI runs the same checks (gitleaks, lint," \
+    "typecheck) on every pull request." >&2
+  exit 1
+fi
 if ! docker info >/dev/null 2>&1; then
   printf '%s\n' \
     "pre-commit: Docker isn't running, so the checks can't run here." \
@@ -26,6 +34,9 @@ root=$(git rev-parse --show-toplevel)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/precommit.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 130' INT TERM
+# Everything below must be readable by the containers' user (uid 1000),
+# whatever the host's uid and umask. The mktemp folder itself stays private.
+umask 022
 
 # The staged tree, as it will be committed. node_modules is the mount point
 # of the dependency volume, which can't be created inside a read-only mount.

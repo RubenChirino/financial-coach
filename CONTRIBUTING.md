@@ -5,7 +5,7 @@ Thanks for considering a contribution. This project aims to be a calm, well-craf
 ## Ground rules
 
 1. **Privacy first.** Any change that adds outbound network calls, telemetry, or persisted data requires explicit discussion in an issue first.
-2. **No secrets, ever.** `.env.local` stays on your machine. Run `pnpm gitleaks` locally before pushing.
+2. **No secrets, ever.** `.env.local` stays on your machine. The [pre-commit hook](#pre-commit-hook) scans every commit with gitleaks, and CI scans the whole history.
 3. **Test what you change.** Crypto, redaction, categorization, and bank-sync logic must ship with tests.
 4. **i18n lockstep.** Any user-facing string added to `src/messages/es.json` must also go into `en.json`.
 
@@ -50,6 +50,10 @@ files, never your working tree, so `.env.local` is never mounted:
 
 If Docker isn't running, the hook stops and says so. CI runs the same checks on
 every pull request.
+
+The hook scans the staged diff, not git history, so `.gitleaksignore` (whose
+fingerprints name a commit) doesn't apply to it. To let a reviewed false
+positive through, end that line with a `gitleaks:allow` comment.
 
 Requirements: Node.js 24 LTS, pnpm 12+. `.nvmrc` pins the Node version if you use nvm or fnm.
 
