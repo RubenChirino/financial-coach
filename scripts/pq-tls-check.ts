@@ -1,14 +1,22 @@
 /**
- * Which outbound hosts negotiate post-quantum TLS key exchange?
+ * Which outbound hosts support post-quantum TLS key exchange?
  *
  *   docker compose run --rm dev pnpm tsx scripts/pq-tls-check.ts [extra-host ...]
  *
- * For each host it opens a TLS 1.3 connection that offers ONLY the hybrid
- * X25519MLKEM768 group (RFC 10024). A completed handshake proves the server
- * supports it, and so that the app's default connections (which offer it
- * first) are post-quantum to that host. A failed handshake means classical
- * key exchange only. Nothing is sent after the handshake; no credentials are
- * used. Add the Turso host or your own deployment as extra arguments.
+ * Two TLS 1.3 handshakes per host; nothing is sent after them and no
+ * credentials are used:
+ *
+ *  1. Offering ONLY the hybrid X25519MLKEM768 group (RFC 10024). A completed
+ *     handshake proves the host accepts that group. A refused one, while the
+ *     second handshake works, means it does not.
+ *  2. A default handshake, as the app's own connections make it. It shows
+ *     which group the host actually picks when classical groups are offered
+ *     too: Node names classical groups (X25519, secp384r1) and reports
+ *     nothing for the hybrid one.
+ *
+ * A host that fails both handshakes (timeout, DNS, network) is reported as
+ * unknown, not as classical. Add the Turso host or your own deployment as
+ * extra arguments.
  */
 import tls from "node:tls";
 import { PQ_TLS_GROUP, runtimeSupportsPqTls } from "../src/lib/security/pq-tls";
@@ -33,26 +41,45 @@ const HOSTS: Record<string, string> = {
   "api.github.com": "GitHub API",
 };
 
-function probe(host: string): Promise<{ ok: boolean; detail: string }> {
+type Outcome = { ok: true; detail: string; group: string } | { ok: false; detail: string };
+
+function handshake(host: string, pqOnly: boolean): Promise<Outcome> {
   return new Promise((resolve) => {
     const socket = tls.connect({
       host,
       port: 443,
       servername: host,
-      ecdhCurve: PQ_TLS_GROUP,
       minVersion: "TLSv1.3",
       timeout: 10_000,
+      ...(pqOnly ? { ecdhCurve: PQ_TLS_GROUP } : {}),
     });
-    const done = (ok: boolean, detail: string) => {
+    const fail = (detail: string) => {
       socket.destroy();
-      resolve({ ok, detail });
+      resolve({ ok: false, detail });
     };
-    socket.once("secureConnect", () =>
-      done(true, `${socket.getProtocol()} ${socket.getCipher()?.name ?? ""}`.trim()),
-    );
-    socket.once("timeout", () => done(false, "timeout"));
-    socket.once("error", (err: NodeJS.ErrnoException) => done(false, err.code ?? err.message));
+    socket.once("secureConnect", () => {
+      const info = socket.getEphemeralKeyInfo() as { name?: string } | null;
+      const detail = `${socket.getProtocol()} ${socket.getCipher()?.name ?? ""}`.trim();
+      socket.destroy();
+      // Node only describes classical (EC)DH groups; an empty result here
+      // means a group it can't describe, which with OpenSSL 3.5 is the hybrid.
+      resolve({ ok: true, detail, group: info?.name ?? "hybrid (not classical ECDH)" });
+    });
+    socket.once("timeout", () => fail("timeout"));
+    socket.once("error", (err: NodeJS.ErrnoException) => fail(err.code ?? err.message));
   });
+}
+
+type Verdict = "PQ" | "NO" | "??";
+
+async function check(host: string): Promise<{ host: string; verdict: Verdict; detail: string }> {
+  const [pq, plain] = await Promise.all([handshake(host, true), handshake(host, false)]);
+  const usual = plain.ok ? `default picks ${plain.group}` : `default failed: ${plain.detail}`;
+  if (pq.ok) return { host, verdict: "PQ", detail: `${pq.detail}; ${usual}` };
+  // Hybrid-only refused. Only a working default handshake shows that the host
+  // is reachable and rejects the group, rather than being down or blocked.
+  if (plain.ok) return { host, verdict: "NO", detail: `hybrid refused (${pq.detail}); ${usual}` };
+  return { host, verdict: "??", detail: `unreachable: ${pq.detail}` };
 }
 
 async function main(): Promise<void> {
@@ -64,13 +91,15 @@ async function main(): Promise<void> {
   }
   const extra = process.argv.slice(2).map((h) => h.replace(/^\w+:\/\//, "").replace(/[/:].*$/, ""));
   const hosts = [...Object.keys(HOSTS), ...extra];
-  const results = await Promise.all(hosts.map(async (h) => ({ host: h, ...(await probe(h)) })));
+  const results = await Promise.all(hosts.map(check));
   for (const r of results) {
     const label = HOSTS[r.host] ?? "extra";
-    console.info(`${r.ok ? "PQ  " : "NO  "} ${r.host.padEnd(36)} ${label.padEnd(30)} ${r.detail}`);
+    console.info(`${r.verdict.padEnd(4)} ${r.host.padEnd(36)} ${label.padEnd(30)} ${r.detail}`);
   }
-  const pq = results.filter((r) => r.ok).length;
-  console.info(`\n${pq}/${results.length} hosts negotiate ${PQ_TLS_GROUP}.`);
+  const count = (v: Verdict) => results.filter((r) => r.verdict === v).length;
+  console.info(
+    `\n${count("PQ")} accept ${PQ_TLS_GROUP}, ${count("NO")} refuse it, ${count("??")} unknown (unreachable).`,
+  );
 }
 
 void main();

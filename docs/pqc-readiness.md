@@ -10,8 +10,8 @@ breaks none of them, and Grover's algorithm leaves AES-256 at about 128-bit
 security, which NIST, NCSC and BSI all accept. Nothing the app owns needs
 ML-KEM or ML-DSA today. The real post-quantum exposure is **TLS key exchange**
 ("harvest now, decrypt later"), and that is run by Node.js, Vercel and each
-provider: 17 of the 20 hosts we call already negotiate hybrid
-X25519MLKEM768. This work made the app's own crypto **agile** (versioned,
+provider: 14 of the 17 hosts the app calls (plus Vercel and Turso's API)
+already pick hybrid X25519MLKEM768 on a default connection. This work made the app's own crypto **agile** (versioned,
 context-bound, rotatable), closed two classical gaps that mattered more than
 any quantum one (plaintext backups and a PIN verifier that did not depend on
 APP_SECRET), and added a check that *measures* PQ TLS instead of assuming it.
@@ -67,11 +67,14 @@ email digests via Resend are TLS only and contain no account numbers.
 
 ### Provider matrix (measured)
 
-`scripts/pq-tls-check.ts` performs a TLS 1.3 handshake to each host **restricted
-to X25519MLKEM768**; a host that does not support it fails the handshake. Run on
-2026-12-06 from the dev container (Node 24.15.0, OpenSSL 3.5.5):
+`scripts/pq-tls-check.ts` makes two TLS 1.3 handshakes to each host: one
+offering **only** X25519MLKEM768 (does the host accept it?) and one with
+Node's default groups, as the app connects (which group does the host pick
+when classical ones are offered too?). A host that fails both is reported as
+unknown, not as classical. Run on 2026-12-06 from the dev container (Node
+24.15.0, OpenSSL 3.5.5):
 
-| Host | Used for | Hybrid PQ |
+| Host | Used for | Hybrid PQ (accepted, and picked by default) |
 |---|---|---|
 | api.anthropic.com, api.openai.com, generativelanguage.googleapis.com | LLM providers | yes |
 | bankaccountdata.gocardless.com | GoCardless | yes |
@@ -83,8 +86,8 @@ to X25519MLKEM768**; a host that does not support it fails the handshake. Run on
 | accounts.google.com, oauth2.googleapis.com | Google sign-in | yes |
 | vercel.com | Vercel edge (stand-in for the deployment) | yes |
 | api.turso.tech, app.turso.tech | Turso platform API | yes |
-| login.microsoftonline.com | Microsoft Entra sign-in | **no** (connection reset) |
-| github.com, api.github.com | GitHub sign-in | **no** (handshake failure) |
+| login.microsoftonline.com | Microsoft Entra sign-in | **no**: hybrid-only refused (connection reset); default picks secp384r1 |
+| github.com, api.github.com | GitHub sign-in | **no**: hybrid-only refused (handshake failure); default picks X25519 |
 
 Not measured: your own Turso database host (`*.turso.io`, it is in your
 private `.env.local`) and your own deployment's domain. Run
@@ -102,7 +105,7 @@ them. The result is a snapshot; re-run it before relying on it.
 | **High** | Full IBAN stored in plaintext in `accounts.name` by CSV import | Defeated the encryption of the same IBAN next to it | Fixed for new imports; existing rows need the opt-in script (D) |
 | **High** | Bank-link state was guessable and not bound to the browser | Login CSRF / account mix-up on the provider callback | Fixed (classical-hardening change) |
 | **Medium** | Harvest-now-decrypt-later on outbound TLS to Entra and GitHub | Classical-only key exchange; only sign-in traffic, no financial data | Provider-dependent (D) |
-| **Medium** | Ciphertext not bound to its column or row, no version tag | A value could be moved between columns or rows; no migration path for a future algorithm | Fixed (C.1) |
+| **Medium** | Ciphertext not bound to its column, no version tag | A value could be moved between columns; no migration path for a future algorithm | Fixed for columns and session wraps (C.1). Two values of the same column and user can still be swapped between rows |
 | **Medium** | Callback origin derived from request headers, http possible | Authorization code could be sent to the wrong origin or over http | Fixed (classical-hardening change) |
 | **Medium** | No APP_SECRET rotation path | A suspected leak had no remedy short of losing data | Fixed (C.2, runbook below) |
 | **Medium** | CSRF guard compared with `req.url`, and needed Origin/Referer on same-origin navigations | Backup download always refused under `Referrer-Policy: no-referrer`; backup, restore and chat refused in the dev container | Fixed (classical-hardening change) |
@@ -124,6 +127,9 @@ All primitives come from `node:crypto` (OpenSSL). No custom cipher, KDF or MAC.
 - `encryptField(plain, key, context)` → `v2:` + base64(iv ‖ tag ‖ ciphertext),
   AES-256-GCM, AAD `fc:field:v2:<context>`. Contexts are fixed per column
   (`FIELD.*` in `crypto.ts`); session wraps also bind the token hash.
+  Ordinary fields are bound to their column, not their row: someone who can
+  write the database can still swap two values of the same column and user
+  (values of other users fail, their data key differs).
 - A suite registry (`FIELD_SUITES`) maps the version tag to algorithm and
   sizes. A future suite gets a new tag (`v3:`) and an entry; readers dispatch
   on the tag. Base64 never contains `:`, so legacy (untagged) values are told
@@ -178,7 +184,9 @@ All primitives come from `node:crypto` (OpenSSL). No custom cipher, KDF or MAC.
 
 ### C.5 PQ TLS: measured, not claimed
 
-- `scripts/pq-tls-check.ts` (manual, results above).
+- `scripts/pq-tls-check.ts` (manual, results above): it reports whether each
+  host accepts the hybrid group and which group a default connection picks,
+  and keeps unreachable hosts apart as unknown.
 - `src/lib/security/pq-tls.ts`, called from `src/instrumentation.ts`, logs a
   warning at startup when the runtime cannot offer X25519MLKEM768 (OpenSSL
   < 3.5). Outbound TLS is **not** forced to PQ-only: that would break
@@ -225,6 +233,11 @@ pepper HMAC adds microseconds.
   been moved to the new APP_SECRET; the only safe signal is "every user has
   unlocked since the switch". Removing `APP_SECRET_PREVIOUS` earlier makes
   the remaining users' data unreadable.
+- *Rollback.* Once this release runs, users who unlock get a `v2:` PIN
+  verifier and `v2:` field values, which the previous release cannot read:
+  it rejects the correct PIN and fails on those columns. Redeploying the old
+  code is not a recovery; see [Rolling back](#rolling-back-this-release).
+- *Row binding.* Field values are bound to their column, not their row (C.1).
 - *TrueLayer PKCE.* State binding is in place; PKCE (S256) was not added
   because support on TrueLayer's auth endpoint was not confirmed.
 
@@ -300,8 +313,9 @@ Coverage added:
 ## F. Final assessment
 
 - **Post-quantum protected:** all data the app encrypts itself (symmetric,
-  ~128-bit against Grover), backups, PIN verifiers, sessions; TLS to 17 of 20
-  measured hosts (hybrid X25519MLKEM768, provider and runtime controlled).
+  ~128-bit against Grover), backups, PIN verifiers, sessions; TLS to 14 of the
+  17 hosts the app calls, plus Vercel and Turso's API (hybrid X25519MLKEM768,
+  picked on default connections; provider and runtime controlled).
 - **Classical only, provider-controlled:** TLS to Entra and GitHub;
   OAuth ID-token signatures; web certificates.
 - **Not claimed:** the app does not implement ML-KEM or ML-DSA, because it has
@@ -337,6 +351,13 @@ Needs your explicit go-ahead; it changes a production secret.
    `.fcbk` files still restore while `APP_SECRET_PREVIOUS` is set.
 5. Remove `APP_SECRET_PREVIOUS` only when every user has unlocked since step 3
    (not tracked, see D) and you no longer need to restore older backups.
+   Unlocking moves the live database, not backups: a `.fcbk` made before the
+   switch is still encrypted under the old secret. A backup made **during**
+   the rotation is encrypted under the new secret but can still hold PIN
+   verifiers and wrapped keys of users who had not unlocked yet, which need
+   the old secret. Keep the old secret with every backup made before the
+   last user unlocked, and judge a backup by when it was made relative to
+   that, not by its key id.
 
 ### Key loss and recovery
 
@@ -348,5 +369,23 @@ Needs your explicit go-ahead; it changes a production secret.
   connections must be linked again. Transactions and other plaintext data stay.
 - **AUTH_SECRET lost or changed (OAuth mode):** only open sessions end; users
   sign in again. Data keys derive from APP_SECRET, not AUTH_SECRET.
-- **Backup from another installation:** restoring needs that installation's
-  APP_SECRET (as `APP_SECRET` or `APP_SECRET_PREVIOUS`).
+- **Backup made under another APP_SECRET** (another installation, or before a
+  rotation): set that secret as `APP_SECRET` while restoring and until every
+  user in the backup has unlocked once. `APP_SECRET_PREVIOUS` is enough only
+  for users whose `wrapped_dek` is set in the backup: a user whose
+  `wrapped_dek` is NULL derives their key from the current `APP_SECRET` alone,
+  and their first unlock under a different secret would wrap the wrong key,
+  leaving their encrypted columns unreadable for good. Check the restored file
+  with the same query as the rotation preflight before the first unlock.
+
+### Rolling back this release
+
+The previous release reads neither `v2:` PIN verifiers nor `v2:` field values,
+and every unlock writes them. So:
+
+1. Before deploying, take a backup with the previous release (plain SQLite) and
+   keep it as the recovery point.
+2. To roll back, restore that backup together with the old code. Changes made
+   since then are lost.
+3. Do not run the old and new releases against the same database at the same
+   time.

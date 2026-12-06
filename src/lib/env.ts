@@ -134,22 +134,22 @@ export function env(): Env {
       .join("\n");
     throw new Error(`Invalid environment configuration:\n${issues}\n\nSee .env.example`);
   }
-  cached = parsed.data;
+  const config = parsed.data;
 
   // OAuth-mode coherence check: fail fast at boot rather than at first sign-in.
-  if (cached.AUTH_MODE === "oauth") {
+  if (config.AUTH_MODE === "oauth") {
     const missing: string[] = [];
-    if (!cached.AUTH_SECRET) missing.push("AUTH_SECRET");
-    if (!cached.GOOGLE_CLIENT_ID && !cached.MICROSOFT_CLIENT_ID && !cached.GITHUB_CLIENT_ID) {
+    if (!config.AUTH_SECRET) missing.push("AUTH_SECRET");
+    if (!config.GOOGLE_CLIENT_ID && !config.MICROSOFT_CLIENT_ID && !config.GITHUB_CLIENT_ID) {
       missing.push("at least one of GOOGLE_CLIENT_ID / MICROSOFT_CLIENT_ID / GITHUB_CLIENT_ID");
     }
-    if (cached.GOOGLE_CLIENT_ID && !cached.GOOGLE_CLIENT_SECRET) {
+    if (config.GOOGLE_CLIENT_ID && !config.GOOGLE_CLIENT_SECRET) {
       missing.push("GOOGLE_CLIENT_SECRET");
     }
-    if (cached.MICROSOFT_CLIENT_ID && !cached.MICROSOFT_CLIENT_SECRET) {
+    if (config.MICROSOFT_CLIENT_ID && !config.MICROSOFT_CLIENT_SECRET) {
       missing.push("MICROSOFT_CLIENT_SECRET");
     }
-    if (cached.GITHUB_CLIENT_ID && !cached.GITHUB_CLIENT_SECRET) {
+    if (config.GITHUB_CLIENT_ID && !config.GITHUB_CLIENT_SECRET) {
       missing.push("GITHUB_CLIENT_SECRET");
     }
     if (missing.length > 0) {
@@ -157,9 +157,13 @@ export function env(): Env {
     }
   }
 
-  if (cached.APP_SECRET_PREVIOUS && cached.APP_SECRET_PREVIOUS === cached.APP_SECRET) {
+  if (config.APP_SECRET_PREVIOUS && config.APP_SECRET_PREVIOUS === config.APP_SECRET) {
     throw new Error("APP_SECRET_PREVIOUS must differ from APP_SECRET (it is the old value).");
   }
+
+  // Cache only a configuration that passed every check above, so a caller
+  // that catches the first error still gets it again on the next call.
+  cached = config;
 
   // Key separation: Auth.js derives its session keys from AUTH_SECRET; the
   // at-rest keys come from APP_SECRET. One leaked value must not give both.
