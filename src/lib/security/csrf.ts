@@ -14,8 +14,8 @@ import "server-only";
  *
  * Defense:
  *   1. **Origin / Referer pinning** — modern browsers send `Origin` on every
- *      cross-site state-changing request. We require it to match the request's
- *      own host. Any mismatch → reject. This catches form-submit CSRF,
+ *      cross-site state-changing request. We require it to match the host the
+ *      request was sent to (`X-Forwarded-Host`, else `Host`). Any mismatch → reject. This catches form-submit CSRF,
  *      `fetch({ credentials: "include" })` from third-party origins, and
  *      `<img src=...>` that wouldn't have an Origin.
  *   2. **Sec-Fetch-Site fallback** — when present, must be `same-origin` or
@@ -39,6 +39,20 @@ export class CsrfError extends Error {
 }
 
 /**
+ * The host the browser sent this request to, as Next.js checks it for Server
+ * Actions: `X-Forwarded-Host` (set by a proxy), else `Host`. Not `req.url`:
+ * when the server listens on a fixed hostname (`next dev -H 0.0.0.0` in the
+ * dev container), Next builds `req.url` from that hostname ("0.0.0.0:3000"),
+ * which no browser Origin ever matches. A cross-site page cannot set either
+ * header (Host is forbidden, X-Forwarded-Host needs a CORS preflight that
+ * this app never grants).
+ */
+function expectedHost(req: Request): string {
+  const forwarded = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  return forwarded || req.headers.get("host") || new URL(req.url).host;
+}
+
+/**
  * Throws `CsrfError` if the request looks cross-origin. Call at the top of
  * every state-changing route handler, BEFORE any DB write.
  *
@@ -51,7 +65,7 @@ export function ensureSameOrigin(req: Request): boolean {
   const origin = req.headers.get("origin");
   const referer = req.headers.get("referer");
   const fetchSite = req.headers.get("sec-fetch-site");
-  const requestUrl = new URL(req.url);
+  const host = expectedHost(req);
 
   // Sec-Fetch-Site is the strongest signal modern browsers send. If it's
   // present at all, "same-origin" or "same-site" is the only acceptable value
@@ -67,7 +81,7 @@ export function ensureSameOrigin(req: Request): boolean {
   if (origin) {
     try {
       const o = new URL(origin);
-      if (o.host !== requestUrl.host) return false;
+      if (o.host !== host) return false;
     } catch {
       return false;
     }
@@ -78,16 +92,24 @@ export function ensureSameOrigin(req: Request): boolean {
   if (referer) {
     try {
       const r = new URL(referer);
-      if (r.host !== requestUrl.host) return false;
+      if (r.host !== host) return false;
     } catch {
       return false;
     }
     return true;
   }
 
-  // No Origin, no Referer, no Sec-Fetch-Site → most likely a non-browser
-  // client (curl, server-to-server). Block by default; developers who need
-  // this can call the underlying logic from a Server Action instead.
+  // No Origin and no Referer. A same-origin navigation looks like this: the
+  // settings page downloads a backup with `location.href = "/api/backup"`,
+  // a GET navigation carries no Origin, and `Referrer-Policy: no-referrer`
+  // removes the Referer. Sec-Fetch-Site is set by the browser and no page
+  // can forge it, so "same-origin" (or "none": the user typed the URL or
+  // opened a bookmark) is proof enough, as in Go's CrossOriginProtection.
+  if (fetchSite === "same-origin" || fetchSite === "none") return true;
+
+  // Nothing at all → most likely a non-browser client (curl,
+  // server-to-server). Block by default; developers who need this can call
+  // the underlying logic from a Server Action instead.
   return false;
 }
 
