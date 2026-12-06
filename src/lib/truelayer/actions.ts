@@ -7,7 +7,7 @@ import { accountLinkChoices, accounts, requisitions } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth/session";
 import { env } from "@/lib/env";
 import { bindLinkState, linkStateMatches, newLinkState } from "@/lib/security/link-state";
-import { callbackOrigin } from "@/lib/security/origin";
+import { callbackOrigin, siteHostMismatch } from "@/lib/security/origin";
 import { TrueLayerClient, type TrueLayerCredentials, TrueLayerError } from "./client";
 import {
   deleteTrueLayerCredentials,
@@ -57,6 +57,16 @@ function humanizeError(err: unknown): string {
 async function originFromHeaders(): Promise<string> {
   const h = await headers();
   return callbackOrigin({ siteUrl: process.env.NEXT_PUBLIC_SITE_URL, host: h.get("host") });
+}
+
+/**
+ * A message when this request isn't on NEXT_PUBLIC_SITE_URL's host: the bank
+ * returns to that host, where this browser's link-state cookie wouldn't be.
+ */
+async function startedOffSite(): Promise<string | null> {
+  const h = await headers();
+  const site = siteHostMismatch({ siteUrl: process.env.NEXT_PUBLIC_SITE_URL, host: h.get("host") });
+  return site ? `Open the app at ${site} to connect a bank: the bank sends you back there.` : null;
 }
 
 export async function saveTrueLayerCredentialsAction(formData: FormData): Promise<TLActionResult> {
@@ -116,6 +126,8 @@ export async function startTrueLayerLinkAction(
       country: country ?? "GB",
     });
 
+    const elsewhere = await startedOffSite();
+    if (elsewhere) return { ok: false, error: elsewhere };
     const reference = newLinkState("tl");
     bindLinkState(await cookies(), reference);
     await createTrueLayerPendingConnection({

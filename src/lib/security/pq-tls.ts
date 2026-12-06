@@ -87,10 +87,9 @@ export function pqVerdict(
   const offered = hybridOnly.ok
     ? "accepts the hybrid when it is the only group"
     : `hybrid-only handshake failed (${hybridOnly.detail})`;
+  // Without a default handshake, what the app's connections get is unseen.
   if (!usual.ok) {
-    return hybridOnly.ok
-      ? { verdict: "PQ", detail: `${offered}; default handshake failed (${usual.detail})` }
-      : { verdict: "??", detail: `unreachable: ${hybridOnly.detail} / ${usual.detail}` };
+    return { verdict: "??", detail: `default handshake failed (${usual.detail}); ${offered}` };
   }
   if (usual.kx.kind === "classical") {
     return { verdict: "NO", detail: `default picks ${usual.kx.name}; ${offered}` };

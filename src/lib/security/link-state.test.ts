@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bindLinkState, LINK_STATE_COOKIE, linkStateMatches, newLinkState } from "./link-state";
-import { callbackOrigin, isLoopbackHost } from "./origin";
+import { callbackOrigin, isLoopbackHost, siteHostMismatch } from "./origin";
 
 function jar(initial?: Map<string, { value: string; options: Record<string, unknown> }>) {
   const m = new Map(initial);
@@ -120,5 +120,23 @@ describe("callback origin", () => {
     expect(() => callbackOrigin({ host: "a b" })).toThrow();
     expect(() => callbackOrigin({ host: "evil.test/path" })).toThrow();
     expect(() => callbackOrigin({ host: "user@evil.test" })).toThrow();
+  });
+});
+
+describe("bank-link start host", () => {
+  it("is fine on the site URL's host, a default port included, or without a site URL", () => {
+    const siteUrl = "https://coach.example.com";
+    expect(siteHostMismatch({ siteUrl, host: "coach.example.com" })).toBeNull();
+    expect(siteHostMismatch({ siteUrl, host: "COACH.example.com:443" })).toBeNull();
+    expect(siteHostMismatch({ siteUrl: undefined, host: "anything.example" })).toBeNull();
+  });
+
+  it("names the site URL when the link starts on another host", () => {
+    const siteUrl = "https://coach.example.com";
+    expect(siteHostMismatch({ siteUrl, host: "coach-git-main.vercel.app" })).toBe(siteUrl);
+    expect(siteHostMismatch({ siteUrl, host: "coach.example.com:8443" })).toBe(siteUrl);
+    expect(siteHostMismatch({ siteUrl: "http://localhost:3000", host: "127.0.0.1:3000" })).toBe(
+      "http://localhost:3000",
+    );
   });
 });

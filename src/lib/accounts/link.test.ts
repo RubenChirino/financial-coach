@@ -409,16 +409,22 @@ describe("re-link: a new consent for an account the user already has", () => {
 
 describe("commitWith: the consent's completion lands with its account writes", () => {
   const U_ATOMIC = 7;
+  // A user with no accounts at all, so linking plans a plain insert (not a
+  // "is this an existing account?" choice) and the rollback covers it.
+  const U_EMPTY = 8;
 
   beforeAll(async () => {
-    await fixture.db.insert(users).values({ id: U_ATOMIC, encryptionSalt: "salt-7" });
+    await fixture.db.insert(users).values([
+      { id: U_ATOMIC, encryptionSalt: "salt-7" },
+      { id: U_EMPTY, encryptionSalt: "salt-8" },
+    ]);
   });
 
-  async function created(): Promise<number> {
+  async function created(userId: number = U_ATOMIC): Promise<number> {
     const [req] = await fixture.db
       .insert(requisitions)
       .values({
-        userId: U_ATOMIC,
+        userId,
         institutionId: bank,
         provider: "truelayer",
         providerRequisitionId: encrypt(`tokens-${Math.random()}`, KEY_A),
@@ -448,13 +454,13 @@ describe("commitWith: the consent's completion lands with its account writes", (
     expect(await statusOf(req)).toBe("linked");
   });
 
-  it("writes neither the accounts nor the status when the batch fails", async () => {
-    const req = await created();
+  it("writes neither the account, nor a pending choice, nor the status when the batch fails", async () => {
+    const req = await created(U_EMPTY);
     // A statement that fails inside the batch: a duplicate primary key.
-    const failing = fixture.db.insert(users).values({ id: U_ATOMIC, encryptionSalt: "dup" });
+    const failing = fixture.db.insert(users).values({ id: U_EMPTY, encryptionSalt: "dup" });
     await expect(
       linkProviderAccounts({
-        userId: U_ATOMIC,
+        userId: U_EMPTY,
         requisitionId: req,
         encryptionKey: KEY_A,
         providerAccountIds: ["tl-atomic-2"],
@@ -462,12 +468,26 @@ describe("commitWith: the consent's completion lands with its account writes", (
         commitWith: [markLinked(req), failing],
       }),
     ).rejects.toThrow();
-    const under = await fixture.db
+    expect(await accountsOf(U_EMPTY)).toEqual([]);
+    const choices = await fixture.db
       .select()
-      .from(accounts)
-      .where(and(eq(accounts.userId, U_ATOMIC), eq(accounts.requisitionId, req)));
-    expect(under).toEqual([]);
+      .from(accountLinkChoices)
+      .where(eq(accountLinkChoices.requisitionId, req));
+    expect(choices).toEqual([]);
     expect(await statusOf(req)).toBe("created");
+
+    // The same link without the failing statement inserts the account: the
+    // case above really had an insert to roll back.
+    const ok = await linkProviderAccounts({
+      userId: U_EMPTY,
+      requisitionId: req,
+      encryptionKey: KEY_A,
+      providerAccountIds: ["tl-atomic-2"],
+      describe: async (id) => described(id, null),
+      commitWith: [markLinked(req)],
+    });
+    expect(ok.created).toBe(1);
+    expect(await statusOf(req)).toBe("linked");
   });
 
   it("still commits the completion when there are no account writes", async () => {

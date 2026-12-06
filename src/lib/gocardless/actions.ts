@@ -8,7 +8,7 @@ import { getCurrentSession } from "@/lib/auth/session";
 import { decryptField, FIELD } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { bindLinkState, linkStateMatches, newLinkState } from "@/lib/security/link-state";
-import { callbackOrigin } from "@/lib/security/origin";
+import { callbackOrigin, siteHostMismatch } from "@/lib/security/origin";
 import { GoCardlessClient, GoCardlessError } from "./client";
 import {
   deleteGoCardlessCredentials,
@@ -114,6 +114,16 @@ async function originFromHeaders(): Promise<string> {
   return callbackOrigin({ siteUrl: process.env.NEXT_PUBLIC_SITE_URL, host: h.get("host") });
 }
 
+/**
+ * A message when this request isn't on NEXT_PUBLIC_SITE_URL's host: the bank
+ * returns to that host, where this browser's link-state cookie wouldn't be.
+ */
+async function startedOffSite(): Promise<string | null> {
+  const h = await headers();
+  const site = siteHostMismatch({ siteUrl: process.env.NEXT_PUBLIC_SITE_URL, host: h.get("host") });
+  return site ? `Open the app at ${site} to connect a bank: the bank sends you back there.` : null;
+}
+
 export async function startBankLinkAction(
   institutionId: string,
 ): Promise<ActionResult<{ link: string; reference: string }>> {
@@ -123,6 +133,8 @@ export async function startBankLinkAction(
     const inst = await client.getInstitution(institutionId);
 
     const origin = await originFromHeaders();
+    const elsewhere = await startedOffSite();
+    if (elsewhere) return { ok: false, error: elsewhere };
     const reference = newLinkState("fc");
     bindLinkState(await cookies(), reference);
     const user = await db.query.users.findFirst({ where: eq(users.id, session.userId) });

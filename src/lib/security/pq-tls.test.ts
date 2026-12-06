@@ -81,6 +81,11 @@ describe("pqVerdict", () => {
     ).toBe("??");
   });
 
+  it("is unknown when only the default handshake fails, even if the hybrid alone works", () => {
+    const ok = { ok: true as const, detail: "TLSv1.3", kx: { kind: "unknown" as const } };
+    expect(pqVerdict(ok, timeout).verdict).toBe("??");
+  });
+
   it("is unknown when both handshakes fail", () => {
     expect(pqVerdict(timeout, timeout).verdict).toBe("??");
   });
