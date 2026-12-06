@@ -154,17 +154,26 @@ async function homeCurrencyOf(userId: number): Promise<string> {
   return row?.currency ?? "EUR";
 }
 
-/** Converts each row's cents into the current home currency at the row's day. */
-function converter(fx: FxTable, home: string, ledger: Ledger, flagStale: () => void) {
-  return (cents: number, row: InvestTransaction) => {
+/**
+ * Converts each row's cents into the current home currency at the row's day,
+ * or null when there is no rate for that day (`strict`).
+ */
+function strictConverter(fx: FxTable, home: string, ledger: Ledger, flagStale: () => void) {
+  return (cents: number, row: InvestTransaction): number | null => {
     if (row.currency === home || cents === 0) return cents;
     const listing = row.listingId === null ? undefined : ledger.listings.get(row.listingId);
     const day = localDay(row.executedAt.getTime(), listing?.timezone ?? "UTC");
     const rate = fx.rate(row.currency, home, day);
-    if (!rate) return cents;
+    if (!rate) return null;
     if (rate.stale) flagStale();
     return Math.round(cents * rate.rate);
   };
+}
+
+/** As `strictConverter`, keeping the original cents when there is no rate (the ledger's lots). */
+function converter(fx: FxTable, home: string, ledger: Ledger, flagStale: () => void) {
+  const strict = strictConverter(fx, home, ledger, flagStale);
+  return (cents: number, row: InvestTransaction) => strict(cents, row) ?? cents;
 }
 
 async function loadContext(userId: number) {
@@ -178,9 +187,11 @@ async function loadContext(userId: number) {
     : undefined;
   const fx = currencies.size > 1 ? await loadFxTable(currencies, firstDay) : buildFxTable([]);
   let staleFx = false;
-  const convert = converter(fx, home, ledger, () => {
+  const flag = () => {
     staleFx = true;
-  });
+  };
+  const convert = converter(fx, home, ledger, flag);
+  const convertStrict = strictConverter(fx, home, ledger, flag);
   const txns = toLedgerTxns(ledger, convert);
   return {
     home,
@@ -188,6 +199,7 @@ async function loadContext(userId: number) {
     fx,
     txns,
     convert,
+    convertStrict,
     staleFx: () => staleFx,
     markStale: () => {
       staleFx = true;
@@ -532,9 +544,13 @@ export interface TxnRow {
   feesCents: number;
   withholdingCents: number;
   currency: string;
-  /** `grossCents` and `feesCents` in the current home currency, as the portfolio converts them. */
-  homeGrossCents: number;
-  homeFeesCents: number;
+  /**
+   * `grossCents` and `feesCents` in the current home currency, as the
+   * portfolio converts them; null when no exchange rate for that day exists,
+   * so a total never mixes currencies.
+   */
+  homeGrossCents: number | null;
+  homeFeesCents: number | null;
   brokerId: number | null;
   brokerName: string | null;
   ownership: Ownership;
@@ -549,7 +565,7 @@ export interface TxnRow {
 
 /** The whole ledger, newest first, for the transactions list and its edit dialogs. */
 export async function listTransactions(userId: number): Promise<TxnRow[]> {
-  const { ledger, convert } = await loadContext(userId);
+  const { ledger, convertStrict: convert } = await loadContext(userId);
   const brokers = await brokerNames(userId);
   return ledger.rows
     .map((r) => {

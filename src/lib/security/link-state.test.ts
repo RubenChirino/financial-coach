@@ -2,15 +2,20 @@ import { describe, expect, it } from "vitest";
 import { bindLinkState, LINK_STATE_COOKIE, linkStateMatches, newLinkState } from "./link-state";
 import { callbackOrigin, isLoopbackHost } from "./origin";
 
-function jar() {
-  const m = new Map<string, { value: string; options: Record<string, unknown> }>();
+function jar(initial?: Map<string, { value: string; options: Record<string, unknown> }>) {
+  const m = new Map(initial);
   return {
     m,
     set: (name: string, value: string, options: Record<string, unknown>) =>
       void m.set(name, { value, options }),
     get: (name: string) => m.get(name),
+    getAll: () => [...m].map(([name, c]) => ({ name, value: c.value })),
+    delete: (name: string) => void m.delete(name),
   };
 }
+
+const flowCookies = (store: ReturnType<typeof jar>) =>
+  [...store.m].filter(([name]) => name.startsWith(`${LINK_STATE_COOKIE}_`));
 
 describe("bank-link state", () => {
   it("has 256 random bits and a provider prefix", () => {
@@ -36,7 +41,7 @@ describe("bank-link state", () => {
     const store = jar();
     const state = newLinkState("fc");
     bindLinkState(store, state);
-    const c = store.m.get(LINK_STATE_COOKIE);
+    const [[, c] = ["", undefined]] = flowCookies(store);
     expect(c?.value).not.toContain(state.slice(3));
     expect(c?.options).toMatchObject({ httpOnly: true, sameSite: "lax", maxAge: 600 });
   });
@@ -66,14 +71,29 @@ describe("bank-link state", () => {
     for (const s of states) bindLinkState(store, s, now + 12 * 60_000);
     expect(linkStateMatches(store, states[0], now + 12 * 60_000)).toBe(false);
     expect(linkStateMatches(store, states[5], now + 12 * 60_000)).toBe(true);
-    expect(store.m.get(LINK_STATE_COOKIE)?.value.split("~")).toHaveLength(5);
+    expect(flowCookies(store)).toHaveLength(5);
+  });
+
+  it("keeps both flows when two start from the same cookies at the same time", () => {
+    // Two tabs: each request sees the browser's cookies as they were before
+    // either response, and the browser then applies both responses.
+    const before = jar().m;
+    const tabA = jar(before);
+    const tabB = jar(before);
+    const a = newLinkState("fc");
+    const b = newLinkState("tl");
+    bindLinkState(tabA, a);
+    bindLinkState(tabB, b);
+    const browser = jar(new Map([...tabA.m, ...tabB.m]));
+    expect(linkStateMatches(browser, a)).toBe(true);
+    expect(linkStateMatches(browser, b)).toBe(true);
   });
 
   it("rejects a tampered cookie", () => {
     const store = jar();
     const state = newLinkState("fc");
     bindLinkState(store, state);
-    store.m.set(LINK_STATE_COOKIE, { value: "AAAA", options: {} });
+    for (const [name] of flowCookies(store)) store.m.set(name, { value: "AAAA", options: {} });
     expect(linkStateMatches(store, state)).toBe(false);
   });
 });

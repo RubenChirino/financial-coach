@@ -3,7 +3,7 @@
 import { and, eq } from "drizzle-orm";
 import { cookies, headers } from "next/headers";
 import { db } from "@/db/client";
-import { requisitions } from "@/db/schema";
+import { accountLinkChoices, accounts, requisitions } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth/session";
 import { env } from "@/lib/env";
 import { bindLinkState, linkStateMatches, newLinkState } from "@/lib/security/link-state";
@@ -134,6 +134,29 @@ export async function startTrueLayerLinkAction(
   }
 }
 
+/** What a finished TrueLayer link holds: its accounts and the ones still waiting for the user. */
+async function linkedSummary(
+  userId: number,
+  requisitionId: number,
+): Promise<{ accountCount: number; pendingChoices: number }> {
+  const [linked, waiting] = await Promise.all([
+    db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(and(eq(accounts.userId, userId), eq(accounts.requisitionId, requisitionId))),
+    db
+      .select({ id: accountLinkChoices.id })
+      .from(accountLinkChoices)
+      .where(
+        and(
+          eq(accountLinkChoices.userId, userId),
+          eq(accountLinkChoices.requisitionId, requisitionId),
+        ),
+      ),
+  ]);
+  return { accountCount: linked.length, pendingChoices: waiting.length };
+}
+
 /**
  * Handle the OAuth callback: exchange the `code` for tokens, list accounts,
  * and persist everything. Called from the callback page after TrueLayer
@@ -163,7 +186,13 @@ export async function finalizeTrueLayerLinkAction(
       .limit(1);
     const req = row[0];
     if (!req) return { ok: false, error: "requisitionNotFound" };
-    // Single use: a linked consent can't have its tokens replaced by a replayed callback.
+    // Single use: a linked consent can't have its tokens replaced by a
+    // replayed callback. Reloading the callback page of a finished link
+    // (same browser, state cookie still valid) reports that link again
+    // instead of exchanging the code a second time.
+    if (req.status === "linked") {
+      return { ok: true, data: await linkedSummary(session.userId, req.id) };
+    }
     if (req.status !== "created") return { ok: false, error: "alreadyLinked" };
 
     const origin = await originFromHeaders();

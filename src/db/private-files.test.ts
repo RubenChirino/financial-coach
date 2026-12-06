@@ -17,14 +17,20 @@ function tmp(): string {
 
 const modeOf = (p: string) => fs.statSync(p).mode & 0o777;
 
+// Windows has no owner/group/other modes (chmod there only toggles
+// read-only), so only the existence, size and content checks apply there.
+const posix = process.platform !== "win32";
+
 describe("ensurePrivateFiles", () => {
   it("creates a missing database file outside the data directory as 0600", () => {
     const root = tmp();
     const dataDir = path.join(root, "data");
     const dbFile = path.join(root, "elsewhere.db");
     ensurePrivateFiles(dataDir, dbFile);
-    expect(modeOf(dataDir)).toBe(0o700);
-    expect(modeOf(dbFile)).toBe(0o600);
+    if (posix) {
+      expect(modeOf(dataDir)).toBe(0o700);
+      expect(modeOf(dbFile)).toBe(0o600);
+    }
     expect(fs.statSync(dbFile).size).toBe(0);
   });
 
@@ -33,7 +39,7 @@ describe("ensurePrivateFiles", () => {
     const dbFile = path.join(root, "x.db");
     fs.writeFileSync(dbFile, "data", { mode: 0o644 });
     ensurePrivateFiles(root, dbFile);
-    expect(modeOf(dbFile)).toBe(0o600);
+    if (posix) expect(modeOf(dbFile)).toBe(0o600);
     expect(fs.readFileSync(dbFile, "utf8")).toBe("data");
   });
 

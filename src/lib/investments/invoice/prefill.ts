@@ -341,7 +341,12 @@ function mapBroker(d: Draft) {
   const own = d.ctx.brokers.filter((b) => !b.archived && matchCatalog(b.name)?.key === known.key);
   if (own.length === 1 && own[0]) return fill(d, "broker", "brokerId", String(own[0].id));
   // Several of theirs ("IBKR Personal", "IBKR Joint"): the person picks one.
-  if (own.length > 1) return warn(d, "broker_ambiguous", { broker: known.name });
+  // The empty value clears a broker picked before, which the invoice
+  // contradicts; it isn't marked as filled from the document.
+  if (own.length > 1) {
+    d.values.brokerId = "";
+    return warn(d, "broker_ambiguous", { broker: known.name });
+  }
   fill(d, "broker", "brokerId", `${CATALOG_PREFIX}${known.key}`);
   warn(d, "broker_new", { broker: known.name });
 }

@@ -3,7 +3,7 @@
 import { Loader2, Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { ConvertedAmount } from "@/components/converted-amount";
 import { PrivacyAmount } from "@/components/privacy-amount";
 import { useToast } from "@/components/toaster";
@@ -36,15 +36,19 @@ interface Props {
 
 /** Sets a broker on past transactions recorded without one, all at once or a few. */
 export function AssignBrokerDialog({ rows, onClose, ...rest }: Props) {
+  // While a save is in flight the dialog can't be dismissed: its completion
+  // calls onClose, which would otherwise close whatever dialog the person
+  // opened in the meantime (and lose what they typed there).
+  const [saving, setSaving] = useState(false);
   return (
     <Dialog
       open={rows !== null}
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open && !saving) onClose();
       }}
     >
       <DialogContent className="max-h-[92dvh] max-w-lg overflow-y-auto">
-        {rows ? <AssignForm rows={rows} onDone={onClose} {...rest} /> : null}
+        {rows ? <AssignForm rows={rows} onDone={onClose} onSaving={setSaving} {...rest} /> : null}
       </DialogContent>
     </Dialog>
   );
@@ -56,13 +60,22 @@ function AssignForm({
   onEdit,
   brokers,
   intlLocale,
-}: Omit<Props, "rows" | "onClose"> & { rows: TxnRow[]; onDone: () => void }) {
+  onSaving,
+}: Omit<Props, "rows" | "onClose"> & {
+  rows: TxnRow[];
+  onDone: () => void;
+  onSaving: (saving: boolean) => void;
+}) {
   const t = useTranslations("investments.ui.assignBroker");
   const tt = useTranslations("investments.ui.types");
   const errorText = useErrorText();
   const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
+  useEffect(() => {
+    onSaving(isPending);
+    return () => onSaving(false);
+  }, [isPending, onSaving]);
   const active = brokers.filter((b) => !b.archived);
   const [brokerId, setBrokerId] = useState(active.length === 1 ? String(active[0]?.id) : "");
   // One request changes at most MAX_BULK_ASSIGN rows: "all" means the first

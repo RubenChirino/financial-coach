@@ -24,7 +24,10 @@ export function resolveDbUrl(url: string): string {
   }
   if (url.startsWith("libsql:")) {
     const parsed = new URL(url);
-    if (parsed.searchParams.get("tls") === "0" && !isLoopback(parsed)) {
+    // @libsql/client reads every `tls` parameter and keeps the last one, and
+    // only "1" means TLS: `?tls=1&tls=0` or `?tls=false` is plaintext too.
+    const tls = parsed.searchParams.getAll("tls").at(-1);
+    if (tls !== undefined && tls !== "1" && !isLoopback(parsed)) {
       throw new Error(PLAINTEXT_ERROR);
     }
     return url;
@@ -36,13 +39,22 @@ export function resolveDbUrl(url: string): string {
 }
 
 /**
- * The filesystem path of a resolved `file:` URL, without the query string or
- * fragment libSQL accepts after it; null for anything that isn't a local file
- * (remote URLs, `:memory:`, `file::memory:`).
+ * The filesystem path the libSQL driver opens for a resolved `file:` URL, or
+ * null for anything that isn't a local file (remote URLs, `:memory:`,
+ * `file::memory:`). Parsed as @libsql/core does: an optional `//authority`
+ * (the driver accepts only an empty one or `localhost`), the path up to `?`
+ * or `#`, then percent-decoded, so `file:/srv/bank%20data.db` is
+ * `/srv/bank data.db`. Throws on malformed percent encoding, as the driver
+ * would.
  */
 export function localFilePath(dbUrl: string): string | null {
   if (!dbUrl.startsWith("file:")) return null;
-  const filePath = dbUrl.slice("file:".length).replace(/[?#].*$/, "");
+  let rest = dbUrl.slice("file:".length);
+  if (rest.startsWith("//")) {
+    const end = rest.slice(2).search(/[/?#]/);
+    rest = end < 0 ? "" : rest.slice(2 + end);
+  }
+  const filePath = decodeURIComponent(rest.replace(/[?#].*$/, ""));
   if (filePath === "" || filePath === ":memory:") return null;
   return filePath;
 }

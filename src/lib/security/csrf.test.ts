@@ -100,6 +100,30 @@ describe("ensureSameOrigin", () => {
   });
 
   describe("host the request was sent to", () => {
+    it("treats an explicit default port in Host as the same origin", () => {
+      expect(
+        ensureSameOrigin(makeReq({ host: "app.local:443", origin: "https://app.local" })),
+      ).toBe(true);
+      expect(ensureSameOrigin(makeReq({ host: "app.local:80", origin: "http://app.local" }))).toBe(
+        true,
+      );
+      expect(
+        ensureSameOrigin(makeReq({ host: "app.local:443", referer: "https://app.local/settings" })),
+      ).toBe(true);
+    });
+
+    it("still rejects a port that differs, or a default port of the other scheme", () => {
+      expect(
+        ensureSameOrigin(makeReq({ host: "app.local:8443", origin: "https://app.local" })),
+      ).toBe(false);
+      expect(ensureSameOrigin(makeReq({ host: "app.local:443", origin: "http://app.local" }))).toBe(
+        false,
+      );
+      expect(
+        ensureSameOrigin(makeReq({ host: "app.local", origin: "https://app.local:8443" })),
+      ).toBe(false);
+    });
+
     // `next dev -H 0.0.0.0` (the dev container) gives every request this URL.
     const boundUrl = "http://0.0.0.0:3000/api/backup";
 

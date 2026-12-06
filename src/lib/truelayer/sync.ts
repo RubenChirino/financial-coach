@@ -141,11 +141,11 @@ export async function finalizeTrueLayerConnection(
     country: guessCountryFromProviderId(first.provider.provider_id),
   });
 
-  // Tokens and institution first, status last: "linked" means the accounts
-  // are linked too. If linking them fails, the consent stays "created", so a
-  // new callback for it is still accepted (`finalizeTrueLayerLinkAction`
-  // refuses only completed links), and sync, which starts from linked
-  // accounts, doesn't treat it as done.
+  // Tokens and institution first. The status is committed in the same batch
+  // as the account links (`commitWith`): "linked" means the accounts are
+  // linked too, and an account is never moved to a consent that sync, which
+  // starts from linked consents, would skip. If that batch fails, nothing of
+  // it lands and the consent stays "created".
   const where = and(
     eq(requisitions.userId, opts.userId),
     eq(requisitions.id, opts.requisitionRowId),
@@ -168,6 +168,7 @@ export async function finalizeTrueLayerConnection(
     requisitionId: opts.requisitionRowId,
     encryptionKey: opts.encryptionKey,
     providerAccountIds: tlAccounts.map((acc) => acc.account_id),
+    commitWith: [db.update(requisitions).set({ status: "linked" }).where(where)],
     describe: async (accountId) => {
       const acc = byId.get(accountId);
       if (!acc) throw new Error("unknown TrueLayer account");
@@ -187,7 +188,6 @@ export async function finalizeTrueLayerConnection(
       };
     },
   });
-  await db.update(requisitions).set({ status: "linked" }).where(where);
   return result;
 }
 

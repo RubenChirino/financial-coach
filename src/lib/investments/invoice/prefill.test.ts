@@ -215,7 +215,9 @@ describe("invoiceToForm", () => {
         ],
       }),
     );
-    expect(out.values.brokerId).toBeUndefined();
+    // Cleared, so a broker picked before the upload isn't kept by mistake.
+    expect(out.values.brokerId).toBe("");
+    expect(out.filled).not.toContain("broker");
     expect(out.warnings).toEqual([
       { code: "broker_ambiguous", values: { broker: "Interactive Brokers" } },
     ]);

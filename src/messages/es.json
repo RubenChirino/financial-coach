@@ -1926,6 +1926,7 @@
         "holdings": "{count, plural, =0 {sin posiciones} one {# posición} other {# posiciones}}",
         "orders": "{count, plural, one {# orden} other {# órdenes}}",
         "invested": "Invertido",
+        "unconverted": "{count, plural, one {# movimiento en otra divisa queda} other {# movimientos en otra divisa quedan}} fuera de estos totales: no hay tipo de cambio para su día.",
         "feesPaid": "Comisiones pagadas",
         "adviceTitle": "Podría costarte menos",
         "advice": "En <b>{broker}</b> pagaste <paid></paid> en comisiones por {orders, plural, one {# orden} other {# órdenes}}. Esas mismas órdenes en <b>{alternative}</b> habrían costado unos <estimate></estimate>: <savings></savings> menos.",

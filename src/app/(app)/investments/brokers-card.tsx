@@ -169,6 +169,11 @@ function BrokerRow({
               {t("feesPaid")} {money(feesPaid)}
             </span>
           ) : null}
+          {g.unconverted > 0 ? (
+            <span className="block text-[11.5px] text-[color:var(--text-tertiary)]">
+              {t("unconverted", { count: g.unconverted })}
+            </span>
+          ) : null}
         </span>
       </button>
 

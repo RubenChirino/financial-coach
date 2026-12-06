@@ -67,8 +67,10 @@ const txn = (over: Partial<TxnRow>): TxnRow => ({
   alertId: null,
   notes: null,
   ...over,
-  homeGrossCents: over.homeGrossCents ?? over.grossCents ?? 10_000,
-  homeFeesCents: over.homeFeesCents ?? over.feesCents ?? 0,
+  // `in`, not `??`: null (no exchange rate) is a value to keep here.
+  homeGrossCents:
+    "homeGrossCents" in over ? (over.homeGrossCents ?? null) : (over.grossCents ?? 10_000),
+  homeFeesCents: "homeFeesCents" in over ? (over.homeFeesCents ?? null) : (over.feesCents ?? 0),
 });
 
 const brokers = [
@@ -124,6 +126,38 @@ describe("summarizeBrokers", () => {
     ];
     const [rev] = summarizeBrokers([], rows, brokers).groups;
     expect(rev).toMatchObject({ tradedCents: 16_000, orderFeesCents: 160 });
+  });
+
+  it("leaves rows without an exchange rate out of the totals and counts them", () => {
+    const rows = [
+      txn({ brokerId: 1, currency: "USD", grossCents: 5_000, feesCents: 50 }),
+      // A GBP order and a GBP fee with no GBP→USD rate for their day.
+      txn({
+        brokerId: 1,
+        currency: "GBP",
+        grossCents: 9_000,
+        feesCents: 90,
+        homeGrossCents: null,
+        homeFeesCents: null,
+      }),
+      txn({
+        brokerId: 1,
+        type: "fee",
+        currency: "GBP",
+        grossCents: 300,
+        feesCents: 0,
+        homeGrossCents: null,
+        homeFeesCents: 0,
+      }),
+    ];
+    const [rev] = summarizeBrokers([], rows, brokers).groups;
+    expect(rev).toMatchObject({
+      orders: 2,
+      tradedCents: 5_000,
+      orderFeesCents: 50,
+      otherFeesCents: 0,
+      unconverted: 2,
+    });
   });
 
   it("has no shares while something is unpriced", () => {

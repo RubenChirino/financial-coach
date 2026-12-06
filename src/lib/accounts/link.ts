@@ -231,6 +231,12 @@ export interface LinkInput {
   providerAccountIds: readonly string[];
   /** Details of one account; called only for accounts this consent has not seen yet. */
   describe: (providerAccountId: string) => Promise<LinkedAccount>;
+  /**
+   * Statements to commit in the same batch as the account writes, such as
+   * marking the consent linked: either all of it lands or none of it does.
+   * Run even when there are no account writes.
+   */
+  commitWith?: readonly BatchItem<"sqlite">[];
 }
 
 export interface LinkResult {
@@ -390,6 +396,7 @@ export async function linkProviderAccounts(input: LinkInput): Promise<LinkResult
       userId,
       adoptions.map((a) => a.target.requisitionId),
     ),
+    ...(input.commitWith ?? []),
   ];
   const [first, ...others] = statements;
   if (first) await db.batch([first, ...others]);

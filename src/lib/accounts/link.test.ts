@@ -406,3 +406,81 @@ describe("re-link: a new consent for an account the user already has", () => {
     ).toHaveLength(1);
   });
 });
+
+describe("commitWith: the consent's completion lands with its account writes", () => {
+  const U_ATOMIC = 7;
+
+  beforeAll(async () => {
+    await fixture.db.insert(users).values({ id: U_ATOMIC, encryptionSalt: "salt-7" });
+  });
+
+  async function created(): Promise<number> {
+    const [req] = await fixture.db
+      .insert(requisitions)
+      .values({
+        userId: U_ATOMIC,
+        institutionId: bank,
+        provider: "truelayer",
+        providerRequisitionId: encrypt(`tokens-${Math.random()}`, KEY_A),
+        status: "created",
+        reference: `ref-${Math.random()}`,
+      })
+      .returning({ id: requisitions.id });
+    if (!req) throw new Error("no requisition");
+    return req.id;
+  }
+  const statusOf = async (id: number) =>
+    (await fixture.db.select().from(requisitions).where(eq(requisitions.id, id)))[0]?.status;
+  const markLinked = (id: number) =>
+    fixture.db.update(requisitions).set({ status: "linked" }).where(eq(requisitions.id, id));
+
+  it("marks the consent linked in the same batch as the new account", async () => {
+    const req = await created();
+    const res = await linkProviderAccounts({
+      userId: U_ATOMIC,
+      requisitionId: req,
+      encryptionKey: KEY_A,
+      providerAccountIds: ["tl-atomic-1"],
+      describe: async (id) => described(id, null),
+      commitWith: [markLinked(req)],
+    });
+    expect(res.accountIds).toHaveLength(1);
+    expect(await statusOf(req)).toBe("linked");
+  });
+
+  it("writes neither the accounts nor the status when the batch fails", async () => {
+    const req = await created();
+    // A statement that fails inside the batch: a duplicate primary key.
+    const failing = fixture.db.insert(users).values({ id: U_ATOMIC, encryptionSalt: "dup" });
+    await expect(
+      linkProviderAccounts({
+        userId: U_ATOMIC,
+        requisitionId: req,
+        encryptionKey: KEY_A,
+        providerAccountIds: ["tl-atomic-2"],
+        describe: async (id) => described(id, null),
+        commitWith: [markLinked(req), failing],
+      }),
+    ).rejects.toThrow();
+    const under = await fixture.db
+      .select()
+      .from(accounts)
+      .where(and(eq(accounts.userId, U_ATOMIC), eq(accounts.requisitionId, req)));
+    expect(under).toEqual([]);
+    expect(await statusOf(req)).toBe("created");
+  });
+
+  it("still commits the completion when there are no account writes", async () => {
+    const req = await created();
+    const res = await linkProviderAccounts({
+      userId: U_ATOMIC,
+      requisitionId: req,
+      encryptionKey: KEY_A,
+      providerAccountIds: [],
+      describe: async (id) => described(id, null),
+      commitWith: [markLinked(req)],
+    });
+    expect(res.accountIds).toEqual([]);
+    expect(await statusOf(req)).toBe("linked");
+  });
+});

@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { recordTransferAction } from "@/lib/investments/actions";
+import { CATALOG_PREFIX, matchCatalog } from "@/lib/investments/broker-catalog";
 import {
   browserTimeZone,
   fromLocalInput,
@@ -55,6 +56,19 @@ export function TransferDialog({ holding, onClose, ...rest }: Props) {
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * Whether the destination value `to` names the source broker `fromId`: its
+ * id, or the popular-broker entry (`catalog:<key>`) that resolves to it,
+ * which `resolveBrokerChoice` would turn into the source on save.
+ */
+function isSameBroker(to: string, fromId: string, brokers: readonly BrokerOption[]): boolean {
+  if (to === fromId) return true;
+  if (!to.startsWith(CATALOG_PREFIX)) return false;
+  const source = brokers.find((b) => String(b.id) === fromId);
+  const key = source ? matchCatalog(source.name)?.key : undefined;
+  return key !== undefined && to === `${CATALOG_PREFIX}${key}`;
 }
 
 function TransferForm({
@@ -158,7 +172,7 @@ function TransferForm({
                   setFrom(e.target.value);
                   const next = unitsAt.get(Number(e.target.value)) ?? 0;
                   setUnits(toInputNumber(next / UNITS_SCALE, 8, intlLocale));
-                  if (e.target.value === toBroker) setToBroker("");
+                  if (isSameBroker(toBroker, e.target.value, brokers)) setToBroker("");
                 }}
               >
                 {sources.map((b) => (

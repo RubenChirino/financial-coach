@@ -55,6 +55,21 @@ function expectedHost(req: Request): string {
   return (forwarded || req.headers.get("host") || new URL(req.url).host).toLowerCase();
 }
 
+const DEFAULT_PORT: Record<string, string> = { "https:": "443", "http:": "80" };
+
+/**
+ * Whether `url` (the Origin or Referer) names the host the request was sent
+ * to. `URL` drops a default port (`https://app:443` → `app`) but a proxy may
+ * send it in Host (`app:443`), so the default port of the URL's own scheme is
+ * dropped from the expected host too. Any other port must match exactly.
+ */
+function sameAuthority(url: URL, expected: string): boolean {
+  const port = DEFAULT_PORT[url.protocol];
+  const bare =
+    port && expected.endsWith(`:${port}`) ? expected.slice(0, -(port.length + 1)) : expected;
+  return url.host === bare;
+}
+
 /**
  * Throws `CsrfError` if the request looks cross-origin. Call at the top of
  * every state-changing route handler, BEFORE any DB write.
@@ -84,7 +99,7 @@ export function ensureSameOrigin(req: Request): boolean {
   if (origin) {
     try {
       const o = new URL(origin);
-      if (o.host !== host) return false;
+      if (!sameAuthority(o, host)) return false;
     } catch {
       return false;
     }
@@ -95,7 +110,7 @@ export function ensureSameOrigin(req: Request): boolean {
   if (referer) {
     try {
       const r = new URL(referer);
-      if (r.host !== host) return false;
+      if (!sameAuthority(r, host)) return false;
     } catch {
       return false;
     }

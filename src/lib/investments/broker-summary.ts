@@ -47,6 +47,11 @@ export interface BrokerGroup {
   orderFeesCents: number;
   /** Account and custody fees recorded as fee rows. */
   otherFeesCents: number;
+  /**
+   * Orders and fee rows left out of `tradedCents` and the fee totals because
+   * no exchange rate into the home currency exists for their day.
+   */
+  unconverted: number;
 }
 
 export interface BrokerSummary {
@@ -77,6 +82,7 @@ function emptyGroup(broker: BrokerRef | null): BrokerGroup {
     tradedCents: 0,
     orderFeesCents: 0,
     otherFeesCents: 0,
+    unconverted: 0,
   };
 }
 
@@ -115,13 +121,19 @@ function addTransactions(transactions: readonly TxnRow[], groupFor: GroupFor): T
   for (const r of transactions) {
     if (r.brokerId === null && isAssignable(r)) unassigned.push(r);
     // Home-currency amounts: a ledger can hold rows in a former home currency.
+    // A row without a rate is counted apart, never added in its own currency.
     if (r.type === "buy" || r.type === "sell") {
       const g = groupFor(r.brokerId);
       g.orders += 1;
-      g.tradedCents += r.homeGrossCents;
-      g.orderFeesCents += r.homeFeesCents;
+      if (r.homeGrossCents === null || r.homeFeesCents === null) g.unconverted += 1;
+      else {
+        g.tradedCents += r.homeGrossCents;
+        g.orderFeesCents += r.homeFeesCents;
+      }
     } else if (r.type === "fee") {
-      groupFor(r.brokerId).otherFeesCents += r.homeGrossCents + r.homeFeesCents;
+      const g = groupFor(r.brokerId);
+      if (r.homeGrossCents === null || r.homeFeesCents === null) g.unconverted += 1;
+      else g.otherFeesCents += r.homeGrossCents + r.homeFeesCents;
     }
   }
   return unassigned;

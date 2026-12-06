@@ -1926,6 +1926,7 @@
         "holdings": "{count, plural, =0 {no holdings} one {# holding} other {# holdings}}",
         "orders": "{count, plural, one {# order} other {# orders}}",
         "invested": "Invested",
+        "unconverted": "{count, plural, one {# transaction in another currency is} other {# transactions in another currency are}} left out of these totals: there is no exchange rate for its day.",
         "feesPaid": "Fees paid",
         "adviceTitle": "Could cost less",
         "advice": "At <b>{broker}</b> you paid <paid></paid> in fees on {orders, plural, one {# order} other {# orders}}. The same orders at <b>{alternative}</b> would have cost about <estimate></estimate>: <savings></savings> less.",
