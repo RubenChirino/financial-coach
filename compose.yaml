@@ -4,6 +4,13 @@
 #   docker compose up dev            → http://127.0.0.1:3000
 #   docker compose exec dev pnpm test
 #
+# One checkout, one set of volumes. The volumes below are named after this
+# folder (compose project `ai-finantial-coach`) and hold the running app's
+# node_modules, linked for /app. Never mount them into another checkout or
+# worktree: an install there relinks every package to that path and the app
+# stops building. Run a worktree under its own project instead:
+#   docker compose -p <name> run --rm dev …   then   docker compose -p <name> down -v
+#
 # Secrets: `next dev` reads the project's .env.local from the bind mount
 # itself. It is deliberately NOT passed as env_file, so one-off commands
 # (tests, scripts, migrations) never inherit DATABASE_URL or API keys.

@@ -113,6 +113,8 @@ Platform one-click options (after `pnpm install`):
 - **Linux / WSL**: `./start.sh` (or `./setup.sh` first)
 - **Windows**: double-click `start.bat`
 
+After a `git pull` that changes dependencies, run `pnpm install --frozen-lockfile` before `pnpm start:prod` or `pnpm dev`: the scripts never install on their own and stop with `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN` instead. The launchers above do it for you.
+
 ### Hosted (Vercel + Turso)
 
 1. Create a Turso database (`turso db create financial-coach`) and copy `DATABASE_URL` + `TURSO_AUTH_TOKEN`.
