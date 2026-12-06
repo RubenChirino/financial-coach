@@ -1087,6 +1087,7 @@
         "index_fund": "Fondo indexado",
         "money_market_fund": "Fondo monetario",
         "fx_cash": "Divisa",
+        "commodity": "Materia prima (spot)",
         "index": "Índice"
       },
       "ownership": {
@@ -1557,6 +1558,7 @@
           "not_active": "cotización inactiva",
           "index": "es un índice",
           "fx_cash": "es una divisa",
+          "commodity": "es un metal en propiedad directa",
           "leveraged": "apalancado o inverso",
           "unconfirmed": "datos sin confirmar",
           "us_fund": "fondo de EE. UU. sin documento de datos fundamentales de la UE",

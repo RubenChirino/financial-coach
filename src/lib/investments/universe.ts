@@ -72,6 +72,26 @@ const stock = (
   listings: [{ symbol, quoteCurrency, newsQuery }],
 });
 
+const spotMetal = (
+  name: string,
+  tracks: string,
+  exposureKey: string,
+  symbol: string,
+  newsQuery: string,
+): SeedSecurity => ({
+  isin: null,
+  name,
+  vehicle: "commodity",
+  domicile: null,
+  isUcits: null,
+  distribution: null,
+  terBps: null,
+  tracks,
+  exposureKey,
+  sleeve: "real_assets",
+  listings: [{ symbol, quoteCurrency: "USD", newsQuery }],
+});
+
 const proxy = (
   isin: string | null,
   name: string,
@@ -396,6 +416,27 @@ export const SEED_SECURITIES: readonly SeedSecurity[] = [
     sleeve: "real_assets",
     listings: [{ symbol: "8PSG.XETRA", quoteCurrency: "EUR", newsQuery: "gold price" }],
   },
+
+  // ── Real assets: metals held directly (Revolut's XAU, XAG, XPT, XPD) ─────
+  // Spot, in dollars per troy ounce. Recordable so a holding is valued at the
+  // metal's price instead of a lookalike ticker (XAU.TO is a gold company);
+  // never recommended (see `buyability`).
+  spotMetal("Gold (spot, troy ounce)", "Gold spot", "gold", "XAUUSD.FOREX", "gold price"),
+  spotMetal("Silver (spot, troy ounce)", "Silver spot", "silver", "XAGUSD.FOREX", "silver price"),
+  spotMetal(
+    "Platinum (spot, troy ounce)",
+    "Platinum spot",
+    "platinum",
+    "XPTUSD.FOREX",
+    "platinum price",
+  ),
+  spotMetal(
+    "Palladium (spot, troy ounce)",
+    "Palladium spot",
+    "palladium",
+    "XPDUSD.FOREX",
+    "palladium price",
+  ),
 
   // ── Satellite: single stocks ─────────────────────────────────────────────
   stock("NL0010273215", "ASML Holding", "NL", "ASML.AS", "EUR", "ASML"),

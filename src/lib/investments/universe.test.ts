@@ -44,6 +44,39 @@ describe("seed universe", () => {
     }
   });
 
+  it("prices metals held directly at spot, per troy ounce in dollars, and never recommends them", () => {
+    const gold = SEED_SECURITIES.find((s) => s.listings.some((l) => l.symbol === "XAUUSD.FOREX"));
+    expect(gold).toMatchObject({
+      vehicle: "commodity",
+      sleeve: "real_assets",
+      exposureKey: "gold",
+    });
+    expect(gold?.listings[0]?.quoteCurrency).toBe("USD");
+    const metals = SEED_SECURITIES.filter((s) => s.vehicle === "commodity");
+    expect(metals.map((m) => m.listings[0]?.symbol)).toEqual([
+      "XAUUSD.FOREX",
+      "XAGUSD.FOREX",
+      "XPTUSD.FOREX",
+      "XPDUSD.FOREX",
+    ]);
+    for (const m of metals) {
+      const reason = buyability({
+        name: m.name,
+        vehicle: m.vehicle,
+        isUcits: m.isUcits,
+        domicile: m.domicile,
+        leveraged: false,
+        metadataSource: "seed",
+        confirmedAt: null,
+        investable: true,
+        status: "active",
+        exchange: "FOREX",
+        lastPrice: null,
+      });
+      expect(reason).toBe("commodity");
+    }
+  });
+
   it("seeds once, idempotently, and keeps a runtime-invalidated status", async () => {
     await ensureUniverse();
     const listingCount = SEED_SECURITIES.reduce((n, s) => n + s.listings.length, 0);

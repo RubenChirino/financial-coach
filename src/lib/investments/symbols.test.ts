@@ -71,10 +71,11 @@ describe("buyability", () => {
     expect(buyability(spy)).toBe("us_fund");
   });
 
-  it("rejects leveraged products, currencies, indices and unconfirmed metadata", () => {
+  it("rejects leveraged products, currencies, spot metals, indices and unconfirmed metadata", () => {
     expect(buyability({ ...base, name: "3x Daily Long" })).toBe("leveraged");
     expect(buyability({ ...base, leveraged: true })).toBe("leveraged");
     expect(buyability({ ...base, vehicle: "fx_cash" })).toBe("fx_cash");
+    expect(buyability({ ...base, vehicle: "commodity", exchange: "FOREX" })).toBe("commodity");
     expect(buyability({ ...base, vehicle: "index" })).toBe("index");
     expect(buyability({ ...base, metadataSource: "ai" })).toBe("unconfirmed");
     expect(buyability({ ...base, metadataSource: "ai", confirmedAt: new Date() })).toBeNull();

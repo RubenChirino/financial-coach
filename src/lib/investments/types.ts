@@ -26,6 +26,8 @@ export type Sleeve = (typeof SLEEVES)[number];
 export const VEHICLES = [
   "etf",
   "etc",
+  /** A metal held directly (Revolut's XAU, XAG…), priced per troy ounce at spot. */
+  "commodity",
   "stock",
   "index_fund",
   "money_market_fund",

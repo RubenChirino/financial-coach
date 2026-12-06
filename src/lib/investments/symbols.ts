@@ -66,12 +66,20 @@ export type BuyabilityReason =
   | "not_active"
   | "index"
   | "fx_cash"
+  | "commodity"
   | "leveraged"
   | "unconfirmed"
   | "us_fund"
   | "not_ucits"
   | "not_eu_listed"
   | "penny";
+
+/** Vehicles that are tracked but never recommended; each is its own reason. */
+const NEVER_RECOMMENDED: ReadonlySet<Vehicle> = new Set(["index", "fx_cash", "commodity"]);
+
+function isNeverRecommended(vehicle: Vehicle): vehicle is "index" | "fx_cash" | "commodity" {
+  return NEVER_RECOMMENDED.has(vehicle);
+}
 
 export interface BuyabilityInput {
   name: string;
@@ -93,13 +101,14 @@ export interface BuyabilityInput {
  *
  * EU retail investors can't buy US-domiciled ETFs (no PRIIPs KID), so funds
  * must be UCITS and EU-listed; ETCs are notes, never UCITS, so they only need
- * an EU listing. Currencies are exposure analysis only, never a buy.
+ * an EU listing. Currencies are exposure analysis only, never a buy. A metal
+ * held directly is recorded and tracked, but the advisor recommends gold
+ * through physically backed ETCs instead.
  */
 export function buyability(input: BuyabilityInput): BuyabilityReason | null {
   if (!input.investable) return "not_investable";
   if (input.status !== "active") return "not_active";
-  if (input.vehicle === "index") return "index";
-  if (input.vehicle === "fx_cash") return "fx_cash";
+  if (isNeverRecommended(input.vehicle)) return input.vehicle;
   if (input.leveraged || looksLeveraged(input.name)) return "leveraged";
   if (input.metadataSource !== "seed" && input.confirmedAt === null) return "unconfirmed";
   if (input.vehicle === "etf" || input.vehicle === "money_market_fund") {

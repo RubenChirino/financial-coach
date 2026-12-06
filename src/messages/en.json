@@ -1087,6 +1087,7 @@
         "index_fund": "Index fund",
         "money_market_fund": "Money market fund",
         "fx_cash": "Currency",
+        "commodity": "Commodity (spot)",
         "index": "Index"
       },
       "ownership": {
@@ -1557,6 +1558,7 @@
           "not_active": "listing inactive",
           "index": "an index",
           "fx_cash": "a currency",
+          "commodity": "a metal held directly",
           "leveraged": "leveraged or inverse",
           "unconfirmed": "details unconfirmed",
           "us_fund": "US fund with no EU key information document",

@@ -348,7 +348,8 @@ function TradeForm({
                   {instrument.symbol} · {instrument.currency}
                 </div>
               </div>
-              {target.instrument ? null : (
+              {/* A recorded trade can move to another instrument (one matched to the wrong ticker). */}
+              {target.instrument && !editing ? null : (
                 <Button
                   type="button"
                   variant="ghost"

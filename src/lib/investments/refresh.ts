@@ -26,6 +26,8 @@ const QUOTE_MAX_AGE_MS = 10 * 60_000;
 
 /** Exchanges with no provider feed (cash holdings): priced by rule, never fetched. */
 const NO_FEED_EXCHANGES: ReadonlySet<string> = new Set(["CASH"]);
+/** Currency pairs and spot metals: no splits or dividends to ask the provider for. */
+const NO_CORPORATE_ACTIONS: ReadonlySet<string> = new Set(["FOREX"]);
 
 export interface RefreshIssue {
   symbol: string;
@@ -95,7 +97,10 @@ export async function refreshListing(
       }
       await upsertBars(listing.id, bars, { scale: listing.priceScale });
     }
-    if (options.force || isStale(listing.actionsFetchedAt, ACTIONS_MAX_AGE_MS, now)) {
+    if (
+      !NO_CORPORATE_ACTIONS.has(listing.exchange) &&
+      (options.force || isStale(listing.actionsFetchedAt, ACTIONS_MAX_AGE_MS, now))
+    ) {
       fetched = true;
       const splits = await provider.splits(listing.symbol);
       const dividends = await provider.dividends(

@@ -15,6 +15,7 @@ import type { InstrumentRef } from "./view-types";
 const ADDABLE: readonly Vehicle[] = [
   "etf",
   "etc",
+  "commodity",
   "stock",
   "index_fund",
   "money_market_fund",
