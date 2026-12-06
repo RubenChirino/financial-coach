@@ -181,7 +181,7 @@ export function GoalForm({ goal, labels, currency, onClose }: GoalFormProps) {
 
           {/* Target + Saved */}
           <div className="grid grid-cols-2 gap-3">
-            <div>
+            <div className="flex flex-col justify-end">
               <label
                 htmlFor={`${fid}-target`}
                 className="mb-1 block text-[12px] font-medium text-[color:var(--text-secondary)]"
@@ -196,10 +196,10 @@ export function GoalForm({ goal, labels, currency, onClose }: GoalFormProps) {
                 step="0.01"
                 defaultValue={goal ? toCurrencyInput(goal.targetCents) : ""}
                 placeholder="0.00"
-                className="w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13.5px] outline-none focus:border-[color:var(--brand-primary)]"
+                className="h-9.5 w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13.5px] outline-none focus:border-[color:var(--brand-primary)]"
               />
             </div>
-            <div>
+            <div className="flex flex-col justify-end">
               <label
                 htmlFor={`${fid}-saved`}
                 className="mb-1 block text-[12px] font-medium text-[color:var(--text-secondary)]"
@@ -214,7 +214,7 @@ export function GoalForm({ goal, labels, currency, onClose }: GoalFormProps) {
                 step="0.01"
                 defaultValue={goal ? toCurrencyInput(goal.savedCents) : ""}
                 placeholder="0.00"
-                className="w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13.5px] outline-none focus:border-[color:var(--brand-primary)]"
+                className="h-9.5 w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13.5px] outline-none focus:border-[color:var(--brand-primary)]"
               />
             </div>
           </div>

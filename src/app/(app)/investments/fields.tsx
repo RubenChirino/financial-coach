@@ -10,6 +10,13 @@ import { cn } from "@/lib/utils";
 const CONTROL =
   "flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50";
 
+/**
+ * A labelled control. Fields side by side in a grid line up: each one spans
+ * two rows of its parent grid as a subgrid (label row, then control and
+ * hint), so the tallest label in a row sets that row's height and every
+ * control in it starts at the same line. A badge, or a label that wraps,
+ * never pushes one control below its neighbour.
+ */
 export function Field({
   id,
   label,
@@ -27,17 +34,18 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <div className={cn("grid content-start gap-1.5", className)}>
-      {badge ? (
+    <div className={cn("row-span-2 grid grid-rows-subgrid gap-y-0", className)}>
+      {/* Same height with or without a badge; sits on the control below it. */}
+      <div className="flex min-h-5 items-end pb-1.5">
         <div className="flex items-center gap-1.5">
           <Label htmlFor={id}>{label}</Label>
           {badge}
         </div>
-      ) : (
-        <Label htmlFor={id}>{label}</Label>
-      )}
-      {children}
-      {hint ? <p className="text-[12px] text-[color:var(--text-tertiary)]">{hint}</p> : null}
+      </div>
+      <div className="grid content-start gap-1.5">
+        {children}
+        {hint ? <p className="text-[12px] text-[color:var(--text-tertiary)]">{hint}</p> : null}
+      </div>
     </div>
   );
 }

@@ -19,7 +19,7 @@ const KINDS: ManualAccountKind[] = ["cash", "loan", "investment", "property", "v
 const PURPOSES: AccountPurpose[] = ["spending", "emergency", "savings"];
 
 const inputClass =
-  "w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13.5px] outline-none focus:border-[color:var(--brand-primary)]";
+  "h-9.5 w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13.5px] outline-none focus:border-[color:var(--brand-primary)]";
 const labelClass = "mb-1 block text-[12px] font-medium text-[color:var(--text-secondary)]";
 
 /** "19,9" or "19.9" → 1990 bps; "" → null; NaN when it isn't a number. */
@@ -215,7 +215,7 @@ export function ManualAccountForm({
 
           <div>
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
-              <div>
+              <div className="flex flex-col justify-end">
                 <label htmlFor={`${fid}-balance`} className={labelClass}>
                   {kind === "loan" ? t("manual.owedLabel") : t("manual.balanceLabel")} ({currency})
                 </label>
@@ -229,7 +229,7 @@ export function ManualAccountForm({
                   className={inputClass}
                 />
               </div>
-              <div>
+              <div className="flex flex-col justify-end">
                 <label htmlFor={`${fid}-currency`} className={labelClass}>
                   {t("manual.currencyLabel")}
                 </label>
@@ -280,7 +280,7 @@ export function ManualAccountForm({
           {kind === "loan" ? (
             <>
               <div className="grid grid-cols-2 gap-3">
-                <div>
+                <div className="flex flex-col justify-end">
                   <label htmlFor={`${fid}-rate`} className={labelClass}>
                     {t("manual.rateLabel")}
                   </label>
@@ -296,7 +296,7 @@ export function ManualAccountForm({
                     className={inputClass}
                   />
                 </div>
-                <div>
+                <div className="flex flex-col justify-end">
                   <label htmlFor={`${fid}-min`} className={labelClass}>
                     {t("manual.minPaymentLabel")} ({currency})
                   </label>
