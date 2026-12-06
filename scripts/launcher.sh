@@ -59,16 +59,18 @@ fi
 
 printf "\n➤  starting Financial Coach at %s\n\n" "$URL"
 
-# Open the browser once the server answers (best effort, non-fatal). The
-# server below replaces this shell (exec), so it keeps this PID: stop waiting
-# as soon as it exits, and never open a page with no server behind it.
+# Open the browser once this app answers (best effort, non-fatal): its
+# /api/health names it, so another program on the port never gets the tab.
+# The server below replaces this shell (exec), so it keeps this PID: stop
+# waiting as soon as it exits, and never open a page with no server behind it.
 # Gives up after about 10 minutes (a rebuild comes first sometimes).
 LAUNCHER_PID=$$
 (
   command -v curl >/dev/null 2>&1 || exit 0
   for _ in $(seq 1 600); do
     kill -0 "$LAUNCHER_PID" 2>/dev/null || exit 0
-    if curl -s -o /dev/null --connect-timeout 2 --max-time 120 "$URL"; then
+    if curl -fsS --connect-timeout 2 --max-time 120 "$URL/api/health" 2>/dev/null |
+      grep -q '"app":"financial-coach"'; then
       if command -v open >/dev/null 2>&1; then
         open "$URL" >/dev/null 2>&1 || true
       elif command -v xdg-open >/dev/null 2>&1; then
