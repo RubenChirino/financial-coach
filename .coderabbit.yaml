@@ -1,0 +1,169 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit review configuration.
+# Reference: https://docs.coderabbit.ai/reference/configuration
+#
+# For a pull request opened from a branch of this repository, CodeRabbit reads
+# this file from the PR's own branch. Pull requests from forks use the copy on
+# the base branch.
+
+language: en-US
+
+tone_instructions: >-
+  Be direct and concise. This app holds people's bank data: put security,
+  privacy and data-loss findings first, explain the concrete failure, and skip
+  style nits that Biome already enforces.
+
+early_access: false
+
+reviews:
+  profile: assertive
+  high_level_summary: true
+  review_status: true
+  collapse_walkthrough: true
+  sequence_diagrams: true
+  changed_files_summary: true
+  poem: false
+
+  auto_review:
+    enabled: true
+    drafts: false
+    # Review every PR, including stacked PRs whose base is another feature
+    # branch (for example security/classical-hardening -> security/pqc-crypto-agility).
+    # Without this, CodeRabbit only auto-reviews PRs that target main.
+    base_branches:
+      - ".*"
+    ignore_title_keywords:
+      - "wip"
+      - "do not review"
+    ignore_usernames:
+      - "dependabot[bot]"
+
+  path_filters:
+    - "!pnpm-lock.yaml"
+    - "!**/node_modules/**"
+    - "!.next/**"
+    - "!data/**"
+    - "!coverage/**"
+    - "!next-env.d.ts"
+    - "!src/db/migrations/meta/**"
+    - "!docs/screenshots/**"
+    - "!design/fonts/**"
+    - "!public/**/*.{png,jpg,jpeg,gif,webp,ico,svg,woff,woff2}"
+
+  path_instructions:
+    - path: "**/*"
+      instructions: |
+        Read ARCHITECTURE.md and CONTRIBUTING.md for the ground rules. Flag:
+        - Secrets, API keys, tokens or real personal data committed anywhere.
+        - New outbound network calls, telemetry or analytics. The app is
+          local-first and private by default; these need an issue first.
+        - PII (IBANs, account numbers, names, amounts tied to a person) written
+          to logs, error messages, URLs or query strings.
+        - Business logic in pages or components instead of src/lib/*.
+    - path: "src/lib/{security,auth,backup}/**"
+      instructions: |
+        Security-critical code (CSRF, bank-link state, PIN, sessions, key
+        derivation, re-encryption, encrypted backups). Check for:
+        - Non-constant-time comparison of secrets, tokens or MACs.
+        - Weak or reused randomness, nonces or IVs; missing auth tags.
+        - Crypto that ignores the versioned envelope format, or that breaks
+          decryption of data written by earlier versions.
+        - Fail-open paths: errors that skip a check instead of denying.
+        - Missing tests for any behaviour change in this folder.
+    - path: "src/app/api/**"
+      instructions: |
+        Route handlers. Check authentication and session checks, CSRF and
+        Origin validation on state-changing methods, input validation with zod,
+        rate limiting, and that responses and errors never leak PII, stack
+        traces or secrets. Cron routes must verify CRON_SECRET.
+    - path: "src/lib/{truelayer,gocardless,providers,ingest,import}/**"
+      instructions: |
+        Bank aggregation and ingestion. Check OAuth state handling, token
+        storage (encrypted at rest), idempotent imports (no duplicate
+        transactions), currency and amount handling (no float rounding on
+        money), and that account identifiers are masked before display or logs.
+    - path: "src/lib/{llm,advisor,categorize,investments}/**"
+      instructions: |
+        LLM boundary. Check that data sent to a model provider goes through the
+        redaction boundary, that prompts cannot be steered by transaction text
+        (prompt injection), that model output is validated before it is stored
+        or acted on, and that investment output stays informational rather than
+        personalised financial advice.
+    - path: "src/db/**"
+      instructions: |
+        Drizzle schema and migrations. Migrations must be forward-only and safe
+        on existing user databases (no data loss, defaults for new NOT NULL
+        columns). Sensitive columns must stay encrypted. Queries must be
+        scoped to the current user.
+    - path: "src/messages/*.json"
+      instructions: |
+        i18n files. en.json and es.json must stay in lockstep: every key added,
+        renamed or removed in one must change in the other. Check the Spanish
+        and English wording reads naturally.
+    - path: "**/*.test.ts"
+      instructions: |
+        Tests. Check they assert behaviour rather than implementation details,
+        cover failure and edge cases, use synthetic data only, and do not hit
+        the network.
+    - path: ".github/workflows/**"
+      instructions: |
+        GitHub Actions. Check least-privilege `permissions`, no secrets exposed
+        to pull_request runs from forks, and no untrusted input interpolated
+        into `run:` scripts.
+    - path: "{compose.yaml,.devcontainer/**,scripts/**,*.sh,*.command,start.bat}"
+      instructions: |
+        Dev and launcher scripts. Ports bind to 127.0.0.1, containers run as a
+        non-root user, no host folders like $HOME or docker.sock are mounted,
+        and scripts never print secrets.
+
+  tools:
+    biome:
+      enabled: true
+    eslint:
+      enabled: false
+    gitleaks:
+      enabled: true
+    osvScanner:
+      enabled: true
+    semgrep:
+      enabled: true
+    actionlint:
+      enabled: true
+    shellcheck:
+      enabled: true
+    markdownlint:
+      enabled: true
+    yamllint:
+      enabled: true
+    hadolint:
+      enabled: true
+    github-checks:
+      enabled: true
+
+  finishing_touches:
+    unit_tests:
+      enabled: true
+
+  pre_merge_checks:
+    title:
+      mode: warning
+      requirements: >-
+        Use Conventional Commits, for example "feat(advisor): stream responses"
+        or "security: harden CSRF checks".
+    description:
+      mode: warning
+
+chat:
+  auto_reply: true
+
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "ARCHITECTURE.md"
+      - "CONTRIBUTING.md"
+      - "SECURITY.md"
+      - "docs/security.md"
+  learnings:
+    scope: local
