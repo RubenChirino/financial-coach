@@ -229,7 +229,7 @@ cd financial-coach
 pnpm start:prod
 ```
 
-Or use the one-click launchers: `start.command` (macOS), `start.sh` (Linux/WSL), `start.bat` (Windows). They bring the dependencies in line with the lockfile on every start and open the browser once the server is up.
+Or use the one-click launchers: `start.command` (macOS), `start.sh` (Linux/WSL), `start.bat` (Windows). They bring the dependencies in line with the lockfile on every start, rebuild when the dependencies changed since the last build, refuse to start if something already runs on the port, and open the browser once the server is up.
 
 ### After updating the project
 
