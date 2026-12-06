@@ -225,3 +225,26 @@ describe("ledger writes", () => {
     expect((await ledger.loadLedger(OTHER)).rows).toEqual([]);
   });
 });
+
+describe("concurrent writes", () => {
+  it("lets only one of two simultaneous sells of the same units through", async () => {
+    const RACER = 3;
+    await fixture.db.insert(users).values({ id: RACER, encryptionSalt: "r" });
+    await ledger.recordTransaction(
+      RACER,
+      trade("buy", "2026-01-05", 1, 10_000, { brokerId: null }),
+      NOW,
+    );
+    const sell = () =>
+      ledger.recordTransaction(
+        RACER,
+        trade("sell", "2026-02-05", 1, 12_000, { brokerId: null }),
+        NOW,
+      );
+    const results = await Promise.allSettled([sell(), sell()]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    const rejected = results.find((r) => r.status === "rejected");
+    expect((rejected as PromiseRejectedResult).reason).toMatchObject({ code: "oversold" });
+    expect((await lotsFor(RACER)).problems).toEqual([]);
+  });
+});

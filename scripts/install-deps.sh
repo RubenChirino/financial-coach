@@ -25,21 +25,29 @@ fi
 if ! command -v pnpm >/dev/null 2>&1; then
   say "activating pnpm via corepack…"
   corepack enable
-  corepack prepare pnpm@9.15.4 --activate
+  corepack prepare pnpm@12.26.0 --activate
 fi
 
 # ---- .env.local ------------------------------------------------------------
 if [[ ! -f .env.local ]]; then
   say "creating .env.local from template…"
-  cp .env.example .env.local
   APP_SECRET=$(openssl rand -hex 32 2>/dev/null || node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
-  # BSD sed (macOS) and GNU sed (Linux) both accept -i '' on macOS, -i on Linux.
-  if [[ "$(uname)" == "Darwin" ]]; then
-    sed -i '' "s|^APP_SECRET=.*|APP_SECRET=${APP_SECRET}|" .env.local
-  else
-    sed -i "s|^APP_SECRET=.*|APP_SECRET=${APP_SECRET}|" .env.local
-  fi
+  # Written by bash builtins only, so the secret never appears in another
+  # process's arguments (visible in `ps`), into a file only you can read.
+  (
+    umask 077
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      if [[ "$line" == APP_SECRET=* ]]; then
+        printf 'APP_SECRET=%s\n' "$APP_SECRET"
+      else
+        printf '%s\n' "$line"
+      fi
+    done < .env.example > .env.local
+  )
+  chmod 600 .env.local
+  unset APP_SECRET
   warn "edit .env.local to add your GoCardless keys (see docs/bank-setup.md)"
+  warn "keep a copy of APP_SECRET somewhere safe: encrypted data and backups need it"
 fi
 
 # ---- npm deps --------------------------------------------------------------

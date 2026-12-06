@@ -14,7 +14,7 @@ services:
       dockerfile: .devcontainer/Dockerfile
       args:
         NODE_VERSION: "24.15.0"
-        PNPM_VERSION: "9.15.4"
+        PNPM_VERSION: "12.26.0"
     working_dir: /app
     # Bind to 0.0.0.0 inside the container; the host side stays on 127.0.0.1.
     command: pnpm exec next dev -H 0.0.0.0 -p 3000

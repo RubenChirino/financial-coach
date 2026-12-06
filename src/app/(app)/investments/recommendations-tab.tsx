@@ -17,6 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { grantCloudLlmConsentAction } from "@/lib/advisor/actions";
+import { useDisplayTimeZone } from "@/lib/i18n/use-display-time-zone";
 import {
   analysisStatusAction,
   dismissRecommendationAction,
@@ -147,6 +148,7 @@ function AnalysisBar({
   canWrite: boolean;
 }) {
   const t = useTranslations("investments.ui.recs.analysis");
+  const tz = useDisplayTimeZone();
   const errorText = useErrorText();
   const router = useRouter();
   const toast = useToast();
@@ -265,7 +267,11 @@ function AnalysisBar({
         </span>
         <div className="min-w-0">
           <p className="text-[13.5px] font-medium leading-snug">
-            {running ? (step ? t(`steps.${step}`) : t("running")) : statusText(t, last, intlLocale)}
+            {running
+              ? step
+                ? t(`steps.${step}`)
+                : t("running")
+              : statusText(t, last, intlLocale, tz)}
           </p>
           <p className="mt-0.5 text-[12px] leading-snug text-[color:var(--text-tertiary)]">
             {running ? t("runningHint") : modelLine}
@@ -322,10 +328,15 @@ function skipText(t: AnalysisT, reason: string | null): string {
   return reason && t.has(key) ? t(key) : t("skipReasons.other");
 }
 
-function statusText(t: AnalysisT, last: AnalysisSummary | null, intlLocale: string): string {
+function statusText(
+  t: AnalysisT,
+  last: AnalysisSummary | null,
+  intlLocale: string,
+  tz: string,
+): string {
   if (!last) return t("none");
   const at = last.finishedAt ?? last.startedAt;
-  const when = at ? fmtDateTime(at, intlLocale) : "—";
+  const when = at ? fmtDateTime(at, intlLocale, tz) : "—";
   if (last.status === "ok") {
     return last.model ? t("ok", { when, model: last.model }) : t("okRules", { when });
   }
@@ -480,6 +491,7 @@ function TierPanel({
   onBuy: (target: TradeTarget) => void;
 }) {
   const t = useTranslations("investments.ui.recs");
+  const tz = useDisplayTimeZone();
   const errorText = useErrorText();
   const router = useRouter();
   const toast = useToast();
@@ -567,7 +579,7 @@ function TierPanel({
             {tier.source === "preview" || tier.savedAt === null ? (
               <Badge>{t("plan.preview")}</Badge>
             ) : (
-              <Badge>{t("plan.saved", { when: fmtDateTime(tier.savedAt, intlLocale) })}</Badge>
+              <Badge>{t("plan.saved", { when: fmtDateTime(tier.savedAt, intlLocale, tz) })}</Badge>
             )}
             <Badge tone={tier.origin === "llm" ? "brand" : "neutral"}>
               {t(`plan.origin.${tier.origin}`)}

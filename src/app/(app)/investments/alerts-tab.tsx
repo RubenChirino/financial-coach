@@ -16,6 +16,7 @@ import { useState, useTransition } from "react";
 import { useToast } from "@/components/toaster";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatAmount } from "@/lib/format";
+import { useDisplayTimeZone } from "@/lib/i18n/use-display-time-zone";
 import { dismissAlertAction, runReviewAction } from "@/lib/investments/alert-actions";
 import type { AlertFact, AlertView } from "@/lib/investments/alerts";
 import type { BaseRate } from "@/lib/investments/base-rates";
@@ -54,6 +55,7 @@ export function AlertsTab({
   onShowPlan,
 }: Props) {
   const t = useTranslations("investments.ui.alerts");
+  const tz = useDisplayTimeZone();
   const errorText = useErrorText();
   const router = useRouter();
   const toast = useToast();
@@ -192,7 +194,7 @@ export function AlertsTab({
                   <Badge tone={a.status === "acted" ? "success" : "neutral"}>
                     {t(`status.${a.status}`)}
                   </Badge>
-                  {fmtDay(a.statusAt ?? a.updatedAt, intlLocale)}
+                  {fmtDay(a.statusAt ?? a.updatedAt, intlLocale, tz)}
                 </div>
               </li>
             ))}
@@ -257,6 +259,7 @@ function AlertCard({
   actions: React.ReactNode;
 }) {
   const t = useTranslations("investments.ui.alerts");
+  const tz = useDisplayTimeZone();
   const ts = useTranslations("investments.ui.recs.stats");
   const statText = useStatText(intlLocale);
   const tone = a.severity === "info" ? "neutral" : "warning";
@@ -352,7 +355,7 @@ function AlertCard({
                   <ExternalLink className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
                 </a>
                 <span className="text-[color:var(--text-tertiary)]">
-                  {[s.publisher, s.publishedAt > 0 ? fmtDay(s.publishedAt, intlLocale) : null]
+                  {[s.publisher, s.publishedAt > 0 ? fmtDay(s.publishedAt, intlLocale, tz) : null]
                     .filter(Boolean)
                     .map((x) => ` · ${x}`)
                     .join("")}
@@ -367,10 +370,10 @@ function AlertCard({
         <p className="text-[12px] text-[color:var(--text-tertiary)]">
           {a.updatedAt > a.createdAt + 60_000
             ? t("raisedUpdated", {
-                raised: fmtDay(a.createdAt, intlLocale),
-                updated: fmtDay(a.updatedAt, intlLocale),
+                raised: fmtDay(a.createdAt, intlLocale, tz),
+                updated: fmtDay(a.updatedAt, intlLocale, tz),
               })
-            : t("raised", { raised: fmtDay(a.createdAt, intlLocale) })}
+            : t("raised", { raised: fmtDay(a.createdAt, intlLocale, tz) })}
         </p>
         {actions ? <div className="flex shrink-0 flex-wrap gap-2">{actions}</div> : null}
       </div>

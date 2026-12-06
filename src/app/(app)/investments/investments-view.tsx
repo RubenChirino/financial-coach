@@ -14,11 +14,12 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { acknowledgeDisclaimerAction, refreshMarketDataAction } from "@/lib/investments/actions";
 import type { AlertView } from "@/lib/investments/alerts";
+import { adviseFees, summarizeBrokers } from "@/lib/investments/broker-summary";
 import type { HistoryView, HoldingView, PortfolioView, TxnRow } from "@/lib/investments/portfolio";
 import type { RecommendationsView } from "@/lib/investments/recommendations";
 import type { RefreshIssue } from "@/lib/investments/refresh";
@@ -26,6 +27,8 @@ import { UNITS_SCALE } from "@/lib/investments/types";
 import { cn } from "@/lib/utils";
 import { AdvisorSettingsDialog } from "./advisor-settings-dialog";
 import { AlertsTab } from "./alerts-tab";
+import { AssignBrokerDialog } from "./assign-broker-dialog";
+import { BrokersCard } from "./brokers-card";
 import { BrokersDialog } from "./brokers-dialog";
 import { CashDialog, type DividendPrefill } from "./cash-dialog";
 import { ActionButton, Notice, useErrorText } from "./fields";
@@ -68,6 +71,7 @@ type OpenDialog =
   | { kind: "fee" | "brokers" | "settings" }
   | { kind: "transfer"; holding: HoldingView }
   | { kind: "price"; instrument?: InstrumentRef }
+  | { kind: "assign" }
   | null;
 
 function instrumentOf(h: HoldingView): InstrumentRef {
@@ -108,6 +112,11 @@ export function InvestmentsView({
   const home = portfolio.homeCurrency;
   const canWrite = !readOnly && disclaimerAcked;
   const activeBrokers = brokers.filter((b) => !b.archived);
+  const byBroker = useMemo(
+    () => summarizeBrokers(portfolio.holdings, transactions, brokers),
+    [portfolio.holdings, transactions, brokers],
+  );
+  const feeAdvice = useMemo(() => adviseFees(transactions, brokers), [transactions, brokers]);
 
   // Every instrument the ledger has touched: for dividends and typed prices.
   const known = new Map<number, InstrumentRef>();
@@ -124,21 +133,57 @@ export function InvestmentsView({
   }
   const instruments = [...known.values()].sort((a, b) => a.name.localeCompare(b.name));
 
-  // Freshness kicker: refresh what the user holds once per visit; the server
-  // skips anything fetched recently, and the page re-renders only on news.
-  const kicked = useRef(false);
+  // Freshness kicker: refresh what the user holds once per visit, and again
+  // when a holding appears that the last run didn't cover (a buy of a new
+  // instrument has no quote yet). The server skips anything fetched recently,
+  // and the page re-renders only on news.
+  const kickedFor = useRef<ReadonlySet<number> | null>(null);
+  const kicker = useRef({ running: false, again: false });
   const hasLedger = portfolio.hasTransactions;
+  const heldKey = portfolio.holdings
+    .map((h) => h.listingId)
+    .sort((a, b) => a - b)
+    .join(",");
   useEffect(() => {
-    if (kicked.current || readOnly || !hasLedger) return;
-    kicked.current = true;
-    setRefreshing(true);
-    void refreshMarketDataAction().then((res) => {
-      setRefreshing(false);
-      if (!res.ok) return;
-      setIssues(res.data.issues);
-      if (res.data.changed) router.refresh();
-    });
-  }, [readOnly, hasLedger, router]);
+    if (readOnly || !hasLedger) return;
+    const held = heldKey ? heldKey.split(",").map(Number) : [];
+    const covered = kickedFor.current;
+    if (covered && held.every((id) => covered.has(id))) return;
+    kickedFor.current = new Set(held);
+    const state = kicker.current;
+    // The server shares one run per user, and a run already going started
+    // before this holding existed: go again once it ends.
+    if (state.running) {
+      state.again = true;
+      return;
+    }
+    const kick = () => {
+      state.running = true;
+      state.again = false;
+      setRefreshing(true);
+      void refreshMarketDataAction()
+        .then(
+          (res) => {
+            if (!res.ok) return;
+            setIssues(res.data.issues);
+            if (res.data.changed) router.refresh();
+          },
+          () => {
+            // The request itself failed (offline, server restart): the next visit retries.
+          },
+        )
+        .finally(() => {
+          // Always release the run, and start the one a new holding queued meanwhile.
+          if (state.again) {
+            kick();
+            return;
+          }
+          state.running = false;
+          setRefreshing(false);
+        });
+    };
+    kick();
+  }, [readOnly, hasLedger, heldKey, router]);
 
   function acknowledge() {
     startTransition(async () => {
@@ -192,6 +237,11 @@ export function InvestmentsView({
         },
       },
     });
+  }
+
+  function editLot(buyTxnId: number) {
+    const row = transactions.find((r) => r.id === buyTxnId);
+    if (row) editRow(row);
   }
 
   const issueText = [...new Map(issues.map((i) => [`${i.symbol}:${i.code}`, i])).values()]
@@ -304,11 +354,22 @@ export function InvestmentsView({
             portfolio={portfolio}
             intlLocale={intlLocale}
             canWrite={canWrite}
-            canTransfer={activeBrokers.length >= 2}
+            canTransfer={activeBrokers.length >= 1}
             onBuy={(h) => openTrade("buy", h)}
             onSell={(h) => openTrade("sell", h)}
             onTransfer={(h) => setDialog({ kind: "transfer", holding: h })}
             onPrice={(h) => setDialog({ kind: "price", instrument: instrumentOf(h) })}
+            onEditLot={editLot}
+            byBroker={
+              <BrokersCard
+                summary={byBroker}
+                advice={feeAdvice}
+                home={home}
+                intlLocale={intlLocale}
+                canWrite={canWrite}
+                onAssign={() => setDialog({ kind: "assign" })}
+              />
+            }
           />
           {extras.exposure ? (
             <CurrencyExposureCard exposure={extras.exposure} home={home} intlLocale={intlLocale} />
@@ -389,6 +450,13 @@ export function InvestmentsView({
         settings={extras.settings}
         intlLocale={intlLocale}
         onManageBrokers={() => setDialog({ kind: "brokers" })}
+      />
+      <AssignBrokerDialog
+        rows={dialog?.kind === "assign" ? byBroker.unassigned : null}
+        onClose={() => setDialog(null)}
+        onEdit={editRow}
+        brokers={brokers}
+        intlLocale={intlLocale}
       />
       <BrokersDialog
         open={dialog?.kind === "brokers"}

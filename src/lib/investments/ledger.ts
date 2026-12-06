@@ -209,6 +209,31 @@ async function validate(userId: number, input: TxnInput, now: number): Promise<v
   }
 }
 
+/**
+ * Ledger writes for one user, one at a time. Each write checks the whole
+ * ledger (no new oversold sell or transfer) and then writes; two writes
+ * interleaved could each pass against the old state and together leave a
+ * sale without units. The lock makes check-and-write one step within this
+ * server process, the deployment this local-first app runs as (the scheduler
+ * is in-process too). A libSQL write transaction would also cover several
+ * processes, but `:memory:` databases (the tests) lose their data on one.
+ */
+const ledgerLocks = new Map<number, Promise<unknown>>();
+
+export function withLedgerLock<T>(userId: number, fn: () => Promise<T>): Promise<T> {
+  const previous = ledgerLocks.get(userId) ?? Promise.resolve();
+  const run = previous.then(fn, fn);
+  const settled = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  ledgerLocks.set(userId, settled);
+  void settled.then(() => {
+    if (ledgerLocks.get(userId) === settled) ledgerLocks.delete(userId);
+  });
+  return run;
+}
+
 function oversoldKeys(problems: readonly LedgerProblem[]): Set<string> {
   return new Set(
     problems.filter((p) => p.kind === "oversold").map((p) => `${p.txnId}:${p.unitsE8}`),
@@ -293,29 +318,31 @@ export async function recordTransaction(
   input: TxnInput,
   now: number = Date.now(),
 ): Promise<number> {
-  await validate(userId, input, now);
-  if (input.type === "sell" || input.type === "transfer_out") {
-    await assertNoNewOversell(userId, (rows) => [
-      ...rows,
-      rowFrom(userId, Number.MAX_SAFE_INTEGER, input),
-    ]);
-  }
-  const [row] = await db
-    .insert(investTransactions)
-    .values(insertValues(userId, input))
-    .returning({ id: investTransactions.id });
-  if (!row) throw new Error("insert failed");
-  const listing = input.listingId === null ? null : await getListing(input.listingId);
-  await db.insert(investJournal).values({
-    userId,
-    type: "txn_recorded",
-    transactionId: row.id,
-    recommendationId: input.recommendationId ?? null,
-    alertId: input.alertId ?? null,
-    securityId: listing?.securityId ?? null,
-    payloadJson: journalPayload(input),
+  return withLedgerLock(userId, async () => {
+    await validate(userId, input, now);
+    if (input.type === "sell" || input.type === "transfer_out") {
+      await assertNoNewOversell(userId, (rows) => [
+        ...rows,
+        rowFrom(userId, Number.MAX_SAFE_INTEGER, input),
+      ]);
+    }
+    const [row] = await db
+      .insert(investTransactions)
+      .values(insertValues(userId, input))
+      .returning({ id: investTransactions.id });
+    if (!row) throw new Error("insert failed");
+    const listing = input.listingId === null ? null : await getListing(input.listingId);
+    await db.insert(investJournal).values({
+      userId,
+      type: "txn_recorded",
+      transactionId: row.id,
+      recommendationId: input.recommendationId ?? null,
+      alertId: input.alertId ?? null,
+      securityId: listing?.securityId ?? null,
+      payloadJson: journalPayload(input),
+    });
+    return row.id;
   });
-  return row.id;
 }
 
 /**
@@ -337,61 +364,63 @@ export async function recordTransfer(
   },
   now: number = Date.now(),
 ): Promise<{ outId: number; inId: number }> {
-  if (input.fromBrokerId === input.toBrokerId || input.unitsE8 <= 0) {
-    throw new LedgerError("invalid");
-  }
-  const base = {
-    listingId: input.listingId,
-    executedAt: input.executedAt,
-    tz: input.tz,
-    unitsE8: input.unitsE8,
-    price: null,
-    priceCurrency: null,
-    priceSource: null,
-    fxToHome: null,
-    grossCents: 0,
-    feesCents: 0,
-    withholdingCents: 0,
-    currency: input.currency,
-    ownership: input.ownership,
-    source: "manual" as const,
-    notes: input.notes ?? null,
-  };
-  const outInput: TxnInput = { ...base, type: "transfer_out", brokerId: input.fromBrokerId };
-  const inInput: TxnInput = { ...base, type: "transfer_in", brokerId: input.toBrokerId };
-  await validate(userId, outInput, now);
-  await validate(userId, inInput, now);
-  const OUT = Number.MAX_SAFE_INTEGER - 1;
-  const IN = Number.MAX_SAFE_INTEGER;
-  await assertNoNewOversell(userId, (rows) => [
-    ...rows,
-    { ...rowFrom(userId, OUT, outInput), linkedTransactionId: IN },
-    { ...rowFrom(userId, IN, inInput), linkedTransactionId: OUT },
-  ]);
+  return withLedgerLock(userId, async () => {
+    if (input.fromBrokerId === input.toBrokerId || input.unitsE8 <= 0) {
+      throw new LedgerError("invalid");
+    }
+    const base = {
+      listingId: input.listingId,
+      executedAt: input.executedAt,
+      tz: input.tz,
+      unitsE8: input.unitsE8,
+      price: null,
+      priceCurrency: null,
+      priceSource: null,
+      fxToHome: null,
+      grossCents: 0,
+      feesCents: 0,
+      withholdingCents: 0,
+      currency: input.currency,
+      ownership: input.ownership,
+      source: "manual" as const,
+      notes: input.notes ?? null,
+    };
+    const outInput: TxnInput = { ...base, type: "transfer_out", brokerId: input.fromBrokerId };
+    const inInput: TxnInput = { ...base, type: "transfer_in", brokerId: input.toBrokerId };
+    await validate(userId, outInput, now);
+    await validate(userId, inInput, now);
+    const OUT = Number.MAX_SAFE_INTEGER - 1;
+    const IN = Number.MAX_SAFE_INTEGER;
+    await assertNoNewOversell(userId, (rows) => [
+      ...rows,
+      { ...rowFrom(userId, OUT, outInput), linkedTransactionId: IN },
+      { ...rowFrom(userId, IN, inInput), linkedTransactionId: OUT },
+    ]);
 
-  // One atomic batch with explicit ids, so the pair links both ways or not at all.
-  const [maxRow] = await db
-    .select({ max: sql<number>`coalesce(max(${investTransactions.id}), 0)` })
-    .from(investTransactions);
-  const outId = (maxRow?.max ?? 0) + 1;
-  const inId = outId + 1;
-  await db.batch([
-    db.insert(investTransactions).values({ ...insertValues(userId, outInput), id: outId }),
-    db
-      .insert(investTransactions)
-      .values({ ...insertValues(userId, inInput), id: inId, linkedTransactionId: outId }),
-    db
-      .update(investTransactions)
-      .set({ linkedTransactionId: inId })
-      .where(eq(investTransactions.id, outId)),
-    db.insert(investJournal).values({
-      userId,
-      type: "txn_recorded",
-      transactionId: outId,
-      payloadJson: journalPayload(outInput),
-    }),
-  ]);
-  return { outId, inId };
+    // One atomic batch with explicit ids, so the pair links both ways or not at all.
+    const [maxRow] = await db
+      .select({ max: sql<number>`coalesce(max(${investTransactions.id}), 0)` })
+      .from(investTransactions);
+    const outId = (maxRow?.max ?? 0) + 1;
+    const inId = outId + 1;
+    await db.batch([
+      db.insert(investTransactions).values({ ...insertValues(userId, outInput), id: outId }),
+      db
+        .insert(investTransactions)
+        .values({ ...insertValues(userId, inInput), id: inId, linkedTransactionId: outId }),
+      db
+        .update(investTransactions)
+        .set({ linkedTransactionId: inId })
+        .where(eq(investTransactions.id, outId)),
+      db.insert(investJournal).values({
+        userId,
+        type: "txn_recorded",
+        transactionId: outId,
+        payloadJson: journalPayload(outInput),
+      }),
+    ]);
+    return { outId, inId };
+  });
 }
 
 async function ownRow(userId: number, id: number): Promise<InvestTransaction> {
@@ -409,49 +438,111 @@ export async function updateTransaction(
   input: TxnInput,
   now: number = Date.now(),
 ): Promise<void> {
-  const current = await ownRow(userId, id);
-  if (current.type !== input.type) throw new LedgerError("type_change");
-  if (current.type === "transfer_in" || current.type === "transfer_out") {
-    // A transfer is edited as a pair: delete it and record it again.
-    throw new LedgerError("invalid");
-  }
-  await validate(userId, input, now);
-  await assertNoNewOversell(userId, (rows) =>
-    rows.map((r) =>
-      r.id === id
-        ? { ...rowFrom(userId, id, input), linkedTransactionId: r.linkedTransactionId }
-        : r,
-    ),
-  );
-  const { userId: _u, ...values } = insertValues(userId, input);
-  await db
-    .update(investTransactions)
-    .set({ ...values, updatedAt: new Date() })
-    .where(and(eq(investTransactions.id, id), eq(investTransactions.userId, userId)));
-  await db.insert(investJournal).values({
-    userId,
-    type: "txn_edited",
-    transactionId: id,
-    payloadJson: journalPayload(input),
+  return withLedgerLock(userId, async () => {
+    const current = await ownRow(userId, id);
+    if (current.type !== input.type) throw new LedgerError("type_change");
+    if (current.type === "transfer_in" || current.type === "transfer_out") {
+      // A transfer is edited as a pair: delete it and record it again.
+      throw new LedgerError("invalid");
+    }
+    await validate(userId, input, now);
+    await assertNoNewOversell(userId, (rows) =>
+      rows.map((r) =>
+        r.id === id
+          ? { ...rowFrom(userId, id, input), linkedTransactionId: r.linkedTransactionId }
+          : r,
+      ),
+    );
+    const { userId: _u, ...values } = insertValues(userId, input);
+    await db
+      .update(investTransactions)
+      .set({ ...values, updatedAt: new Date() })
+      .where(and(eq(investTransactions.id, id), eq(investTransactions.userId, userId)));
+    await db.insert(investJournal).values({
+      userId,
+      type: "txn_edited",
+      transactionId: id,
+      payloadJson: journalPayload(input),
+    });
+  });
+}
+
+/** Row types whose broker can be set after the fact; transfers carry theirs. */
+const BROKER_ASSIGNABLE: readonly TxnType[] = ["buy", "sell", "dividend", "fee"];
+
+/**
+ * Sets the broker on some of the user's buys, sells, dividends and fees, such
+ * as everything recorded before they added their brokers. Other ids are
+ * ignored. Refused when a later transfer would no longer find its units.
+ */
+export async function setTransactionsBroker(
+  userId: number,
+  ids: readonly number[],
+  brokerId: number,
+): Promise<number> {
+  return withLedgerLock(userId, async () => {
+    const [broker] = await db
+      .select({ id: investBrokers.id })
+      .from(investBrokers)
+      .where(and(eq(investBrokers.id, brokerId), eq(investBrokers.userId, userId)));
+    if (!broker) throw new LedgerError("broker_not_found");
+    const rows = await db
+      .select()
+      .from(investTransactions)
+      .where(
+        and(
+          eq(investTransactions.userId, userId),
+          inArray(investTransactions.id, [...new Set(ids)]),
+          inArray(investTransactions.type, [...BROKER_ASSIGNABLE]),
+        ),
+      );
+    const changing = rows.filter((r) => r.brokerId !== brokerId);
+    if (changing.length === 0) return 0;
+    const changed = new Set(changing.map((r) => r.id));
+    await assertNoNewOversell(userId, (all) =>
+      all.map((r) => (changed.has(r.id) ? { ...r, brokerId } : r)),
+    );
+    const now = new Date();
+    await db.batch([
+      db
+        .update(investTransactions)
+        .set({ brokerId, updatedAt: now })
+        .where(
+          and(eq(investTransactions.userId, userId), inArray(investTransactions.id, [...changed])),
+        ),
+      ...changing.map((r) =>
+        db.insert(investJournal).values({
+          userId,
+          type: "txn_edited",
+          transactionId: r.id,
+          payloadJson: journalPayload(r),
+        }),
+      ),
+    ]);
+    return changing.length;
   });
 }
 
 /** Deletes a transaction (both halves of a transfer). Refused if a later sell would be oversold. */
 export async function deleteTransaction(userId: number, id: number): Promise<void> {
-  const row = await ownRow(userId, id);
-  const ids = new Set([id]);
-  if (row.linkedTransactionId !== null) ids.add(row.linkedTransactionId);
-  await assertNoNewOversell(userId, (rows) => rows.filter((r) => !ids.has(r.id)));
-  const listing = row.listingId === null ? null : await getListing(row.listingId);
-  await db.batch([
-    db
-      .delete(investTransactions)
-      .where(and(inArray(investTransactions.id, [...ids]), eq(investTransactions.userId, userId))),
-    db.insert(investJournal).values({
-      userId,
-      type: "txn_deleted",
-      securityId: listing?.securityId ?? null,
-      payloadJson: JSON.stringify({ deletedId: id, ...JSON.parse(journalPayload(row)) }),
-    }),
-  ]);
+  return withLedgerLock(userId, async () => {
+    const row = await ownRow(userId, id);
+    const ids = new Set([id]);
+    if (row.linkedTransactionId !== null) ids.add(row.linkedTransactionId);
+    await assertNoNewOversell(userId, (rows) => rows.filter((r) => !ids.has(r.id)));
+    const listing = row.listingId === null ? null : await getListing(row.listingId);
+    await db.batch([
+      db
+        .delete(investTransactions)
+        .where(
+          and(inArray(investTransactions.id, [...ids]), eq(investTransactions.userId, userId)),
+        ),
+      db.insert(investJournal).values({
+        userId,
+        type: "txn_deleted",
+        securityId: listing?.securityId ?? null,
+        payloadJson: JSON.stringify({ deletedId: id, ...JSON.parse(journalPayload(row)) }),
+      }),
+    ]);
+  });
 }

@@ -48,6 +48,7 @@ import {
   type Ownership,
   UNITS_SCALE,
 } from "@/lib/investments/types";
+import { BrokerSelect, resolveBrokerChoice } from "./broker-select";
 import { Field, FormError, Select, Textarea, useErrorText } from "./fields";
 import { fmtDateTime, fmtNumber, fmtPrice, fmtUnits } from "./format";
 import { InstrumentPicker } from "./instrument-picker";
@@ -208,7 +209,8 @@ function TradeForm({
     setError(null);
   }
 
-  function buildInput(): TradeActionInput | { error: string } {
+  /** `brokerId`: the resolved id on save; a popular broker not added yet previews as none. */
+  function buildInput(resolvedBroker?: number | null): TradeActionInput | { error: string } {
     if (!instrument) return { error: "pick_instrument" };
     const instantMs = fromLocalInput(when);
     if (instantMs === null) return { error: "invalid_time" };
@@ -230,7 +232,12 @@ function TradeForm({
       amountIncludesFees: includesFees,
       price: p,
       feesCents: f,
-      brokerId: brokerId ? Number(brokerId) : null,
+      brokerId:
+        resolvedBroker !== undefined
+          ? resolvedBroker
+          : brokerId && /^\d+$/.test(brokerId)
+            ? Number(brokerId)
+            : null,
       ownership,
       closeReason: side === "sell" ? (fromAlert ? "alert" : closeReason) : null,
       recommendationId: target.fromRecommendation?.id ?? null,
@@ -261,24 +268,30 @@ function TradeForm({
     });
   }
 
+  const savedTitle = editing ? t("updated") : side === "buy" ? t("recordedBuy") : t("recordedSell");
+
+  function save(input: TradeActionInput) {
+    return target.editId !== undefined
+      ? updateTradeAction(target.editId, input)
+      : recordTradeAction(input);
+  }
+
   function onConfirm() {
-    const input = buildInput();
-    if ("error" in input) {
-      setError(input.error);
+    const check = buildInput();
+    if ("error" in check) {
+      setError(check.error);
       return;
     }
     startTransition(async () => {
-      const res =
-        target.editId !== undefined
-          ? await updateTradeAction(target.editId, input)
-          : await recordTradeAction(input);
+      // A popular broker is added first and then kept by id, so a retry doesn't add it again.
+      const broker = await resolveBrokerChoice(brokerId, setBrokerId);
+      const input = broker.ok ? buildInput(broker.id) : { error: broker.error };
+      const res = "error" in input ? { ok: false as const, error: input.error } : await save(input);
       if (!res.ok) {
         setError(res.error);
         return;
       }
-      toast.success({
-        title: editing ? t("updated") : side === "buy" ? t("recordedBuy") : t("recordedSell"),
-      });
+      toast.success({ title: savedTitle });
       onDone();
       router.refresh();
     });
@@ -454,18 +467,13 @@ function TradeForm({
 
         <div className="grid gap-3 sm:grid-cols-2">
           <Field id="inv-trade-broker" label={t("broker")} badge={aiBadge("broker")}>
-            <Select
+            <BrokerSelect
               id="inv-trade-broker"
               value={brokerId}
-              onChange={(e) => edited("broker", setBrokerId)(e.target.value)}
-            >
-              <option value="">{t("noBroker")}</option>
-              {choosable.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </Select>
+              onChange={edited("broker", setBrokerId)}
+              brokers={choosable}
+              noneLabel={t("noBroker")}
+            />
           </Field>
           <Field id="inv-trade-ownership" label={t("ownership")}>
             <Select

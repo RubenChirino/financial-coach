@@ -1,42 +1,18 @@
 import "server-only";
 
-import fs from "node:fs";
 import path from "node:path";
 import { type Client, createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
+import { ensurePrivateFiles } from "./private-files";
 import * as schema from "./schema";
+import { localFilePath, resolveDbUrl } from "./url";
 
 const DATA_DIR = path.resolve(process.cwd(), "data");
 const RAW_URL = process.env.DATABASE_URL ?? path.join(DATA_DIR, "financial-coach.db");
 
-/**
- * Normalize the configured DATABASE_URL into a libSQL-acceptable URL.
- * - `libsql://...` / `http(s)://...`  → remote Turso, used as-is
- * - `file:...`                        → explicit local file, used as-is
- * - any other value                   → assumed to be a filesystem path
- */
-function resolveUrl(url: string): string {
-  if (
-    url.startsWith("libsql:") ||
-    url.startsWith("file:") ||
-    url.startsWith("http:") ||
-    url.startsWith("https:") ||
-    url === ":memory:"
-  ) {
-    return url;
-  }
-  return `file:${url}`;
-}
-
-const DB_URL = resolveUrl(RAW_URL);
-const IS_LOCAL_FILE = DB_URL.startsWith("file:");
-
-function ensureDataDir() {
-  if (!IS_LOCAL_FILE) return;
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
-  }
-}
+const DB_URL = resolveDbUrl(RAW_URL);
+const DB_FILE = localFilePath(DB_URL);
+const IS_LOCAL_FILE = DB_FILE !== null;
 
 declare global {
   var __libsqlClient: Client | undefined;
@@ -57,7 +33,7 @@ const BUSY_TIMEOUT_MS = 5000;
  *    order, so nothing runs before it.
  */
 function createConnection(): Client {
-  ensureDataDir();
+  if (DB_FILE !== null) ensurePrivateFiles(DATA_DIR, DB_FILE);
   const client = createClient({
     url: DB_URL,
     authToken: process.env.TURSO_AUTH_TOKEN,
@@ -78,4 +54,4 @@ export const db = drizzle(libsqlClient, { schema });
 export type DB = typeof db;
 export { libsqlClient as client };
 /** Local-file path when DATABASE_URL points at a file, otherwise null. */
-export const localDbPath: string | null = IS_LOCAL_FILE ? DB_URL.replace(/^file:/, "") : null;
+export const localDbPath: string | null = DB_FILE;

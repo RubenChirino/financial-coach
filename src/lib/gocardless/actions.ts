@@ -1,13 +1,14 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { db } from "@/db/client";
 import { accounts, institutions, requisitions, users } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth/session";
 import { decryptField, FIELD } from "@/lib/crypto";
 import { env } from "@/lib/env";
+import { bindLinkState, linkStateMatches, newLinkState } from "@/lib/security/link-state";
+import { callbackOrigin } from "@/lib/security/origin";
 import { GoCardlessClient, GoCardlessError } from "./client";
 import {
   deleteGoCardlessCredentials,
@@ -110,9 +111,7 @@ export async function listInstitutionsAction(
 
 async function originFromHeaders(): Promise<string> {
   const h = await headers();
-  const proto = h.get("x-forwarded-proto") ?? "http";
-  const host = h.get("host") ?? `${env().HOST}:${env().PORT}`;
-  return `${proto}://${host}`;
+  return callbackOrigin({ siteUrl: process.env.NEXT_PUBLIC_SITE_URL, host: h.get("host") });
 }
 
 export async function startBankLinkAction(
@@ -124,7 +123,8 @@ export async function startBankLinkAction(
     const inst = await client.getInstitution(institutionId);
 
     const origin = await originFromHeaders();
-    const reference = `fc-${Date.now()}-${randomBytes(4).toString("hex")}`;
+    const reference = newLinkState("fc");
+    bindLinkState(await cookies(), reference);
     const user = await db.query.users.findFirst({ where: eq(users.id, session.userId) });
     const language = user?.language === "en" ? "EN" : "ES";
 
@@ -147,6 +147,9 @@ export async function finalizeBankLinkAction(
 ): Promise<ActionResult<{ accountCount: number; pendingChoices: number }>> {
   try {
     const session = await requireSession();
+    // Only the browser that started this link may finish it.
+    if (!linkStateMatches(await cookies(), reference))
+      return { ok: false, error: "linkStateMismatch" };
     const client = await requireClient(session.userId, session.encryptionKey);
 
     const row = await db
