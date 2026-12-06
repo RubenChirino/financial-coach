@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, importBatches, requisitions } from "@/db/schema";
-import { encrypt } from "@/lib/crypto";
+import { encryptField, FIELD } from "@/lib/crypto";
 import { formatIban } from "@/lib/format/iban";
 import { upsertInstitution } from "@/lib/ingest/institutions";
 import { type IngestRow, ingestTransactions } from "@/lib/ingest/pipeline";
@@ -37,7 +37,7 @@ export interface EnsureImportedAccountResult {
 /**
  * Idempotent: finds the Imported institution / requisition / account if they
  * already exist, otherwise creates them. Encrypts the placeholder IDs with the
- * session key so decrypt() stays uniform across the codebase.
+ * session key so decryptField() stays uniform across the codebase.
  *
  * When `iban` is supplied, the account is keyed by the formatted IBAN so
  * imports from different banks/cards land in distinct accounts. When omitted,
@@ -80,7 +80,11 @@ export async function ensureImportedAccount(opts: {
         .values({
           userId,
           institutionId: institutionRowId,
-          providerRequisitionId: encrypt(IMPORTED_REFERENCE, opts.encryptionKey),
+          providerRequisitionId: encryptField(
+            IMPORTED_REFERENCE,
+            opts.encryptionKey,
+            FIELD.requisitionRef,
+          ),
           status: "linked",
           reference: IMPORTED_REFERENCE,
           link: null,
@@ -118,7 +122,11 @@ export async function ensureImportedAccount(opts: {
         .values({
           userId,
           requisitionId: requisitionRowId,
-          providerAccountId: encrypt(opts.iban ?? IMPORTED_ACCOUNT_PLACEHOLDER, opts.encryptionKey),
+          providerAccountId: encryptField(
+            opts.iban ?? IMPORTED_ACCOUNT_PLACEHOLDER,
+            opts.encryptionKey,
+            FIELD.accountRef,
+          ),
           ibanLast4,
           name: accountName,
           ownerName: null,

@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, requisitions } from "@/db/schema";
 import { type LinkResult, linkProviderAccounts, normalizeAccountNumber } from "@/lib/accounts/link";
-import { decrypt, encrypt } from "@/lib/crypto";
+import { decryptField, encryptField, FIELD } from "@/lib/crypto";
 import { upsertInstitution } from "@/lib/ingest/institutions";
 import {
   type AccountIngest,
@@ -61,9 +61,10 @@ export async function createTrueLayerPendingConnection(opts: {
   /** Temporary placeholder institution — real one is resolved after consent. */
   placeholderInstitutionId: number;
 }): Promise<{ requisitionRowId: number }> {
-  const placeholder = encrypt(
+  const placeholder = encryptField(
     JSON.stringify({ accessToken: "", refreshToken: "", expiresAt: 0 }),
     opts.encryptionKey,
+    FIELD.requisitionRef,
   );
 
   const inserted = await db
@@ -118,7 +119,13 @@ export async function finalizeTrueLayerConnection(
     // it as an incomplete connection.
     await db
       .update(requisitions)
-      .set({ providerRequisitionId: encrypt(serializeTokens(tokens), opts.encryptionKey) })
+      .set({
+        providerRequisitionId: encryptField(
+          serializeTokens(tokens),
+          opts.encryptionKey,
+          FIELD.requisitionRef,
+        ),
+      })
       .where(and(eq(requisitions.userId, opts.userId), eq(requisitions.id, opts.requisitionRowId)));
     return { accountIds: [], created: 0, adopted: 0, pendingChoices: 0 };
   }
@@ -139,7 +146,11 @@ export async function finalizeTrueLayerConnection(
     .set({
       institutionId: institutionRowId,
       status: "linked",
-      providerRequisitionId: encrypt(serializeTokens(tokens), opts.encryptionKey),
+      providerRequisitionId: encryptField(
+        serializeTokens(tokens),
+        opts.encryptionKey,
+        FIELD.requisitionRef,
+      ),
     })
     .where(and(eq(requisitions.userId, opts.userId), eq(requisitions.id, opts.requisitionRowId)));
 
@@ -186,7 +197,7 @@ export async function getValidAccessToken(
   const rec = row[0];
   if (!rec) throw new Error("requisition not found");
 
-  const tokens = parseTokens(decrypt(rec.blob, opts.encryptionKey));
+  const tokens = parseTokens(decryptField(rec.blob, opts.encryptionKey, FIELD.requisitionRef));
   if (tokens.accessToken && tokens.expiresAt - TOKEN_REFRESH_BUFFER_MS > Date.now()) {
     return tokens.accessToken;
   }
@@ -200,7 +211,13 @@ export async function getValidAccessToken(
   };
   await db
     .update(requisitions)
-    .set({ providerRequisitionId: encrypt(serializeTokens(next), opts.encryptionKey) })
+    .set({
+      providerRequisitionId: encryptField(
+        serializeTokens(next),
+        opts.encryptionKey,
+        FIELD.requisitionRef,
+      ),
+    })
     .where(and(eq(requisitions.userId, opts.userId), eq(requisitions.id, opts.requisitionRowId)));
   return next.accessToken;
 }
@@ -269,7 +286,7 @@ export async function syncTrueLayerAccounts(
       parts.push({
         accountId: r.accountRowId,
         rows: await fetchTrueLayerAccount(client, {
-          tlAccountId: decrypt(r.cipher, opts.encryptionKey),
+          tlAccountId: decryptField(r.cipher, opts.encryptionKey, FIELD.accountRef),
           accessToken,
           since: syncWindowStart(r.lastSyncedAt),
         }),

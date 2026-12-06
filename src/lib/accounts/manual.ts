@@ -12,7 +12,7 @@ import {
   requisitions,
 } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth/session";
-import { encrypt } from "@/lib/crypto";
+import { encryptField, FIELD } from "@/lib/crypto";
 import { isAccountCurrency } from "@/lib/currency/codes";
 import { ensureFxRates, homeCurrencyOf } from "./balances";
 import { snapshotBalances } from "./history";
@@ -154,7 +154,11 @@ async function ensureManualRequisition(userId: number, encryptionKey: Buffer): P
           userId,
           institutionId,
           provider: "manual",
-          providerRequisitionId: encrypt(MANUAL_REFERENCE, encryptionKey),
+          providerRequisitionId: encryptField(
+            MANUAL_REFERENCE,
+            encryptionKey,
+            FIELD.requisitionRef,
+          ),
           status: "linked",
           reference: MANUAL_REFERENCE,
           link: null,
@@ -181,7 +185,11 @@ export async function createManualAccountAction(
     .values({
       userId: session.userId,
       requisitionId,
-      providerAccountId: encrypt(`manual-${randomUUID()}`, session.encryptionKey),
+      providerAccountId: encryptField(
+        `manual-${randomUUID()}`,
+        session.encryptionKey,
+        FIELD.accountRef,
+      ),
       name: input.name.trim().slice(0, 80),
       kind: input.kind,
       isManual: true,

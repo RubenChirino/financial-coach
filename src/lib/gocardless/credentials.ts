@@ -3,7 +3,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { providerCredentials } from "@/db/schema";
-import { decrypt, encrypt } from "@/lib/crypto";
+import { decryptField, encryptField, FIELD } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import type { GoCardlessCredentials } from "./client";
 
@@ -31,7 +31,7 @@ export async function loadGoCardlessCredentials(
 
   const stored = row[0];
   if (stored) {
-    const raw = decrypt(stored.encryptedKey, encryptionKey);
+    const raw = decryptField(stored.encryptedKey, encryptionKey, FIELD.providerCredentials);
     const parsed = JSON.parse(raw) as StoredCreds;
     if (parsed.secretId && parsed.secretKey) {
       return { secretId: parsed.secretId, secretKey: parsed.secretKey };
@@ -51,7 +51,7 @@ export async function saveGoCardlessCredentials(
   creds: GoCardlessCredentials,
 ): Promise<void> {
   const payload = JSON.stringify({ secretId: creds.secretId, secretKey: creds.secretKey });
-  const ciphertext = encrypt(payload, encryptionKey);
+  const ciphertext = encryptField(payload, encryptionKey, FIELD.providerCredentials);
   const existing = await db
     .select({ id: providerCredentials.id })
     .from(providerCredentials)

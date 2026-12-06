@@ -6,6 +6,15 @@ const EnvSchema = z.object({
     .string()
     .min(32, "APP_SECRET must be at least 32 chars (use `openssl rand -hex 32`)"),
   /**
+   * Only while rotating APP_SECRET: the old value. Keys, PIN verifiers and
+   * backups that only open with it are moved to the new APP_SECRET as users
+   * unlock. Remove it once the rotation is done (docs/pqc-readiness.md).
+   */
+  APP_SECRET_PREVIOUS: z
+    .string()
+    .min(32, "APP_SECRET_PREVIOUS must be at least 32 chars")
+    .optional(),
+  /**
    * Which authentication mode the app runs in.
    *  - "local"  (default): single-user PIN flow, local-first. No Auth.js.
    *  - "oauth": multi-user, Google + Microsoft sign-in via Auth.js. PIN
@@ -116,22 +125,22 @@ export function env(): Env {
       .join("\n");
     throw new Error(`Invalid environment configuration:\n${issues}\n\nSee .env.example`);
   }
-  cached = parsed.data;
+  const config = parsed.data;
 
   // OAuth-mode coherence check: fail fast at boot rather than at first sign-in.
-  if (cached.AUTH_MODE === "oauth") {
+  if (config.AUTH_MODE === "oauth") {
     const missing: string[] = [];
-    if (!cached.AUTH_SECRET) missing.push("AUTH_SECRET");
-    if (!cached.GOOGLE_CLIENT_ID && !cached.MICROSOFT_CLIENT_ID && !cached.GITHUB_CLIENT_ID) {
+    if (!config.AUTH_SECRET) missing.push("AUTH_SECRET");
+    if (!config.GOOGLE_CLIENT_ID && !config.MICROSOFT_CLIENT_ID && !config.GITHUB_CLIENT_ID) {
       missing.push("at least one of GOOGLE_CLIENT_ID / MICROSOFT_CLIENT_ID / GITHUB_CLIENT_ID");
     }
-    if (cached.GOOGLE_CLIENT_ID && !cached.GOOGLE_CLIENT_SECRET) {
+    if (config.GOOGLE_CLIENT_ID && !config.GOOGLE_CLIENT_SECRET) {
       missing.push("GOOGLE_CLIENT_SECRET");
     }
-    if (cached.MICROSOFT_CLIENT_ID && !cached.MICROSOFT_CLIENT_SECRET) {
+    if (config.MICROSOFT_CLIENT_ID && !config.MICROSOFT_CLIENT_SECRET) {
       missing.push("MICROSOFT_CLIENT_SECRET");
     }
-    if (cached.GITHUB_CLIENT_ID && !cached.GITHUB_CLIENT_SECRET) {
+    if (config.GITHUB_CLIENT_ID && !config.GITHUB_CLIENT_SECRET) {
       missing.push("GITHUB_CLIENT_SECRET");
     }
     if (missing.length > 0) {
@@ -139,6 +148,13 @@ export function env(): Env {
     }
   }
 
+  if (config.APP_SECRET_PREVIOUS && config.APP_SECRET_PREVIOUS === config.APP_SECRET) {
+    throw new Error("APP_SECRET_PREVIOUS must differ from APP_SECRET (it is the old value).");
+  }
+
+  // Cache only a configuration that passed every check above, so a caller
+  // that catches the first error still gets it again on the next call.
+  cached = config;
   if (cached.HOST === "0.0.0.0") {
     console.warn(
       "\n⚠️  WARNING: HOST=0.0.0.0 exposes the app on your local network.\n" +

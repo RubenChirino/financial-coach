@@ -3,7 +3,7 @@ import "server-only";
 import { and, eq, like } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, categories, institutions, requisitions } from "@/db/schema";
-import { encrypt } from "@/lib/crypto";
+import { encryptField, FIELD } from "@/lib/crypto";
 import { upsertInstitution } from "@/lib/ingest/institutions";
 import { type IngestRow, ingestTransactions } from "@/lib/ingest/pipeline";
 
@@ -241,7 +241,7 @@ export async function seedDemoBank(
       userId,
       institutionId: institutionRowId,
       provider: "demo",
-      providerRequisitionId: encrypt(gcRequisitionId, encryptionKey),
+      providerRequisitionId: encryptField(gcRequisitionId, encryptionKey, FIELD.requisitionRef),
       status: "linked",
       reference,
       link: null,
@@ -257,7 +257,7 @@ export async function seedDemoBank(
     .values({
       userId,
       requisitionId: requisitionRowId,
-      providerAccountId: encrypt(gcAccountId, encryptionKey),
+      providerAccountId: encryptField(gcAccountId, encryptionKey, FIELD.accountRef),
       ibanLast4: spec.ibanLast4,
       name: spec.accountName,
       ownerName: null,

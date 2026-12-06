@@ -17,6 +17,7 @@ vi.mock("@/lib/env", () => ({
   }),
 }));
 
+const { eq } = await import("drizzle-orm");
 const { sessions } = await import("@/db/schema");
 const {
   ACTIVITY_WRITE_EVERY_MS,
@@ -72,6 +73,48 @@ describe("session store", () => {
     const wrapped = rows[0]?.wrappedKey ?? "";
     const raw = ENCRYPTION_KEY.toString("base64");
     expect(wrapped).not.toContain(raw);
+  });
+
+  it("tags the wrapped key with the versioned format", async () => {
+    await createSession(USER_ID, ENCRYPTION_KEY);
+    const rows = await fixture.db.select().from(sessions);
+    expect(rows[0]?.wrappedKey).toMatch(/^v2:/);
+  });
+
+  it("binds a wrapped key to its own row: a copy into another row doesn't open", async () => {
+    const a = await createSession(USER_ID, ENCRYPTION_KEY);
+    const b = await createSession(USER_ID, Buffer.alloc(32, 9));
+    const { createHash } = await import("node:crypto");
+    const hashOf = (t: string) => createHash("sha256").update(t).digest("hex");
+    const [rowA] = await fixture.db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.tokenHash, hashOf(a)));
+    await fixture.db
+      .update(sessions)
+      .set({ wrappedKey: rowA?.wrappedKey ?? "" })
+      .where(eq(sessions.tokenHash, hashOf(b)));
+    expect(await getSessionByToken(b)).toBeNull();
+    expect((await getSessionByToken(a))?.encryptionKey.equals(ENCRYPTION_KEY)).toBe(true);
+  });
+
+  it("still opens a session row written in the legacy format", async () => {
+    const { createHash } = await import("node:crypto");
+    const { deriveKey, encrypt } = await import("@/lib/crypto");
+    const token = "legacy-token-0123456789abcdef";
+    const wrapKey = deriveKey(
+      "test-app-secret-0123456789abcdef0123456789abcdef",
+      "financial-coach::session-wrap::v1",
+    );
+    const at = new Date();
+    await fixture.db.insert(sessions).values({
+      tokenHash: createHash("sha256").update(token).digest("hex"),
+      userId: USER_ID,
+      wrappedKey: encrypt(ENCRYPTION_KEY.toString("base64"), wrapKey),
+      createdAt: at,
+      lastActivityAt: at,
+    });
+    expect((await getSessionByToken(token))?.encryptionKey.equals(ENCRYPTION_KEY)).toBe(true);
   });
 
   it("returns null for unknown tokens", async () => {
