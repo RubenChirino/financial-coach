@@ -46,10 +46,13 @@ export class CsrfError extends Error {
  * which no browser Origin ever matches. A cross-site page cannot set either
  * header (Host is forbidden, X-Forwarded-Host needs a CORS preflight that
  * this app never grants).
+ *
+ * Lower-cased: hostnames are case-insensitive and `new URL()` lower-cases
+ * the Origin's, while a Host header keeps whatever case the client sent.
  */
 function expectedHost(req: Request): string {
   const forwarded = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-  return forwarded || req.headers.get("host") || new URL(req.url).host;
+  return (forwarded || req.headers.get("host") || new URL(req.url).host).toLowerCase();
 }
 
 /**

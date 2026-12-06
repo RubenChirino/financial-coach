@@ -48,6 +48,7 @@ export type InvoiceWarningCode =
   | "time_zone_assumed"
   | "future_date"
   | "broker_unknown"
+  | "broker_ambiguous"
   | "broker_new";
 
 export interface InvoiceWarning {
@@ -339,6 +340,8 @@ function mapBroker(d: Draft) {
   if (!known) return warn(d, "broker_unknown", { broker: d.data.broker });
   const own = d.ctx.brokers.filter((b) => !b.archived && matchCatalog(b.name)?.key === known.key);
   if (own.length === 1 && own[0]) return fill(d, "broker", "brokerId", String(own[0].id));
+  // Several of theirs ("IBKR Personal", "IBKR Joint"): the person picks one.
+  if (own.length > 1) return warn(d, "broker_ambiguous", { broker: known.name });
   fill(d, "broker", "brokerId", `${CATALOG_PREFIX}${known.key}`);
   warn(d, "broker_new", { broker: known.name });
 }

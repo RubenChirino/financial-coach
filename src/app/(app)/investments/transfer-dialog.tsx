@@ -78,6 +78,7 @@ function TransferForm({
   const sources = brokers.filter((b) => unitsAt.has(b.id));
   const [from, setFrom] = useState(sources[0] ? String(sources[0].id) : "");
   const destinations = brokers.filter((b) => !b.archived && String(b.id) !== from);
+  const source = brokers.filter((b) => String(b.id) === from);
   const [toBroker, setToBroker] = useState(destinations[0] ? String(destinations[0].id) : "");
   const available = unitsAt.get(Number(from)) ?? 0;
   const [units, setUnits] = useState(() => toInputNumber(available / UNITS_SCALE, 8, intlLocale));
@@ -173,6 +174,7 @@ function TransferForm({
                 value={toBroker}
                 onChange={setToBroker}
                 brokers={destinations}
+                exclude={source}
               />
             </Field>
           </div>

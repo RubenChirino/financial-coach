@@ -1,11 +1,11 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { and, eq, isNull, or } from "drizzle-orm";
+import { and, eq, isNull, or, type SQL } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, importBatches, requisitions } from "@/db/schema";
-import { accountNumberDigest } from "@/lib/accounts/link";
-import { encryptField, FIELD } from "@/lib/crypto";
+import { accountNumberDigest, normalizeAccountNumber } from "@/lib/accounts/link";
+import { decryptField, encryptField, FIELD } from "@/lib/crypto";
 import { formatIban, maskAccountNumber } from "@/lib/format/iban";
 import { upsertInstitution } from "@/lib/ingest/institutions";
 import { type IngestRow, ingestTransactions } from "@/lib/ingest/pipeline";
@@ -117,23 +117,18 @@ export async function ensureImportedAccount(opts: {
   let existingAcc = await db.select({ id: accounts.id }).from(accounts).where(byKey).limit(1);
 
   if (!existingAcc[0] && opts.iban) {
-    // A row from before digests: named with the full IBAN, or already masked
-    // by `scripts/mask-account-ibans.ts` but without a digest (that script has
-    // no data key). Adopt it, give it the digest and drop the plaintext IBAN.
-    const legacyName = formatIban(opts.iban);
-    existingAcc = await db
-      .update(accounts)
-      .set({ name: accountName, ibanHash })
-      .where(
-        and(
-          inImported,
-          or(
-            eq(accounts.name, legacyName),
-            and(eq(accounts.name, accountName), isNull(accounts.ibanHash)),
-          ),
-        ),
-      )
-      .returning({ id: accounts.id });
+    const adopted = await adoptLegacyAccount({
+      where: inImported,
+      iban: opts.iban,
+      encryptionKey: opts.encryptionKey,
+    });
+    if (adopted !== null) {
+      await db
+        .update(accounts)
+        .set({ name: accountName, ibanHash })
+        .where(and(inImported, eq(accounts.id, adopted)));
+      existingAcc = [{ id: adopted }];
+    }
   }
 
   const accountRowId =
@@ -162,6 +157,44 @@ export async function ensureImportedAccount(opts: {
   if (!accountRowId) throw new Error("failed to ensure imported account");
 
   return { accountRowId, institutionRowId, requisitionRowId };
+}
+
+/**
+ * A row from before digests: named with the full IBAN, or already masked by
+ * `scripts/mask-account-ibans.ts` but without a digest (that script has no
+ * data key). A masked name is not an identity (two IBANs can share
+ * "ES13 •••• 1234"), so a candidate is adopted only when its encrypted
+ * account number decrypts to this IBAN. Returns its id, or null.
+ */
+async function adoptLegacyAccount(opts: {
+  where: SQL | undefined;
+  iban: string;
+  encryptionKey: Buffer;
+}): Promise<number | null> {
+  const wanted = normalizeAccountNumber(opts.iban);
+  const candidates = await db
+    .select({ id: accounts.id, providerAccountId: accounts.providerAccountId })
+    .from(accounts)
+    .where(
+      and(
+        opts.where,
+        isNull(accounts.ibanHash),
+        or(
+          eq(accounts.name, formatIban(opts.iban)),
+          eq(accounts.name, maskAccountNumber(opts.iban)),
+        ),
+      ),
+    );
+  for (const c of candidates) {
+    let stored: string;
+    try {
+      stored = decryptField(c.providerAccountId, opts.encryptionKey, FIELD.accountRef);
+    } catch {
+      continue; // Not readable with this key: not provably this account.
+    }
+    if (normalizeAccountNumber(stored) === wanted) return c.id;
+  }
+  return null;
 }
 
 /**

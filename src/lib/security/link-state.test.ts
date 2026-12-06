@@ -41,6 +41,34 @@ describe("bank-link state", () => {
     expect(c?.options).toMatchObject({ httpOnly: true, sameSite: "lax", maxAge: 600 });
   });
 
+  it("keeps a flow under way valid when another one starts", () => {
+    const store = jar();
+    const now = Date.parse("2026-12-06T12:00:00Z");
+    const first = newLinkState("fc");
+    const second = newLinkState("tl");
+    bindLinkState(store, first, now);
+    bindLinkState(store, second, now + 60_000);
+    expect(linkStateMatches(store, first, now + 120_000)).toBe(true);
+    expect(linkStateMatches(store, second, now + 120_000)).toBe(true);
+  });
+
+  it("expires each flow on its own and keeps only the newest few", () => {
+    const store = jar();
+    const now = Date.parse("2026-12-06T12:00:00Z");
+    const old = newLinkState("fc");
+    bindLinkState(store, old, now);
+    const fresh = newLinkState("fc");
+    bindLinkState(store, fresh, now + 9 * 60_000);
+    expect(linkStateMatches(store, old, now + 11 * 60_000)).toBe(false);
+    expect(linkStateMatches(store, fresh, now + 11 * 60_000)).toBe(true);
+
+    const states = Array.from({ length: 6 }, () => newLinkState("tl"));
+    for (const s of states) bindLinkState(store, s, now + 12 * 60_000);
+    expect(linkStateMatches(store, states[0], now + 12 * 60_000)).toBe(false);
+    expect(linkStateMatches(store, states[5], now + 12 * 60_000)).toBe(true);
+    expect(store.m.get(LINK_STATE_COOKIE)?.value.split("~")).toHaveLength(5);
+  });
+
   it("rejects a tampered cookie", () => {
     const store = jar();
     const state = newLinkState("fc");

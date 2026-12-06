@@ -61,7 +61,7 @@ export function BrokersCard({ summary, advice, home, intlLocale, canWrite, onAss
             {t("adviceTitle")}
           </h4>
           {advice.map((a) => (
-            <AdviceRow key={a.brokerId} advice={a} home={home} intlLocale={intlLocale} />
+            <AdviceRow key={a.brokerId} advice={a} intlLocale={intlLocale} />
           ))}
           <p className="text-[11.5px] leading-relaxed text-[color:var(--text-tertiary)]">
             {t("adviceNote", { checked: FEES_CHECKED })}
@@ -201,19 +201,12 @@ function BrokerRow({
   );
 }
 
-function AdviceRow({
-  advice: a,
-  home,
-  intlLocale,
-}: {
-  advice: FeeAdvice;
-  home: string;
-  intlLocale: string;
-}) {
+function AdviceRow({ advice: a, intlLocale }: { advice: FeeAdvice; intlLocale: string }) {
   const t = useTranslations("investments.ui.byBroker");
   const feeText = useFeeText(intlLocale);
+  // The advice is in EUR (see `adviseFees`), whatever the home currency.
   const money = (cents: number) => (
-    <ConvertedAmount cents={cents} currency={home} intlLocale={intlLocale} />
+    <ConvertedAmount cents={cents} currency="EUR" intlLocale={intlLocale} />
   );
   const paidPct = a.tradedCents > 0 ? fmtPct(a.paidCents / a.tradedCents, intlLocale, false) : null;
   return (

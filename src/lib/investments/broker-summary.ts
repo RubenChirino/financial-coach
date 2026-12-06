@@ -114,13 +114,14 @@ function addTransactions(transactions: readonly TxnRow[], groupFor: GroupFor): T
   const unassigned: TxnRow[] = [];
   for (const r of transactions) {
     if (r.brokerId === null && isAssignable(r)) unassigned.push(r);
+    // Home-currency amounts: a ledger can hold rows in a former home currency.
     if (r.type === "buy" || r.type === "sell") {
       const g = groupFor(r.brokerId);
       g.orders += 1;
-      g.tradedCents += r.grossCents;
-      g.orderFeesCents += r.feesCents;
+      g.tradedCents += r.homeGrossCents;
+      g.orderFeesCents += r.homeFeesCents;
     } else if (r.type === "fee") {
-      groupFor(r.brokerId).otherFeesCents += r.grossCents + r.feesCents;
+      groupFor(r.brokerId).otherFeesCents += r.homeGrossCents + r.homeFeesCents;
     }
   }
   return unassigned;
@@ -169,6 +170,7 @@ export function summarizeBrokers(
   return { groups: list, unassigned };
 }
 
+/** Amounts in EUR cents: the fee models, and so the advice, are in EUR. */
 export interface FeeAdvice {
   brokerId: number;
   brokerName: string;

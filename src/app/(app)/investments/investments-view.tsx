@@ -161,18 +161,26 @@ export function InvestmentsView({
       state.running = true;
       state.again = false;
       setRefreshing(true);
-      void refreshMarketDataAction().then((res) => {
-        if (res.ok) {
-          setIssues(res.data.issues);
-          if (res.data.changed) router.refresh();
-        }
-        if (state.again) {
-          kick();
-          return;
-        }
-        state.running = false;
-        setRefreshing(false);
-      });
+      void refreshMarketDataAction()
+        .then(
+          (res) => {
+            if (!res.ok) return;
+            setIssues(res.data.issues);
+            if (res.data.changed) router.refresh();
+          },
+          () => {
+            // The request itself failed (offline, server restart): the next visit retries.
+          },
+        )
+        .finally(() => {
+          // Always release the run, and start the one a new holding queued meanwhile.
+          if (state.again) {
+            kick();
+            return;
+          }
+          state.running = false;
+          setRefreshing(false);
+        });
     };
     kick();
   }, [readOnly, hasLedger, heldKey, router]);

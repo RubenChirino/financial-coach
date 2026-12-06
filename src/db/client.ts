@@ -1,41 +1,18 @@
 import "server-only";
 
-import fs from "node:fs";
 import path from "node:path";
 import { type Client, createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
+import { ensurePrivateFiles } from "./private-files";
 import * as schema from "./schema";
-import { resolveDbUrl } from "./url";
+import { localFilePath, resolveDbUrl } from "./url";
 
 const DATA_DIR = path.resolve(process.cwd(), "data");
 const RAW_URL = process.env.DATABASE_URL ?? path.join(DATA_DIR, "financial-coach.db");
 
 const DB_URL = resolveDbUrl(RAW_URL);
-const IS_LOCAL_FILE = DB_URL.startsWith("file:");
-
-/**
- * The data directory and the database file hold everything: keep them
- * private to the owner (0700 / 0600), also when they already existed with
- * looser modes. Best effort: a filesystem that doesn't support modes (or a
- * file owned by someone else) is left as it is.
- */
-function ensureDataDir() {
-  if (!IS_LOCAL_FILE) return;
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
-  }
-  const dbFile = DB_URL.replace(/^file:/, "");
-  for (const [target, mode] of [
-    [DATA_DIR, 0o700],
-    [dbFile, 0o600],
-  ] as const) {
-    try {
-      if (fs.existsSync(target)) fs.chmodSync(target, mode);
-    } catch {
-      // Not ours to change; nothing else depends on it.
-    }
-  }
-}
+const DB_FILE = localFilePath(DB_URL);
+const IS_LOCAL_FILE = DB_FILE !== null;
 
 declare global {
   var __libsqlClient: Client | undefined;
@@ -56,7 +33,7 @@ const BUSY_TIMEOUT_MS = 5000;
  *    order, so nothing runs before it.
  */
 function createConnection(): Client {
-  ensureDataDir();
+  if (DB_FILE !== null) ensurePrivateFiles(DATA_DIR, DB_FILE);
   const client = createClient({
     url: DB_URL,
     authToken: process.env.TURSO_AUTH_TOKEN,
@@ -77,4 +54,4 @@ export const db = drizzle(libsqlClient, { schema });
 export type DB = typeof db;
 export { libsqlClient as client };
 /** Local-file path when DATABASE_URL points at a file, otherwise null. */
-export const localDbPath: string | null = IS_LOCAL_FILE ? DB_URL.replace(/^file:/, "") : null;
+export const localDbPath: string | null = DB_FILE;

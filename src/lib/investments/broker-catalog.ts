@@ -386,6 +386,12 @@ export function matchCatalog(name: string): CatalogBroker | null {
   if (exact.length === 1) return exact[0] ?? null;
   if (exact.length > 1) return null;
   const trimmed = wanted.replace(NOISE, "");
+  if (trimmed !== wanted && trimmed.length >= 2) {
+    // "XTB S.A." → "xtb": short names match exactly once the legal form is gone.
+    const exactTrimmed = BROKER_CATALOG.filter((b) => namesOf(b).includes(trimmed));
+    if (exactTrimmed.length === 1) return exactTrimmed[0] ?? null;
+    if (exactTrimmed.length > 1) return null;
+  }
   const partial = BROKER_CATALOG.filter((b) =>
     namesOf(b).some(
       (n) =>

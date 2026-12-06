@@ -133,5 +133,22 @@ describe("ensureSameOrigin", () => {
       });
       expect(ensureSameOrigin(req)).toBe(true);
     });
+
+    it("compares hostnames case-insensitively, keeping the port", () => {
+      const upper = makeReq({
+        host: "APP.LOCAL",
+        origin: "https://app.local",
+        "sec-fetch-site": "same-origin",
+      });
+      expect(ensureSameOrigin(upper)).toBe(true);
+      const forwarded = makeReq({
+        host: "internal:3000",
+        "x-forwarded-host": "Coach.Example.com",
+        origin: "https://coach.example.com",
+      });
+      expect(ensureSameOrigin(forwarded)).toBe(true);
+      const otherPort = makeReq({ host: "APP.LOCAL:8443", origin: "https://app.local" });
+      expect(ensureSameOrigin(otherPort)).toBe(false);
+    });
   });
 });

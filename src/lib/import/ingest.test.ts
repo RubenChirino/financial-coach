@@ -175,4 +175,26 @@ describe("imported accounts keep no plaintext IBAN", () => {
     expect(found.accountRowId).toBe(created.accountRowId);
     expect((await accountRow(found.accountRowId)).ibanHash).not.toBeNull();
   });
+
+  it("never adopts another IBAN's account that only shares the masked name", async () => {
+    const { accounts } = await import("@/db/schema");
+    // Synthetic numbers that both mask to "ES13 •••• 1234".
+    const a = "ES1321000000610000001234";
+    const b = "ES1321000010310000001234";
+    const first = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban: a });
+    await fixture.db
+      .update(accounts)
+      .set({ ibanHash: null })
+      .where(eq(accounts.id, first.accountRowId));
+
+    const other = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban: b });
+    expect(other.accountRowId).not.toBe(first.accountRowId);
+    expect((await accountRow(first.accountRowId)).ibanHash).toBeNull();
+
+    const again = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban: a });
+    expect(again.accountRowId).toBe(first.accountRowId);
+    expect((await accountRow(first.accountRowId)).ibanHash).not.toBe(
+      (await accountRow(other.accountRowId)).ibanHash,
+    );
+  });
 });

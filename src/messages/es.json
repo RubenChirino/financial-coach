@@ -1077,7 +1077,8 @@
         "invoice_ai_failed": "El modelo de IA no ha respondido. Inténtalo de nuevo o rellena el formulario a mano.",
         "rateLimited": "Has leído demasiadas facturas en poco tiempo. Espera unos minutos y vuelve a intentarlo.",
         "pick_broker": "Elige un bróker.",
-        "pick_rows": "Selecciona al menos una operación."
+        "pick_rows": "Selecciona al menos una operación.",
+        "too_many_rows": "Selecciona como máximo 5.000 operaciones a la vez; guarda y luego asigna el resto."
       },
       "vehicles": {
         "etf": "ETF",
@@ -1223,6 +1224,7 @@
             "time_zone_assumed": "La factura no indica la zona horaria, así que la hora se lee como tu hora local.",
             "future_date": "La fecha de la factura ({date}) es futura, así que se deja como estaba.",
             "broker_unknown": "La factura es de {broker}, que no está en tus brókers. Añádelo en Brókers o elige uno.",
+            "broker_ambiguous": "La factura es de {broker} y tienes más de un bróker allí. Elige el correcto.",
             "broker_new": "La factura es de {broker}. Se añadirá a tus brókers al guardar."
           }
         }

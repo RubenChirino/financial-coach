@@ -1077,7 +1077,8 @@
         "invoice_ai_failed": "The AI model didn't answer. Try again, or fill the form by hand.",
         "rateLimited": "Too many invoices read in a short time. Wait a few minutes and try again.",
         "pick_broker": "Choose a broker.",
-        "pick_rows": "Select at least one transaction."
+        "pick_rows": "Select at least one transaction.",
+        "too_many_rows": "Select at most 5,000 transactions at a time; save, then assign the rest."
       },
       "vehicles": {
         "etf": "ETF",
@@ -1223,6 +1224,7 @@
             "time_zone_assumed": "The invoice doesn't say which time zone, so the time is read as your local time.",
             "future_date": "The invoice date ({date}) is in the future, so it's left as it was.",
             "broker_unknown": "The invoice is from {broker}, which isn't in your brokers. Add it under Brokers, or pick one.",
+            "broker_ambiguous": "The invoice is from {broker}, and you have more than one broker there. Pick the right one.",
             "broker_new": "The invoice is from {broker}. It will be added to your brokers when you save."
           }
         }

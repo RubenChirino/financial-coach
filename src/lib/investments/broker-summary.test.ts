@@ -67,6 +67,8 @@ const txn = (over: Partial<TxnRow>): TxnRow => ({
   alertId: null,
   notes: null,
   ...over,
+  homeGrossCents: over.homeGrossCents ?? over.grossCents ?? 10_000,
+  homeFeesCents: over.homeFeesCents ?? over.feesCents ?? 0,
 });
 
 const brokers = [
@@ -105,6 +107,23 @@ describe("summarizeBrokers", () => {
     expect(tr?.share).toBeCloseTo(30_000 / 48_000);
     // Buys and dividends without a broker can be assigned; transfers can't.
     expect(unassigned.map((r) => r.type)).toEqual(["buy", "dividend"]);
+  });
+
+  it("adds orders and fees in the home currency, also rows in a former one", () => {
+    const rows = [
+      // Recorded while the home currency was EUR; the home currency is USD now.
+      txn({
+        brokerId: 1,
+        currency: "EUR",
+        grossCents: 10_000,
+        feesCents: 100,
+        homeGrossCents: 11_000,
+        homeFeesCents: 110,
+      }),
+      txn({ brokerId: 1, currency: "USD", grossCents: 5_000, feesCents: 50 }),
+    ];
+    const [rev] = summarizeBrokers([], rows, brokers).groups;
+    expect(rev).toMatchObject({ tradedCents: 16_000, orderFeesCents: 160 });
   });
 
   it("has no shares while something is unpriced", () => {

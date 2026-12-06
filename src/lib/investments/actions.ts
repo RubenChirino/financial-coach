@@ -26,7 +26,7 @@ import {
 import { upsertBars } from "./market-store";
 import { type RefreshResult, refreshForUser } from "./refresh";
 import { computeTrade, type TradeResult } from "./trade";
-import { CLOSE_REASONS, OWNERSHIPS, type PriceSource, VEHICLES } from "./types";
+import { CLOSE_REASONS, MAX_BULK_ASSIGN, OWNERSHIPS, type PriceSource, VEHICLES } from "./types";
 
 /**
  * Server actions for /investments. Each one checks the session (guests are
@@ -558,7 +558,7 @@ export async function addCatalogBrokerAction(key: string): Promise<ActionResult<
 }
 
 const AssignBrokerInput = z.object({
-  ids: z.array(z.number().int().positive()).min(1).max(5000),
+  ids: z.array(z.number().int().positive()).min(1).max(MAX_BULK_ASSIGN),
   brokerId: z.number().int().positive(),
 });
 

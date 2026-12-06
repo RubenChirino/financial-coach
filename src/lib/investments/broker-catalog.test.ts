@@ -29,6 +29,9 @@ describe("matchCatalog", () => {
     expect(matchCatalog("flatexDEGIRO Bank AG")?.key).toBe("degiro");
     expect(matchCatalog("Trading212")?.key).toBe("trading-212");
     expect(catalogBroker("xtb")?.name).toBe("XTB");
+    // Short names followed by a legal form.
+    expect(matchCatalog("XTB S.A.")?.key).toBe("xtb");
+    expect(matchCatalog("ING N.V.")?.key).toBe("ing");
   });
 
   it("refuses unknown, too short or ambiguous names", () => {
