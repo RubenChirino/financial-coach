@@ -3,6 +3,12 @@
 # Don't install versions published less than a day ago (minutes).
 minimumReleaseAge: 1440
 
+# `pnpm run` / `pnpm exec` stop when node_modules doesn't match the lockfile,
+# instead of installing on their own. Installs stay deliberate (and in the
+# dev container), and a script run from another checkout can't rewrite the
+# running app's node_modules volume.
+verifyDepsBeforeRun: error
+
 # Dependency build scripts are blocked unless listed here. true lets one run,
 # false skips it without failing the install.
 allowBuilds:
