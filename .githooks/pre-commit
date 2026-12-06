@@ -1,0 +1,55 @@
+#!/bin/sh
+# Pre-commit: gitleaks, lint and typecheck on what is being committed.
+#
+# This file is the only part that runs on the host. It is plain POSIX sh
+# and calls git and docker (plus mktemp, mkdir and rm for a scratch folder).
+# The checks themselves run in the hardened containers of compose.hooks.yaml,
+# against a snapshot of the staged files, never the working tree.
+#
+# Turn it on once per clone:  git config core.hooksPath .githooks
+set -eu
+
+# A fixed PATH, so nothing in the project (node_modules/.bin) can stand in
+# for git or docker.
+PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin
+export PATH
+
+if ! docker info >/dev/null 2>&1; then
+  printf '%s\n' \
+    "pre-commit: Docker isn't running, so the checks can't run here." \
+    "Start Docker and commit again. CI runs the same checks (gitleaks, lint," \
+    "typecheck) on every pull request." >&2
+  exit 1
+fi
+
+root=$(git rev-parse --show-toplevel)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/precommit.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 130' INT TERM
+
+# The staged tree, as it will be committed. node_modules is the mount point
+# of the dependency volume, which can't be created inside a read-only mount.
+mkdir "$tmp/snap" "$tmp/snap/node_modules"
+git checkout-index --all --prefix="$tmp/snap/"
+# Staged files to lint, NUL-separated (paths here contain spaces and parens).
+git diff --cached --name-only -z --diff-filter=ACMR >"$tmp/files"
+# An empty env file, so compose never reads the project's .env.
+: >"$tmp/empty.env"
+
+HOOK_SNAPSHOT="$tmp/snap"
+HOOK_FILES="$tmp/files"
+export HOOK_SNAPSHOT HOOK_FILES
+
+hooks() {
+  docker compose --env-file "$tmp/empty.env" -f "$root/compose.hooks.yaml" "$@"
+}
+
+printf '\n● gitleaks (staged changes, no network)…\n'
+git diff --cached --no-color --no-ext-diff | hooks run --rm -T gitleaks
+
+printf '\n● dependencies (lockfile, network)…\n'
+hooks build --quiet install
+hooks run --rm -T install
+
+printf '\n● biome + typecheck (no network)…\n'
+hooks run --rm -T check

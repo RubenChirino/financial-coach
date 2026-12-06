@@ -28,6 +28,29 @@ pnpm db:seed                                         # optional: synthetic data 
 pnpm dev
 ```
 
+### Pre-commit hook
+
+The hook in [`.githooks/pre-commit`](.githooks/pre-commit) runs gitleaks, Biome
+and the typecheck before each commit. Turn it on once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+It needs Docker. Only the hook script runs on your machine, and it calls only
+`git` and `docker`. The checks run in the hardened containers of
+[`compose.hooks.yaml`](compose.hooks.yaml) against a snapshot of the staged
+files, never your working tree, so `.env.local` is never mounted:
+
+- non-root user, read-only root filesystem, all capabilities dropped,
+  `no-new-privileges`, pids/memory/CPU limits, images pinned by digest;
+- dependencies install from the lockfile, with no dependency scripts, in the
+  only step that has network;
+- gitleaks, lint and typecheck run with no network and no secrets.
+
+If Docker isn't running, the hook stops and says so. CI runs the same checks on
+every pull request.
+
 Requirements: Node.js 24 LTS, pnpm 12+. `.nvmrc` pins the Node version if you use nvm or fnm.
 
 Useful scripts: `pnpm test` (Vitest), `pnpm db:studio` (Drizzle Studio),
