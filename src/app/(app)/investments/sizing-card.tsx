@@ -4,7 +4,7 @@ import { Info, Loader2, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState, useTransition } from "react";
+import { type ChangeEvent, type ReactNode, useState, useTransition } from "react";
 import { ConvertedAmount } from "@/components/converted-amount";
 import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
@@ -322,6 +322,20 @@ function parseMonths(raw: string): number | null | undefined {
   return n;
 }
 
+type SizingField = "spending" | "income" | "months" | "deploy" | "monthly";
+
+/** What each field accepts, for the message when a typed value doesn't fit. */
+const FIELD_RULE: Record<SizingField, "amount" | "months" | "percent"> = {
+  spending: "amount",
+  income: "amount",
+  months: "months",
+  deploy: "percent",
+  monthly: "percent",
+};
+
+/** Largest typed monthly amount, in whole units (the action's limit is in cents). */
+const MAX_MONTHLY_AMOUNT = 10_000_000;
+
 function SizingForm({
   settings,
   home,
@@ -338,40 +352,75 @@ function SizingForm({
   const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
-  const [months, setMonths] = useState(settings.emergencyMonthsOverride?.toString() ?? "");
-  const [deploy, setDeploy] = useState(pctInput(settings.maxDeployBps, intlLocale));
-  const [monthly, setMonthly] = useState(pctInput(settings.monthlyContributionBps, intlLocale));
-  const [spending, setSpending] = useState(
-    centsInput(settings.monthlyExpenseOverrideCents, intlLocale),
-  );
-  const [income, setIncome] = useState(centsInput(settings.monthlyIncomeOverrideCents, intlLocale));
+  const [values, setValues] = useState<Record<SizingField, string>>({
+    spending: centsInput(settings.monthlyExpenseOverrideCents, intlLocale),
+    income: centsInput(settings.monthlyIncomeOverrideCents, intlLocale),
+    months: settings.emergencyMonthsOverride?.toString() ?? "",
+    deploy: pctInput(settings.maxDeployBps, intlLocale),
+    monthly: pctInput(settings.monthlyContributionBps, intlLocale),
+  });
   const [allowSells, setAllowSells] = useState(settings.allowSells);
+  const [invalid, setInvalid] = useState<SizingField[]>([]);
   const [error, setError] = useState<string | null>(null);
 
+  const labels: Record<SizingField, string> = {
+    spending: t("spending", { currency: home }),
+    income: t("income", { currency: home }),
+    months: t("months"),
+    deploy: t("deploy"),
+    monthly: t("monthly"),
+  };
+
+  /** A field's input props: its value, and the error wiring while it's invalid. */
+  const control = (field: SizingField, id: string) => {
+    const bad = invalid.includes(field);
+    return {
+      id,
+      value: values[field],
+      autoComplete: "off",
+      placeholder: t("automatic"),
+      "aria-invalid": bad || undefined,
+      "aria-describedby": bad ? `${id}-error` : undefined,
+      className: bad ? "border-[color:var(--error)]" : undefined,
+      onChange: (e: ChangeEvent<HTMLInputElement>) => {
+        setValues((v) => ({ ...v, [field]: e.target.value }));
+        setInvalid((list) => list.filter((f) => f !== field));
+      },
+    };
+  };
+
+  const fieldError = (field: SizingField) =>
+    invalid.includes(field)
+      ? t(`invalid.${FIELD_RULE[field]}`, { value: values[field].trim(), max: MAX_MONTHLY_AMOUNT })
+      : undefined;
+
   function submit() {
-    const emergencyMonthsOverride = parseMonths(months);
-    const maxDeployBps = parsePctBps(deploy);
-    const monthlyContributionBps = parsePctBps(monthly);
-    const monthlyExpenseOverrideCents = parseMonthlyCents(spending);
-    const monthlyIncomeOverrideCents = parseMonthlyCents(income);
+    const parsed = {
+      spending: parseMonthlyCents(values.spending),
+      income: parseMonthlyCents(values.income),
+      months: parseMonths(values.months),
+      deploy: parsePctBps(values.deploy),
+      monthly: parsePctBps(values.monthly),
+    };
+    setInvalid((Object.keys(parsed) as SizingField[]).filter((f) => parsed[f] === undefined));
+    setError(null);
+    const { spending, income, months, deploy, monthly } = parsed;
     if (
-      emergencyMonthsOverride === undefined ||
-      maxDeployBps === undefined ||
-      monthlyContributionBps === undefined ||
-      monthlyExpenseOverrideCents === undefined ||
-      monthlyIncomeOverrideCents === undefined
+      spending === undefined ||
+      income === undefined ||
+      months === undefined ||
+      deploy === undefined ||
+      monthly === undefined
     ) {
-      setError("invalid_input");
       return;
     }
-    setError(null);
     startTransition(async () => {
       const res = await saveSizingSettingsAction({
-        emergencyMonthsOverride,
-        maxDeployBps,
-        monthlyContributionBps,
-        monthlyExpenseOverrideCents,
-        monthlyIncomeOverrideCents,
+        emergencyMonthsOverride: months,
+        maxDeployBps: deploy,
+        monthlyContributionBps: monthly,
+        monthlyExpenseOverrideCents: spending,
+        monthlyIncomeOverrideCents: income,
         allowSells,
       });
       if (!res.ok) {
@@ -384,6 +433,17 @@ function SizingForm({
     });
   }
 
+  // Names the fields to fix; each one also says why under itself.
+  const summary =
+    invalid.length > 0
+      ? t("invalidSummary", {
+          count: invalid.length,
+          fields: invalid.map((f) => labels[f]).join(", "),
+        })
+      : error
+        ? errorText(error)
+        : null;
+
   return (
     <>
       <DialogHeader>
@@ -394,74 +454,52 @@ function SizingForm({
         <div className="grid gap-3 sm:grid-cols-2">
           <Field
             id="inv-sizing-spending"
-            label={t("spending", { currency: home })}
+            label={labels.spending}
             hint={t("spendingHint", { min: MIN_MONTHS_OF_DATA })}
+            error={fieldError("spending")}
           >
-            <Input
-              id="inv-sizing-spending"
-              inputMode="decimal"
-              autoComplete="off"
-              placeholder={t("automatic")}
-              value={spending}
-              onChange={(e) => setSpending(e.target.value)}
-            />
+            <Input inputMode="decimal" {...control("spending", "inv-sizing-spending")} />
           </Field>
           <Field
             id="inv-sizing-income"
-            label={t("income", { currency: home })}
+            label={labels.income}
             hint={t("incomeHint")}
+            error={fieldError("income")}
           >
-            <Input
-              id="inv-sizing-income"
-              inputMode="decimal"
-              autoComplete="off"
-              placeholder={t("automatic")}
-              value={income}
-              onChange={(e) => setIncome(e.target.value)}
-            />
+            <Input inputMode="decimal" {...control("income", "inv-sizing-income")} />
           </Field>
         </div>
         <Field
           id="inv-sizing-months"
-          label={t("months")}
+          label={labels.months}
           hint={t("monthsHint", { base: EMERGENCY_BASE_MONTHS, max: MAX_EMERGENCY_MONTHS })}
+          error={fieldError("months")}
         >
-          <Input
-            id="inv-sizing-months"
-            inputMode="numeric"
-            autoComplete="off"
-            placeholder={t("automatic")}
-            value={months}
-            onChange={(e) => setMonths(e.target.value)}
-          />
+          <Input inputMode="numeric" {...control("months", "inv-sizing-months")} />
         </Field>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field
             id="inv-sizing-deploy"
-            label={t("deploy")}
+            label={labels.deploy}
             hint={t("deployHint", { pct: DEFAULT_MAX_DEPLOY_BPS / 100 })}
+            error={fieldError("deploy")}
           >
             <Input
-              id="inv-sizing-deploy"
               inputMode="decimal"
-              autoComplete="off"
+              {...control("deploy", "inv-sizing-deploy")}
               placeholder={String(DEFAULT_MAX_DEPLOY_BPS / 100)}
-              value={deploy}
-              onChange={(e) => setDeploy(e.target.value)}
             />
           </Field>
           <Field
             id="inv-sizing-monthly"
-            label={t("monthly")}
+            label={labels.monthly}
             hint={t("monthlyHint", { pct: DEFAULT_CONTRIBUTION_BPS / 100 })}
+            error={fieldError("monthly")}
           >
             <Input
-              id="inv-sizing-monthly"
               inputMode="decimal"
-              autoComplete="off"
+              {...control("monthly", "inv-sizing-monthly")}
               placeholder={String(DEFAULT_CONTRIBUTION_BPS / 100)}
-              value={monthly}
-              onChange={(e) => setMonthly(e.target.value)}
             />
           </Field>
         </div>
@@ -479,7 +517,7 @@ function SizingForm({
             </span>
           </span>
         </label>
-        <FormError message={error ? errorText(error) : null} />
+        <FormError message={summary} />
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onDone} disabled={isPending}>
