@@ -10,6 +10,8 @@ const lot = (over: Partial<LotView>): LotView => ({
   unitsE8: 100_000_000,
   costCents: 10_000,
   entryPrice: 100,
+  quoteCurrency: "EUR",
+  priceNow: 120,
   valueCents: 12_000,
   unrealizedCents: 2_000,
   ...over,
@@ -158,6 +160,27 @@ describe("summarizeBrokers", () => {
       otherFeesCents: 0,
       unconverted: 2,
     });
+  });
+
+  it("gives each broker's position the price return of its own lots", () => {
+    const usd = (lots: LotView[]) => ({ ...holding("nvda", lots), quoteCurrency: "USD" });
+    const { groups } = summarizeBrokers(
+      [
+        usd([
+          lot({ buyTxnId: 1, brokerId: 1, entryPrice: 100, quoteCurrency: "USD" }),
+          lot({ buyTxnId: 2, brokerId: 2, entryPrice: 150, quoteCurrency: "USD" }),
+        ]),
+      ],
+      [],
+      [
+        { id: 1, name: "Revolut", archived: false },
+        { id: 2, name: "Trade Republic", archived: false },
+      ],
+    );
+    const at = (id: number) => groups.find((g) => g.brokerId === id)?.positions[0];
+    expect(at(1)).toMatchObject({ quoteCurrency: "USD" });
+    expect(at(1)?.priceReturnPct).toBeCloseTo(0.2, 10);
+    expect(at(2)?.priceReturnPct).toBeCloseTo(-0.2, 10);
   });
 
   it("has no shares while something is unpriced", () => {

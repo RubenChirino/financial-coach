@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildLots, heldUnitsAt, type LedgerTxn } from "./lots";
+import { buildLots, heldUnitsAt, type LedgerTxn, priceReturnPct } from "./lots";
 
 const U = 100_000_000;
 let nextId = 1;
@@ -227,5 +227,31 @@ describe("buildLots (FIFO)", () => {
   it("reports units held at an instant", () => {
     const txns = scenario();
     expect(heldUnitsAt(txns, at("2026-04-11")).get("1:sole")).toBe(13 * U);
+  });
+});
+
+describe("priceReturnPct", () => {
+  const lot = (unitsE8: number, entryPrice: number | null, priceNow: number | null = 120) => ({
+    unitsE8,
+    entryPrice,
+    priceNow,
+    quoteCurrency: "USD",
+  });
+
+  it("compares today's price with the units-weighted entry price", () => {
+    // 1 unit at 100 and 3 at 80: average entry 85, so 120 is +41.18%.
+    expect(priceReturnPct([lot(U, 100), lot(3 * U, 80)], "USD")).toBeCloseTo(120 / 85 - 1, 10);
+  });
+
+  it("is null when a lot has no entry price or no price", () => {
+    expect(priceReturnPct([lot(U, 100), lot(U, null)], "USD")).toBeNull();
+    expect(priceReturnPct([lot(U, 100, null)], "USD")).toBeNull();
+  });
+
+  it("is null for lots quoted in another currency, and for no lots", () => {
+    expect(
+      priceReturnPct([lot(U, 100), { ...lot(U, 90), quoteCurrency: "GBP" }], "USD"),
+    ).toBeNull();
+    expect(priceReturnPct([], "USD")).toBeNull();
   });
 });

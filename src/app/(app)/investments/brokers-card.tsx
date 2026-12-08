@@ -10,6 +10,7 @@ import type { BrokerGroup, BrokerSummary, FeeAdvice } from "@/lib/investments/br
 import { useFeeText } from "./broker-select";
 import { ActionButton } from "./fields";
 import { fmtPct, fmtUnits, pnlColor } from "./format";
+import { PriceReturn } from "./price-return";
 
 interface Props {
   summary: BrokerSummary;
@@ -197,6 +198,13 @@ function BrokerRow({
                     {money(p.valueCents - p.costCents, true)}
                   </span>
                 ) : null}
+                <PriceReturn
+                  pct={p.priceReturnPct}
+                  currency={p.quoteCurrency}
+                  home={home}
+                  intlLocale={intlLocale}
+                  className="text-[11px]"
+                />
               </span>
             </li>
           ))}

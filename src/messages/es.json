@@ -1319,6 +1319,8 @@
         "xirrHint": "Ponderada por dinero (TIR)",
         "xirrUnavailable": "No se puede calcular",
         "allClosed": "Todas las posiciones están cerradas. Sus resultados están en el Historial.",
+        "inCurrency": "En {currency}",
+        "priceReturnHint": "Variación del precio en {currency} desde tu precio medio de compra, sin comisiones ni efecto divisa. Es la cifra que muestran la mayoría de apps de brókers. El importe de arriba está en {home} y tiene en cuenta ambas cosas.",
         "effects": "Precio: {price} · Divisa: {fx}",
         "priceQuote": "cotización {time}",
         "priceManual": "tu precio, {day}",

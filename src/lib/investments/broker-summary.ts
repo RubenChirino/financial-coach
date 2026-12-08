@@ -10,7 +10,8 @@ import {
   estimateOrderFee,
   matchCatalog,
 } from "./broker-catalog";
-import type { HoldingView, TxnRow } from "./portfolio";
+import { priceReturnPct } from "./lots";
+import type { HoldingView, LotView, TxnRow } from "./portfolio";
 
 export interface BrokerRef {
   id: number;
@@ -25,6 +26,9 @@ export interface BrokerPosition {
   unitsE8: number;
   costCents: number;
   valueCents: number | null;
+  quoteCurrency: string;
+  /** Price return of the lots at this broker, in `quoteCurrency` (see `priceReturnPct`). */
+  priceReturnPct: number | null;
 }
 
 export interface BrokerGroup {
@@ -91,22 +95,30 @@ type GroupFor = (brokerId: number | null) => BrokerGroup;
 /** Each holding's lots, folded into one position per broker. */
 function addHoldings(holdings: readonly HoldingView[], groupFor: GroupFor): void {
   for (const h of holdings) {
-    const at = new Map<number | null, BrokerPosition>();
+    const at = new Map<number | null, { p: BrokerPosition; lots: LotView[] }>();
     for (const lot of h.lots) {
-      const p = at.get(lot.brokerId) ?? {
-        key: h.key,
-        name: h.name,
-        symbol: h.symbol,
-        unitsE8: 0,
-        costCents: 0,
-        valueCents: 0,
+      const entry = at.get(lot.brokerId) ?? {
+        p: {
+          key: h.key,
+          name: h.name,
+          symbol: h.symbol,
+          unitsE8: 0,
+          costCents: 0,
+          valueCents: 0,
+          quoteCurrency: h.quoteCurrency,
+          priceReturnPct: null,
+        },
+        lots: [],
       };
+      const { p } = entry;
       p.unitsE8 += lot.unitsE8;
       p.costCents += lot.costCents;
       p.valueCents = addOrNull(p.valueCents, lot.valueCents);
-      at.set(lot.brokerId, p);
+      entry.lots.push(lot);
+      at.set(lot.brokerId, entry);
     }
-    for (const [brokerId, p] of at) {
+    for (const [brokerId, { p, lots }] of at) {
+      p.priceReturnPct = priceReturnPct(lots, h.quoteCurrency);
       const g = groupFor(brokerId);
       g.positions.push(p);
       g.costCents += p.costCents;

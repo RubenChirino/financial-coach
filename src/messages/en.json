@@ -1319,6 +1319,8 @@
         "xirrHint": "Money-weighted (XIRR)",
         "xirrUnavailable": "Can't be calculated",
         "allClosed": "All positions are closed. Their results are in History.",
+        "inCurrency": "In {currency}",
+        "priceReturnHint": "Price change in {currency} since your average buy price, without fees or exchange-rate moves. Most broker apps show this figure. The amount above is in {home} and counts both.",
         "effects": "Price: {price} · Currency: {fx}",
         "priceQuote": "quote {time}",
         "priceManual": "your price, {day}",
