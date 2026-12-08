@@ -196,6 +196,9 @@ function BrokerRow({
                     style={{ color: pnlColor(p.valueCents - p.costCents) }}
                   >
                     {money(p.valueCents - p.costCents, true)}
+                    {p.costCents > 0
+                      ? ` (${fmtPct((p.valueCents - p.costCents) / p.costCents, intlLocale)})`
+                      : null}
                   </span>
                 ) : null}
                 <PriceReturn
