@@ -1614,6 +1614,7 @@
           "title": "How much to invest",
           "basis": "Based on your average spending of <spend></spend> a month over the last {months, plural, one {month} other {# months}}.",
           "noBasis": "There's no spending history yet.",
+          "basisTyped": "Based on the monthly spending you entered: <spend></spend>.",
           "adjust": "Adjust",
           "liquid": "Money in your accounts",
           "emergency": "Emergency fund ({months, plural, one {# month} other {# months}} of spending)",
@@ -1634,10 +1635,11 @@
           "monthlyHint": "{pct} of your average monthly surplus of <surplus></surplus>.",
           "monthlyPaused": "Paused until the notice above is resolved.",
           "noSurplus": "There's no monthly surplus to invest yet.",
+          "needsIncome": "Enter your monthly income under Adjust to get a monthly amount: there isn't enough history to estimate it.",
           "perMonth": "<amount></amount>/month",
           "guard": {
             "build_emergency_fund_first": "Build your emergency fund first: it needs <need></need> set aside, and your accounts hold <have></have>.",
-            "insufficient_data": "Spending can't be estimated from {months, plural, =0 {no months} one {# month} other {# months}} of transactions; at least {min} are needed. Import more history to get an amount.",
+            "insufficient_data": "Spending can't be estimated from {months, plural, =0 {no months} one {# month} other {# months}} of transactions; at least {min} are needed. Import more history, or enter your monthly spending under Adjust.",
             "horizon_too_short": "Your profile says you'll need the money within 3 years. Money needed that soon is safer in savings than invested.",
             "pay_debt_first": "Pay off your expensive debt first: you owe <owed></owed> at 6% a year or more (or without a rate). It costs more than investing is likely to earn. <plan>See your payoff plan</plan>."
           },
@@ -1651,6 +1653,10 @@
         "sizingDialog": {
           "title": "Adjust the amounts",
           "description": "Change how much stays aside and how much goes into the plan. Empty fields use the automatic value.",
+          "spending": "Monthly spending ({currency})",
+          "spendingHint": "Empty: estimated from your transactions (needs {min} months of history).",
+          "income": "Monthly income ({currency})",
+          "incomeHint": "Empty: estimated from your transactions. Used for the monthly amount.",
           "months": "Emergency fund, in months of spending",
           "monthsHint": "Empty: automatic, {base} to {max} months depending on your profile and income.",
           "automatic": "Automatic",

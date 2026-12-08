@@ -18,6 +18,7 @@ import {
   type CoreSleeve,
   type PickReason,
 } from "./baseline";
+import { sizingSettingsOf } from "./money";
 import type { DropReason, OrderRules } from "./orders";
 import type { PortfolioView } from "./portfolio";
 import { type Projection, project } from "./projection";
@@ -172,6 +173,9 @@ export interface SizingSettingsView {
   emergencyMonthsOverride: number | null;
   maxDeployBps: number | null;
   monthlyContributionBps: number | null;
+  /** As typed, in the home currency; null when not typed (or typed in a former one). */
+  monthlyExpenseOverrideCents: number | null;
+  monthlyIncomeOverrideCents: number | null;
   allowSells: boolean;
 }
 
@@ -693,6 +697,7 @@ export async function getRecommendations(
   });
 
   const s = inputs.settings;
+  const typed = sizingSettingsOf(s, inputs.home);
   return {
     home: inputs.home,
     jurisdiction: inputs.jurisdiction,
@@ -704,6 +709,8 @@ export async function getRecommendations(
       emergencyMonthsOverride: s?.emergencyMonthsOverride ?? null,
       maxDeployBps: s?.maxDeployBps ?? null,
       monthlyContributionBps: s?.monthlyContributionBps ?? null,
+      monthlyExpenseOverrideCents: typed.monthlyExpenseOverrideCents,
+      monthlyIncomeOverrideCents: typed.monthlyIncomeOverrideCents,
       allowSells: inputs.allowSells,
     },
     orderRules: inputs.orderRules,

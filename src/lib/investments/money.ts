@@ -2,7 +2,7 @@ import "server-only";
 
 import { and, eq, gte, lte } from "drizzle-orm";
 import { db } from "@/db/client";
-import { type AccountPurpose, goals } from "@/db/schema";
+import { type AccountPurpose, goals, type InvestSettingsRow } from "@/db/schema";
 import { getMoneyByPurpose } from "@/lib/accounts/balances";
 import { getSpendingStats } from "@/lib/accounts/spending";
 import { getDebtPlan } from "@/lib/debts/data";
@@ -61,6 +61,24 @@ export interface SizingSettings {
   emergencyMonthsOverride: number | null;
   maxDeployBps: number | null;
   monthlyContributionBps: number | null;
+  monthlyExpenseOverrideCents: number | null;
+  monthlyIncomeOverrideCents: number | null;
+}
+
+/**
+ * The saved settings sizing reads. Typed spending and income count only in
+ * the currency they were typed in: after a home-currency change they'd be
+ * wrong by the exchange rate, so the estimates take over until retyped.
+ */
+export function sizingSettingsOf(row: InvestSettingsRow | null, home: string): SizingSettings {
+  const sameCurrency = row?.moneyOverridesCurrency === home;
+  return {
+    emergencyMonthsOverride: row?.emergencyMonthsOverride ?? null,
+    maxDeployBps: row?.maxDeployBps ?? null,
+    monthlyContributionBps: row?.monthlyContributionBps ?? null,
+    monthlyExpenseOverrideCents: sameCurrency ? (row?.monthlyExpenseOverrideCents ?? null) : null,
+    monthlyIncomeOverrideCents: sameCurrency ? (row?.monthlyIncomeOverrideCents ?? null) : null,
+  };
 }
 
 export async function loadSizingInputs(

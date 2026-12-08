@@ -128,6 +128,7 @@ function Recommendations({
         open={sizingOpen}
         onClose={() => setSizingOpen(false)}
         settings={view.settings}
+        home={view.home}
         intlLocale={intlLocale}
       />
     </div>

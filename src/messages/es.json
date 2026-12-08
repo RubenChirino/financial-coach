@@ -1614,6 +1614,7 @@
           "title": "Cuánto invertir",
           "basis": "Según tu gasto medio de <spend></spend> al mes en {months, plural, one {el último mes} other {los últimos # meses}}.",
           "noBasis": "Aún no hay historial de gastos.",
+          "basisTyped": "Según el gasto mensual que indicaste: <spend></spend>.",
           "adjust": "Ajustar",
           "liquid": "Dinero en tus cuentas",
           "emergency": "Fondo de emergencia ({months, plural, one {# mes} other {# meses}} de gasto)",
@@ -1634,10 +1635,11 @@
           "monthlyHint": "{pct} de tu ahorro mensual medio de <surplus></surplus>.",
           "monthlyPaused": "En pausa hasta que se resuelva el aviso de arriba.",
           "noSurplus": "Todavía no hay ahorro mensual que invertir.",
+          "needsIncome": "Indica tus ingresos mensuales en Ajustar para obtener un importe mensual: no hay historial suficiente para estimarlos.",
           "perMonth": "<amount></amount>/mes",
           "guard": {
             "build_emergency_fund_first": "Primero, el fondo de emergencia: necesita <need></need> apartados y tus cuentas tienen <have></have>.",
-            "insufficient_data": "No se puede estimar el gasto con {months, plural, =0 {ningún mes} one {# mes} other {# meses}} de movimientos; hacen falta al menos {min}. Importa más historial para obtener un importe.",
+            "insufficient_data": "No se puede estimar el gasto con {months, plural, =0 {ningún mes} one {# mes} other {# meses}} de movimientos; hacen falta al menos {min}. Importa más historial o indica tu gasto mensual en Ajustar.",
             "horizon_too_short": "Tu perfil dice que necesitarás el dinero en menos de 3 años. El dinero que se necesita tan pronto está más seguro ahorrado que invertido.",
             "pay_debt_first": "Primero, paga tu deuda cara: debes <owed></owed> al 6 % anual o más (o sin interés indicado). Cuesta más de lo que probablemente rendiría invertir. <plan>Ver tu plan de pago</plan>."
           },
@@ -1651,6 +1653,10 @@
         "sizingDialog": {
           "title": "Ajustar los importes",
           "description": "Cambia cuánto se queda apartado y cuánto va al plan. Los campos vacíos usan el valor automático.",
+          "spending": "Gasto mensual ({currency})",
+          "spendingHint": "Vacío: se estima con tus movimientos (hacen falta {min} meses de historial).",
+          "income": "Ingresos mensuales ({currency})",
+          "incomeHint": "Vacío: se estiman con tus movimientos. Se usan para el importe mensual.",
           "months": "Fondo de emergencia, en meses de gasto",
           "monthsHint": "Vacío: automático, de {base} a {max} meses según tu perfil y tus ingresos.",
           "automatic": "Automático",

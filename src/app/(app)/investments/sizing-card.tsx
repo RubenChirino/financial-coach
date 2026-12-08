@@ -17,7 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { parseDecimal, toInputNumber } from "@/lib/investments/input";
+import { parseCents, parseDecimal, toInputNumber } from "@/lib/investments/input";
 import { CONTRIBUTION_MONTHS } from "@/lib/investments/orders";
 import { saveSizingSettingsAction } from "@/lib/investments/recommend-actions";
 import type { SizingSettingsView } from "@/lib/investments/recommendations";
@@ -83,33 +83,13 @@ export function SizingCard({
           savings: () => money(s.byPurpose.savings),
         })
       : undefined;
-  const pct = fmtPct(s.contributionBps / BPS, intlLocale, false);
-  // A guard zeroes the contribution too; quoting the surplus would contradict the €0.
-  const monthlyHint =
-    s.guard !== null
-      ? t("monthlyPaused")
-      : s.investableSurplusCents <= 0
-        ? t("noSurplus")
-        : s.debts.monthlyPaymentCents > 0
-          ? t.rich("monthlyHintDebt", {
-              pct,
-              surplus: () => money(s.monthlySurplusCents),
-              debt: () => money(s.debts.monthlyPaymentCents),
-            })
-          : t.rich("monthlyHint", { pct, surplus: () => money(s.monthlySurplusCents) });
-
   return (
     <section className="coin-card p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="text-[13px] font-semibold">{t("title")}</h3>
           <p className="mt-0.5 text-[12px] leading-snug text-[color:var(--text-tertiary)]">
-            {s.monthsOfData > 0
-              ? t.rich("basis", {
-                  months: s.monthsOfData,
-                  spend: () => money(s.avgMonthlyExpenseCents),
-                })
-              : t("noBasis")}
+            <BasisText sizing={s} money={money} />
           </p>
         </div>
         {canWrite ? (
@@ -150,7 +130,11 @@ export function SizingCard({
       </dl>
 
       <div className="mt-3 border-t border-[color:var(--border-default)] pt-3">
-        <Row label={t("monthly")} hint={monthlyHint} strong>
+        <Row
+          label={t("monthly")}
+          hint={<MonthlyHint sizing={s} money={money} intlLocale={intlLocale} />}
+          strong
+        >
           {t.rich("perMonth", { amount: () => money(s.monthlyContributionCents) })}
         </Row>
       </div>
@@ -176,6 +160,47 @@ export function SizingCard({
       </div>
     </section>
   );
+}
+
+/** Where the monthly amount comes from, or why there's none. */
+function MonthlyHint({
+  sizing: s,
+  money,
+  intlLocale,
+}: {
+  sizing: Sizing;
+  money: (cents: number) => ReactNode;
+  intlLocale: string;
+}) {
+  const t = useTranslations("investments.ui.recs.sizing");
+  // A guard zeroes the contribution too; quoting the surplus would contradict the €0.
+  if (s.guard !== null) return t("monthlyPaused");
+  if (!s.surplusKnown) return t("needsIncome");
+  if (s.investableSurplusCents <= 0) return t("noSurplus");
+  const pct = fmtPct(s.contributionBps / BPS, intlLocale, false);
+  if (s.debts.monthlyPaymentCents > 0) {
+    return t.rich("monthlyHintDebt", {
+      pct,
+      surplus: () => money(s.monthlySurplusCents),
+      debt: () => money(s.debts.monthlyPaymentCents),
+    });
+  }
+  return t.rich("monthlyHint", { pct, surplus: () => money(s.monthlySurplusCents) });
+}
+
+/** Where the monthly spending comes from: typed, estimated, or nowhere yet. */
+function BasisText({ sizing: s, money }: { sizing: Sizing; money: (cents: number) => ReactNode }) {
+  const t = useTranslations("investments.ui.recs.sizing");
+  if (s.expenseOverridden) {
+    return t.rich("basisTyped", { spend: () => money(s.avgMonthlyExpenseCents) });
+  }
+  if (s.monthsOfData > 0) {
+    return t.rich("basis", {
+      months: s.monthsOfData,
+      spend: () => money(s.avgMonthlyExpenseCents),
+    });
+  }
+  return t("noBasis");
 }
 
 /** Why nothing new is invested, with the numbers or the way out. */
@@ -243,11 +268,13 @@ export function SizingSettingsDialog({
   open,
   onClose,
   settings,
+  home,
   intlLocale,
 }: {
   open: boolean;
   onClose: () => void;
   settings: SizingSettingsView;
+  home: string;
   intlLocale: string;
 }) {
   return (
@@ -258,7 +285,9 @@ export function SizingSettingsDialog({
       }}
     >
       <DialogContent>
-        {open ? <SizingForm settings={settings} intlLocale={intlLocale} onDone={onClose} /> : null}
+        {open ? (
+          <SizingForm settings={settings} home={home} intlLocale={intlLocale} onDone={onClose} />
+        ) : null}
       </DialogContent>
     </Dialog>
   );
@@ -275,6 +304,17 @@ function parsePctBps(raw: string): number | null | undefined {
   return Math.round(n * 100);
 }
 
+const centsInput = (cents: number | null, locale: string) =>
+  cents === null ? "" : toInputNumber(cents / 100, 2, locale);
+
+/** A typed monthly amount as cents; empty is null (the estimate), anything else invalid is undefined. */
+function parseMonthlyCents(raw: string): number | null | undefined {
+  if (!raw.trim()) return null;
+  const cents = parseCents(raw);
+  if (cents === undefined || cents > 1_000_000_000) return undefined;
+  return cents;
+}
+
 function parseMonths(raw: string): number | null | undefined {
   if (!raw.trim()) return null;
   const n = parseDecimal(raw);
@@ -284,10 +324,12 @@ function parseMonths(raw: string): number | null | undefined {
 
 function SizingForm({
   settings,
+  home,
   intlLocale,
   onDone,
 }: {
   settings: SizingSettingsView;
+  home: string;
   intlLocale: string;
   onDone: () => void;
 }) {
@@ -299,6 +341,10 @@ function SizingForm({
   const [months, setMonths] = useState(settings.emergencyMonthsOverride?.toString() ?? "");
   const [deploy, setDeploy] = useState(pctInput(settings.maxDeployBps, intlLocale));
   const [monthly, setMonthly] = useState(pctInput(settings.monthlyContributionBps, intlLocale));
+  const [spending, setSpending] = useState(
+    centsInput(settings.monthlyExpenseOverrideCents, intlLocale),
+  );
+  const [income, setIncome] = useState(centsInput(settings.monthlyIncomeOverrideCents, intlLocale));
   const [allowSells, setAllowSells] = useState(settings.allowSells);
   const [error, setError] = useState<string | null>(null);
 
@@ -306,10 +352,14 @@ function SizingForm({
     const emergencyMonthsOverride = parseMonths(months);
     const maxDeployBps = parsePctBps(deploy);
     const monthlyContributionBps = parsePctBps(monthly);
+    const monthlyExpenseOverrideCents = parseMonthlyCents(spending);
+    const monthlyIncomeOverrideCents = parseMonthlyCents(income);
     if (
       emergencyMonthsOverride === undefined ||
       maxDeployBps === undefined ||
-      monthlyContributionBps === undefined
+      monthlyContributionBps === undefined ||
+      monthlyExpenseOverrideCents === undefined ||
+      monthlyIncomeOverrideCents === undefined
     ) {
       setError("invalid_input");
       return;
@@ -320,6 +370,8 @@ function SizingForm({
         emergencyMonthsOverride,
         maxDeployBps,
         monthlyContributionBps,
+        monthlyExpenseOverrideCents,
+        monthlyIncomeOverrideCents,
         allowSells,
       });
       if (!res.ok) {
@@ -339,6 +391,36 @@ function SizingForm({
         <DialogDescription>{t("description")}</DialogDescription>
       </DialogHeader>
       <div className="grid gap-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field
+            id="inv-sizing-spending"
+            label={t("spending", { currency: home })}
+            hint={t("spendingHint", { min: MIN_MONTHS_OF_DATA })}
+          >
+            <Input
+              id="inv-sizing-spending"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder={t("automatic")}
+              value={spending}
+              onChange={(e) => setSpending(e.target.value)}
+            />
+          </Field>
+          <Field
+            id="inv-sizing-income"
+            label={t("income", { currency: home })}
+            hint={t("incomeHint")}
+          >
+            <Input
+              id="inv-sizing-income"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder={t("automatic")}
+              value={income}
+              onChange={(e) => setIncome(e.target.value)}
+            />
+          </Field>
+        </div>
         <Field
           id="inv-sizing-months"
           label={t("months")}

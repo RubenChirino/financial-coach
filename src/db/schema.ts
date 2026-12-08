@@ -1147,6 +1147,14 @@ export const investSettings = sqliteTable("invest_settings", {
   maxDeployBps: integer("max_deploy_bps"),
   /** Share of the monthly surplus suggested as a contribution, in bps. */
   monthlyContributionBps: integer("monthly_contribution_bps"),
+  /**
+   * Monthly spending and income the user typed, for when the transactions
+   * can't give them (a new account) or get them wrong. Cents in
+   * `moneyOverridesCurrency`; ignored once the home currency is another.
+   */
+  monthlyExpenseOverrideCents: integer("monthly_expense_override_cents"),
+  monthlyIncomeOverrideCents: integer("monthly_income_override_cents"),
+  moneyOverridesCurrency: text("money_overrides_currency"),
   allowSells: integer("allow_sells", { mode: "boolean" }).notNull().default(false),
   autoAnalysis: integer("auto_analysis", { mode: "boolean" }).notNull().default(true),
   autoReview: integer("auto_review", { mode: "boolean" }).notNull().default(true),
