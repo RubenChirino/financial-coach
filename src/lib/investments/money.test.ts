@@ -196,6 +196,8 @@ describe("sizingSettingsOf", () => {
     monthlyContributionBps: null,
     monthlyExpenseOverrideCents: 180_000,
     monthlyIncomeOverrideCents: 250_000,
+    deployFixedCents: 400_000,
+    monthlyContributionFixedCents: null,
     moneyOverridesCurrency: "USD",
   } as typeof schema.investSettings.$inferSelect;
 
@@ -206,6 +208,8 @@ describe("sizingSettingsOf", () => {
       monthlyContributionBps: null,
       monthlyExpenseOverrideCents: 180_000,
       monthlyIncomeOverrideCents: 250_000,
+      deployFixedCents: 400_000,
+      contributionFixedCents: null,
     });
   });
 
@@ -214,6 +218,7 @@ describe("sizingSettingsOf", () => {
       emergencyMonthsOverride: 4,
       monthlyExpenseOverrideCents: null,
       monthlyIncomeOverrideCents: null,
+      deployFixedCents: null,
     });
     expect(sizingSettingsOf(null, "EUR")).toEqual({
       emergencyMonthsOverride: null,
@@ -221,6 +226,8 @@ describe("sizingSettingsOf", () => {
       monthlyContributionBps: null,
       monthlyExpenseOverrideCents: null,
       monthlyIncomeOverrideCents: null,
+      deployFixedCents: null,
+      contributionFixedCents: null,
     });
   });
 });

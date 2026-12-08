@@ -176,6 +176,8 @@ export interface SizingSettingsView {
   /** As typed, in the home currency; null when not typed (or typed in a former one). */
   monthlyExpenseOverrideCents: number | null;
   monthlyIncomeOverrideCents: number | null;
+  deployFixedCents: number | null;
+  contributionFixedCents: number | null;
   allowSells: boolean;
 }
 
@@ -711,6 +713,8 @@ export async function getRecommendations(
       monthlyContributionBps: s?.monthlyContributionBps ?? null,
       monthlyExpenseOverrideCents: typed.monthlyExpenseOverrideCents,
       monthlyIncomeOverrideCents: typed.monthlyIncomeOverrideCents,
+      deployFixedCents: typed.deployFixedCents,
+      contributionFixedCents: typed.contributionFixedCents,
       allowSells: inputs.allowSells,
     },
     orderRules: inputs.orderRules,

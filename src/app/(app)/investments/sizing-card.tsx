@@ -123,7 +123,13 @@ export function SizingCard({
         <Row label={t("available")} strong>
           {money(s.availableCents)}
         </Row>
-        <Row label={t("share")}>{fmtPct(s.maxDeployBps / BPS, intlLocale, false)}</Row>
+        {s.deployFixedCents !== null ? (
+          <Row label={t("fixedNow")} hint={s.deployCapped ? t("fixedNowCapped") : undefined}>
+            {money(s.deployFixedCents)}
+          </Row>
+        ) : (
+          <Row label={t("share")}>{fmtPct(s.maxDeployBps / BPS, intlLocale, false)}</Row>
+        )}
         <Row label={t("deployable")} strong highlight>
           {money(s.deployableCents)}
         </Row>
@@ -177,6 +183,14 @@ function MonthlyHint({
   if (s.guard !== null) return t("monthlyPaused");
   if (!s.surplusKnown) return t("needsIncome");
   if (s.investableSurplusCents <= 0) return t("noSurplus");
+  if (s.contributionFixedCents !== null) {
+    return s.contributionCapped
+      ? t.rich("monthlyFixedCapped", {
+          amount: () => money(s.contributionFixedCents ?? 0),
+          surplus: () => money(s.investableSurplusCents),
+        })
+      : t("monthlyFixed");
+  }
   const pct = fmtPct(s.contributionBps / BPS, intlLocale, false);
   if (s.debts.monthlyPaymentCents > 0) {
     return t.rich("monthlyHintDebt", {
@@ -323,18 +337,52 @@ function parseMonths(raw: string): number | null | undefined {
 }
 
 type SizingField = "spending" | "income" | "months" | "deploy" | "monthly";
+type ShareField = "deploy" | "monthly";
+/** How much to invest: a share of what's there (dynamic) or a fixed amount. */
+type ShareMode = "percent" | "amount";
 
-/** What each field accepts, for the message when a typed value doesn't fit. */
-const FIELD_RULE: Record<SizingField, "amount" | "months" | "percent"> = {
-  spending: "amount",
-  income: "amount",
-  months: "months",
-  deploy: "percent",
-  monthly: "percent",
-};
+/** What the fields without a mode accept, for the message when a value doesn't fit. */
+const FIXED_RULE = { spending: "amount", income: "amount", months: "months" } as const;
 
-/** Largest typed monthly amount, in whole units (the action's limit is in cents). */
+/** Largest typed amount, in whole units (the action's limit is in cents). */
 const MAX_MONTHLY_AMOUNT = 10_000_000;
+
+/** The % / currency switch next to a share field's label. */
+function ModeSwitch({
+  mode,
+  currency,
+  label,
+  onChange,
+}: {
+  mode: ShareMode;
+  currency: string;
+  label: string;
+  onChange: (mode: ShareMode) => void;
+}) {
+  return (
+    <fieldset
+      aria-label={label}
+      className="m-0 inline-flex min-w-0 p-0 overflow-hidden rounded-md border border-[color:var(--border-default)] text-[11px] leading-none"
+    >
+      {(["percent", "amount"] as const).map((m) => (
+        <button
+          key={m}
+          type="button"
+          aria-pressed={mode === m}
+          onClick={() => onChange(m)}
+          className={cn(
+            "px-1.5 py-1 tabular-nums",
+            mode === m
+              ? "bg-[color:var(--brand-primary-soft)] font-semibold text-[color:var(--text-primary)]"
+              : "text-[color:var(--text-tertiary)] hover:text-[color:var(--text-secondary)]",
+          )}
+        >
+          {m === "percent" ? "%" : currency}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
 
 function SizingForm({
   settings,
@@ -352,13 +400,28 @@ function SizingForm({
   const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
-  const [values, setValues] = useState<Record<SizingField, string>>({
+  /** A share field's saved value for a mode, as the person would type it. */
+  const saved = (field: ShareField, mode: ShareMode) =>
+    mode === "amount"
+      ? centsInput(
+          field === "deploy" ? settings.deployFixedCents : settings.contributionFixedCents,
+          intlLocale,
+        )
+      : pctInput(
+          field === "deploy" ? settings.maxDeployBps : settings.monthlyContributionBps,
+          intlLocale,
+        );
+  const [modes, setModes] = useState<Record<ShareField, ShareMode>>(() => ({
+    deploy: settings.deployFixedCents !== null ? "amount" : "percent",
+    monthly: settings.contributionFixedCents !== null ? "amount" : "percent",
+  }));
+  const [values, setValues] = useState<Record<SizingField, string>>(() => ({
     spending: centsInput(settings.monthlyExpenseOverrideCents, intlLocale),
     income: centsInput(settings.monthlyIncomeOverrideCents, intlLocale),
     months: settings.emergencyMonthsOverride?.toString() ?? "",
-    deploy: pctInput(settings.maxDeployBps, intlLocale),
-    monthly: pctInput(settings.monthlyContributionBps, intlLocale),
-  });
+    deploy: saved("deploy", settings.deployFixedCents !== null ? "amount" : "percent"),
+    monthly: saved("monthly", settings.contributionFixedCents !== null ? "amount" : "percent"),
+  }));
   const [allowSells, setAllowSells] = useState(settings.allowSells);
   const [invalid, setInvalid] = useState<SizingField[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -370,6 +433,18 @@ function SizingForm({
     deploy: t("deploy"),
     monthly: t("monthly"),
   };
+  const ruleOf = (field: SizingField) =>
+    field === "deploy" || field === "monthly"
+      ? modes[field] === "amount"
+        ? "amount"
+        : "percent"
+      : FIXED_RULE[field];
+
+  function switchMode(field: ShareField, mode: ShareMode) {
+    setModes((m) => ({ ...m, [field]: mode }));
+    setValues((v) => ({ ...v, [field]: saved(field, mode) }));
+    setInvalid((list) => list.filter((f) => f !== field));
+  }
 
   /** A field's input props: its value, and the error wiring while it's invalid. */
   const control = (field: SizingField, id: string) => {
@@ -391,16 +466,19 @@ function SizingForm({
 
   const fieldError = (field: SizingField) =>
     invalid.includes(field)
-      ? t(`invalid.${FIELD_RULE[field]}`, { value: values[field].trim(), max: MAX_MONTHLY_AMOUNT })
+      ? t(`invalid.${ruleOf(field)}`, { value: values[field].trim(), max: MAX_MONTHLY_AMOUNT })
       : undefined;
+
+  const parseShare = (field: ShareField) =>
+    modes[field] === "amount" ? parseMonthlyCents(values[field]) : parsePctBps(values[field]);
 
   function submit() {
     const parsed = {
       spending: parseMonthlyCents(values.spending),
       income: parseMonthlyCents(values.income),
       months: parseMonths(values.months),
-      deploy: parsePctBps(values.deploy),
-      monthly: parsePctBps(values.monthly),
+      deploy: parseShare("deploy"),
+      monthly: parseShare("monthly"),
     };
     setInvalid((Object.keys(parsed) as SizingField[]).filter((f) => parsed[f] === undefined));
     setError(null);
@@ -414,11 +492,16 @@ function SizingForm({
     ) {
       return;
     }
+    // A fixed amount leaves the saved percentage alone, for switching back.
+    const fixedNow = modes.deploy === "amount";
+    const fixedMonthly = modes.monthly === "amount";
     startTransition(async () => {
       const res = await saveSizingSettingsAction({
         emergencyMonthsOverride: months,
-        maxDeployBps: deploy,
-        monthlyContributionBps: monthly,
+        maxDeployBps: fixedNow ? settings.maxDeployBps : deploy,
+        deployFixedCents: fixedNow ? deploy : null,
+        monthlyContributionBps: fixedMonthly ? settings.monthlyContributionBps : monthly,
+        monthlyContributionFixedCents: fixedMonthly ? monthly : null,
         monthlyExpenseOverrideCents: spending,
         monthlyIncomeOverrideCents: income,
         allowSells,
@@ -481,25 +564,49 @@ function SizingForm({
           <Field
             id="inv-sizing-deploy"
             label={labels.deploy}
-            hint={t("deployHint", { pct: DEFAULT_MAX_DEPLOY_BPS / 100 })}
+            badge={
+              <ModeSwitch
+                mode={modes.deploy}
+                currency={home}
+                label={labels.deploy}
+                onChange={(m) => switchMode("deploy", m)}
+              />
+            }
+            hint={
+              modes.deploy === "amount"
+                ? t("deployAmountHint")
+                : t("deployHint", { pct: DEFAULT_MAX_DEPLOY_BPS / 100 })
+            }
             error={fieldError("deploy")}
           >
             <Input
               inputMode="decimal"
               {...control("deploy", "inv-sizing-deploy")}
-              placeholder={String(DEFAULT_MAX_DEPLOY_BPS / 100)}
+              placeholder={modes.deploy === "amount" ? "" : String(DEFAULT_MAX_DEPLOY_BPS / 100)}
             />
           </Field>
           <Field
             id="inv-sizing-monthly"
             label={labels.monthly}
-            hint={t("monthlyHint", { pct: DEFAULT_CONTRIBUTION_BPS / 100 })}
+            badge={
+              <ModeSwitch
+                mode={modes.monthly}
+                currency={home}
+                label={labels.monthly}
+                onChange={(m) => switchMode("monthly", m)}
+              />
+            }
+            hint={
+              modes.monthly === "amount"
+                ? t("monthlyAmountHint")
+                : t("monthlyHint", { pct: DEFAULT_CONTRIBUTION_BPS / 100 })
+            }
             error={fieldError("monthly")}
           >
             <Input
               inputMode="decimal"
               {...control("monthly", "inv-sizing-monthly")}
-              placeholder={String(DEFAULT_CONTRIBUTION_BPS / 100)}
+              placeholder={modes.monthly === "amount" ? "" : String(DEFAULT_CONTRIBUTION_BPS / 100)}
             />
           </Field>
         </div>

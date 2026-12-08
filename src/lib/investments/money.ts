@@ -63,10 +63,13 @@ export interface SizingSettings {
   monthlyContributionBps: number | null;
   monthlyExpenseOverrideCents: number | null;
   monthlyIncomeOverrideCents: number | null;
+  deployFixedCents: number | null;
+  contributionFixedCents: number | null;
 }
 
 /**
- * The saved settings sizing reads. Typed spending and income count only in
+ * The saved settings sizing reads. Typed amounts (spending, income, fixed
+ * amounts to invest) count only in
  * the currency they were typed in: after a home-currency change they'd be
  * wrong by the exchange rate, so the estimates take over until retyped.
  */
@@ -78,6 +81,8 @@ export function sizingSettingsOf(row: InvestSettingsRow | null, home: string): S
     monthlyContributionBps: row?.monthlyContributionBps ?? null,
     monthlyExpenseOverrideCents: sameCurrency ? (row?.monthlyExpenseOverrideCents ?? null) : null,
     monthlyIncomeOverrideCents: sameCurrency ? (row?.monthlyIncomeOverrideCents ?? null) : null,
+    deployFixedCents: sameCurrency ? (row?.deployFixedCents ?? null) : null,
+    contributionFixedCents: sameCurrency ? (row?.monthlyContributionFixedCents ?? null) : null,
   };
 }
 

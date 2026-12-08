@@ -19,10 +19,56 @@ const inputs = (over: Partial<SizingInputs> = {}): SizingInputs => ({
   monthlyContributionBps: null,
   monthlyExpenseOverrideCents: null,
   monthlyIncomeOverrideCents: null,
+  deployFixedCents: null,
+  contributionFixedCents: null,
   ...over,
 });
 
 describe("computeSizing", () => {
+  it("invests fixed amounts instead of shares when they're set", () => {
+    const s = computeSizing(
+      inputs({ deployFixedCents: 500_000, contributionFixedCents: 30_000, maxDeployBps: 1_000 }),
+    );
+    expect(s).toMatchObject({
+      deployFixedCents: 500_000,
+      deployCapped: false,
+      deployableCents: 500_000,
+      contributionFixedCents: 30_000,
+      contributionCapped: false,
+      monthlyContributionCents: 30_000,
+    });
+  });
+
+  it("caps fixed amounts at the money available and the surplus after debts", () => {
+    const s = computeSizing(
+      inputs({
+        deployFixedCents: 9_000_000,
+        contributionFixedCents: 90_000,
+        debts: { ...NO_DEBTS, count: 1, totalCents: 500_000, monthlyPaymentCents: 40_000 },
+      }),
+    );
+    expect(s).toMatchObject({
+      deployableCents: 2_200_000,
+      deployCapped: true,
+      // Surplus 100,000 − 40,000 for debts leaves 60,000.
+      monthlyContributionCents: 60_000,
+      contributionCapped: true,
+    });
+  });
+
+  it("fixed amounts still wait for the guards", () => {
+    const s = computeSizing(
+      inputs({ monthsOfData: 1, deployFixedCents: 100_000, contributionFixedCents: 10_000 }),
+    );
+    expect(s).toMatchObject({
+      guard: "insufficient_data",
+      deployableCents: 0,
+      deployCapped: false,
+      monthlyContributionCents: 0,
+      contributionCapped: false,
+    });
+  });
+
   it("uses typed spending and income instead of the estimates", () => {
     const s = computeSizing(
       inputs({ monthlyExpenseOverrideCents: 100_000, monthlyIncomeOverrideCents: 250_000 }),

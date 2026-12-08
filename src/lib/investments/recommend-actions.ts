@@ -148,6 +148,8 @@ type SettingsPatch = Partial<
     | "monthlyContributionBps"
     | "monthlyExpenseOverrideCents"
     | "monthlyIncomeOverrideCents"
+    | "deployFixedCents"
+    | "monthlyContributionFixedCents"
     | "moneyOverridesCurrency"
     | "allowSells"
     | "jurisdiction"
@@ -187,7 +189,7 @@ export async function setPreferredTierAction(tier: string | null): Promise<Actio
 }
 
 const bps = z.number().int().min(0).max(10_000);
-/** A typed monthly amount in cents; up to 10 million a month. */
+/** A typed amount in cents; up to 10 million. */
 const monthlyCents = z.number().int().min(0).max(1_000_000_000);
 const SizingSettingsInput = z.object({
   emergencyMonthsOverride: z.number().int().min(0).max(24).nullable(),
@@ -196,6 +198,9 @@ const SizingSettingsInput = z.object({
   /** Null goes back to the estimate from transactions. */
   monthlyExpenseOverrideCents: monthlyCents.nullable(),
   monthlyIncomeOverrideCents: monthlyCents.nullable(),
+  /** A fixed amount instead of the share; null uses the share. */
+  deployFixedCents: monthlyCents.nullable(),
+  monthlyContributionFixedCents: monthlyCents.nullable(),
   allowSells: z.boolean(),
 });
 

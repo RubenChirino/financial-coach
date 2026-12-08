@@ -1154,6 +1154,12 @@ export const investSettings = sqliteTable("invest_settings", {
    */
   monthlyExpenseOverrideCents: integer("monthly_expense_override_cents"),
   monthlyIncomeOverrideCents: integer("monthly_income_override_cents"),
+  /**
+   * Fixed amounts to invest now and each month, instead of `maxDeployBps` and
+   * `monthlyContributionBps` (kept for switching back). Same currency rule.
+   */
+  deployFixedCents: integer("deploy_fixed_cents"),
+  monthlyContributionFixedCents: integer("monthly_contribution_fixed_cents"),
   moneyOverridesCurrency: text("money_overrides_currency"),
   allowSells: integer("allow_sells", { mode: "boolean" }).notNull().default(false),
   autoAnalysis: integer("auto_analysis", { mode: "boolean" }).notNull().default(true),
