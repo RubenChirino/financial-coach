@@ -5,6 +5,7 @@ import { getMessages } from "next-intl/server";
 import { type ReactNode, Suspense } from "react";
 import { CurrencyInitializer } from "@/components/currency-initializer";
 import { FloatingProgressStack } from "@/components/floating-progress-stack";
+import { PrefsScript } from "@/components/prefs-script";
 import { PwaRegister } from "@/components/pwa-register";
 import { RouteProgress } from "@/components/route-progress";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -52,8 +53,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#111111" },
+    { media: "(prefers-color-scheme: light)", color: "#eef4fb" },
+    { media: "(prefers-color-scheme: dark)", color: "#050b16" },
   ],
 };
 
@@ -71,8 +72,12 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
 
   return (
     <html lang={locale} suppressHydrationWarning>
+      <head>
+        <PrefsScript nonce={nonce} />
+      </head>
       <body className="antialiased">
-        <ThemeProvider attribute="class" defaultTheme="system" enableSystem nonce={nonce}>
+        {/* Tides is dark-first: dark until the user picks light or system. */}
+        <ThemeProvider attribute="class" defaultTheme="dark" enableSystem nonce={nonce}>
           <NextIntlClientProvider locale={locale} messages={messages}>
             <Toaster>
               <ConfirmProvider>

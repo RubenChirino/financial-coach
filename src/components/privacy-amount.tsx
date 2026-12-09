@@ -21,5 +21,6 @@ export function PrivacyAmount({ value, className }: { value: string; className?:
     );
   }
 
-  return <span className={className}>{value}</span>;
+  // `sensitive` lets CSS blur the amount before hydration when privacy is on.
+  return <span className={cn("sensitive", className)}>{value}</span>;
 }

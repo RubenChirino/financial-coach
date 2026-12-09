@@ -11,7 +11,9 @@
  * `useSyncExternalStore`. No Zustand / Jotai dependency needed.
  */
 
-const STORAGE_KEY = "coin_privacy";
+import { PREF_KEYS } from "@/lib/prefs/storage-keys";
+
+const STORAGE_KEY = PREF_KEYS.privacy;
 
 type Listener = () => void;
 
@@ -21,6 +23,13 @@ const listeners = new Set<Listener>();
 // Init from storage (client-side only — avoid SSR crash).
 if (typeof window !== "undefined") {
   hidden = localStorage.getItem(STORAGE_KEY) === "1";
+}
+
+/** Mirror the state on <html> so CSS can blur `.sensitive` amounts. */
+function reflect() {
+  if (typeof document !== "undefined") {
+    document.documentElement.setAttribute("data-privacy", hidden ? "on" : "off");
+  }
 }
 
 function notify() {
@@ -36,6 +45,7 @@ export const privacyStore = {
     if (typeof window !== "undefined") {
       localStorage.setItem(STORAGE_KEY, hidden ? "1" : "0");
     }
+    reflect();
     notify();
   },
   subscribe(listener: Listener): () => void {
