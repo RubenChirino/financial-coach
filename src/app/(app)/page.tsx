@@ -79,18 +79,18 @@ function buildNetWorthSpark(
 
 /**
  * The pill under net worth: net worth now against the end of last month (not
- * this month's savings against last month's). None while a balance has no
- * exchange rate, since it is missing from the total.
+ * this month's savings against last month's), formatted. Whether there is a
+ * fair comparison at all is the helper's call.
  */
 function netWorthPill(
   total: { totalCents: number; unconverted: number },
-  points: { date: string; netCents: number }[],
+  points: { date: string; netCents: number; complete: boolean }[],
   thisMonthNetCents: number | null,
 ): { pctFormatted: string; up: boolean } | null {
-  if (total.unconverted > 0) return null;
   const pct = netWorthChangeVsLastMonth({
     points,
     totalCents: total.totalCents,
+    totalComplete: total.unconverted === 0,
     thisMonthNetCents,
   });
   if (pct === null) return null;

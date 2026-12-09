@@ -58,6 +58,11 @@ export interface NetWorthPoint {
   /** UTC calendar day, "YYYY-MM-DD". */
   date: string;
   netCents: number;
+  /**
+   * False when a foreign balance that day had no stored rate and was left out
+   * of `netCents`, so the figure is too low to compare against.
+   */
+  complete: boolean;
 }
 
 export interface NetWorthSeries {
@@ -102,17 +107,17 @@ export async function getNetWorthSeries(
       ? await loadFxTable([home, ...foreign], since.toISOString().slice(0, 10))
       : null;
 
-  const byDay = new Map<string, number>();
+  const byDay = new Map<string, NetWorthPoint>();
   for (const r of rows) {
-    const d = String(r.day);
+    const date = String(r.day);
     const net = Number(r.net) || 0;
     const ccy = r.currency.toUpperCase();
-    const rate = ccy === home ? 1 : fx?.rate(ccy, home, d)?.rate;
-    byDay.set(d, (byDay.get(d) ?? 0) + (rate === undefined ? 0 : Math.round(net * rate)));
+    const rate = ccy === home ? 1 : fx?.rate(ccy, home, date)?.rate;
+    const point = byDay.get(date) ?? { date, netCents: 0, complete: true };
+    if (rate === undefined) point.complete = net === 0 && point.complete;
+    else point.netCents += Math.round(net * rate);
+    byDay.set(date, point);
   }
 
-  return {
-    points: [...byDay].map(([date, netCents]) => ({ date, netCents })),
-    currency: home,
-  };
+  return { points: [...byDay.values()], currency: home };
 }

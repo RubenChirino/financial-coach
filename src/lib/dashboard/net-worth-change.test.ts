@@ -58,4 +58,47 @@ describe("netWorthChangeVsLastMonth", () => {
     });
     expect(pct).toBeCloseTo(10);
   });
+
+  it("gives no comparison when today's total is missing a balance", () => {
+    const base = { totalCents: 180_000, totalComplete: false, now };
+    // With a snapshot baseline…
+    expect(
+      netWorthChangeVsLastMonth({
+        ...base,
+        points: [{ date: "2026-11-30", netCents: 100_000, complete: true }],
+        thisMonthNetCents: 0,
+      }),
+    ).toBeNull();
+    // …and with an estimated one.
+    expect(
+      netWorthChangeVsLastMonth({ ...base, points: [], thisMonthNetCents: 10_000 }),
+    ).toBeNull();
+  });
+
+  it("gives no comparison when the baseline snapshot is missing a balance", () => {
+    // Nov 30 held €1,000 + $1,000, but USD rates start Dec 1: the snapshot
+    // reads €1,000, and today's complete €1,800 would show a false +80 %.
+    const pct = netWorthChangeVsLastMonth({
+      points: [
+        { date: "2026-11-15", netCents: 170_000, complete: true },
+        { date: "2026-11-30", netCents: 100_000, complete: false },
+      ],
+      totalCents: 180_000,
+      totalComplete: true,
+      thisMonthNetCents: 0,
+      now,
+    });
+    expect(pct).toBeNull();
+  });
+
+  it("still compares against a complete snapshot when today's total is complete", () => {
+    const pct = netWorthChangeVsLastMonth({
+      points: [{ date: "2026-11-30", netCents: 100_000, complete: true }],
+      totalCents: 110_000,
+      totalComplete: true,
+      thisMonthNetCents: null,
+      now,
+    });
+    expect(pct).toBeCloseTo(10);
+  });
 });
