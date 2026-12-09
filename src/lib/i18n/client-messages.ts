@@ -10,6 +10,7 @@ import { HEADING_KEYS } from "@/components/shell/headings";
 export const CLIENT_MESSAGE_PATHS: readonly string[] = [
   "advisor.chat",
   "bank",
+  "charts",
   "common",
   "debts",
   "investments.ui",

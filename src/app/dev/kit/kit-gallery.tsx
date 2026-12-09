@@ -12,10 +12,14 @@ import {
   Sparkles,
   Wallet,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
-import { ChangeLine } from "@/components/money/change-line";
+import { type ReactNode, useMemo, useState } from "react";
+import {
+  HeroChart,
+  HeroFigure,
+  HeroRangeSelector,
+  HeroScrubProvider,
+} from "@/components/charts/hero-chart";
 import { Delta } from "@/components/money/delta";
-import { HeroAmount } from "@/components/money/hero-amount";
 import { InstitutionMark } from "@/components/money/institution-mark";
 import { Money } from "@/components/money/money";
 import { Monogram } from "@/components/money/monogram";
@@ -46,6 +50,7 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { heroRanges, KitCharts } from "./kit-charts";
 
 // Fictional data only.
 const HUBS = ["home", "money", "plan", "invest", "coach"] as const;
@@ -64,8 +69,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 export function KitGallery({ intlLocale }: { intlLocale: string }) {
   const [hub, setHub] = useState<Hub>("invest");
-  const [value, setValue] = useState(1_204_430);
-  const [range, setRange] = useState("1M");
+  const hero = useMemo(() => heroRanges(1_204_430), []);
   const [group, setGroup] = useState("broker");
   const [tab, setTab] = useState<Tab>("portfolio");
   const money = { currency: "EUR", intlLocale };
@@ -96,64 +100,49 @@ export function KitGallery({ intlLocale }: { intlLocale: string }) {
         </header>
 
         <Section title="Hero">
-          <GlassCard className="space-y-3">
-            <div className="flex items-center gap-2 text-callout text-ink-2">
-              Portfolio value
-              <Popover>
-                <PopoverTrigger asChild>
-                  <IconButton label="What's in this figure" variant="plain" size="sm">
-                    <Info />
-                  </IconButton>
-                </PopoverTrigger>
-                <PopoverContent align="start" className="w-72 space-y-2 text-callout">
-                  <p className="text-headline">Breakdown</p>
-                  <div className="flex justify-between">
-                    <span className="text-ink-2">Money put in</span>
-                    <Money cents={1_050_000} {...money} />
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-ink-2">Unrealised gain</span>
-                    <Money
-                      cents={154_430}
-                      signDisplay="exceptZero"
-                      {...money}
-                      className="text-gain"
-                    />
-                  </div>
-                </PopoverContent>
-              </Popover>
-            </div>
-            <HeroAmount cents={value} {...money} />
-            <ChangeLine cents={11_230} ratio={0.0089} period="today" {...money} />
-            <div className="flex flex-wrap gap-2 pt-2">
-              <Button size="sm" variant="glass" onClick={() => setValue((v) => v + 98_765)}>
-                Roll up
-              </Button>
-              <Button
-                size="sm"
-                variant="glass"
-                onClick={() => setValue((v) => Math.max(0, v - 123_456))}
-              >
-                Roll down
-              </Button>
-              <SegmentedControl
-                label="Range"
-                size="sm"
-                value={range}
-                onChange={setRange}
-                options={["1W", "1M", "3M", "YTD", "1Y", "ALL"].map((r) => ({
-                  value: r,
-                  label: r,
-                }))}
-              />
-            </div>
-            <div className="flex gap-3 pt-2">
-              <ActionButton Icon={Plus} label="Trade" primary />
-              <ActionButton Icon={ArrowLeftRight} label="Transfer" />
-              <ActionButton Icon={Sparkles} label="Ask coach" />
-              <ActionButton Icon={MoreHorizontal} label="More" />
-            </div>
-          </GlassCard>
+          <HeroScrubProvider ranges={hero} currency="EUR" intlLocale={intlLocale}>
+            <GlassCard className="space-y-3 overflow-hidden">
+              <div className="flex items-center gap-2 text-callout text-ink-2">
+                Portfolio value
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <IconButton label="What's in this figure" variant="plain" size="sm">
+                      <Info />
+                    </IconButton>
+                  </PopoverTrigger>
+                  <PopoverContent align="start" className="w-72 space-y-2 text-callout">
+                    <p className="text-headline">Breakdown</p>
+                    <div className="flex justify-between">
+                      <span className="text-ink-2">Money put in</span>
+                      <Money cents={1_050_000} {...money} />
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-ink-2">Unrealised gain</span>
+                      <Money
+                        cents={154_430}
+                        signDisplay="exceptZero"
+                        {...money}
+                        className="text-gain"
+                      />
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              </div>
+              <HeroFigure current={1_204_430} />
+              <HeroChart title="Portfolio value" className="-mx-5 md:-mx-6" />
+              <HeroRangeSelector />
+              <div className="flex gap-3 pt-2">
+                <ActionButton Icon={Plus} label="Trade" primary />
+                <ActionButton Icon={ArrowLeftRight} label="Transfer" />
+                <ActionButton Icon={Sparkles} label="Ask coach" />
+                <ActionButton Icon={MoreHorizontal} label="More" />
+              </div>
+            </GlassCard>
+          </HeroScrubProvider>
+        </Section>
+
+        <Section title="Charts">
+          <KitCharts intlLocale={intlLocale} />
         </Section>
 
         <Section title="Buttons">
@@ -213,7 +202,7 @@ export function KitGallery({ intlLocale }: { intlLocale: string }) {
               ]}
             />
           </div>
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <GroupCard
               collapsible
               title="Trade Republic"
@@ -278,7 +267,7 @@ export function KitGallery({ intlLocale }: { intlLocale: string }) {
         </Section>
 
         <Section title="Forms and sheet">
-          <GlassCard className="grid gap-4 md:grid-cols-3">
+          <GlassCard className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div className="space-y-1.5">
               <Label htmlFor="kit-name">Name</Label>
               <Input id="kit-name" placeholder="Holiday fund" />
@@ -321,7 +310,7 @@ export function KitGallery({ intlLocale }: { intlLocale: string }) {
         </Section>
 
         <Section title="States">
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <GlassCard className="space-y-3">
               <Skeleton className="h-4 w-24" />
               <Skeleton className="h-10 w-48" />

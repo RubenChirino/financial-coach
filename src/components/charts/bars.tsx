@@ -1,75 +1,132 @@
-export interface BarDatum {
-  /** Short label under the bar (pre-localized by caller). */
+import type { ReactNode } from "react";
+import { stackRows } from "@/lib/charts/stack";
+import { cn } from "@/lib/utils";
+import { Legend } from "./legend";
+import { type Tone, toneVar } from "./tone";
+
+export interface BarSeries {
+  key: string;
   label: string;
-  /** Inflow amount (cents) for this period. */
-  incomeCents: number;
-  /** Outflow amount (cents) for this period — should be a positive number. */
-  expenseCents: number;
+  tone: Tone;
 }
 
-export interface BarsProps {
-  data: BarDatum[];
-  height?: number;
-  incomeColor?: string;
-  expenseColor?: string;
-  incomeLabel: string; // for tooltip/aria — "Income"
-  expenseLabel: string; // for tooltip/aria — "Expenses"
-  /** Pre-formatted strings for tooltips. Parallel to `data`. */
-  formatted?: { income: string; expense: string }[];
+/** Bottom and height of the bar from `a` to `b`, as % of a lo..hi range. */
+function place(a: number, b: number, lo: number, hi: number) {
+  const span = hi - lo || 1;
+  const p = (v: number) => ((v - lo) / span) * 100;
+  return { bottom: p(Math.min(a, b)), height: Math.abs(p(b) - p(a)) };
 }
 
 /**
- * Two-bar-per-period column chart. Pure HTML/CSS (no SVG needed — each bar is
- * a `<div>` with a percentage height), so it scales cleanly inside any card.
- *
- * Ported from the Coin design handoff (dashboard.jsx::Bars).
+ * Columns per category: side by side (`grouped`) or on top of each other
+ * (`stacked`). Negative values hang below a zero line, so income above and
+ * spending below make a diverging chart with no extra options. Values are
+ * `values[category][series]`.
  */
 export function Bars({
-  data,
-  height = 140,
-  incomeColor = "var(--brand-primary)",
-  expenseColor = "var(--creative-pink)",
-  incomeLabel,
-  expenseLabel,
-  formatted,
-}: BarsProps) {
-  const max = Math.max(1, ...data.flatMap((d) => [d.incomeCents, d.expenseCents]));
+  categories,
+  series,
+  values,
+  mode = "grouped",
+  height = 160,
+  highlight = null,
+  labelEvery,
+  legend,
+  animate = true,
+  className,
+}: {
+  categories: readonly { key: string; label: ReactNode }[];
+  series: readonly BarSeries[];
+  values: readonly (readonly number[])[];
+  mode?: "grouped" | "stacked";
+  height?: number;
+  /** Emphasise one category (e.g. this month); the others are dimmed. */
+  highlight?: number | null;
+  /** Label every nth category; defaults to about a dozen labels. */
+  labelEvery?: number;
+  /** Defaults to on when there is more than one series. */
+  legend?: boolean;
+  animate?: boolean;
+  className?: string;
+}) {
+  const rows = categories.map((_, c) => series.map((_, s) => values[c]?.[s] ?? 0));
+  const stacked = mode === "stacked" ? stackRows(rows) : null;
+  const all = rows.flat();
+  const lo = stacked ? stacked.min : Math.min(0, ...all);
+  const hi = stacked ? stacked.max : Math.max(0, ...all);
+  const flat = lo === hi;
+  const zero = place(0, 0, lo, flat ? 1 : hi).bottom;
+  const every = labelEvery ?? Math.max(1, Math.ceil(categories.length / 12));
+
+  const bar = (key: string, a: number, b: number, tone: Tone) => {
+    const { bottom, height: h } = place(a, b, lo, flat ? 1 : hi);
+    return (
+      <span
+        key={key}
+        className={cn(
+          "absolute inset-x-0 rounded-xs",
+          b >= a ? "origin-bottom" : "origin-top",
+          animate && "animate-grow-y",
+        )}
+        style={{ bottom: `${bottom}%`, height: `${h}%`, background: toneVar(tone) }}
+      />
+    );
+  };
 
   return (
-    <div
-      role="img"
-      aria-label={`${incomeLabel} / ${expenseLabel}`}
-      className="grid items-end"
-      style={{
-        gridTemplateColumns: `repeat(${data.length}, 1fr)`,
-        columnGap: 10,
-        height,
-      }}
-    >
-      {data.map((d, i) => {
-        const inPct = (d.incomeCents / max) * 100;
-        const outPct = (d.expenseCents / max) * 100;
-        const tip = formatted?.[i];
-        return (
-          <div key={d.label} className="flex flex-col items-center gap-1 h-full justify-end">
-            <div className="flex gap-[3px] items-end h-full">
-              <div
-                className="w-[10px] rounded-[3px] transition-all duration-300"
-                style={{ height: `${inPct}%`, background: incomeColor }}
-                title={tip ? `${incomeLabel}: ${tip.income}` : undefined}
-              />
-              <div
-                className="w-[10px] rounded-[3px] transition-all duration-300"
-                style={{ height: `${outPct}%`, background: expenseColor }}
-                title={tip ? `${expenseLabel}: ${tip.expense}` : undefined}
-              />
-            </div>
-            <div className="text-[11px] font-medium text-[color:var(--text-tertiary)]">
-              {d.label}
-            </div>
+    <div className={cn("w-full", className)}>
+      <div className="relative flex w-full gap-1 md:gap-2" style={{ height }}>
+        {lo < 0 ? (
+          <span
+            data-zero-line=""
+            className="pointer-events-none absolute inset-x-0 h-px bg-stroke-strong"
+            style={{ bottom: `${zero}%` }}
+          />
+        ) : null}
+        {categories.map((c, ci) => (
+          <div
+            key={c.key}
+            className={cn(
+              "flex min-w-0 flex-1 justify-center gap-0.5 transition-opacity duration-(--dur-2)",
+              highlight !== null && highlight !== ci && "opacity-45",
+            )}
+          >
+            {stacked ? (
+              <div className="relative h-full w-full max-w-6">
+                {series.map((s, si) => {
+                  const [a, b] = stacked.segments[ci]?.[si] ?? [0, 0];
+                  return a === b ? null : bar(s.key, a, b, s.tone);
+                })}
+              </div>
+            ) : (
+              series.map((s, si) => (
+                <div key={s.key} className="relative h-full w-full max-w-5 min-w-0">
+                  {bar(s.key, 0, rows[ci]?.[si] ?? 0, s.tone)}
+                </div>
+              ))
+            )}
           </div>
-        );
-      })}
+        ))}
+      </div>
+      <div className="mt-1.5 flex w-full gap-1 md:gap-2">
+        {categories.map((c, ci) => (
+          <span
+            key={c.key}
+            className={cn(
+              "min-w-0 flex-1 truncate text-center text-caption text-ink-3",
+              highlight === ci && "font-semibold text-ink-1",
+            )}
+          >
+            {ci % every === 0 || ci === categories.length - 1 ? c.label : null}
+          </span>
+        ))}
+      </div>
+      {(legend ?? series.length > 1) ? (
+        <Legend
+          className="mt-3"
+          items={series.map((s) => ({ key: s.key, label: s.label, tone: s.tone }))}
+        />
+      ) : null}
     </div>
   );
 }

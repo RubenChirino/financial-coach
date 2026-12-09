@@ -2057,5 +2057,40 @@
     "paidIn": "{count, plural, one {paid in # month} other {paid in # months}}",
     "saveError": "Couldn't save the amount. Try again.",
     "saved": "Payoff plan updated"
+  },
+  "charts": {
+    "showData": "Show data",
+    "summary": "From <start></start> to <end></end>. Lowest <min></min>, highest <max></max>.",
+    "other": "Other",
+    "rangeLabel": "Time range",
+    "ranges": {
+      "1W": "1W",
+      "1M": "1M",
+      "3M": "3M",
+      "YTD": "YTD",
+      "1Y": "1Y",
+      "ALL": "All"
+    },
+    "rangesLong": {
+      "1W": "Past week",
+      "1M": "Past month",
+      "3M": "Past 3 months",
+      "YTD": "This year",
+      "1Y": "Past year",
+      "ALL": "All time"
+    },
+    "scrubLabel": "{title}: move through the chart with the arrow keys",
+    "scrubValue": "{date}: {amount}",
+    "table": {
+      "date": "Date",
+      "value": "Value",
+      "item": "Item",
+      "amount": "Amount",
+      "share": "Share"
+    },
+    "legend": "Legend",
+    "today": "Today",
+    "target": "Target",
+    "pace": "Expected by today"
   }
 }

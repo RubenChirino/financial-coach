@@ -1,7 +1,7 @@
 "use client";
 
 import { TrendingDown, TrendingUp } from "lucide-react";
-import { Sparkline } from "@/components/charts/sparkline";
+import { Sparkline } from "@/components/charts/legacy/sparkline";
 import { PrivacyAmount } from "@/components/privacy-amount";
 import { convertAndFormat, useCurrencyStore } from "@/lib/currency/store";
 import { cn } from "@/lib/utils";
