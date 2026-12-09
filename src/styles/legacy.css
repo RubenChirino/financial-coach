@@ -64,8 +64,6 @@
   --warning-soft: var(--warn-soft);
 
   /* Coin type scale (until the type-scale PR) */
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --display-size: 32px;
   --display-lh: 40px;
   --display-weight: 600;

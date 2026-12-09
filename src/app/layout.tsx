@@ -13,6 +13,7 @@ import { Toaster } from "@/components/toaster";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 import { CLIENT_MESSAGE_PATHS, pickMessages } from "@/lib/i18n/client-messages";
 import { getLocale } from "@/lib/i18n/locale";
+import { fontVariables } from "./fonts";
 import "./globals.css";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://financial-coach-ai.vercel.app";
@@ -71,7 +72,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   return (
-    <html lang={locale} suppressHydrationWarning>
+    <html lang={locale} className={fontVariables} suppressHydrationWarning>
       <head>
         <PrefsScript nonce={nonce} />
       </head>
