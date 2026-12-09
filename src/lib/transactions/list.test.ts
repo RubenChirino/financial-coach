@@ -3,9 +3,16 @@ import { createTestDb } from "@/test/db-fixture";
 
 const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
+// Totals convert other currencies at stored rates; never reach the ECB here.
+vi.mock("@/lib/investments/fx", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/investments/fx")>()),
+  syncFxRates: vi.fn(async () => 0),
+}));
 
-const { accounts, institutions, requisitions, transactions } = await import("@/db/schema");
-const { listTransactions } = await import("./list");
+const { accounts, institutions, investFxRates, requisitions, transactions } = await import(
+  "@/db/schema"
+);
+const { getTransactionTotals, listTransactions } = await import("./list");
 type Filters = import("./list").TransactionFilters;
 
 const USER_A = 1;
@@ -163,5 +170,159 @@ describe("listTransactions keyset pagination", () => {
     const owner = new Map(ownerRows.map((r) => [r.id, r.userId]));
     expect(ids.every((id) => owner.get(id) === USER_A)).toBe(true);
     expect(ids).toHaveLength(230);
+  });
+});
+
+describe("getTransactionTotals", () => {
+  const USER_C = 3;
+  let accountC = 0;
+
+  beforeAll(async () => {
+    accountC = await createAccount(USER_C, "c");
+    const day = (n: number) => new Date(Date.UTC(2026, 10, 1 + n));
+    const base = { userId: USER_C, accountId: accountC, currency: "EUR", needsReview: false };
+    await fixture.db.insert(transactions).values([
+      {
+        ...base,
+        externalId: "c-1",
+        bookingDate: day(0),
+        amountCents: 250_000,
+        merchantName: "Salary",
+        rawDescription: "Nomina",
+      },
+      {
+        ...base,
+        externalId: "c-2",
+        bookingDate: day(1),
+        amountCents: -4_520,
+        merchantName: "Mercadona",
+        rawDescription: "Compra",
+      },
+      {
+        ...base,
+        externalId: "c-3",
+        bookingDate: day(2),
+        amountCents: -1_099,
+        merchantName: "Spotify",
+        rawDescription: "Suscripcion",
+      },
+      // One leg of an internal transfer: neither income nor spending.
+      {
+        ...base,
+        externalId: "c-4",
+        bookingDate: day(3),
+        amountCents: -50_000,
+        merchantName: null,
+        rawDescription: "Traspaso",
+        transferGroupId: "t-1",
+      },
+    ]);
+  });
+
+  it("sums every matching row, leaving out transfers", async () => {
+    const totals = await getTransactionTotals({ userId: USER_C });
+    expect(totals).toEqual({
+      inCents: 250_000,
+      outCents: 5_619,
+      netCents: 244_381,
+      currency: "EUR",
+      unconverted: [],
+    });
+  });
+
+  it("applies the same filters as the listing", async () => {
+    const totals = await getTransactionTotals({ userId: USER_C, query: "mercadona" });
+    expect(totals.inCents).toBe(0);
+    expect(totals.outCents).toBe(4_520);
+  });
+
+  it("covers more than the first page", async () => {
+    const filters = { query: "mercadona" };
+    const all = await listTransactions({ userId: USER_A, ...filters, limit: 10_000 });
+    const firstPage = await listTransactions({ userId: USER_A, ...filters });
+    expect(firstPage.nextCursor).not.toBeNull();
+    const expectedOut = all.rows.reduce((acc, r) => acc - r.amountCents, 0);
+    const totals = await getTransactionTotals({ userId: USER_A, ...filters });
+    expect(totals.outCents).toBe(expectedOut);
+    expect(totals.inCents).toBe(0);
+  });
+
+  it("is empty for a user with no rows", async () => {
+    const totals = await getTransactionTotals({ userId: 99 });
+    expect(totals).toEqual({
+      inCents: 0,
+      outCents: 0,
+      netCents: 0,
+      currency: "EUR",
+      unconverted: [],
+    });
+  });
+
+  describe("other currencies and literal search characters", () => {
+    const USER_D = 4;
+
+    beforeAll(async () => {
+      const accountD = await createAccount(USER_D, "d");
+      const base = { userId: USER_D, accountId: accountD, needsReview: false };
+      const day = new Date(Date.UTC(2026, 10, 10));
+      await fixture.db.insert(transactions).values([
+        {
+          ...base,
+          externalId: "d-1",
+          bookingDate: day,
+          amountCents: -1_000,
+          currency: "EUR",
+          merchantName: "Shop",
+          rawDescription: "Compra",
+        },
+        {
+          ...base,
+          externalId: "d-2",
+          bookingDate: day,
+          amountCents: -500,
+          currency: "EUR",
+          merchantName: "Cashback 5%",
+          rawDescription: "Promo",
+        },
+        {
+          ...base,
+          externalId: "d-3",
+          bookingDate: day,
+          amountCents: -10_000,
+          currency: "USD",
+          merchantName: "Store",
+          rawDescription: "Online",
+        },
+        {
+          ...base,
+          externalId: "d-4",
+          bookingDate: day,
+          amountCents: -700,
+          currency: "JPY",
+          merchantName: "Kiosk",
+          rawDescription: "Tokyo",
+        },
+      ]);
+      // 1 EUR = 1.25 USD, so 100 USD = 80 EUR. No rate for JPY.
+      await fixture.db
+        .insert(investFxRates)
+        .values({ base: "EUR", quote: "USD", day: "2026-11-10", rate: 1.25 });
+    });
+
+    it("converts each currency before adding, and names the ones it can't", async () => {
+      const totals = await getTransactionTotals({ userId: USER_D });
+      expect(totals.currency).toBe("EUR");
+      expect(totals.outCents).toBe(1_000 + 500 + 8_000);
+      expect(totals.unconverted).toEqual(["JPY"]);
+    });
+
+    it("treats % and _ in a search as literal characters", async () => {
+      const percent = await getTransactionTotals({ userId: USER_D, query: "%" });
+      expect(percent.outCents).toBe(500);
+      const listed = await listTransactions({ userId: USER_D, query: "%" });
+      expect(listed.rows.map((r) => r.merchantName)).toEqual(["Cashback 5%"]);
+      const underscore = await listTransactions({ userId: USER_D, query: "_" });
+      expect(underscore.rows).toEqual([]);
+    });
   });
 });

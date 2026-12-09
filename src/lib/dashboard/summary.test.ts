@@ -8,6 +8,7 @@ vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 const { accounts, categories, institutions, investFxRates, requisitions, transactions } =
   await import("@/db/schema");
 const {
+  getMonthNetInHome,
   getMonthSummaries,
   getMonthSummary,
   getTopCategoriesByMonth,
@@ -339,5 +340,42 @@ describe("accounts in more than one currency", () => {
 
     const t = await getAccountsTotal(USER_A);
     expect(t).toMatchObject({ totalCents: 250_000, accountCount: 2, unconverted: 1 });
+  });
+
+  async function addTx(currency: string, amountCents: number, externalId: string) {
+    const [acc] = await fixture.db.select({ id: accounts.id }).from(accounts);
+    await fixture.db.insert(transactions).values({
+      userId: USER_A,
+      accountId: acc!.id,
+      externalId,
+      bookingDate: new Date(),
+      amountCents,
+      currency,
+      rawDescription: externalId,
+      needsReview: false,
+    });
+  }
+
+  it("converts this month's cash flow per currency", async () => {
+    await fixture.client.execute("DELETE FROM transactions"); // seed() adds EUR rows
+    await fixture.db
+      .insert(investFxRates)
+      .values({ base: "EUR", quote: "USD", day: today, rate: 1.25 });
+    await addTx("EUR", 5_000, "eur-in");
+    await addTx("USD", 10_000, "usd-in"); // $100.00 = €80.00
+    expect(await getMonthNetInHome(USER_A)).toBe(13_000);
+  });
+
+  it("gives no cash flow when a currency can't be converted", async () => {
+    await fixture.client.execute("DELETE FROM transactions"); // seed() adds EUR rows
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    );
+    await addTx("EUR", 5_000, "eur-in");
+    await addTx("GBP", 10_000, "gbp-in");
+    expect(await getMonthNetInHome(USER_A)).toBeNull();
   });
 });

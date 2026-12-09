@@ -258,6 +258,8 @@
     "moneyIn": "Ingresos",
     "moneyOut": "Gastos",
     "netFlow": "Flujo neto",
+    "totalsLoadedOnly": "Estos totales solo cubren las transacciones cargadas. Carga más para incluir el resto.",
+    "totalsUnconverted": "Los importes en {currencies} no se incluyen en estos totales: aún no hay tipo de cambio.",
     "today": "Hoy",
     "yesterday": "Ayer",
     "transferBadge": "Traspaso",
