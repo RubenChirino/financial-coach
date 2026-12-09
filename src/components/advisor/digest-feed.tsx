@@ -111,7 +111,10 @@ export function DigestFeed({
           {digest.items.length > 0 ? (
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
               {digest.items.map((item, i) => (
-                <div key={item.key} className="rounded-[10px] bg-white/15 p-3 backdrop-blur-sm">
+                <div
+                  key={item.key}
+                  className="rounded-[10px] bg-white/15 p-3 backdrop-blur-sm reduce-transparency:backdrop-blur-none"
+                >
                   <div className="text-[11px] font-semibold opacity-80">{i + 1}</div>
                   <div className="mt-0.5 text-[13px] font-semibold">{item.title}</div>
                   <div className="mt-0.5 text-[12px] opacity-85">{item.body}</div>

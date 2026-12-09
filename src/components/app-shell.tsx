@@ -203,7 +203,7 @@ export async function AppShell({ children }: AppShellProps) {
 
         {/* Mobile bottom nav (< md) */}
         <nav
-          className="fixed inset-x-0 bottom-0 z-20 border-t border-[color:var(--border-default)] bg-[color:var(--surface-card)]/95 backdrop-blur md:hidden"
+          className="fixed inset-x-0 bottom-0 z-20 border-t border-[color:var(--border-default)] bg-[color:var(--surface-card)]/95 backdrop-blur reduce-transparency:bg-glass-solid-2 reduce-transparency:backdrop-blur-none md:hidden"
           aria-label={tShell("main")}
         >
           <div className="flex items-center justify-around">
