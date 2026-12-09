@@ -205,3 +205,18 @@
   --tide-3: #ffe9e4;
   --hub-accent: #b23526;
 }
+
+/*
+ * Reduced transparency (the OS setting, the in-app toggle, or a browser that
+ * can't blur): every translucent fill becomes its opaque twin here, once, so
+ * the glass utilities, the tour and the old aliases (--card, --muted, …) all
+ * follow without rules of their own. Beats `.light` / `.dark` on <html>.
+ */
+html[data-transparency="reduce"] {
+  --glass-1: var(--glass-solid-1);
+  --glass-2: var(--glass-solid-2);
+  --glass-3: var(--glass-solid-3);
+  --glass-nest: var(--glass-solid-2);
+  --glass-chip: var(--glass-solid-3);
+  --glass-sheet: var(--glass-solid-2);
+}

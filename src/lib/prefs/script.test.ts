@@ -7,12 +7,29 @@ interface Env {
   blur?: boolean;
 }
 
-/** Run the inline script against a fake browser and return the attributes it set. */
-function run({ stored = {}, media = [], blur = true }: Env): Record<string, string> {
+interface Run {
+  attrs: Record<string, string>;
+  /** Flip an OS media query and fire its change listeners, like a browser. */
+  setMedia: (query: string, matches: boolean) => void;
+  stored: Record<string, string>;
+  apply: () => void;
+}
+
+/** Run the inline script against a fake browser. */
+function start({ stored = {}, media = [], blur = true }: Env): Run {
   const attrs: Record<string, string> = {};
-  const window = {
+  const active = new Set(media);
+  const listeners = new Map<string, (() => void)[]>();
+  const window: Record<string, unknown> = {
     localStorage: { getItem: (key: string) => stored[key] ?? null },
-    matchMedia: (q: string) => ({ matches: media.includes(q) }),
+    matchMedia: (q: string) => ({
+      get matches() {
+        return active.has(q);
+      },
+      addEventListener: (_type: string, fn: () => void) => {
+        listeners.set(q, [...(listeners.get(q) ?? []), fn]);
+      },
+    }),
     CSS: { supports: () => blur },
   };
   const document = {
@@ -23,7 +40,20 @@ function run({ stored = {}, media = [], blur = true }: Env): Record<string, stri
     },
   };
   new Function("window", "document", "CSS", prefsScriptSource())(window, document, window.CSS);
-  return attrs;
+  return {
+    attrs,
+    stored,
+    apply: window.__fcApplyPrefs as () => void,
+    setMedia(query, matches) {
+      if (matches) active.add(query);
+      else active.delete(query);
+      for (const fn of listeners.get(query) ?? []) fn();
+    },
+  };
+}
+
+function run(env: Env): Record<string, string> {
+  return start(env).attrs;
 }
 
 describe("prefs script", () => {
@@ -65,5 +95,30 @@ describe("prefs script", () => {
     expect(() =>
       new Function("window", "document", prefsScriptSource())(window, document),
     ).not.toThrow();
+  });
+
+  it("follows the OS when it changes and no choice is saved", () => {
+    const page = start({});
+    page.setMedia("(prefers-reduced-motion: reduce)", true);
+    page.setMedia("(prefers-reduced-transparency: reduce)", true);
+    expect(page.attrs["data-motion"]).toBe("reduce");
+    expect(page.attrs["data-transparency"]).toBe("reduce");
+    page.setMedia("(prefers-reduced-motion: reduce)", false);
+    expect(page.attrs["data-motion"]).toBe("full");
+  });
+
+  it("keeps a saved choice when the OS changes", () => {
+    const page = start({ stored: { fc_motion: "full", fc_transparency: "full" } });
+    page.setMedia("(prefers-reduced-motion: reduce)", true);
+    page.setMedia("(prefers-reduced-transparency: reduce)", true);
+    expect(page.attrs["data-motion"]).toBe("full");
+    expect(page.attrs["data-transparency"]).toBe("full");
+  });
+
+  it("re-applies a newly saved choice through window.__fcApplyPrefs", () => {
+    const page = start({});
+    page.stored.fc_motion = "reduce";
+    page.apply();
+    expect(page.attrs["data-motion"]).toBe("reduce");
   });
 });

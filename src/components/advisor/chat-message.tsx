@@ -110,6 +110,6 @@ export const chatBubbleClass = (role: string) =>
   cn(
     "max-w-[85%] rounded-2xl px-4 py-2.5 text-[13.5px] leading-relaxed",
     role === "user"
-      ? "rounded-br-sm bg-[color:var(--brand-primary)] text-white"
+      ? "rounded-br-sm bg-[color:var(--brand-primary)] text-brand-ink"
       : "rounded-bl-sm bg-[color:var(--surface-app)] text-[color:var(--text-primary)]",
   );

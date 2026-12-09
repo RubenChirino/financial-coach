@@ -196,7 +196,7 @@ export function CategoryPicker(props: Props) {
               type="button"
               onClick={saveRule}
               disabled={savingRule}
-              className="inline-flex items-center gap-1 rounded-md bg-[color:var(--brand-primary)] px-2.5 py-1 text-[11.5px] font-medium text-white disabled:opacity-60"
+              className="inline-flex items-center gap-1 rounded-md bg-[color:var(--brand-primary)] px-2.5 py-1 text-[11.5px] font-medium text-brand-ink disabled:opacity-60"
             >
               {savingRule ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
               {t("ruleOfferConfirm")}

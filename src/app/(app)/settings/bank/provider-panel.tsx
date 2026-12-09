@@ -110,7 +110,7 @@ export function ProviderPanel({
               className={cn(
                 "rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors",
                 active
-                  ? "bg-[color:var(--brand-primary)] text-white"
+                  ? "bg-[color:var(--brand-primary)] text-brand-ink"
                   : "text-[color:var(--text-secondary)] hover:bg-[color:var(--brand-primary-soft)]",
               )}
             >

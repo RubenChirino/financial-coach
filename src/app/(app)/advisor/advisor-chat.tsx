@@ -478,7 +478,7 @@ export function AdvisorChat(props: Props) {
 
       {showConsent ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur">
-          <div className="mx-4 w-full max-w-md coin-card p-6 shadow-lg">
+          <div className="mx-4 w-full max-w-md rounded-group border border-stroke bg-sheet text-ink-1 shadow-float p-6">
             <h2 className="text-lg font-semibold">{props.labels.consentTitle}</h2>
             <p className="mt-2 whitespace-pre-line text-sm text-[color:var(--text-secondary)]">
               {props.labels.consentBody.replace(

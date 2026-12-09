@@ -263,7 +263,7 @@ export function ManualTransactionForm({ labels, categories, locale }: Props) {
           <button
             type="submit"
             disabled={pending || !date || !amount || !description}
-            className="flex items-center gap-2 rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-50"
+            className="flex items-center gap-2 rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-sm font-medium text-brand-ink transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-50"
           >
             {pending ? (
               <Loader2 className="h-4 w-4 animate-spin" />
