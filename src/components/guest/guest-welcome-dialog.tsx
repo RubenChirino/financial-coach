@@ -35,7 +35,7 @@ export function GuestWelcomeDialog({
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-md coin-card border border-[color:var(--border-default)] p-6 shadow-xl">
+      <div className="w-full max-w-md rounded-group border border-stroke bg-sheet text-ink-1 shadow-float p-6">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color:var(--brand-primary-soft)] text-[color:var(--brand-primary)]">
             <Eye className="h-5 w-5" />

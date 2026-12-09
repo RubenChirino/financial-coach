@@ -11,6 +11,11 @@
   max-width: 320px;
   font-family: var(--font-sans);
 }
+/* Its fill turns opaque with the tokens; the blur has to go too. */
+:where(html[data-transparency="reduce"]) .fc-tour-popover.driver-popover {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 .fc-tour-popover .driver-popover-title {
   font-size: 15px;
   font-weight: 600;
@@ -74,4 +79,12 @@
 }
 .driver-popover-arrow-side-bottom.driver-popover-arrow {
   border-top-color: var(--glass-solid-3);
+}
+
+/* driver.css (loaded after this file) greys footer buttons on hover and
+   focus at equal specificity; keep the brand fill under the brand ink. */
+.fc-tour-popover.driver-popover .driver-popover-next-btn:hover,
+.fc-tour-popover.driver-popover .driver-popover-next-btn:focus-visible {
+  background: var(--brand);
+  color: var(--brand-ink);
 }

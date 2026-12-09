@@ -164,7 +164,7 @@ export function ActionButton({
       className={cn(
         "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors disabled:opacity-60 [&_svg]:h-4 [&_svg]:w-4",
         primary
-          ? "bg-[color:var(--brand-primary)] font-semibold text-white hover:bg-[color:var(--brand-primary)]/90"
+          ? "bg-[color:var(--brand-primary)] font-semibold text-brand-ink hover:bg-[color:var(--brand-primary)]/90"
           : "border border-[color:var(--border-default)] bg-[color:var(--surface-card)] text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)]",
       )}
     >

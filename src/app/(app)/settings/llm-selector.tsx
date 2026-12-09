@@ -166,7 +166,7 @@ export function LlmSelector({
           type="button"
           onClick={handleSave}
           disabled={isPending || !isDirty}
-          className="rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[color:var(--brand-primary)]/90 disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-sm font-semibold text-brand-ink hover:bg-[color:var(--brand-primary)]/90 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {labels.save}
         </button>

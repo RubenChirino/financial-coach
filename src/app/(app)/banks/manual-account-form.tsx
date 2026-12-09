@@ -161,7 +161,7 @@ export function ManualAccountForm({
       <dialog
         open
         aria-modal="true"
-        className="coin-card static w-full max-w-md p-6"
+        className="static w-full max-w-md rounded-group border border-stroke bg-sheet text-ink-1 shadow-float p-6"
         aria-labelledby={`${fid}-title`}
       >
         <div className="flex items-center justify-between">
@@ -336,7 +336,7 @@ export function ManualAccountForm({
             <button
               type="submit"
               disabled={isPending}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[color:var(--brand-primary)]/90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-[13px] font-semibold text-brand-ink hover:bg-[color:var(--brand-primary)]/90 disabled:opacity-50"
             >
               {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : t("manual.save")}
             </button>

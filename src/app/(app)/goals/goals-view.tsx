@@ -135,7 +135,7 @@ export function GoalsView({ goals, currency, intlLocale, labels }: GoalsViewProp
             setEditing(null);
             setOpen(true);
           }}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--brand-primary)] px-3 py-2 text-[13px] font-semibold text-white hover:bg-[color:var(--brand-primary)]/90"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--brand-primary)] px-3 py-2 text-[13px] font-semibold text-brand-ink hover:bg-[color:var(--brand-primary)]/90"
         >
           <Plus className="h-4 w-4" />
           {labels.newGoal}
@@ -197,7 +197,7 @@ export function GoalsView({ goals, currency, intlLocale, labels }: GoalsViewProp
                 setEditing(null);
                 setOpen(true);
               }}
-              className="mt-6 inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[color:var(--brand-primary)]/90"
+              className="mt-6 inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-[13px] font-semibold text-brand-ink hover:bg-[color:var(--brand-primary)]/90"
             >
               <Plus className="h-4 w-4" />
               {labels.addFirst}
