@@ -12,6 +12,11 @@
 
 @custom-variant dark (&:is(.dark *));
 @custom-variant light (&:is(.light *));
+/*
+ * For one-off blurs outside the glass utilities (which handle this on their
+ * own): `backdrop-blur reduce-transparency:backdrop-blur-none`.
+ */
+@custom-variant reduce-transparency (&:is(html[data-transparency="reduce"] *));
 
 /* ─── Inter variable font (self-hosted from /public/fonts) ─── */
 @font-face {
