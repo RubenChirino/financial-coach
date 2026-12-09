@@ -4,20 +4,23 @@
  * banking apps show balances. Built from `Intl.NumberFormat.formatToParts`,
  * so grouping, decimal mark, sign and currency position follow the locale.
  *
- * Joining `sign + lead + major + minor + trail` gives back exactly what
+ * The parts keep the locale's own token order: the sign stays where the
+ * locale puts it ("-1.044,30 €" in es-ES, "€ -1.044,30" in nl-NL, after the
+ * number where a locale writes it there), and so do direction marks. Joining
+ * `lead + major + minor + trail` gives back exactly what
  * `Intl.NumberFormat(...).format()` would.
  */
 export interface MoneyParts {
-  /** "-" or "+" (with `signDisplay`), or "" for none. */
-  sign: string;
-  /** Text before the number: a leading currency sign ("$", "US$ "). */
+  /** Everything before the number, in order: sign and/or leading currency ("-", "-US$", "€ -"). */
   lead: string;
   /** The whole part with group separators: "1.044", "1,044". */
   major: string;
   /** Decimal mark and fraction: ",30", ".30". Empty with no fraction digits. */
   minor: string;
-  /** Text after the number: a trailing currency sign (" €"). */
+  /** Everything after the number, in order: a trailing currency sign (" €"), or sign. */
   trail: string;
+  /** "-" when the amount reads as negative, "+" when a plus sign is shown, else "". */
+  sign: "-" | "+" | "";
 }
 
 export interface MoneyPartsOptions {
@@ -57,28 +60,24 @@ export function moneyParts(
   opts: MoneyPartsOptions = {},
 ): MoneyParts {
   const parts = formatterFor(locale, currency.toUpperCase(), opts).formatToParts(amountCents / 100);
-  const out: MoneyParts = { sign: "", lead: "", major: "", minor: "", trail: "" };
-  let seenNumber = false;
+  const out: MoneyParts = { lead: "", major: "", minor: "", trail: "", sign: "" };
+  // before → number → after. Once past the number every token goes to
+  // `trail`, so the joined parts always come back in Intl's order.
+  let stage: "before" | "number" | "after" = "before";
   for (const p of parts) {
-    switch (p.type) {
-      case "minusSign":
-      case "plusSign":
-        out.sign += p.value;
-        break;
-      case "integer":
-      case "group":
-        out.major += p.value;
-        seenNumber = true;
-        break;
-      case "decimal":
-      case "fraction":
-        out.minor += p.value;
-        seenNumber = true;
-        break;
-      default:
-        // currency, literal (spaces), and anything a locale adds around them.
-        if (seenNumber) out.trail += p.value;
-        else out.lead += p.value;
+    if (p.type === "minusSign") out.sign = "-";
+    else if (p.type === "plusSign") out.sign = "+";
+    const isMajor = p.type === "integer" || p.type === "group";
+    const isMinor = p.type === "decimal" || p.type === "fraction";
+    if (stage !== "after" && (isMajor || isMinor)) {
+      stage = "number";
+      if (isMajor) out.major += p.value;
+      else out.minor += p.value;
+    } else if (stage === "before") {
+      out.lead += p.value;
+    } else {
+      stage = "after";
+      out.trail += p.value;
     }
   }
   return out;
