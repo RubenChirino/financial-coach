@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { MONOGRAM_TONES, monogramText, monogramTone } from "./monogram-text";
 
 describe("monogramText", () => {
+  it("takes initials by code point, so letters outside the BMP stay whole", () => {
+    expect(monogramText("𠮷野 家")).toBe("𠮷家");
+    expect(monogramText("𠮷野家")).toBe("𠮷野");
+  });
+
   it("uses initials of the first two words", () => {
     expect(monogramText("Banco Santander")).toBe("BS");
     expect(monogramText("mercadona")).toBe("ME");

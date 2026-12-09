@@ -40,7 +40,7 @@ export function SegmentedControl<T extends string>({
   return (
     <fieldset
       className={cn(
-        "m-0 inline-flex min-w-0 items-center gap-0.5 rounded-full border border-stroke bg-glass-nest p-0.5",
+        "m-0 inline-flex min-w-0 items-center gap-0.5 rounded-full border border-stroke bg-nest p-0.5",
         className,
       )}
     >

@@ -2,10 +2,11 @@ import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { Progress } from "@/components/ui/progress";
 import en from "@/messages/en.json";
 import { Delta } from "./delta";
 import { HeroAmount } from "./hero-amount";
-import { Money } from "./money";
+import { joinParts, Money, moneyValueParts } from "./money";
 
 function html(node: ReactNode): string {
   return renderToStaticMarkup(
@@ -83,6 +84,48 @@ describe("Money", () => {
       <Money cents={9_900} currency="EUR" intlLocale="en-GB" prefix="≈ " suffix="/mo" />,
     );
     expect(spoken(out)).toBe("≈ €99.00/mo");
+  });
+});
+
+describe("moneyValueParts", () => {
+  const usd = (cents: number, rate: number, round = false) =>
+    joinParts(
+      moneyValueParts({ cents, currency: "EUR", intlLocale: "en-US", round }, "USD", { USD: rate }),
+    );
+
+  it("rounds a converted amount once, to the precision shown", () => {
+    // €1.00 at 1.496 is $1.496: whole dollars give $1, not $2 via 150 cents.
+    expect(usd(100, 1.496, true)).toBe("$1");
+    expect(usd(100, 1.496)).toBe("$1.50");
+  });
+
+  it("rounds a negative half cent away from zero, as Intl does", () => {
+    expect(usd(-100, 1.125)).toBe("-$1.13");
+  });
+
+  it("keeps the stored currency when the rate is unknown", () => {
+    const parts = moneyValueParts({ cents: 100, currency: "GBP", intlLocale: "en-GB" }, "USD", {});
+    expect(joinParts(parts)).toBe("£1.00");
+  });
+});
+
+describe("Progress", () => {
+  it("keeps aria-valuenow in range and reads the real figure out", () => {
+    const over = renderToStaticMarkup(<Progress value={1.2} label="Food" />);
+    expect(over).toContain('aria-valuenow="100"');
+    expect(over).toContain('aria-valuetext="120%"');
+    const under = renderToStaticMarkup(<Progress value={-0.1} label="Food" />);
+    expect(under).toContain('aria-valuenow="0"');
+    expect(under).toContain('aria-valuetext="-10%"');
+  });
+
+  it("leaves aria-valuetext to the caller or out when in range", () => {
+    expect(renderToStaticMarkup(<Progress value={0.5} label="Food" />)).not.toContain(
+      "aria-valuetext",
+    );
+    expect(
+      renderToStaticMarkup(<Progress value={1.2} label="Food" valueText="€1,200 of €1,000" />),
+    ).toContain('aria-valuetext="€1,200 of €1,000"');
   });
 });
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { convertCents, useCurrencyStore } from "@/lib/currency/store";
+import { convertCents, type RateMap, useCurrencyStore } from "@/lib/currency/store";
 import { type MoneyParts, moneyParts } from "@/lib/format/money-parts";
 import { usePrivacy } from "@/lib/privacy/use-privacy";
 import { cn } from "@/lib/utils";
@@ -19,27 +19,30 @@ export interface MoneyValueOptions {
 }
 
 /**
- * The amount as it will be shown: converted to the selected display currency
- * at the live rate when asked and when the rate is known (otherwise left in
- * its own currency rather than mislabelled), then split into parts.
+ * The amount as it will be shown: converted to `displayCurrency` at `rates`
+ * when asked and when the rate is known (otherwise left in its own currency
+ * rather than mislabelled), then split into parts. The converted value goes
+ * to Intl unrounded, so it is rounded once, to the precision shown.
  */
-export function useMoneyParts({
-  cents,
-  currency,
-  intlLocale,
-  convert = true,
-  signDisplay,
-  round,
-}: MoneyValueOptions): MoneyParts {
-  const displayCurrency = useCurrencyStore((s) => s.displayCurrency);
-  const rates = useCurrencyStore((s) => s.rates);
+export function moneyValueParts(
+  { cents, currency, intlLocale, convert = true, signDisplay, round }: MoneyValueOptions,
+  displayCurrency: string,
+  rates: RateMap,
+): MoneyParts {
   const stored = currency.toUpperCase();
   const converted = convert ? convertCents(cents, stored, displayCurrency, rates) : null;
   const [value, ccy] = converted === null ? [cents, stored] : [converted, displayCurrency];
-  return moneyParts(Math.round(value), ccy, intlLocale, {
+  return moneyParts(value, ccy, intlLocale, {
     signDisplay,
     fractionDigits: round ? 0 : undefined,
   });
+}
+
+/** `moneyValueParts` with the display currency and rates the user has now. */
+export function useMoneyParts(options: MoneyValueOptions): MoneyParts {
+  const displayCurrency = useCurrencyStore((s) => s.displayCurrency);
+  const rates = useCurrencyStore((s) => s.rates);
+  return moneyValueParts(options, displayCurrency, rates);
 }
 
 export function joinParts(p: MoneyParts): string {

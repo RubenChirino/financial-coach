@@ -9,9 +9,10 @@ const TONES = {
 } as const;
 
 /**
- * A thin horizontal bar. `value` is a ratio (0.85 = 85 %); it is clamped for
- * drawing but the accessible value says the real figure. Animates with a
- * transform only.
+ * A thin horizontal bar. `value` is a ratio (0.85 = 85 %). The bar and
+ * `aria-valuenow` are clamped to 0–100 % (ARIA requires it); the real figure,
+ * such as 120 % when over budget, is still read out through
+ * `aria-valuetext`. Animates with a transform only.
  */
 export function Progress({
   value,
@@ -30,14 +31,15 @@ export function Progress({
 }) {
   const pct = Math.round(value * 100);
   const drawn = Math.min(Math.max(value, 0), 1);
+  const outOfRange = pct < 0 || pct > 100;
   return (
     <div
       role="progressbar"
       aria-label={label}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={pct}
-      aria-valuetext={valueText}
+      aria-valuenow={Math.round(drawn * 100)}
+      aria-valuetext={valueText ?? (outOfRange ? `${pct}%` : undefined)}
       className={cn("h-1.5 w-full overflow-hidden rounded-full bg-glass-3", className)}
     >
       <div

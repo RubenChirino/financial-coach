@@ -15,10 +15,12 @@ export function monogramText(name: string, code?: string | null): string {
     .replace(/[̀-ͯ]/g, "")
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
-  const first = words[0];
-  if (!first) return "·";
-  const second = words[1];
-  return (second ? first[0]! + second[0]! : first.slice(0, 2)).toUpperCase();
+  // By code point, never UTF-16 unit, so a letter outside the BMP (𠮷)
+  // isn't cut in half.
+  const first = words[0] ? Array.from(words[0]) : [];
+  if (first.length === 0) return "·";
+  const second = words[1] ? Array.from(words[1]) : [];
+  return (second.length > 0 ? first[0]! + second[0]! : first.slice(0, 2).join("")).toUpperCase();
 }
 
 /** Seven series colours; the eighth slot is kept for "Other". */
