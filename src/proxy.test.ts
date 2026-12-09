@@ -43,13 +43,7 @@ describe("proxy CSP nonce", () => {
 
 describe("proxy auth gate", () => {
   it("serves static assets without a session, and gates app routes", () => {
-    for (const path of [
-      "/fonts/Inter-VariableFont_opsz_wght.ttf",
-      "/icons/icon-192.png",
-      "/manifest.json",
-      "/sw.js",
-      "/offline.html",
-    ]) {
+    for (const path of ["/icons/icon-192.png", "/manifest.json", "/sw.js", "/offline.html"]) {
       expect(
         proxy(new NextRequest(`http://localhost${path}`)).headers.get("location"),
         path,

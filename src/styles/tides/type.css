@@ -1,0 +1,19 @@
+/*
+ * Type helpers beyond the `text-*` scale in theme.css.
+ */
+
+/* Small uppercase label above a value ("NET WORTH", "THIS MONTH"). */
+@utility eyebrow {
+  font-size: var(--text-micro);
+  line-height: var(--text-micro--line-height);
+  letter-spacing: var(--text-micro--letter-spacing);
+  font-weight: var(--text-micro--font-weight);
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+/* Big money figures: tabular digits so they don't jitter while they change. */
+@utility figure {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11", "tnum";
+}
