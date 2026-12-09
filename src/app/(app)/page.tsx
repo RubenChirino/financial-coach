@@ -171,6 +171,9 @@ export default async function DashboardPage({
   // The pill sits under net worth, so it compares net worth: now against the
   // end of last month (not this month's savings against last month's).
   const delta = (() => {
+    // A balance with no exchange rate is missing from the total, so any
+    // percentage built on it would be wrong: show none.
+    if (accountsTotal.unconverted > 0) return null;
     const pct = netWorthChangeVsLastMonth({
       points: netWorthSeries.points,
       totalCents: accountsTotal.totalCents,
