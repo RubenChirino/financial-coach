@@ -22,8 +22,10 @@ import { Button } from "@/components/ui/button";
 import { getNetWorthSeries } from "@/lib/accounts/history";
 import { getCurrentSession } from "@/lib/auth/session";
 import { userExists } from "@/lib/auth/user";
+import { netWorthChangeVsLastMonth } from "@/lib/dashboard/net-worth-change";
 import {
   getAccountsTotal,
+  getMonthNetInHome,
   getMonthSummaries,
   getNeedsReviewCount,
   getTopCategoriesThisMonth,
@@ -75,6 +77,27 @@ function buildNetWorthSpark(
   return points.reverse();
 }
 
+/**
+ * The pill under net worth: net worth now against the end of last month (not
+ * this month's savings against last month's). None while a balance has no
+ * exchange rate, since it is missing from the total.
+ */
+function netWorthPill(
+  total: { totalCents: number; unconverted: number },
+  points: { date: string; netCents: number }[],
+  thisMonthNetCents: number | null,
+): { pctFormatted: string; up: boolean } | null {
+  if (total.unconverted > 0) return null;
+  const pct = netWorthChangeVsLastMonth({
+    points,
+    totalCents: total.totalCents,
+    thisMonthNetCents,
+  });
+  if (pct === null) return null;
+  const sign = pct >= 0 ? "+" : "";
+  return { pctFormatted: `${sign}${pct.toFixed(1)}%`, up: pct >= 0 };
+}
+
 export default async function DashboardPage({
   searchParams,
 }: {
@@ -109,9 +132,10 @@ export default async function DashboardPage({
     activeInsights,
     netWorthSeries,
     debtPlan,
+    thisMonthNetInHome,
   ] = await Promise.all([
     getAccountsTotal(session.userId),
-    // The flow chart's six months; the last two are the month KPIs.
+    // The flow chart's six months; the last one feeds the month KPIs.
     getMonthSummaries(session.userId, -5, 0),
     getTopCategoriesThisMonth(session.userId, 6, 0),
     getNeedsReviewCount(session.userId),
@@ -121,10 +145,10 @@ export default async function DashboardPage({
     getVisibleInsights(session.userId, locale),
     getNetWorthSeries(session.userId, { days: 180 }),
     getDebtPlan(session.userId),
+    getMonthNetInHome(session.userId, 0),
   ]);
   const monthlyFlow = toFlow(months, locale);
   const thisMonth = months[months.length - 1] as MonthSummary;
-  const lastMonth = months[months.length - 2] as MonthSummary;
 
   const guestDialog = (
     <GuestWelcomeDialog
@@ -157,7 +181,6 @@ export default async function DashboardPage({
   // ── Derived data ──────────────────────────────────────────────────────
   const currency = accountsTotal.currency;
   const savedThisMonthCents = thisMonth.netCents;
-  const savedLastMonthCents = lastMonth.netCents;
 
   // Net-worth sparkline (real snapshots when available; see helper).
   const sparkValues = buildNetWorthSpark(
@@ -166,14 +189,7 @@ export default async function DashboardPage({
     monthlyFlow,
   );
 
-  // Delta vs. last month — compare this-month savings to last-month savings,
-  // as a percentage of last month (absolute fallback when last month is zero).
-  const delta = (() => {
-    if (savedLastMonthCents === 0) return null;
-    const pct = ((savedThisMonthCents - savedLastMonthCents) / Math.abs(savedLastMonthCents)) * 100;
-    const sign = pct >= 0 ? "+" : "";
-    return { pctFormatted: `${sign}${pct.toFixed(1)}%`, up: pct >= 0 };
-  })();
+  const delta = netWorthPill(accountsTotal, netWorthSeries.points, thisMonthNetInHome);
 
   const kpis = [
     {

@@ -96,6 +96,43 @@ export async function getMonthSummaries(
   return out;
 }
 
+/**
+ * One month's net cash flow (income minus spending, transfers left out) in the
+ * user's home currency: summed per currency, each sum converted at the latest
+ * stored rate. Null when a currency has no rate, rather than a mixed-unit sum.
+ */
+export async function getMonthNetInHome(userId: number, offset = 0): Promise<number | null> {
+  const { start, end } = monthRange(offset);
+  const [home, rows] = await Promise.all([
+    homeCurrencyOf(userId),
+    db
+      .select({
+        currency: transactions.currency,
+        net: sql<number>`coalesce(sum(${transactions.amountCents}), 0)`,
+      })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.userId, userId),
+          gte(transactions.bookingDate, start),
+          lt(transactions.bookingDate, end),
+          isNull(transactions.transferGroupId),
+        ),
+      )
+      .groupBy(transactions.currency),
+  ]);
+  const currencies = rows.map((r) => r.currency);
+  await ensureFxRates(currencies, home);
+  const convert = await converter(currencies, home);
+  let total = 0;
+  for (const r of rows) {
+    const cents = convert(Number(r.net), r.currency);
+    if (cents === null) return null;
+    total += cents;
+  }
+  return total;
+}
+
 export async function getMonthSummary(userId: number, offset = 0): Promise<MonthSummary> {
   const [summary] = await getMonthSummaries(userId, offset);
   if (!summary) throw new Error("unreachable: one month requested");
