@@ -80,6 +80,8 @@
   --animate-dialog-out: fc-dialog-out var(--dur-1) ease-in both;
   --animate-sheet-in: fc-sheet-in var(--dur-3) var(--ease-tide) both;
   --animate-sheet-out: fc-sheet-out var(--dur-2) ease-in both;
+  --animate-panel-in: fc-panel-in var(--dur-3) var(--ease-tide) both;
+  --animate-panel-out: fc-panel-out var(--dur-2) ease-in both;
   --animate-toast-in: fc-toast-in var(--dur-3) var(--ease-tide) both;
   --animate-toast-out: fc-fade-out var(--dur-2) ease-in both;
   --animate-rise: fc-rise var(--dur-3) var(--ease-tide) both;
