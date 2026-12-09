@@ -15,7 +15,11 @@ import { getAccountsTotal, listAccountsWithInstitutions } from "@/lib/dashboard/
 import { getLocale } from "@/lib/i18n/locale";
 import { listCategoryOptionsAction } from "@/lib/transactions/actions";
 import { getSpendingHeatmap } from "@/lib/transactions/heatmap";
-import { getTransactionStats, listTransactions } from "@/lib/transactions/list";
+import {
+  getTransactionStats,
+  getTransactionTotals,
+  listTransactions,
+} from "@/lib/transactions/list";
 import { CategorizeNowButton } from "./categorize-now-button";
 
 export const dynamic = "force-dynamic";
@@ -65,6 +69,7 @@ export default async function TransactionsPage({
     heatmap,
     stats,
     accountsList,
+    filterTotals,
   ] = await Promise.all([
     getTranslations("transactions"),
     getTranslations("nav"),
@@ -81,6 +86,14 @@ export default async function TransactionsPage({
     getSpendingHeatmap(session.userId, heatmapYearArg),
     getTransactionStats(session.userId),
     listAccountsWithInstitutions(session.userId),
+    // In / out / net over everything these filters match, not just page one.
+    getTransactionTotals({
+      userId: session.userId,
+      needsReviewOnly: reviewOnly,
+      query: searchQuery || undefined,
+      accountId,
+      dates: selectedDates.length ? selectedDates : undefined,
+    }),
   ]);
   // The list above is only the FIRST PAGE — show the real total in the header
   // (otherwise users think their import didn't work).
@@ -214,6 +227,7 @@ export default async function TransactionsPage({
             <TransactionsView
               rows={rows}
               initialNextCursor={nextCursor}
+              filterTotals={filterTotals}
               categoryOptions={options}
               locale={locale}
               intlLocale={intlLocale}
@@ -229,6 +243,7 @@ export default async function TransactionsPage({
                 moneyIn: t("moneyIn"),
                 moneyOut: t("moneyOut"),
                 netFlow: t("netFlow"),
+                totalsLoadedOnly: t("totalsLoadedOnly"),
                 today: t("today"),
                 yesterday: t("yesterday"),
                 uncategorized: t("uncategorized"),

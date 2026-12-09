@@ -5,7 +5,7 @@ const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 
 const { accounts, institutions, requisitions, transactions } = await import("@/db/schema");
-const { listTransactions } = await import("./list");
+const { getTransactionTotals, listTransactions } = await import("./list");
 type Filters = import("./list").TransactionFilters;
 
 const USER_A = 1;
@@ -163,5 +163,84 @@ describe("listTransactions keyset pagination", () => {
     const owner = new Map(ownerRows.map((r) => [r.id, r.userId]));
     expect(ids.every((id) => owner.get(id) === USER_A)).toBe(true);
     expect(ids).toHaveLength(230);
+  });
+});
+
+describe("getTransactionTotals", () => {
+  const USER_C = 3;
+  let accountC = 0;
+
+  beforeAll(async () => {
+    accountC = await createAccount(USER_C, "c");
+    const day = (n: number) => new Date(Date.UTC(2026, 10, 1 + n));
+    const base = { userId: USER_C, accountId: accountC, currency: "EUR", needsReview: false };
+    await fixture.db.insert(transactions).values([
+      {
+        ...base,
+        externalId: "c-1",
+        bookingDate: day(0),
+        amountCents: 250_000,
+        merchantName: "Salary",
+        rawDescription: "Nomina",
+      },
+      {
+        ...base,
+        externalId: "c-2",
+        bookingDate: day(1),
+        amountCents: -4_520,
+        merchantName: "Mercadona",
+        rawDescription: "Compra",
+      },
+      {
+        ...base,
+        externalId: "c-3",
+        bookingDate: day(2),
+        amountCents: -1_099,
+        merchantName: "Spotify",
+        rawDescription: "Suscripcion",
+      },
+      // One leg of an internal transfer: neither income nor spending.
+      {
+        ...base,
+        externalId: "c-4",
+        bookingDate: day(3),
+        amountCents: -50_000,
+        merchantName: null,
+        rawDescription: "Traspaso",
+        transferGroupId: "t-1",
+      },
+    ]);
+  });
+
+  it("sums every matching row, leaving out transfers", async () => {
+    const totals = await getTransactionTotals({ userId: USER_C });
+    expect(totals).toEqual({
+      inCents: 250_000,
+      outCents: 5_619,
+      netCents: 244_381,
+      currency: "EUR",
+    });
+  });
+
+  it("applies the same filters as the listing", async () => {
+    const totals = await getTransactionTotals({ userId: USER_C, query: "mercadona" });
+    expect(totals.inCents).toBe(0);
+    expect(totals.outCents).toBe(4_520);
+  });
+
+  it("covers more than the first page", async () => {
+    const filters = { query: "mercadona" };
+    const all = await listTransactions({ userId: USER_A, ...filters, limit: 10_000 });
+    const firstPage = await listTransactions({ userId: USER_A, ...filters });
+    expect(firstPage.nextCursor).not.toBeNull();
+    const expectedOut = all.rows.reduce((acc, r) => acc - r.amountCents, 0);
+    const totals = await getTransactionTotals({ userId: USER_A, ...filters });
+    expect(totals.outCents).toBe(expectedOut);
+    expect(totals.inCents).toBe(0);
+  });
+
+  it("is empty for a user with no rows", async () => {
+    const totals = await getTransactionTotals({ userId: 99 });
+    expect(totals).toEqual({ inCents: 0, outCents: 0, netCents: 0, currency: null });
   });
 });

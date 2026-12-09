@@ -10,7 +10,7 @@ import { PrivacyAmount } from "@/components/privacy-amount";
 import { Button } from "@/components/ui/button";
 import { useConvertedFmt } from "@/lib/currency/store";
 import { type CategoryOption, loadMoreTransactionsAction } from "@/lib/transactions/actions";
-import type { TransactionCursor, TransactionRow } from "@/lib/transactions/list";
+import type { TransactionCursor, TransactionRow, TransactionTotals } from "@/lib/transactions/list";
 import { unlinkTransferAction } from "@/lib/transfers/actions";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +22,8 @@ export interface TxLabels {
   moneyIn: string;
   moneyOut: string;
   netFlow: string;
+  /** Shown under the totals when a quick filter narrows only the loaded rows. */
+  totalsLoadedOnly: string;
   today: string;
   yesterday: string;
   uncategorized: string;
@@ -37,6 +39,11 @@ export interface TxLabels {
 export interface TransactionsViewProps {
   rows: TransactionRow[];
   initialNextCursor: TransactionCursor | null;
+  /**
+   * In / out / net over every row the server-side filters match, including
+   * pages not loaded yet.
+   */
+  filterTotals: TransactionTotals;
   categoryOptions: CategoryOption[];
   locale: "es" | "en";
   /** ISO locale like "es-ES" / "en-US". */
@@ -260,7 +267,22 @@ export function TransactionsView(props: TransactionsViewProps) {
     });
   }
 
+  // The search box, bank and category pickers narrow only the rows loaded so
+  // far. Without them, the server's totals cover the whole filtered listing.
+  const quickFilterActive =
+    bankFilter !== "all" ||
+    catFilter !== "all" ||
+    search.trim().toLowerCase() !== (props.initialSearch ?? "").trim().toLowerCase();
+
   const totals = useMemo(() => {
+    if (!quickFilterActive) {
+      return {
+        currency: props.filterTotals.currency ?? props.fallbackCurrency,
+        inCents: props.filterTotals.inCents,
+        outCents: props.filterTotals.outCents,
+        netCents: props.filterTotals.netCents,
+      };
+    }
     let inCents = 0;
     let outCents = 0;
     const currency = filtered[0]?.currency ?? allRows[0]?.currency ?? props.fallbackCurrency;
@@ -277,7 +299,10 @@ export function TransactionsView(props: TransactionsViewProps) {
       outCents,
       netCents: inCents - outCents,
     };
-  }, [filtered, allRows, props.fallbackCurrency]);
+  }, [quickFilterActive, props.filterTotals, filtered, allRows, props.fallbackCurrency]);
+
+  // Quick-filter totals leave out rows that haven't been loaded yet: say so.
+  const totalsArePartial = quickFilterActive && cursor !== null;
 
   // Group by booking day (local calendar day).
   const groups = useMemo(() => {
@@ -355,6 +380,12 @@ export function TransactionsView(props: TransactionsViewProps) {
           </div>
         </div>
       </div>
+
+      {totalsArePartial && (
+        <p className="-mt-2 text-[12px] text-[color:var(--text-tertiary)]">
+          {props.labels.totalsLoadedOnly}
+        </p>
+      )}
 
       {/* Filter bar */}
       <div className="coin-card p-3.5">

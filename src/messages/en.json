@@ -220,6 +220,7 @@
     "moneyIn": "Money in",
     "moneyOut": "Money out",
     "netFlow": "Net flow",
+    "totalsLoadedOnly": "These totals cover only the transactions loaded so far. Load more to include the rest.",
     "today": "Today",
     "yesterday": "Yesterday",
     "transferBadge": "Transfer",

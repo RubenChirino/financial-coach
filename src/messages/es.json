@@ -220,6 +220,7 @@
     "moneyIn": "Ingresos",
     "moneyOut": "Gastos",
     "netFlow": "Flujo neto",
+    "totalsLoadedOnly": "Estos totales solo cubren las transacciones cargadas. Carga más para incluir el resto.",
     "today": "Hoy",
     "yesterday": "Ayer",
     "transferBadge": "Traspaso",
