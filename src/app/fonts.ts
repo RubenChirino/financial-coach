@@ -66,6 +66,4 @@ export const InterExt = localFont({
 });
 
 /** Classes for <html>: they define the font variables the theme reads. */
-export const fontVariables = [Inter, InterItalic, InterExt]
-  .map((f) => f.variable)
-  .join(" ");
+export const fontVariables = [Inter, InterItalic, InterExt].map((f) => f.variable).join(" ");
