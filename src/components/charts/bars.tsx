@@ -78,6 +78,7 @@ export function Bars({
       <div className="relative flex w-full gap-1 md:gap-2" style={{ height }}>
         {lo < 0 ? (
           <span
+            data-zero-line=""
             className="pointer-events-none absolute inset-x-0 h-px bg-stroke-strong"
             style={{ bottom: `${zero}%` }}
           />

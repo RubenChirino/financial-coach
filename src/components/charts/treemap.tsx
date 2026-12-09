@@ -14,8 +14,9 @@ export interface TreemapItem {
 }
 
 /**
- * Holdings as tiles sized by value. Tiles too small for text stay unlabelled;
- * their figures are in the chart frame's data table and the list below it.
+ * Holdings as tiles sized by value. Tiles too small for text show none, but
+ * keep their name and figure for screen readers, so with `readable` on the
+ * frame every holding is still identified.
  */
 export function Treemap({
   items,
@@ -46,7 +47,12 @@ export function Treemap({
                   </span>
                 ) : null}
               </>
-            ) : null}
+            ) : (
+              <span className="sr-only">
+                {t.label}
+                {t.display !== undefined ? <> {t.display}</> : null}
+              </span>
+            )}
           </>
         );
         const tile = "absolute inset-0.5 overflow-hidden rounded-chip p-2 text-abyss";
@@ -64,7 +70,6 @@ export function Treemap({
             {t.href ? (
               <Link
                 href={t.href}
-                aria-label={t.label}
                 className={cn(
                   tile,
                   "transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-ink-1",

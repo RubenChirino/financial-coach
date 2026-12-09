@@ -68,8 +68,14 @@ export function areaPath(points: readonly Point[], baseline: number): string {
   return `${monotonePath(points)}L${r(last[0])},${r(baseline)}L${r(first[0])},${r(baseline)}Z`;
 }
 
-/** The region between an upper and a lower curve with the same x values. */
+/**
+ * The region between an upper and a lower edge with the same x values, in
+ * straight segments. Two curves fitted separately can cross between samples
+ * even when every sample is ordered (p10 rising above p90); straight
+ * segments between ordered samples never do. Draw any line meant to sit
+ * inside the band (a median) with `linePath` too.
+ */
 export function bandPath(upper: readonly Point[], lower: readonly Point[]): string {
   if (upper.length === 0 || lower.length === 0) return "";
-  return `${monotonePath(upper)}${monotonePath([...lower].reverse(), { continued: true })}Z`;
+  return `${linePath(upper)}${linePath([...lower].reverse()).replace(/^M/, "L")}Z`;
 }

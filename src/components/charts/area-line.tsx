@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { areaPath, bandPath, monotonePath } from "@/lib/charts/path";
+import { areaPath, bandPath, linePath, monotonePath } from "@/lib/charts/path";
 import {
   PLOT_WIDTH,
   type PlotFrame,
@@ -16,7 +16,10 @@ export interface AreaLineProps {
   values: readonly number[];
   /** A dashed second line on the same scale, e.g. money put in. */
   compare?: readonly (number | null)[];
-  /** A shaded range around the line, e.g. a forecast's likely spread. */
+  /**
+   * A shaded range around the line, e.g. a forecast's likely spread. With a
+   * band the line is drawn straight, like the band, so it stays inside it.
+   */
   band?: { lower: readonly number[]; upper: readonly number[] };
   /** A dotted horizontal reference, e.g. a low-balance threshold. */
   threshold?: number;
@@ -139,7 +142,7 @@ export function AreaLine({
               />
             ))}
             <path
-              d={monotonePath(points)}
+              d={band ? linePath(points) : monotonePath(points)}
               fill="none"
               stroke={color}
               strokeWidth={strokeWidth}

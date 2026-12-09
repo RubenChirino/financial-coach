@@ -12,7 +12,9 @@ import { Donut } from "./donut";
 import { HeroChart, HeroFigure, HeroRangeSelector, HeroScrubProvider } from "./hero-chart";
 import { LiquidGauge } from "./liquid-gauge";
 import { SeriesSummary } from "./series-summary";
+import { Timeline } from "./timeline";
 import { trendTone } from "./tone";
+import { Treemap } from "./treemap";
 
 const html = (node: ReactNode) =>
   renderToStaticMarkup(
@@ -92,8 +94,8 @@ describe("AreaLine", () => {
 });
 
 describe("Bars", () => {
-  it("adds a zero line when values go negative", () => {
-    const out = html(
+  const bars = (values: number[][]) =>
+    html(
       <Bars
         categories={[
           { key: "n", label: "Nov" },
@@ -103,16 +105,87 @@ describe("Bars", () => {
           { key: "in", label: "In", tone: "gain" },
           { key: "out", label: "Out", tone: "loss" },
         ]}
-        values={[
+        values={values}
+      />,
+    );
+  const zeroLine = (out: string) => out.match(/<span data-zero-line=""[^>]*style="([^"]*)"/)?.[1];
+
+  it("draws a zero line where zero falls when values go negative", () => {
+    // Range −300..300: zero sits halfway up.
+    expect(
+      zeroLine(
+        bars([
           [300, -200],
           [100, -300],
+        ]),
+      ),
+    ).toBe("bottom:50%");
+    // Range −100..300: zero is a quarter of the way up.
+    expect(
+      zeroLine(
+        bars([
+          [300, -100],
+          [100, 0],
+        ]),
+      ),
+    ).toBe("bottom:25%");
+  });
+
+  it("has no zero line when nothing is negative", () => {
+    expect(
+      bars([
+        [300, 200],
+        [100, 0],
+      ]),
+    ).not.toContain("data-zero-line");
+  });
+});
+
+describe("Timeline", () => {
+  it("keeps a full-range item's name inside its bar, bounded by it", () => {
+    const out = html(
+      <Timeline
+        intlLocale="en-GB"
+        from="2026-01-01"
+        to="2026-12-31"
+        items={[
+          { key: "a", label: "Year abroad", start: "2026-01-01", end: "2026-12-31", tone: 1 },
         ]}
       />,
     );
-    // Range −300..300: zero sits halfway up.
-    expect(out).toContain("bottom:50%");
-    expect(out).toContain("origin-top");
-    expect(out).toContain("In");
+    expect(out).toContain("text-abyss");
+    expect(out).toContain("left:calc(0% + 0.5rem);max-width:calc(100% - 1rem)");
+  });
+
+  it("puts a short item's name after its bar, and near the end before it", () => {
+    const out = html(
+      <Timeline
+        intlLocale="en-GB"
+        from="2026-01-01"
+        to="2026-12-31"
+        items={[
+          { key: "a", label: "Lisbon", start: "2026-02-12", end: "2026-02-16", tone: 1 },
+          { key: "b", label: "Paris", start: "2026-12-18", end: "2026-12-23", tone: 2 },
+        ]}
+      />,
+    );
+    expect(out).toMatch(/left:calc\(12\.\d+% \+ 0\.5rem\)/);
+    expect(out).toMatch(/right:calc\(3\.8\d*% \+ 0\.5rem\)/);
+  });
+});
+
+describe("Treemap", () => {
+  it("keeps names and figures of tiles too small to label for screen readers", () => {
+    const out = html(
+      <Treemap
+        items={[
+          { key: "big", label: "MSCI World", value: 1000, tone: 1 },
+          { key: "tiny", label: "Apple", value: 5, tone: 2, display: "€0.05" },
+        ]}
+      />,
+    );
+    expect(out).toContain('<span class="sr-only">Apple €0.05</span>');
+    expect(out).toContain(">MSCI World</span>");
   });
 });
 

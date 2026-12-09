@@ -42,7 +42,7 @@ export function sankeyLayout(
   opts: { width: number; height: number; nodeWidth?: number; gap?: number },
 ): { nodes: SankeyNode[]; links: SankeyLink[] } {
   const nodeWidth = opts.nodeWidth ?? 12;
-  const gap = opts.gap ?? 10;
+  const requestedGap = opts.gap ?? 10;
   const byId = new Map(nodesIn.map((n) => [n.id, n]));
   const valid = linksIn.filter((l) => l.value > 0 && byId.has(l.source) && byId.has(l.target));
 
@@ -57,6 +57,12 @@ export function sankeyLayout(
   const columns = Math.max(1, ...nodesIn.map((n) => n.column + 1));
   const cols: SankeyNodeIn[][] = Array.from({ length: columns }, () => []);
   for (const n of nodesIn) if (flowOf(n.id) > 0) cols[n.column]?.push(n);
+
+  // Gaps may take at most half the height, so a column with many nodes
+  // shrinks its gaps instead of leaving the nodes no room at all.
+  const crowded = Math.max(1, ...cols.map((c) => c.length));
+  const gap =
+    crowded > 1 ? Math.min(requestedGap, (opts.height * 0.5) / (crowded - 1)) : requestedGap;
 
   // One value-to-pixels factor for every column, from the tightest one.
   let ky = Number.POSITIVE_INFINITY;

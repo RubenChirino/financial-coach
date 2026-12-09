@@ -44,6 +44,58 @@ function Item({
 }
 
 /**
+ * One item in the `rows` layout. The bar keeps its dates; the name goes
+ * where there is room: after the bar, before it, or inside a bar that spans
+ * most of the range. Each spot is bounded, so a name never leaves the chart.
+ */
+function TimelineRow({
+  item,
+  left,
+  right,
+  top,
+}: {
+  item: TimelineItem;
+  left: number;
+  right: number;
+  top: string;
+}) {
+  const width = right - left;
+  const place = right <= 70 ? "after" : left >= 30 ? "before" : "inside";
+  const labelStyle: CSSProperties =
+    place === "after"
+      ? { left: `calc(${right}% + 0.5rem)`, maxWidth: `calc(${100 - right}% - 0.5rem)` }
+      : place === "before"
+        ? { right: `calc(${100 - left}% + 0.5rem)`, maxWidth: `calc(${left}% - 0.5rem)` }
+        : { left: `calc(${left}% + 0.5rem)`, maxWidth: `calc(${width}% - 1rem)` };
+  return (
+    <Item
+      href={item.href}
+      className={cn("absolute inset-x-0 h-6", item.href && "hover:[&>span:last-child]:underline")}
+      style={{ top }}
+    >
+      <span
+        className={cn("absolute rounded-full", place === "inside" ? "inset-y-0" : "top-1.5 h-3")}
+        style={{
+          left: `${left}%`,
+          width: `max(0.75rem, ${width}%)`,
+          background: toneVar(item.tone),
+        }}
+      />
+      <span
+        className={cn(
+          "absolute inset-y-0 flex items-center text-caption font-semibold whitespace-nowrap",
+          place === "inside" ? "text-abyss" : "text-ink-1",
+          place === "before" && "justify-end",
+        )}
+        style={labelStyle}
+      >
+        <span className="truncate">{item.label}</span>
+      </span>
+    </Item>
+  );
+}
+
+/**
  * Trips (or renewals) as bars along a date range. `rows` (default) gives each
  * item its own row with its name beside the bar, which stays readable when a
  * five-day trip is a sliver of a year. `lanes` packs items into as few rows
@@ -92,7 +144,7 @@ export function Timeline({
 
   return (
     <div className={cn("w-full", className)}>
-      <div className="@container relative" style={{ height: `${laneCount * 2}rem` }}>
+      <div className="relative" style={{ height: `${laneCount * 2}rem` }}>
         {ticks.map((t) => (
           <span
             key={t.key}
@@ -106,26 +158,7 @@ export function Timeline({
           const top = `${lane * 2 + 0.25}rem`;
           const color = toneVar(item.tone);
           if (rows) {
-            // The name follows the bar, or leads it near the right edge.
-            const flip = right > 70;
-            return (
-              <Item
-                key={item.key}
-                href={item.href}
-                className={cn(
-                  "absolute flex h-6 items-center gap-2 whitespace-nowrap text-caption font-semibold text-ink-1",
-                  flip && "flex-row-reverse",
-                  item.href && "hover:underline",
-                )}
-                style={flip ? { top, right: `${100 - right}%` } : { top, left: `${left}%` }}
-              >
-                <span
-                  className="h-3 shrink-0 rounded-full"
-                  style={{ width: `max(0.75rem, ${right - left}cqw)`, background: color }}
-                />
-                {item.label}
-              </Item>
-            );
+            return <TimelineRow key={item.key} item={item} left={left} right={right} top={top} />;
           }
           return (
             <Item

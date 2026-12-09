@@ -116,6 +116,36 @@ export function KitCharts({ intlLocale }: { intlLocale: string }) {
   );
   const levels = Object.fromEntries(dayNet.map((d) => [d.day, levelOf(d.v, thresholds)]));
 
+  const waterfallSteps = [
+    { key: "in", label: "In", value: 322_000 },
+    { key: "rent", label: "Rent", value: -95_000 },
+    { key: "food", label: "Food", value: -59_730 },
+    { key: "rest", label: "Rest", value: -33_670 },
+    { key: "saved", label: "Saved", value: 0, total: true },
+  ];
+  const flowLinks = [
+    { source: "salary", target: "spent", value: 170_000 },
+    { source: "salary", target: "saved", value: 90_000 },
+    { source: "salary", target: "invested", value: 30_000 },
+    { source: "side", target: "spent", value: 18_400 },
+    { source: "side", target: "saved", value: 13_600 },
+    { source: "spent", target: "rent", value: 95_000 },
+    { source: "spent", target: "food", value: 59_730 },
+    { source: "spent", target: "rest", value: 33_670 },
+  ];
+  const flowName: Record<string, string> = {
+    salary: "Salary",
+    side: "Freelance",
+    spent: "Spent",
+    saved: "Saved",
+    invested: "Invested",
+    rent: "Rent",
+    food: "Food",
+    rest: "Everything else",
+  };
+  const savedDays = dayNet.filter((d) => d.v > 0).length;
+  const overDays = dayNet.filter((d) => d.v < 0).length;
+
   const sparkA = walk(30, 842_015, 0.002, 3).map((p) => p.value);
   const sparkB = walk(30, 628_120, -0.001, 5).map((p) => p.value);
 
@@ -149,21 +179,28 @@ export function KitCharts({ intlLocale }: { intlLocale: string }) {
       </Tile>
 
       <Tile title="Where December went">
-        <ChartFrame title="December waterfall">
+        <ChartFrame
+          title="December waterfall"
+          table={{
+            columns: ["Step", "Amount"],
+            rows: waterfallSteps.map((st) => ({
+              key: st.key,
+              cells: [st.label, m(st.total ? 133_600 : st.value)],
+            })),
+          }}
+        >
           <Waterfall
-            steps={[
-              { key: "in", label: "In", value: 322_000, display: m(322_000) },
-              { key: "rent", label: "Rent", value: -95_000 },
-              { key: "food", label: "Food", value: -59_730 },
-              { key: "rest", label: "Rest", value: -33_670 },
-              { key: "saved", label: "Saved", value: 0, total: true, display: m(133_600) },
-            ]}
+            steps={waterfallSteps.map((st) =>
+              st.key === "in" || st.total
+                ? { ...st, display: m(st.total ? 133_600 : st.value) }
+                : st,
+            )}
           />
         </ChartFrame>
       </Tile>
 
       <Tile title="Spending by category">
-        <ChartFrame title="Spending by category">
+        <ChartFrame title="Spending by category" readable>
           <Donut
             intlLocale={intlLocale}
             size={140}
@@ -242,7 +279,10 @@ export function KitCharts({ intlLocale }: { intlLocale: string }) {
       </Tile>
 
       <Tile title="Saved or overspent, by day" wide>
-        <ChartFrame title="Daily heatmap">
+        <ChartFrame
+          title="Daily heatmap"
+          summary={`Over the last six months: ${savedDays} days saved, ${overDays} days overspent, ${dayNet.length - savedDays - overDays} days with no spending.`}
+        >
           <CalendarHeatmap
             from={iso(TODAY - 182 * DAY)}
             to={iso(TODAY)}
@@ -254,7 +294,16 @@ export function KitCharts({ intlLocale }: { intlLocale: string }) {
       </Tile>
 
       <Tile title="Money flow" wide>
-        <ChartFrame title="Money flow in December">
+        <ChartFrame
+          title="Money flow in December"
+          table={{
+            columns: ["From", "To", "Amount"],
+            rows: flowLinks.map((l) => ({
+              key: `${l.source}>${l.target}`,
+              cells: [flowName[l.source], flowName[l.target], m(l.value)],
+            })),
+          }}
+        >
           <Sankey
             nodes={[
               { id: "salary", column: 0, label: "Salary", tone: "gain", display: m(290_000) },
@@ -266,16 +315,7 @@ export function KitCharts({ intlLocale }: { intlLocale: string }) {
               { id: "food", column: 2, label: "Food", tone: 4, display: m(59_730) },
               { id: "rest", column: 2, label: "Everything else", tone: 8, display: m(33_670) },
             ]}
-            links={[
-              { source: "salary", target: "spent", value: 170_000 },
-              { source: "salary", target: "saved", value: 90_000 },
-              { source: "salary", target: "invested", value: 30_000 },
-              { source: "side", target: "spent", value: 18_400 },
-              { source: "side", target: "saved", value: 13_600 },
-              { source: "spent", target: "rent", value: 95_000 },
-              { source: "spent", target: "food", value: 59_730 },
-              { source: "spent", target: "rest", value: 33_670 },
-            ]}
+            links={flowLinks}
           />
         </ChartFrame>
       </Tile>
@@ -303,7 +343,15 @@ export function KitCharts({ intlLocale }: { intlLocale: string }) {
       </Tile>
 
       <Tile title="Projection, 20 years">
-        <ChartFrame title="Projected portfolio value">
+        <ChartFrame
+          title="Projected portfolio value"
+          summary={
+            <>
+              In 2046 the median outcome is {m(p50[20]!)}, likely between {m(spread(20, -1.3))} and{" "}
+              {m(spread(20, 1.3))}. Target {m(10_000_000)}.
+            </>
+          }
+        >
           <FanChart
             p50={p50}
             p10={years.map((y) => spread(y, -1.3))}

@@ -188,7 +188,15 @@ export function HeroChart({
   const [hidden] = usePrivacy();
   const dateLabel = useDateLabel(intlLocale);
   const ref = useRef<HTMLDivElement>(null);
-  const gesture = useRef<{ x: number; y: number; scrubbing: boolean; timer: number } | null>(null);
+  // Where the touch started (fixed until it becomes a scrub or a scroll, so
+  // many small moves still add up) and where the finger is now.
+  const gesture = useRef<{
+    x: number;
+    y: number;
+    lastX: number;
+    scrubbing: boolean;
+    timer: number;
+  } | null>(null);
 
   const points = series?.points ?? [];
   const n = points.length;
@@ -211,14 +219,23 @@ export function HeroChart({
     return indexAtFraction((clientX - box.left) / width, n);
   };
 
+  // Keep following the finger outside the chart. Capturing throws when the
+  // pointer has already lifted (a quick tap racing the hold timer): harmless.
+  const capture = (pointerId: number) => {
+    try {
+      if (ref.current?.hasPointerCapture(pointerId) === false)
+        ref.current.setPointerCapture(pointerId);
+    } catch {
+      // The pointer is gone; there is nothing to follow.
+    }
+  };
+
   const begin = (e: PointerEvent<HTMLDivElement>, x: number) => {
     const g = gesture.current;
     if (!g) return;
     window.clearTimeout(g.timer);
     g.scrubbing = true;
-    if (ref.current?.hasPointerCapture?.(e.pointerId) === false) {
-      ref.current.setPointerCapture(e.pointerId);
-    }
+    capture(e.pointerId);
     setIndex(indexAt(x));
   };
 
@@ -235,14 +252,15 @@ export function HeroChart({
     gesture.current = {
       x,
       y,
+      lastX: x,
       scrubbing: false,
       // Press and hold starts scrubbing without moving.
       timer: window.setTimeout(() => {
         const g = gesture.current;
         if (!g || g.scrubbing) return;
         g.scrubbing = true;
-        ref.current?.setPointerCapture(pointerId);
-        setIndex(indexAt(g.x));
+        capture(pointerId);
+        setIndex(indexAt(g.lastX));
       }, 260),
     };
   };
@@ -267,8 +285,7 @@ export function HeroChart({
     } else if (Math.abs(dx) > 8) {
       begin(e, e.clientX);
     } else {
-      g.x = e.clientX;
-      g.y = e.clientY;
+      g.lastX = e.clientX;
     }
   };
 

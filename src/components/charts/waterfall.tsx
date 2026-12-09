@@ -28,6 +28,7 @@ export function Waterfall({
       <div className="relative flex w-full gap-1.5 md:gap-3" style={{ height }}>
         {min < 0 ? (
           <span
+            data-zero-line=""
             className="pointer-events-none absolute inset-x-0 h-px bg-stroke-strong"
             style={{ bottom: `${pct(0)}%` }}
           />

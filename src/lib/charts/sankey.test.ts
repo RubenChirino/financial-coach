@@ -75,4 +75,36 @@ describe("sankeyLayout", () => {
   it("is empty with no flow at all", () => {
     expect(sankeyLayout(nodes, [], { width: 100, height: 100 })).toEqual({ nodes: [], links: [] });
   });
+
+  it("shrinks the gaps when a column has too many nodes for them", () => {
+    const many = Array.from({ length: 25 }, (_, i) => ({ id: `s${i}`, column: 0 }));
+    const r = sankeyLayout(
+      [...many, { id: "sink", column: 1 }],
+      many.map((n) => ({ source: n.id, target: "sink", value: 10 })),
+      { width: 600, height: 280, gap: 12 },
+    );
+    expect(r.nodes).toHaveLength(26);
+    expect(r.links).toHaveLength(25);
+    const col0 = r.nodes.filter((n) => n.column === 0);
+    expect(Math.min(...col0.map((n) => n.y0))).toBeGreaterThanOrEqual(-1e-9);
+    expect(Math.max(...col0.map((n) => n.y1))).toBeLessThanOrEqual(280 + 1e-9);
+    for (const n of col0) expect(n.y1 - n.y0).toBeGreaterThan(0);
+  });
+
+  it("keeps the requested gap when it fits", () => {
+    const r = sankeyLayout(
+      [
+        { id: "a", column: 0 },
+        { id: "b", column: 0 },
+        { id: "c", column: 1 },
+      ],
+      [
+        { source: "a", target: "c", value: 1 },
+        { source: "b", target: "c", value: 1 },
+      ],
+      { width: 100, height: 100, gap: 12 },
+    );
+    const [a, b] = r.nodes;
+    expect((b?.y0 ?? 0) - (a?.y1 ?? 0)).toBeCloseTo(12, 6);
+  });
 });

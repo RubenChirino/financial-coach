@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { bandPath, monotonePath } from "@/lib/charts/path";
+import { bandPath, linePath } from "@/lib/charts/path";
 import { PLOT_WIDTH, type PlotFrame, plotY, toPoints } from "@/lib/charts/plot";
 import { paddedDomain } from "@/lib/charts/scale";
 import { cn } from "@/lib/utils";
@@ -9,6 +9,8 @@ import { type Tone, toneVar } from "./tone";
  * A projection's likely range: the 10th–90th percentile band, an inner
  * 25th–75th band when given, and the median as a line, with an optional
  * dashed target. One value per period (usually a year), all the same length.
+ * Everything is drawn in straight segments, so the percentiles keep their
+ * order between samples and the median never leaves the band.
  */
 export function FanChart({
   p10,
@@ -77,7 +79,7 @@ export function FanChart({
               />
             ) : null}
             <path
-              d={monotonePath(toPoints(p50, frame))}
+              d={linePath(toPoints(p50, frame))}
               fill="none"
               stroke={color}
               strokeWidth={2}

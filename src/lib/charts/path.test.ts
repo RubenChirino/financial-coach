@@ -108,4 +108,22 @@ describe("areaPath and bandPath", () => {
     );
     expect(d).toBe("M0,1L10,2L10,6L0,5Z");
   });
+
+  it("draws bands straight, so ordered edges can never cross between samples", () => {
+    // In SVG y grows downward: p90 (upper) has the smaller y. Both edges meet
+    // at x=10; a curve through p90's jump would swing below p10 before it.
+    const p90: [number, number][] = [
+      [0, 100],
+      [10, 99],
+      [20, 0],
+    ];
+    const p10: [number, number][] = [
+      [0, 100],
+      [10, 99],
+      [20, 99],
+    ];
+    const d = bandPath(p90, p10);
+    expect(d).not.toContain("C");
+    expect(d).toBe("M0,100L10,99L20,0L20,99L10,99L0,100Z");
+  });
 });
