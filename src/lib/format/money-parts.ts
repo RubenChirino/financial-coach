@@ -25,7 +25,7 @@ export interface MoneyParts {
 
 export interface MoneyPartsOptions {
   /** Show "+" on positive amounts, as in a change line. */
-  signDisplay?: "auto" | "exceptZero" | "never";
+  signDisplay?: "auto" | "always" | "exceptZero" | "never";
   /** Fraction digits; defaults to the currency's (2 for EUR, 0 for JPY). */
   fractionDigits?: number;
 }

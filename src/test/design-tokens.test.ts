@@ -15,8 +15,8 @@ import { describe, expect, it } from "vitest";
  * `text-gain` / `text-loss`, `glass`, `surface-group`, `rounded-card`…
  */
 const BASELINE: Record<string, number> = {
-  "old text-colour variables (var(--text-…))": 494,
-  "arbitrary colour classes ([color:var(--…)])": 1055,
+  "old text-colour variables (var(--text-…))": 493,
+  "arbitrary colour classes ([color:var(--…)])": 1054,
   "old .coin-card class": 70,
   "hex colours in components": 119,
   "arbitrary font sizes (text-[Npx])": 656,

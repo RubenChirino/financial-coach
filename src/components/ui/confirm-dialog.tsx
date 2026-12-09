@@ -100,8 +100,8 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
               <div
                 className={
                   danger
-                    ? "flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive"
-                    : "flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"
+                    ? "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-loss-soft text-loss"
+                    : "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand"
                 }
                 aria-hidden
               >

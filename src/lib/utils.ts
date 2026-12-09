@@ -1,5 +1,28 @@
 import { type ClassValue, clsx } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
+
+/**
+ * tailwind-merge only knows Tailwind's own size names; anything else after
+ * `text-` it takes for a colour. Without this, `cn("text-hero text-ink-1")`
+ * would drop the size, because the "later colour" wins.
+ */
+const twMerge = extendTailwindMerge({
+  extend: {
+    theme: {
+      text: [
+        "hero",
+        "display",
+        "title",
+        "headline",
+        "body",
+        "callout",
+        "subhead",
+        "caption",
+        "micro",
+      ],
+    },
+  },
+});
 
 export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
