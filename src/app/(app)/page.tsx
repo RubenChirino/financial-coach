@@ -25,6 +25,7 @@ import { userExists } from "@/lib/auth/user";
 import { netWorthChangeVsLastMonth } from "@/lib/dashboard/net-worth-change";
 import {
   getAccountsTotal,
+  getMonthNetInHome,
   getMonthSummaries,
   getNeedsReviewCount,
   getTopCategoriesThisMonth,
@@ -110,6 +111,7 @@ export default async function DashboardPage({
     activeInsights,
     netWorthSeries,
     debtPlan,
+    thisMonthNetInHome,
   ] = await Promise.all([
     getAccountsTotal(session.userId),
     // The flow chart's six months; the last one feeds the month KPIs.
@@ -122,6 +124,7 @@ export default async function DashboardPage({
     getVisibleInsights(session.userId, locale),
     getNetWorthSeries(session.userId, { days: 180 }),
     getDebtPlan(session.userId),
+    getMonthNetInHome(session.userId, 0),
   ]);
   const monthlyFlow = toFlow(months, locale);
   const thisMonth = months[months.length - 1] as MonthSummary;
@@ -171,7 +174,8 @@ export default async function DashboardPage({
     const pct = netWorthChangeVsLastMonth({
       points: netWorthSeries.points,
       totalCents: accountsTotal.totalCents,
-      thisMonthNetCents: thisMonth.netCents,
+      // Converted to the home currency, like the total it is subtracted from.
+      thisMonthNetCents: thisMonthNetInHome,
     });
     if (pct === null) return null;
     const sign = pct >= 0 ? "+" : "";

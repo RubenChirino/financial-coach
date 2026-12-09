@@ -43,4 +43,19 @@ describe("netWorthChangeVsLastMonth", () => {
       netWorthChangeVsLastMonth({ points: [], totalCents: 50_000, thisMonthNetCents: 50_000, now }),
     ).toBeNull();
   });
+  it("returns null without a snapshot when the cash flow could not be converted", () => {
+    expect(
+      netWorthChangeVsLastMonth({ points: [], totalCents: 110_000, thisMonthNetCents: null, now }),
+    ).toBeNull();
+  });
+
+  it("still uses a snapshot when the cash flow could not be converted", () => {
+    const pct = netWorthChangeVsLastMonth({
+      points: [{ date: "2026-11-30", netCents: 100_000 }],
+      totalCents: 110_000,
+      thisMonthNetCents: null,
+      now,
+    });
+    expect(pct).toBeCloseTo(10);
+  });
 });
