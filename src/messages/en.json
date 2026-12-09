@@ -687,7 +687,8 @@
     "notificationsDescription": "Enable periodic insight refresh. A background job recomputes spending alerts every hour while the app is open.",
     "notificationsEnable": "Enable background refresh",
     "notificationsEnabled": "Background refresh enabled",
-    "notificationsDisable": "Disable"
+    "notificationsDisable": "Disable",
+    "languageHint": "{language} · change it from your profile: the avatar at the top."
   },
   "bank": {
     "title": "Bank",

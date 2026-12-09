@@ -687,7 +687,8 @@
     "notificationsDescription": "Activa el refresco periódico de insights. Un proceso en segundo plano recalcula las alertas de gasto cada hora mientras la app está abierta.",
     "notificationsEnable": "Activar refresco en segundo plano",
     "notificationsEnabled": "Refresco en segundo plano activado",
-    "notificationsDisable": "Desactivar"
+    "notificationsDisable": "Desactivar",
+    "languageHint": "{language} · cámbialo desde tu perfil: el avatar de arriba."
   },
   "bank": {
     "title": "Banco",
