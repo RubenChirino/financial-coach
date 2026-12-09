@@ -27,7 +27,10 @@ export function PredAmount({
   const fmt = useConvertedFmt(intlLocale);
   const [privacy] = usePrivacy();
   return (
-    <span className={cn(privacy && "balance-hidden", className)} aria-hidden={privacy || undefined}>
+    <span
+      className={cn("sensitive", privacy && "balance-hidden", className)}
+      aria-hidden={privacy || undefined}
+    >
       {`${prefix}${fmt(cents, currency)}${suffix}`}
     </span>
   );

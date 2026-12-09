@@ -143,7 +143,7 @@ export function InstitutionPicker({
             type="button"
             onClick={connect}
             disabled={isPending}
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[color:var(--brand-primary)]/90 disabled:opacity-50"
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-[13px] font-semibold text-brand-ink hover:bg-[color:var(--brand-primary)]/90 disabled:opacity-50"
           >
             {isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" />

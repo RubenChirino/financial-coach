@@ -1,0 +1,55 @@
+@layer base {
+  * {
+    border-color: var(--stroke);
+  }
+  html,
+  body {
+    background-color: var(--abyss);
+    color: var(--ink-1);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+  body {
+    font-family: var(--font-sans);
+    font-size: var(--body-size);
+    line-height: var(--body-lh);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  [type="number"] {
+    font-variant-numeric: tabular-nums;
+  }
+  .tabular,
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+  ::selection {
+    background: var(--brand-soft);
+  }
+
+  /*
+   * Privacy. The prefs script sets html[data-privacy] before first paint, so
+   * every `.sensitive` amount is blurred from the very first frame, even
+   * before React hydrates. `.balance-hidden` is the class components add
+   * once they know the state.
+   */
+  html[data-privacy="on"] .sensitive,
+  .balance-hidden {
+    filter: blur(8px);
+    user-select: none;
+    transition: filter var(--dur-2) var(--ease-tide);
+  }
+
+  /*
+   * Reduced motion. The prefs script sets data-motion from the user's choice,
+   * or from the OS setting when they haven't chosen, so a user who picks
+   * "full" keeps motion even with the OS setting on. !important beats the
+   * inline animation styles some components set.
+   */
+  html[data-motion="reduce"] *,
+  html[data-motion="reduce"] *::before,
+  html[data-motion="reduce"] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

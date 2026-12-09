@@ -1,0 +1,60 @@
+/*
+ * Glass surfaces.
+ *
+ * `glass` is fill + stroke + top edge with NO blur: use it for cards.
+ * `glass-blur` adds the backdrop blur: only for chrome and overlays (top
+ * bar, tab bar or rail, one sheet or dialog). At most three blurred layers
+ * on screen, so scrolling stays smooth on low-end phones.
+ *
+ * Reduced transparency (the OS setting, the in-app toggle, or a browser
+ * without backdrop-filter, all surfaced as html[data-transparency="reduce"])
+ * swaps every glass fill for its opaque twin.
+ */
+@utility glass {
+  background-color: var(--glass-1);
+  border: 1px solid var(--stroke);
+  box-shadow: var(--elev-glass);
+
+  :where(html[data-transparency="reduce"]) & {
+    background-color: var(--glass-solid-1);
+  }
+}
+
+@utility glass-blur {
+  -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(1.6);
+  backdrop-filter: blur(var(--blur-glass)) saturate(1.6);
+
+  :where(html[data-transparency="reduce"]) & {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: var(--glass-solid-2);
+  }
+}
+
+/* The outer Revolut-style group card and the inset card inside it. */
+@utility surface-group {
+  background-color: var(--glass-1);
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-group);
+  box-shadow: var(--elev-glass);
+
+  :where(html[data-transparency="reduce"]) & {
+    background-color: var(--glass-solid-1);
+  }
+}
+
+@utility surface-nested {
+  background-color: var(--glass-nest);
+  border-radius: var(--radius-card);
+
+  :where(html[data-transparency="reduce"]) & {
+    background-color: var(--glass-solid-2);
+  }
+}
+
+/* The small decimals and currency in "1.044,30 €". */
+@utility money-minor {
+  font-size: 0.55em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}

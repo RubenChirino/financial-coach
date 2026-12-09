@@ -41,14 +41,13 @@ export const ToastViewport = React.forwardRef<
 ToastViewport.displayName = ToastPrimitive.Viewport.displayName;
 
 const toastVariants = cva(
-  "group pointer-events-auto relative flex w-full items-start gap-3 overflow-hidden rounded-xl border p-4 pr-8 shadow-lg backdrop-blur-sm transition-all data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-80 data-[state=open]:slide-in-from-top-full data-[state=open]:fade-in-0",
+  "group pointer-events-auto relative flex w-full items-start gap-3 overflow-hidden rounded-card border p-4 pr-8 shadow-float glass-blur transition-all data-[state=open]:animate-toast-in data-[state=closed]:animate-toast-out",
   {
     variants: {
       variant: {
-        default:
-          "border-[color:var(--border-default)] bg-[color:var(--surface-card)] text-foreground",
-        success: "border-emerald-500/40 bg-emerald-500/10 text-emerald-900 dark:text-emerald-100",
-        error: "border-destructive/40 bg-destructive/10 text-destructive-foreground",
+        default: "border-stroke bg-sheet text-ink-1",
+        success: "border-gain/40 bg-sheet text-ink-1",
+        error: "border-loss/40 bg-sheet text-ink-1",
       },
     },
     defaultVariants: { variant: "default" },

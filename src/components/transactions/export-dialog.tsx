@@ -367,7 +367,7 @@ function StepRange({
             className={cn(
               "rounded-full border px-3 py-1.5 text-[12px] font-medium transition-colors",
               rangeKey === key
-                ? "border-[color:var(--brand-primary)] bg-[color:var(--brand-primary)] text-white"
+                ? "border-[color:var(--brand-primary)] bg-[color:var(--brand-primary)] text-brand-ink"
                 : "border-[color:var(--border-default)] text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-app)]",
             )}
           >
@@ -586,7 +586,7 @@ function ExportDialog({
       <dialog
         open
         aria-modal="true"
-        className="coin-card static w-full max-w-md p-6"
+        className="static w-full max-w-md rounded-group border border-stroke bg-sheet text-ink-1 shadow-float p-6"
         aria-labelledby="export-title"
       >
         {/* Header */}
@@ -663,7 +663,7 @@ function ExportDialog({
               type="button"
               onClick={() => void onExport()}
               disabled={exporting}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[color:var(--brand-primary)]/90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-[13px] font-semibold text-brand-ink hover:bg-[color:var(--brand-primary)]/90 disabled:opacity-50"
             >
               {exporting ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -677,7 +677,7 @@ function ExportDialog({
               type="button"
               onClick={() => goTo(1)}
               disabled={!canContinue}
-              className="rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[color:var(--brand-primary)]/90 disabled:opacity-50"
+              className="rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-[13px] font-semibold text-brand-ink hover:bg-[color:var(--brand-primary)]/90 disabled:opacity-50"
             >
               {t("export.continue")}
             </button>

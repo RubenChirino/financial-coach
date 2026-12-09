@@ -252,7 +252,7 @@ function LanguageScreen({
               className={cn(
                 "flex h-5 w-5 items-center justify-center rounded-full border transition-colors",
                 value === o.code
-                  ? "border-[color:var(--brand-primary)] bg-[color:var(--brand-primary)] text-white"
+                  ? "border-[color:var(--brand-primary)] bg-[color:var(--brand-primary)] text-brand-ink"
                   : "border-[color:var(--border-default)]",
               )}
               aria-hidden

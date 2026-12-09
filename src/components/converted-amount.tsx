@@ -46,7 +46,10 @@ export function ConvertedAmount({
   });
 
   return (
-    <span className={cn(privacy && "balance-hidden", className)} aria-hidden={privacy || undefined}>
+    <span
+      className={cn("sensitive", privacy && "balance-hidden", className)}
+      aria-hidden={privacy || undefined}
+    >
       {formatted}
     </span>
   );
@@ -79,7 +82,10 @@ export function AccountBalance({
 
   return (
     <span className={cn("inline-flex flex-col items-end", className)}>
-      <span className={cn(privacy && "balance-hidden")} aria-hidden={privacy || undefined}>
+      <span
+        className={cn("sensitive", privacy && "balance-hidden")}
+        aria-hidden={privacy || undefined}
+      >
         {formatCents(cents, ccy, intlLocale)}
       </span>
       {converted !== null ? (

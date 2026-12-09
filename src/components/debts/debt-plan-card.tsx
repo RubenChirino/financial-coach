@@ -148,7 +148,7 @@ export function DebtPlanCard({ view, intlLocale, readOnly, compact = false }: Pr
                 type="button"
                 onClick={() => draftCents !== null && save(draftCents)}
                 disabled={!changed || pending}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--brand-primary)] px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-[color:var(--brand-primary)]/90 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--brand-primary)] px-3.5 py-2 text-[13px] font-semibold text-brand-ink hover:bg-[color:var(--brand-primary)]/90 disabled:opacity-50"
               >
                 {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : t("save")}
               </button>

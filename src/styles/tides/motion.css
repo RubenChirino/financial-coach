@@ -1,0 +1,117 @@
+/*
+ * Tides motion: durations and keyframes. The `animate-*` utilities that use
+ * them are in theme.css.
+ *
+ * Everything here is transform and opacity only, so it stays on the GPU
+ * compositor. Reduced motion (the OS setting or the in-app toggle, both
+ * surfaced as html[data-motion="reduce"]) turns it all off in base.css.
+ */
+:root {
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 480ms;
+  --dur-tide: 700ms;
+}
+
+@keyframes fc-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fc-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+/* `scale` (not `transform`) so it composes with Tailwind's `translate`. */
+@keyframes fc-dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+@keyframes fc-dialog-out {
+  to {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+@keyframes fc-sheet-in {
+  from {
+    translate: 0 100%;
+  }
+}
+@keyframes fc-sheet-out {
+  to {
+    translate: 0 100%;
+  }
+}
+@keyframes fc-toast-in {
+  from {
+    opacity: 0;
+    translate: 0 -12px;
+  }
+}
+@keyframes fc-rise {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+@keyframes fc-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(4%, 3%, 0) scale(1.1);
+  }
+}
+@keyframes fc-wave {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes fc-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes fc-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* PIN pad shake, used by /onboarding and /lock. */
+.pin-shake {
+  animation: pin-shake-kf 380ms var(--ease-standard);
+}
+@keyframes pin-shake-kf {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  15% {
+    transform: translateX(-6px);
+  }
+  30% {
+    transform: translateX(6px);
+  }
+  45% {
+    transform: translateX(-4px);
+  }
+  60% {
+    transform: translateX(4px);
+  }
+  75% {
+    transform: translateX(-2px);
+  }
+}

@@ -1,0 +1,222 @@
+/*
+ * Tides: raw design tokens, per theme.
+ *
+ * Dark is the default ("deep ocean"); `.light` is "pale sky glass". Each hub
+ * has its own ambient tide, chosen by `data-hub` on <html> or the app shell.
+ *
+ * `src/test/tides-contrast.test.ts` parses this file and checks WCAG AA for
+ * text and status colours on every glass level over every tide, in both
+ * themes. Keep values as plain hex or rgba() so the test can read them.
+ *
+ * The ambient blob (AmbientBackdrop) is --tide-1 at half its alpha, drawn
+ * over the gradient; the contrast test includes it.
+ */
+
+:root,
+.dark {
+  color-scheme: dark;
+
+  /* Base */
+  --abyss: #050b16;
+  --abyss-2: #0a1424;
+
+  /* Glass: translucent fills, opaque fallbacks, stroke and top edge */
+  --glass-1: rgba(255, 255, 255, 0.06);
+  --glass-2: rgba(255, 255, 255, 0.085);
+  --glass-3: rgba(255, 255, 255, 0.12);
+  --glass-solid-1: #141a24;
+  --glass-solid-2: #1a202a;
+  --glass-solid-3: #232832;
+  --glass-nest: rgba(0, 0, 0, 0.22);
+  --glass-chip: rgba(255, 255, 255, 0.12);
+  --glass-sheet: rgba(14, 22, 38, 0.92);
+  --glass-scrim: rgba(2, 6, 14, 0.55);
+  --stroke: rgba(255, 255, 255, 0.1);
+  --stroke-strong: rgba(255, 255, 255, 0.18);
+  --glass-edge: rgba(255, 255, 255, 0.14);
+
+  /* Text. ink-4 is decoration only (dividers, tracks), never text. */
+  --ink-1: #f3f8ff;
+  --ink-2: rgba(243, 248, 255, 0.78);
+  --ink-3: rgba(243, 248, 255, 0.7);
+  --ink-4: rgba(243, 248, 255, 0.14);
+
+  /* Brand: aqua */
+  --brand: #5ceadd;
+  --brand-strong: #8af1e8;
+  --brand-ink: #04201e;
+  --brand-soft: rgba(92, 234, 221, 0.16);
+
+  /* Status. Never colour alone: always with an arrow or sign. */
+  --gain: #6ff0b8;
+  --gain-soft: rgba(111, 240, 184, 0.14);
+  --loss: #ffaa9e;
+  --loss-soft: rgba(255, 170, 158, 0.14);
+  --warn: #ffd27a;
+  --warn-soft: rgba(255, 210, 122, 0.14);
+
+  /* Charts. Slot 8 is "Other". */
+  --series-1: #5ceadd;
+  --series-2: #8b9cff;
+  --series-3: #ff8a7c;
+  --series-4: #ffc864;
+  --series-5: #d48cff;
+  --series-6: #6ff0b8;
+  --series-7: #ff9ed0;
+  --series-8: #7d8aa0;
+  --chart-line: #f3f8ff;
+  --chart-grid: rgba(243, 248, 255, 0.1);
+  --chart-band: rgba(243, 248, 255, 0.1);
+
+  /* Elevation */
+  --elev-glass: 0 1px 0 0 var(--glass-edge) inset, 0 10px 30px -12px rgba(0, 0, 0, 0.45);
+  --elev-float: 0 18px 40px -8px rgba(0, 0, 0, 0.5);
+  --elev-glow: 0 8px 24px -4px rgba(92, 234, 221, 0.35);
+
+  /* Neutral tide (settings, lock, onboarding) */
+  --tide-1: rgba(90, 110, 150, 0.26);
+  --tide-2: rgba(60, 90, 140, 0.34);
+  --tide-3: #0b1424;
+  --hub-accent: #9fb4d8;
+}
+
+[data-hub="home"] {
+  --tide-1: rgba(116, 86, 255, 0.23);
+  --tide-2: rgba(46, 96, 255, 0.24);
+  --tide-3: #11154a;
+  --hub-accent: #a99bff;
+}
+[data-hub="money"] {
+  --tide-1: rgba(14, 170, 152, 0.14);
+  --tide-2: rgba(10, 120, 160, 0.21);
+  --tide-3: #03212a;
+  --hub-accent: #5ce6cf;
+}
+[data-hub="plan"] {
+  --tide-1: rgba(160, 96, 255, 0.2);
+  --tide-2: rgba(96, 70, 230, 0.3);
+  --tide-3: #1c0e45;
+  --hub-accent: #c79bff;
+}
+[data-hub="invest"] {
+  --tide-1: rgba(18, 180, 200, 0.11);
+  --tide-2: rgba(12, 140, 190, 0.15);
+  --tide-3: #022531;
+  --hub-accent: #5ceadd;
+}
+[data-hub="coach"] {
+  --tide-1: rgba(255, 118, 96, 0.15);
+  --tide-2: rgba(236, 78, 120, 0.2);
+  --tide-3: #2c0f1d;
+  --hub-accent: #ffa28f;
+}
+
+.light {
+  color-scheme: light;
+
+  --abyss: #eef4fb;
+  --abyss-2: #e3ecf7;
+
+  --glass-1: rgba(255, 255, 255, 0.58);
+  --glass-2: rgba(255, 255, 255, 0.74);
+  --glass-3: rgba(255, 255, 255, 0.92);
+  --glass-solid-1: #f6f9fd;
+  --glass-solid-2: #fafcfe;
+  --glass-solid-3: #ffffff;
+  --glass-nest: rgba(255, 255, 255, 0.6);
+  --glass-chip: rgba(11, 22, 38, 0.07);
+  --glass-sheet: rgba(246, 250, 255, 0.94);
+  --glass-scrim: rgba(11, 22, 38, 0.3);
+  --stroke: rgba(11, 22, 38, 0.09);
+  --stroke-strong: rgba(11, 22, 38, 0.16);
+  --glass-edge: rgba(255, 255, 255, 0.9);
+
+  --ink-1: #0b1626;
+  --ink-2: rgba(11, 22, 38, 0.76);
+  --ink-3: rgba(11, 22, 38, 0.66);
+  --ink-4: rgba(11, 22, 38, 0.1);
+
+  --brand: #07706a;
+  --brand-strong: #055a55;
+  --brand-ink: #ffffff;
+  --brand-soft: rgba(7, 112, 106, 0.1);
+
+  --gain: #06704a;
+  --gain-soft: rgba(6, 112, 74, 0.1);
+  --loss: #b23526;
+  --loss-soft: rgba(178, 53, 38, 0.1);
+  --warn: #7f5200;
+  --warn-soft: rgba(127, 82, 0, 0.1);
+
+  --series-1: #0a9c95;
+  --series-2: #4f5fd6;
+  --series-3: #d4553f;
+  --series-4: #b7790a;
+  --series-5: #9b4fd1;
+  --series-6: #12895a;
+  --series-7: #c94f8f;
+  --series-8: #64748b;
+  --chart-line: #0b1626;
+  --chart-grid: rgba(11, 22, 38, 0.08);
+  --chart-band: rgba(11, 22, 38, 0.08);
+
+  --elev-glass: 0 1px 0 0 var(--glass-edge) inset, 0 10px 30px -14px rgba(11, 22, 38, 0.18);
+  --elev-float: 0 18px 40px -10px rgba(11, 22, 38, 0.22);
+  --elev-glow: 0 8px 24px -6px rgba(7, 112, 106, 0.3);
+
+  --tide-1: rgba(180, 195, 220, 0.4);
+  --tide-2: rgba(160, 185, 220, 0.35);
+  --tide-3: #e8eef7;
+  --hub-accent: #4b6a99;
+}
+
+.light[data-hub="home"],
+.light [data-hub="home"] {
+  --tide-1: rgba(150, 135, 255, 0.45);
+  --tide-2: rgba(120, 160, 255, 0.38);
+  --tide-3: #e3e6ff;
+  --hub-accent: #5a48d6;
+}
+.light[data-hub="money"],
+.light [data-hub="money"] {
+  --tide-1: rgba(80, 220, 200, 0.4);
+  --tide-2: rgba(90, 180, 230, 0.36);
+  --tide-3: #dcf3f2;
+  --hub-accent: #0b7a6c;
+}
+.light[data-hub="plan"],
+.light [data-hub="plan"] {
+  --tide-1: rgba(190, 150, 255, 0.42);
+  --tide-2: rgba(150, 140, 255, 0.36);
+  --tide-3: #ece4ff;
+  --hub-accent: #7a3fd0;
+}
+.light[data-hub="invest"],
+.light [data-hub="invest"] {
+  --tide-1: rgba(90, 225, 235, 0.42);
+  --tide-2: rgba(100, 180, 240, 0.36);
+  --tide-3: #dbf3f8;
+  --hub-accent: #07706a;
+}
+.light[data-hub="coach"],
+.light [data-hub="coach"] {
+  --tide-1: rgba(255, 170, 150, 0.45);
+  --tide-2: rgba(255, 140, 170, 0.36);
+  --tide-3: #ffe9e4;
+  --hub-accent: #b23526;
+}
+
+/*
+ * Reduced transparency (the OS setting, the in-app toggle, or a browser that
+ * can't blur): every translucent fill becomes its opaque twin here, once, so
+ * the glass utilities, the tour and the old aliases (--card, --muted, …) all
+ * follow without rules of their own. Beats `.light` / `.dark` on <html>.
+ */
+html[data-transparency="reduce"] {
+  --glass-1: var(--glass-solid-1);
+  --glass-2: var(--glass-solid-2);
+  --glass-3: var(--glass-solid-3);
+  --glass-nest: var(--glass-solid-2);
+  --glass-chip: var(--glass-solid-3);
+  --glass-sheet: var(--glass-solid-2);
+}
