@@ -77,6 +77,27 @@ function buildNetWorthSpark(
   return points.reverse();
 }
 
+/**
+ * The pill under net worth: net worth now against the end of last month (not
+ * this month's savings against last month's). None while a balance has no
+ * exchange rate, since it is missing from the total.
+ */
+function netWorthPill(
+  total: { totalCents: number; unconverted: number },
+  points: { date: string; netCents: number }[],
+  thisMonthNetCents: number | null,
+): { pctFormatted: string; up: boolean } | null {
+  if (total.unconverted > 0) return null;
+  const pct = netWorthChangeVsLastMonth({
+    points,
+    totalCents: total.totalCents,
+    thisMonthNetCents,
+  });
+  if (pct === null) return null;
+  const sign = pct >= 0 ? "+" : "";
+  return { pctFormatted: `${sign}${pct.toFixed(1)}%`, up: pct >= 0 };
+}
+
 export default async function DashboardPage({
   searchParams,
 }: {
@@ -168,22 +189,7 @@ export default async function DashboardPage({
     monthlyFlow,
   );
 
-  // The pill sits under net worth, so it compares net worth: now against the
-  // end of last month (not this month's savings against last month's).
-  const delta = (() => {
-    // A balance with no exchange rate is missing from the total, so any
-    // percentage built on it would be wrong: show none.
-    if (accountsTotal.unconverted > 0) return null;
-    const pct = netWorthChangeVsLastMonth({
-      points: netWorthSeries.points,
-      totalCents: accountsTotal.totalCents,
-      // Converted to the home currency, like the total it is subtracted from.
-      thisMonthNetCents: thisMonthNetInHome,
-    });
-    if (pct === null) return null;
-    const sign = pct >= 0 ? "+" : "";
-    return { pctFormatted: `${sign}${pct.toFixed(1)}%`, up: pct >= 0 };
-  })();
+  const delta = netWorthPill(accountsTotal, netWorthSeries.points, thisMonthNetInHome);
 
   const kpis = [
     {
