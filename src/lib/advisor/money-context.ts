@@ -4,7 +4,7 @@ import { getMoneyByPurpose, homeCurrencyOf } from "@/lib/accounts/balances";
 import { getSpendingStats } from "@/lib/accounts/spending";
 import { getDebtPlan } from "@/lib/debts/data";
 import { EXPENSIVE_DEBT_BPS } from "@/lib/debts/payoff";
-import { loadSizingInputs } from "@/lib/investments/money";
+import { loadSizingInputs, sizingSettingsOf } from "@/lib/investments/money";
 import { getInvestSettings } from "@/lib/investments/settings";
 import { computeSizing, type SizingGuard } from "@/lib/investments/sizing";
 import type { InvestorProfile } from "@/lib/opportunities/profile";
@@ -106,11 +106,7 @@ async function sizingFor(
   try {
     const settings = await getInvestSettings(userId);
     const s = computeSizing(
-      await loadSizingInputs(userId, home, profile, {
-        emergencyMonthsOverride: settings?.emergencyMonthsOverride ?? null,
-        maxDeployBps: settings?.maxDeployBps ?? null,
-        monthlyContributionBps: settings?.monthlyContributionBps ?? null,
-      }),
+      await loadSizingInputs(userId, home, profile, sizingSettingsOf(settings, home)),
     );
     return {
       guard: s.guard,

@@ -6,7 +6,7 @@ import { type InvestTransaction, investBrokers, users } from "@/db/schema";
 import { addDays, localDay } from "./exchanges";
 import { buildFxTable, type FxTable, loadFxTable } from "./fx";
 import { type Ledger, type LedgerListing, loadLedger, toLedgerTxns } from "./ledger";
-import { buildLots, type LedgerProblem, type Lot, type Realization } from "./lots";
+import { buildLots, type LedgerProblem, type Lot, priceReturnPct, type Realization } from "./lots";
 import { barOnOrBefore } from "./market-store";
 import { type CashFlow, flowSpanDays, XIRR_MIN_DAYS, xirr } from "./perf";
 import type { CloseReason, Ownership, PriceSource, Sleeve, TxnType, Vehicle } from "./types";
@@ -34,6 +34,10 @@ export interface LotView {
   unitsE8: number;
   costCents: number;
   entryPrice: number | null;
+  /** Quote currency of the lot's listing: `entryPrice` and `priceNow` are in it. */
+  quoteCurrency: string;
+  /** Today's price of the lot's listing; null when it has none. */
+  priceNow: number | null;
   valueCents: number | null;
   unrealizedCents: number | null;
 }
@@ -56,6 +60,11 @@ export interface HoldingView {
   valueCents: number | null;
   unrealizedCents: number | null;
   unrealizedPct: number | null;
+  /**
+   * Price return in `quoteCurrency`, without fees or currency moves (see
+   * `priceReturnPct`): what most broker apps show for a foreign stock.
+   */
+  priceReturnPct: number | null;
   /** Gain/loss split, home currency: price moves vs currency moves. */
   priceEffectCents: number | null;
   fxEffectCents: number | null;
@@ -322,6 +331,8 @@ export async function getPortfolio(userId: number): Promise<PortfolioView> {
         unitsE8: lot.unitsE8,
         costCents: lot.costCents,
         entryPrice: lot.entryPrice,
+        quoteCurrency: lotListing?.quoteCurrency ?? listing.quoteCurrency,
+        priceNow: price?.value ?? null,
         valueCents: v.valueCents,
         unrealizedCents: v.valueCents === null ? null : v.valueCents - lot.costCents,
       });
@@ -346,6 +357,7 @@ export async function getPortfolio(userId: number): Promise<PortfolioView> {
       valueCents: value,
       unrealizedCents: value === null ? null : value - cost,
       unrealizedPct: value === null || cost <= 0 ? null : (value - cost) / cost,
+      priceReturnPct: priceReturnPct(lotViews, listing.quoteCurrency),
       priceEffectCents: priceEffect,
       fxEffectCents: fxEffect,
       firstBoughtAt: Math.min(...lots.map((l) => l.openedAt)),

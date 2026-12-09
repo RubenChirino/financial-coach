@@ -35,8 +35,11 @@ export const EXPOSURE_CURRENCIES: Readonly<Record<string, Readonly<Record<string
   bond_global_agg_eur_h: { EUR: 10_000 },
   mm_eur: { EUR: 10_000 },
   cash_eur: { EUR: 10_000 },
-  // Gold is priced and traded in dollars.
+  // Precious metals are priced and traded in dollars.
   gold: { USD: 10_000 },
+  silver: { USD: 10_000 },
+  platinum: { USD: 10_000 },
+  palladium: { USD: 10_000 },
 };
 
 /** Country of domicile to its currency, for single stocks. */

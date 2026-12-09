@@ -22,6 +22,7 @@ export function Field({
   label,
   badge,
   hint,
+  error,
   className,
   children,
 }: {
@@ -30,6 +31,8 @@ export function Field({
   /** Shown after the label, such as a mark for a value filled by the AI. */
   badge?: ReactNode;
   hint?: ReactNode;
+  /** What's wrong with the value, under the control; its id is `${id}-error`. */
+  error?: ReactNode;
   className?: string;
   children: ReactNode;
 }) {
@@ -44,6 +47,11 @@ export function Field({
       </div>
       <div className="grid content-start gap-1.5">
         {children}
+        {error ? (
+          <p id={`${id}-error`} className="text-[12px] font-medium text-[color:var(--error)]">
+            {error}
+          </p>
+        ) : null}
         {hint ? <p className="text-[12px] text-[color:var(--text-tertiary)]">{hint}</p> : null}
       </div>
     </div>

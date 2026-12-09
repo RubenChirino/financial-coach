@@ -126,6 +126,33 @@ function takeFrom(lot: Lot, units: number): number {
   return cost;
 }
 
+/** A lot with what `priceReturnPct` needs: its entry price and today's price, both in `quoteCurrency`. */
+export interface PricedLot {
+  unitsE8: number;
+  entryPrice: number | null;
+  priceNow: number | null;
+  quoteCurrency: string;
+}
+
+/**
+ * Return in the quote currency: today's price against the units-weighted entry
+ * price, leaving out fees and exchange-rate moves. Most broker apps show a
+ * foreign stock's return this way. Null when there are no lots, or any lot
+ * has no entry price or price, or is quoted in a currency other than `currency`.
+ */
+export function priceReturnPct(lots: readonly PricedLot[], currency: string): number | null {
+  let entry = 0;
+  let now = 0;
+  for (const lot of lots) {
+    if (lot.entryPrice === null || lot.priceNow === null || lot.quoteCurrency !== currency) {
+      return null;
+    }
+    entry += lot.unitsE8 * lot.entryPrice;
+    now += lot.unitsE8 * lot.priceNow;
+  }
+  return entry > 0 ? now / entry - 1 : null;
+}
+
 export function buildLots(txns: readonly LedgerTxn[]): LotsResult {
   const queues = new Map<string, Lot[]>();
   const realized: Realization[] = [];

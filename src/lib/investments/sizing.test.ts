@@ -17,10 +17,114 @@ const inputs = (over: Partial<SizingInputs> = {}): SizingInputs => ({
   emergencyMonthsOverride: null,
   maxDeployBps: null,
   monthlyContributionBps: null,
+  monthlyExpenseOverrideCents: null,
+  monthlyIncomeOverrideCents: null,
+  deployFixedCents: null,
+  contributionFixedCents: null,
   ...over,
 });
 
 describe("computeSizing", () => {
+  it("invests fixed amounts instead of shares when they're set", () => {
+    const s = computeSizing(
+      inputs({ deployFixedCents: 500_000, contributionFixedCents: 30_000, maxDeployBps: 1_000 }),
+    );
+    expect(s).toMatchObject({
+      deployFixedCents: 500_000,
+      deployCapped: false,
+      deployableCents: 500_000,
+      contributionFixedCents: 30_000,
+      contributionCapped: false,
+      monthlyContributionCents: 30_000,
+    });
+  });
+
+  it("caps fixed amounts at the money available and the surplus after debts", () => {
+    const s = computeSizing(
+      inputs({
+        deployFixedCents: 9_000_000,
+        contributionFixedCents: 90_000,
+        debts: { ...NO_DEBTS, count: 1, totalCents: 500_000, monthlyPaymentCents: 40_000 },
+      }),
+    );
+    expect(s).toMatchObject({
+      deployableCents: 2_200_000,
+      deployCapped: true,
+      // Surplus 100,000 − 40,000 for debts leaves 60,000.
+      monthlyContributionCents: 60_000,
+      contributionCapped: true,
+    });
+  });
+
+  it("fixed amounts still wait for the guards", () => {
+    const s = computeSizing(
+      inputs({ monthsOfData: 1, deployFixedCents: 100_000, contributionFixedCents: 10_000 }),
+    );
+    expect(s).toMatchObject({
+      guard: "insufficient_data",
+      deployableCents: 0,
+      deployCapped: false,
+      monthlyContributionCents: 0,
+      contributionCapped: false,
+    });
+  });
+
+  it("uses typed spending and income instead of the estimates", () => {
+    const s = computeSizing(
+      inputs({ monthlyExpenseOverrideCents: 100_000, monthlyIncomeOverrideCents: 250_000 }),
+    );
+    expect(s).toMatchObject({
+      guard: null,
+      expenseOverridden: true,
+      incomeOverridden: true,
+      avgMonthlyExpenseCents: 100_000,
+      emergencyTargetCents: 300_000,
+      bufferCents: 100_000,
+      monthlySurplusCents: 150_000,
+      surplusKnown: true,
+      monthlyContributionCents: 75_000,
+    });
+  });
+
+  it("lets typed spending stand in for missing history, with no monthly amount without income", () => {
+    const s = computeSizing(
+      inputs({
+        monthsOfData: 0,
+        avgMonthlyExpenseCents: 0,
+        avgMonthlyIncomeCents: 0,
+        monthlySurplusCents: 0,
+        incomeCv: null,
+        monthlyExpenseOverrideCents: 200_000,
+      }),
+    );
+    expect(s).toMatchObject({
+      guard: null,
+      emergencyTargetCents: 600_000,
+      deployableCents: 3_000_000 - 600_000 - 200_000,
+      surplusKnown: false,
+      monthlyContributionCents: 0,
+    });
+    const withIncome = computeSizing(
+      inputs({
+        monthsOfData: 0,
+        monthlySurplusCents: 0,
+        monthlyExpenseOverrideCents: 200_000,
+        monthlyIncomeOverrideCents: 260_000,
+      }),
+    );
+    expect(withIncome).toMatchObject({ surplusKnown: true, monthlyContributionCents: 30_000 });
+  });
+
+  it("with history, typed spending is taken from the estimated income", () => {
+    const s = computeSizing(inputs({ monthlyExpenseOverrideCents: 250_000 }));
+    expect(s).toMatchObject({ monthlySurplusCents: 50_000, monthlyContributionCents: 25_000 });
+  });
+
+  it("typed income alone doesn't lift the missing-history guard", () => {
+    const s = computeSizing(inputs({ monthsOfData: 1, monthlyIncomeOverrideCents: 300_000 }));
+    expect(s.guard).toBe("insufficient_data");
+  });
+
   it("keeps an emergency fund and a month's buffer, and invests the rest", () => {
     const s = computeSizing(inputs());
     expect(s).toMatchObject({

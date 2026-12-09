@@ -17,7 +17,7 @@ import { type Cma, resolveCma } from "../cma";
 import { addDays } from "../exchanges";
 import { type FxTable, loadFxTable } from "../fx";
 import { defaultSleeve } from "../instruments";
-import { loadSizingInputs } from "../money";
+import { loadSizingInputs, sizingSettingsOf } from "../money";
 import { type CurrentHolding, DEFAULT_ORDER_RULES, type OrderRules } from "../orders";
 import { getPortfolio, type HoldingView, type PortfolioView } from "../portfolio";
 import { getInvestSettings, homeCurrencyOf } from "../settings";
@@ -244,11 +244,7 @@ export async function loadAnalysisInputs(
     orderRulesFor(userId),
   ]);
   const sizing = computeSizing(
-    await loadSizingInputs(userId, home, profile, {
-      emergencyMonthsOverride: settings?.emergencyMonthsOverride ?? null,
-      maxDeployBps: settings?.maxDeployBps ?? null,
-      monthlyContributionBps: settings?.monthlyContributionBps ?? null,
-    }),
+    await loadSizingInputs(userId, home, profile, sizingSettingsOf(settings, home)),
   );
   const heldListings = new Set(portfolio.holdings.map((h) => h.listingId));
   const { universe, fx } = await loadUniverse(home, heldListings, today);

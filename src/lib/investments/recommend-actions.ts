@@ -23,6 +23,7 @@ import {
   type TierOrders,
   type TierProjection,
 } from "./recommendations";
+import { homeCurrencyOf } from "./settings";
 import { type AnalysisStatus, JURISDICTIONS, SLEEVES, type Sleeve, TIERS } from "./types";
 
 /**
@@ -145,6 +146,11 @@ type SettingsPatch = Partial<
     | "emergencyMonthsOverride"
     | "maxDeployBps"
     | "monthlyContributionBps"
+    | "monthlyExpenseOverrideCents"
+    | "monthlyIncomeOverrideCents"
+    | "deployFixedCents"
+    | "monthlyContributionFixedCents"
+    | "moneyOverridesCurrency"
     | "allowSells"
     | "jurisdiction"
     | "autoAnalysis"
@@ -183,10 +189,18 @@ export async function setPreferredTierAction(tier: string | null): Promise<Actio
 }
 
 const bps = z.number().int().min(0).max(10_000);
+/** A typed amount in cents; up to 10 million. */
+const monthlyCents = z.number().int().min(0).max(1_000_000_000);
 const SizingSettingsInput = z.object({
   emergencyMonthsOverride: z.number().int().min(0).max(24).nullable(),
   maxDeployBps: bps.nullable(),
   monthlyContributionBps: bps.nullable(),
+  /** Null goes back to the estimate from transactions. */
+  monthlyExpenseOverrideCents: monthlyCents.nullable(),
+  monthlyIncomeOverrideCents: monthlyCents.nullable(),
+  /** A fixed amount instead of the share; null uses the share. */
+  deployFixedCents: monthlyCents.nullable(),
+  monthlyContributionFixedCents: monthlyCents.nullable(),
   allowSells: z.boolean(),
 });
 
@@ -196,7 +210,10 @@ export async function saveSizingSettingsAction(
 ): Promise<ActionResult> {
   try {
     const userId = await requireUser();
-    await saveSettings(userId, SizingSettingsInput.parse(raw));
+    const input = SizingSettingsInput.parse(raw);
+    // Typed amounts are in the home currency of the moment; sizing ignores
+    // them after a currency change (see `sizingSettingsOf`).
+    await saveSettings(userId, { ...input, moneyOverridesCurrency: await homeCurrencyOf(userId) });
     revalidatePath(PATH);
     return { ok: true, data: undefined };
   } catch (err) {

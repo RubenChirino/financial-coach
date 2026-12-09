@@ -6,7 +6,9 @@ const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 
 const schema = await import("@/db/schema");
-const { getGoalsReserve, getLiquidBalance, getSpendingStats } = await import("./money");
+const { getGoalsReserve, getLiquidBalance, getSpendingStats, sizingSettingsOf } = await import(
+  "./money"
+);
 const { getDebtPlan, loadDebts } = await import("@/lib/debts/data");
 
 const USER = 1;
@@ -184,5 +186,48 @@ describe("money for sizing", () => {
   it("reserves only goals due within 24 months, at their whole target", async () => {
     expect(await getGoalsReserve(USER)).toEqual({ cents: 1_200_000, count: 1 });
     expect(await getGoalsReserve(OTHER)).toEqual({ cents: 0, count: 0 });
+  });
+});
+
+describe("sizingSettingsOf", () => {
+  const row = {
+    emergencyMonthsOverride: 4,
+    maxDeployBps: 5_000,
+    monthlyContributionBps: null,
+    monthlyExpenseOverrideCents: 180_000,
+    monthlyIncomeOverrideCents: 250_000,
+    deployFixedCents: 400_000,
+    monthlyContributionFixedCents: null,
+    moneyOverridesCurrency: "USD",
+  } as typeof schema.investSettings.$inferSelect;
+
+  it("passes typed spending and income in the currency they were typed in", () => {
+    expect(sizingSettingsOf(row, "USD")).toEqual({
+      emergencyMonthsOverride: 4,
+      maxDeployBps: 5_000,
+      monthlyContributionBps: null,
+      monthlyExpenseOverrideCents: 180_000,
+      monthlyIncomeOverrideCents: 250_000,
+      deployFixedCents: 400_000,
+      contributionFixedCents: null,
+    });
+  });
+
+  it("drops them after a home-currency change, and defaults everything without a row", () => {
+    expect(sizingSettingsOf(row, "EUR")).toMatchObject({
+      emergencyMonthsOverride: 4,
+      monthlyExpenseOverrideCents: null,
+      monthlyIncomeOverrideCents: null,
+      deployFixedCents: null,
+    });
+    expect(sizingSettingsOf(null, "EUR")).toEqual({
+      emergencyMonthsOverride: null,
+      maxDeployBps: null,
+      monthlyContributionBps: null,
+      monthlyExpenseOverrideCents: null,
+      monthlyIncomeOverrideCents: null,
+      deployFixedCents: null,
+      contributionFixedCents: null,
+    });
   });
 });

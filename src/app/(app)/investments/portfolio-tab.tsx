@@ -20,6 +20,7 @@ import type { HoldingView, LotView, PortfolioView, XirrState } from "@/lib/inves
 import { usePrivacy } from "@/lib/privacy/use-privacy";
 import { ActionButton, Tile } from "./fields";
 import { fmtDateTime, fmtDay, fmtPct, fmtPrice, fmtUnits, pnlColor } from "./format";
+import { PriceReturn } from "./price-return";
 
 /** The annual return's caption says what it is, or why it isn't shown yet. */
 const XIRR_CAPTION: Record<XirrState, string> = {
@@ -221,6 +222,13 @@ function HoldingCard({
               {h.unrealizedPct !== null ? ` (${fmtPct(h.unrealizedPct, intlLocale)})` : null}
             </div>
           ) : null}
+          <PriceReturn
+            pct={h.priceReturnPct}
+            currency={h.quoteCurrency}
+            home={home}
+            intlLocale={intlLocale}
+            className="text-[11.5px]"
+          />
         </div>
       </div>
 

@@ -4,7 +4,7 @@ import { Info, Loader2, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState, useTransition } from "react";
+import { type ChangeEvent, type ReactNode, useState, useTransition } from "react";
 import { ConvertedAmount } from "@/components/converted-amount";
 import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { parseDecimal, toInputNumber } from "@/lib/investments/input";
+import { parseCents, parseDecimal, toInputNumber } from "@/lib/investments/input";
 import { CONTRIBUTION_MONTHS } from "@/lib/investments/orders";
 import { saveSizingSettingsAction } from "@/lib/investments/recommend-actions";
 import type { SizingSettingsView } from "@/lib/investments/recommendations";
@@ -83,33 +83,13 @@ export function SizingCard({
           savings: () => money(s.byPurpose.savings),
         })
       : undefined;
-  const pct = fmtPct(s.contributionBps / BPS, intlLocale, false);
-  // A guard zeroes the contribution too; quoting the surplus would contradict the €0.
-  const monthlyHint =
-    s.guard !== null
-      ? t("monthlyPaused")
-      : s.investableSurplusCents <= 0
-        ? t("noSurplus")
-        : s.debts.monthlyPaymentCents > 0
-          ? t.rich("monthlyHintDebt", {
-              pct,
-              surplus: () => money(s.monthlySurplusCents),
-              debt: () => money(s.debts.monthlyPaymentCents),
-            })
-          : t.rich("monthlyHint", { pct, surplus: () => money(s.monthlySurplusCents) });
-
   return (
     <section className="coin-card p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="text-[13px] font-semibold">{t("title")}</h3>
           <p className="mt-0.5 text-[12px] leading-snug text-[color:var(--text-tertiary)]">
-            {s.monthsOfData > 0
-              ? t.rich("basis", {
-                  months: s.monthsOfData,
-                  spend: () => money(s.avgMonthlyExpenseCents),
-                })
-              : t("noBasis")}
+            <BasisText sizing={s} money={money} />
           </p>
         </div>
         {canWrite ? (
@@ -143,14 +123,24 @@ export function SizingCard({
         <Row label={t("available")} strong>
           {money(s.availableCents)}
         </Row>
-        <Row label={t("share")}>{fmtPct(s.maxDeployBps / BPS, intlLocale, false)}</Row>
+        {s.deployFixedCents !== null ? (
+          <Row label={t("fixedNow")} hint={s.deployCapped ? t("fixedNowCapped") : undefined}>
+            {money(s.deployFixedCents)}
+          </Row>
+        ) : (
+          <Row label={t("share")}>{fmtPct(s.maxDeployBps / BPS, intlLocale, false)}</Row>
+        )}
         <Row label={t("deployable")} strong highlight>
           {money(s.deployableCents)}
         </Row>
       </dl>
 
       <div className="mt-3 border-t border-[color:var(--border-default)] pt-3">
-        <Row label={t("monthly")} hint={monthlyHint} strong>
+        <Row
+          label={t("monthly")}
+          hint={<MonthlyHint sizing={s} money={money} intlLocale={intlLocale} />}
+          strong
+        >
           {t.rich("perMonth", { amount: () => money(s.monthlyContributionCents) })}
         </Row>
       </div>
@@ -176,6 +166,55 @@ export function SizingCard({
       </div>
     </section>
   );
+}
+
+/** Where the monthly amount comes from, or why there's none. */
+function MonthlyHint({
+  sizing: s,
+  money,
+  intlLocale,
+}: {
+  sizing: Sizing;
+  money: (cents: number) => ReactNode;
+  intlLocale: string;
+}) {
+  const t = useTranslations("investments.ui.recs.sizing");
+  // A guard zeroes the contribution too; quoting the surplus would contradict the €0.
+  if (s.guard !== null) return t("monthlyPaused");
+  if (!s.surplusKnown) return t("needsIncome");
+  if (s.investableSurplusCents <= 0) return t("noSurplus");
+  if (s.contributionFixedCents !== null) {
+    return s.contributionCapped
+      ? t.rich("monthlyFixedCapped", {
+          amount: () => money(s.contributionFixedCents ?? 0),
+          surplus: () => money(s.investableSurplusCents),
+        })
+      : t("monthlyFixed");
+  }
+  const pct = fmtPct(s.contributionBps / BPS, intlLocale, false);
+  if (s.debts.monthlyPaymentCents > 0) {
+    return t.rich("monthlyHintDebt", {
+      pct,
+      surplus: () => money(s.monthlySurplusCents),
+      debt: () => money(s.debts.monthlyPaymentCents),
+    });
+  }
+  return t.rich("monthlyHint", { pct, surplus: () => money(s.monthlySurplusCents) });
+}
+
+/** Where the monthly spending comes from: typed, estimated, or nowhere yet. */
+function BasisText({ sizing: s, money }: { sizing: Sizing; money: (cents: number) => ReactNode }) {
+  const t = useTranslations("investments.ui.recs.sizing");
+  if (s.expenseOverridden) {
+    return t.rich("basisTyped", { spend: () => money(s.avgMonthlyExpenseCents) });
+  }
+  if (s.monthsOfData > 0) {
+    return t.rich("basis", {
+      months: s.monthsOfData,
+      spend: () => money(s.avgMonthlyExpenseCents),
+    });
+  }
+  return t("noBasis");
 }
 
 /** Why nothing new is invested, with the numbers or the way out. */
@@ -243,11 +282,13 @@ export function SizingSettingsDialog({
   open,
   onClose,
   settings,
+  home,
   intlLocale,
 }: {
   open: boolean;
   onClose: () => void;
   settings: SizingSettingsView;
+  home: string;
   intlLocale: string;
 }) {
   return (
@@ -258,7 +299,9 @@ export function SizingSettingsDialog({
       }}
     >
       <DialogContent>
-        {open ? <SizingForm settings={settings} intlLocale={intlLocale} onDone={onClose} /> : null}
+        {open ? (
+          <SizingForm settings={settings} home={home} intlLocale={intlLocale} onDone={onClose} />
+        ) : null}
       </DialogContent>
     </Dialog>
   );
@@ -275,6 +318,17 @@ function parsePctBps(raw: string): number | null | undefined {
   return Math.round(n * 100);
 }
 
+const centsInput = (cents: number | null, locale: string) =>
+  cents === null ? "" : toInputNumber(cents / 100, 2, locale);
+
+/** A typed monthly amount as cents; empty is null (the estimate), anything else invalid is undefined. */
+function parseMonthlyCents(raw: string): number | null | undefined {
+  if (!raw.trim()) return null;
+  const cents = parseCents(raw);
+  if (cents === undefined || cents > 1_000_000_000) return undefined;
+  return cents;
+}
+
 function parseMonths(raw: string): number | null | undefined {
   if (!raw.trim()) return null;
   const n = parseDecimal(raw);
@@ -282,12 +336,62 @@ function parseMonths(raw: string): number | null | undefined {
   return n;
 }
 
+type SizingField = "spending" | "income" | "months" | "deploy" | "monthly";
+type ShareField = "deploy" | "monthly";
+/** How much to invest: a share of what's there (dynamic) or a fixed amount. */
+type ShareMode = "percent" | "amount";
+
+/** What the fields without a mode accept, for the message when a value doesn't fit. */
+const FIXED_RULE = { spending: "amount", income: "amount", months: "months" } as const;
+
+/** Largest typed amount, in whole units (the action's limit is in cents). */
+const MAX_MONTHLY_AMOUNT = 10_000_000;
+
+/** The % / currency switch next to a share field's label. */
+function ModeSwitch({
+  mode,
+  currency,
+  label,
+  onChange,
+}: {
+  mode: ShareMode;
+  currency: string;
+  label: string;
+  onChange: (mode: ShareMode) => void;
+}) {
+  return (
+    <fieldset
+      aria-label={label}
+      className="m-0 inline-flex min-w-0 p-0 overflow-hidden rounded-md border border-[color:var(--border-default)] text-[11px] leading-none"
+    >
+      {(["percent", "amount"] as const).map((m) => (
+        <button
+          key={m}
+          type="button"
+          aria-pressed={mode === m}
+          onClick={() => onChange(m)}
+          className={cn(
+            "px-1.5 py-1 tabular-nums",
+            mode === m
+              ? "bg-[color:var(--brand-primary-soft)] font-semibold text-[color:var(--text-primary)]"
+              : "text-[color:var(--text-tertiary)] hover:text-[color:var(--text-secondary)]",
+          )}
+        >
+          {m === "percent" ? "%" : currency}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
 function SizingForm({
   settings,
+  home,
   intlLocale,
   onDone,
 }: {
   settings: SizingSettingsView;
+  home: string;
   intlLocale: string;
   onDone: () => void;
 }) {
@@ -296,30 +400,110 @@ function SizingForm({
   const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
-  const [months, setMonths] = useState(settings.emergencyMonthsOverride?.toString() ?? "");
-  const [deploy, setDeploy] = useState(pctInput(settings.maxDeployBps, intlLocale));
-  const [monthly, setMonthly] = useState(pctInput(settings.monthlyContributionBps, intlLocale));
+  /** A share field's saved value for a mode, as the person would type it. */
+  const saved = (field: ShareField, mode: ShareMode) =>
+    mode === "amount"
+      ? centsInput(
+          field === "deploy" ? settings.deployFixedCents : settings.contributionFixedCents,
+          intlLocale,
+        )
+      : pctInput(
+          field === "deploy" ? settings.maxDeployBps : settings.monthlyContributionBps,
+          intlLocale,
+        );
+  const [modes, setModes] = useState<Record<ShareField, ShareMode>>(() => ({
+    deploy: settings.deployFixedCents !== null ? "amount" : "percent",
+    monthly: settings.contributionFixedCents !== null ? "amount" : "percent",
+  }));
+  const [values, setValues] = useState<Record<SizingField, string>>(() => ({
+    spending: centsInput(settings.monthlyExpenseOverrideCents, intlLocale),
+    income: centsInput(settings.monthlyIncomeOverrideCents, intlLocale),
+    months: settings.emergencyMonthsOverride?.toString() ?? "",
+    deploy: saved("deploy", settings.deployFixedCents !== null ? "amount" : "percent"),
+    monthly: saved("monthly", settings.contributionFixedCents !== null ? "amount" : "percent"),
+  }));
   const [allowSells, setAllowSells] = useState(settings.allowSells);
+  const [invalid, setInvalid] = useState<SizingField[]>([]);
   const [error, setError] = useState<string | null>(null);
 
+  const labels: Record<SizingField, string> = {
+    spending: t("spending", { currency: home }),
+    income: t("income", { currency: home }),
+    months: t("months"),
+    deploy: t("deploy"),
+    monthly: t("monthly"),
+  };
+  const ruleOf = (field: SizingField) =>
+    field === "deploy" || field === "monthly"
+      ? modes[field] === "amount"
+        ? "amount"
+        : "percent"
+      : FIXED_RULE[field];
+
+  function switchMode(field: ShareField, mode: ShareMode) {
+    setModes((m) => ({ ...m, [field]: mode }));
+    setValues((v) => ({ ...v, [field]: saved(field, mode) }));
+    setInvalid((list) => list.filter((f) => f !== field));
+  }
+
+  /** A field's input props: its value, and the error wiring while it's invalid. */
+  const control = (field: SizingField, id: string) => {
+    const bad = invalid.includes(field);
+    return {
+      id,
+      value: values[field],
+      autoComplete: "off",
+      placeholder: t("automatic"),
+      "aria-invalid": bad || undefined,
+      "aria-describedby": bad ? `${id}-error` : undefined,
+      className: bad ? "border-[color:var(--error)]" : undefined,
+      onChange: (e: ChangeEvent<HTMLInputElement>) => {
+        setValues((v) => ({ ...v, [field]: e.target.value }));
+        setInvalid((list) => list.filter((f) => f !== field));
+      },
+    };
+  };
+
+  const fieldError = (field: SizingField) =>
+    invalid.includes(field)
+      ? t(`invalid.${ruleOf(field)}`, { value: values[field].trim(), max: MAX_MONTHLY_AMOUNT })
+      : undefined;
+
+  const parseShare = (field: ShareField) =>
+    modes[field] === "amount" ? parseMonthlyCents(values[field]) : parsePctBps(values[field]);
+
   function submit() {
-    const emergencyMonthsOverride = parseMonths(months);
-    const maxDeployBps = parsePctBps(deploy);
-    const monthlyContributionBps = parsePctBps(monthly);
+    const parsed = {
+      spending: parseMonthlyCents(values.spending),
+      income: parseMonthlyCents(values.income),
+      months: parseMonths(values.months),
+      deploy: parseShare("deploy"),
+      monthly: parseShare("monthly"),
+    };
+    setInvalid((Object.keys(parsed) as SizingField[]).filter((f) => parsed[f] === undefined));
+    setError(null);
+    const { spending, income, months, deploy, monthly } = parsed;
     if (
-      emergencyMonthsOverride === undefined ||
-      maxDeployBps === undefined ||
-      monthlyContributionBps === undefined
+      spending === undefined ||
+      income === undefined ||
+      months === undefined ||
+      deploy === undefined ||
+      monthly === undefined
     ) {
-      setError("invalid_input");
       return;
     }
-    setError(null);
+    // A fixed amount leaves the saved percentage alone, for switching back.
+    const fixedNow = modes.deploy === "amount";
+    const fixedMonthly = modes.monthly === "amount";
     startTransition(async () => {
       const res = await saveSizingSettingsAction({
-        emergencyMonthsOverride,
-        maxDeployBps,
-        monthlyContributionBps,
+        emergencyMonthsOverride: months,
+        maxDeployBps: fixedNow ? settings.maxDeployBps : deploy,
+        deployFixedCents: fixedNow ? deploy : null,
+        monthlyContributionBps: fixedMonthly ? settings.monthlyContributionBps : monthly,
+        monthlyContributionFixedCents: fixedMonthly ? monthly : null,
+        monthlyExpenseOverrideCents: spending,
+        monthlyIncomeOverrideCents: income,
         allowSells,
       });
       if (!res.ok) {
@@ -332,6 +516,17 @@ function SizingForm({
     });
   }
 
+  // Names the fields to fix; each one also says why under itself.
+  const summary =
+    invalid.length > 0
+      ? t("invalidSummary", {
+          count: invalid.length,
+          fields: invalid.map((f) => labels[f]).join(", "),
+        })
+      : error
+        ? errorText(error)
+        : null;
+
   return (
     <>
       <DialogHeader>
@@ -339,47 +534,79 @@ function SizingForm({
         <DialogDescription>{t("description")}</DialogDescription>
       </DialogHeader>
       <div className="grid gap-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field
+            id="inv-sizing-spending"
+            label={labels.spending}
+            hint={t("spendingHint", { min: MIN_MONTHS_OF_DATA })}
+            error={fieldError("spending")}
+          >
+            <Input inputMode="decimal" {...control("spending", "inv-sizing-spending")} />
+          </Field>
+          <Field
+            id="inv-sizing-income"
+            label={labels.income}
+            hint={t("incomeHint")}
+            error={fieldError("income")}
+          >
+            <Input inputMode="decimal" {...control("income", "inv-sizing-income")} />
+          </Field>
+        </div>
         <Field
           id="inv-sizing-months"
-          label={t("months")}
+          label={labels.months}
           hint={t("monthsHint", { base: EMERGENCY_BASE_MONTHS, max: MAX_EMERGENCY_MONTHS })}
+          error={fieldError("months")}
         >
-          <Input
-            id="inv-sizing-months"
-            inputMode="numeric"
-            autoComplete="off"
-            placeholder={t("automatic")}
-            value={months}
-            onChange={(e) => setMonths(e.target.value)}
-          />
+          <Input inputMode="numeric" {...control("months", "inv-sizing-months")} />
         </Field>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field
             id="inv-sizing-deploy"
-            label={t("deploy")}
-            hint={t("deployHint", { pct: DEFAULT_MAX_DEPLOY_BPS / 100 })}
+            label={labels.deploy}
+            badge={
+              <ModeSwitch
+                mode={modes.deploy}
+                currency={home}
+                label={labels.deploy}
+                onChange={(m) => switchMode("deploy", m)}
+              />
+            }
+            hint={
+              modes.deploy === "amount"
+                ? t("deployAmountHint")
+                : t("deployHint", { pct: DEFAULT_MAX_DEPLOY_BPS / 100 })
+            }
+            error={fieldError("deploy")}
           >
             <Input
-              id="inv-sizing-deploy"
               inputMode="decimal"
-              autoComplete="off"
-              placeholder={String(DEFAULT_MAX_DEPLOY_BPS / 100)}
-              value={deploy}
-              onChange={(e) => setDeploy(e.target.value)}
+              {...control("deploy", "inv-sizing-deploy")}
+              placeholder={modes.deploy === "amount" ? "" : String(DEFAULT_MAX_DEPLOY_BPS / 100)}
             />
           </Field>
           <Field
             id="inv-sizing-monthly"
-            label={t("monthly")}
-            hint={t("monthlyHint", { pct: DEFAULT_CONTRIBUTION_BPS / 100 })}
+            label={labels.monthly}
+            badge={
+              <ModeSwitch
+                mode={modes.monthly}
+                currency={home}
+                label={labels.monthly}
+                onChange={(m) => switchMode("monthly", m)}
+              />
+            }
+            hint={
+              modes.monthly === "amount"
+                ? t("monthlyAmountHint")
+                : t("monthlyHint", { pct: DEFAULT_CONTRIBUTION_BPS / 100 })
+            }
+            error={fieldError("monthly")}
           >
             <Input
-              id="inv-sizing-monthly"
               inputMode="decimal"
-              autoComplete="off"
-              placeholder={String(DEFAULT_CONTRIBUTION_BPS / 100)}
-              value={monthly}
-              onChange={(e) => setMonthly(e.target.value)}
+              {...control("monthly", "inv-sizing-monthly")}
+              placeholder={modes.monthly === "amount" ? "" : String(DEFAULT_CONTRIBUTION_BPS / 100)}
             />
           </Field>
         </div>
@@ -397,7 +624,7 @@ function SizingForm({
             </span>
           </span>
         </label>
-        <FormError message={error ? errorText(error) : null} />
+        <FormError message={summary} />
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onDone} disabled={isPending}>

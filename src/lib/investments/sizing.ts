@@ -19,6 +19,16 @@ import { BPS } from "./types";
  *   monthly        = (typical monthly surplus − the debt plan's payment)
  *                    × the contribution share
  *
+ * Either share can be a fixed amount instead (dynamic vs fixed). A fixed
+ * amount never goes past what's there: the available money, or the surplus
+ * left after debts.
+ *
+ * The user can type their monthly spending and income instead of the
+ * estimates (a new account has no history; an odd month can skew it). Typed
+ * spending also lifts the "not enough history" guard. The surplus is then
+ * income − spending, with each side typed or estimated; it stays unknown
+ * (no monthly amount) while income has neither a typed value nor history.
+ *
  * Guards stop new money while something comes first; holdings are still
  * shown and rebalanced. Expensive debt (see `@/lib/debts/payoff`) comes
  * before everything: paying it beats what investing is likely to earn.
@@ -83,6 +93,14 @@ export interface SizingInputs {
   emergencyMonthsOverride: number | null;
   maxDeployBps: number | null;
   monthlyContributionBps: number | null;
+  /** Typed monthly spending in the home currency; null uses the estimate. */
+  monthlyExpenseOverrideCents: number | null;
+  /** Typed monthly income in the home currency; null uses the estimate. */
+  monthlyIncomeOverrideCents: number | null;
+  /** A fixed amount to invest now instead of `maxDeployBps`; null uses the share. */
+  deployFixedCents: number | null;
+  /** A fixed monthly amount instead of `monthlyContributionBps`; null uses the share. */
+  contributionFixedCents: number | null;
 }
 
 export interface Sizing {
@@ -95,6 +113,9 @@ export interface Sizing {
   unconvertedAccounts: number;
   monthsOfData: number;
   avgMonthlyExpenseCents: number;
+  /** The spending above is the one the user typed. */
+  expenseOverridden: boolean;
+  incomeOverridden: boolean;
   incomeVolatile: boolean;
   emergencyMonths: number;
   emergencyReasons: EmergencyReason[];
@@ -109,12 +130,22 @@ export interface Sizing {
   /** Liquid money above every reserve; negative when short. */
   availableCents: number;
   maxDeployBps: number;
+  /** The fixed amount asked for, when set; `maxDeployBps` then isn't used. */
+  deployFixedCents: number | null;
+  /** The fixed amount was cut down to the money available. */
+  deployCapped: boolean;
   /** New money to invest now; 0 under a guard. */
   deployableCents: number;
   monthlySurplusCents: number;
+  /** False while income has neither a typed value nor enough history: no monthly amount. */
+  surplusKnown: boolean;
   /** The surplus left after the debt plan's monthly payment. */
   investableSurplusCents: number;
   contributionBps: number;
+  /** The fixed monthly amount asked for, when set; `contributionBps` then isn't used. */
+  contributionFixedCents: number | null;
+  /** The fixed monthly amount was cut down to the surplus left after debts. */
+  contributionCapped: boolean;
   /** Suggested monthly contribution; 0 under a guard or without a surplus. */
   monthlyContributionCents: number;
 }
@@ -155,15 +186,38 @@ const clampBps = (v: number | null, fallback: number) =>
 function guardFor(input: SizingInputs, emergencyNeedCents: number): SizingGuard | null {
   // Debt first: it needs no history to know it costs more than investing earns.
   if (input.debts.expensiveCents > 0) return "pay_debt_first";
-  if (input.monthsOfData < MIN_MONTHS_OF_DATA) return "insufficient_data";
+  if (
+    input.monthsOfData < MIN_MONTHS_OF_DATA &&
+    overrideOf(input.monthlyExpenseOverrideCents) === null
+  ) {
+    return "insufficient_data";
+  }
   if (horizonTooShort(input.profile)) return "horizon_too_short";
   if (input.liquidCents < emergencyNeedCents) return "build_emergency_fund_first";
   return null;
 }
 
+/** A typed amount, or null when it's missing or not a usable number. */
+function overrideOf(cents: number | null): number | null {
+  return cents === null || !Number.isFinite(cents) || cents < 0 ? null : Math.round(cents);
+}
+
+/** Income − spending, each side typed or estimated; null when income is unknown. */
+function monthlySurplus(input: SizingInputs, expense: number): number | null {
+  const typedExpense = overrideOf(input.monthlyExpenseOverrideCents);
+  const typedIncome = overrideOf(input.monthlyIncomeOverrideCents);
+  const history = input.monthsOfData >= MIN_MONTHS_OF_DATA;
+  if (typedIncome !== null) return typedIncome - expense;
+  if (!history) return typedExpense === null ? input.monthlySurplusCents : null;
+  // With history and nothing typed, keep the median of the monthly surpluses.
+  if (typedExpense === null) return input.monthlySurplusCents;
+  return Math.round(input.avgMonthlyIncomeCents) - expense;
+}
+
 export function computeSizing(input: SizingInputs): Sizing {
   const em = emergencyMonths(input);
-  const expense = Math.max(0, Math.round(input.avgMonthlyExpenseCents));
+  const typedExpense = overrideOf(input.monthlyExpenseOverrideCents);
+  const expense = typedExpense ?? Math.max(0, Math.round(input.avgMonthlyExpenseCents));
   const emergencyTargetCents = em.months * expense;
   // Money the user marked as the emergency fund stays there, even past the target.
   const emergencyReserveCents = Math.max(emergencyTargetCents, input.byPurpose.emergency);
@@ -173,14 +227,27 @@ export function computeSizing(input: SizingInputs): Sizing {
   const maxDeployBps = clampBps(input.maxDeployBps, DEFAULT_MAX_DEPLOY_BPS);
   const contributionBps = clampBps(input.monthlyContributionBps, DEFAULT_CONTRIBUTION_BPS);
   const guard = guardFor(input, emergencyTargetCents + bufferCents);
-  const investableSurplusCents = input.monthlySurplusCents - input.debts.monthlyPaymentCents;
+  const surplus = monthlySurplus(input, expense);
+  const monthlySurplusCents = surplus ?? 0;
+  const investableSurplusCents = monthlySurplusCents - input.debts.monthlyPaymentCents;
 
-  const deployableCents =
-    guard === null ? Math.max(0, Math.floor((availableCents * maxDeployBps) / BPS)) : 0;
-  const monthlyContributionCents =
-    guard === null && investableSurplusCents > 0
-      ? Math.floor((investableSurplusCents * contributionBps) / BPS)
-      : 0;
+  const deployFixedCents = overrideOf(input.deployFixedCents);
+  const contributionFixedCents = overrideOf(input.contributionFixedCents);
+  const room = Math.max(0, availableCents);
+  const monthlyRoom = surplus === null ? 0 : Math.max(0, investableSurplusCents);
+
+  let deployableCents = 0;
+  let monthlyContributionCents = 0;
+  if (guard === null) {
+    deployableCents =
+      deployFixedCents !== null
+        ? Math.min(deployFixedCents, room)
+        : Math.floor((room * maxDeployBps) / BPS);
+    monthlyContributionCents =
+      contributionFixedCents !== null
+        ? Math.min(contributionFixedCents, monthlyRoom)
+        : Math.floor((monthlyRoom * contributionBps) / BPS);
+  }
 
   return {
     guard,
@@ -191,6 +258,8 @@ export function computeSizing(input: SizingInputs): Sizing {
     unconvertedAccounts: input.unconvertedAccounts,
     monthsOfData: input.monthsOfData,
     avgMonthlyExpenseCents: expense,
+    expenseOverridden: typedExpense !== null,
+    incomeOverridden: overrideOf(input.monthlyIncomeOverrideCents) !== null,
     incomeVolatile: input.incomeCv !== null && input.incomeCv > VOLATILE_INCOME_CV,
     emergencyMonths: em.months,
     emergencyReasons: em.reasons,
@@ -202,10 +271,16 @@ export function computeSizing(input: SizingInputs): Sizing {
     goalsReserved: input.goalsReserved,
     availableCents,
     maxDeployBps,
+    deployFixedCents,
+    deployCapped: guard === null && deployFixedCents !== null && deployFixedCents > room,
     deployableCents,
-    monthlySurplusCents: input.monthlySurplusCents,
+    monthlySurplusCents,
+    surplusKnown: surplus !== null,
     investableSurplusCents,
     contributionBps,
+    contributionFixedCents,
+    contributionCapped:
+      guard === null && contributionFixedCents !== null && contributionFixedCents > monthlyRoom,
     monthlyContributionCents,
   };
 }

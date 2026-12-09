@@ -7,7 +7,7 @@ vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 const { eq } = await import("drizzle-orm");
 const { investListings, investPriceBars, investSecurities, investTransactions, users } =
   await import("@/db/schema");
-const { refreshForUser } = await import("./refresh");
+const { refreshForUser, refreshListing } = await import("./refresh");
 const { ProviderError } = await import("./providers/http");
 type MarketDataProvider = import("./providers/market-data").MarketDataProvider;
 
@@ -133,5 +133,42 @@ describe("refreshForUser", () => {
     await fixture.db.update(investListings).set({ historyFetchedAt: null });
     const result = await refreshForUser(USER, { provider: denied, now: NOW });
     expect(result.issues).toEqual([{ symbol: "GOOD.XETRA", code: "unauthorized" }]);
+  });
+});
+
+describe("refreshListing", () => {
+  it("fetches a spot metal's history but never asks for its splits or dividends", async () => {
+    const [sec] = await fixture.db
+      .insert(investSecurities)
+      .values({ name: "Gold (spot, troy ounce)", vehicle: "commodity", metadataSource: "seed" })
+      .returning();
+    const [listing] = await fixture.db
+      .insert(investListings)
+      .values({
+        symbol: "XAUUSD.FOREX",
+        securityId: sec!.id,
+        exchange: "FOREX",
+        quoteCurrency: "USD",
+        timezone: "UTC",
+        status: "active",
+      })
+      .returning();
+    const actions: string[] = [];
+    const provider = fakeProvider({
+      async splits(symbol) {
+        actions.push(`splits:${symbol}`);
+        return [];
+      },
+      async dividends(symbol) {
+        actions.push(`dividends:${symbol}`);
+        return [];
+      },
+    });
+    expect(await refreshListing(listing!, provider, { now: NOW })).toBe(true);
+    expect(provider.calls).toEqual(["bars:XAUUSD.FOREX:2021-11-28"]);
+    expect(actions).toEqual([]);
+    expect(
+      await fixture.db.$count(investPriceBars, eq(investPriceBars.listingId, listing!.id)),
+    ).toBe(2);
   });
 });
