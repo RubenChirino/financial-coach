@@ -388,9 +388,7 @@ export function TransactionsView(props: TransactionsViewProps) {
       </div>
 
       {totalsArePartial && (
-        <p className="-mt-2 text-caption text-ink-3">
-          {props.labels.totalsLoadedOnly}
-        </p>
+        <p className="-mt-2 text-caption text-ink-3">{props.labels.totalsLoadedOnly}</p>
       )}
       {!quickFilterActive && props.filterTotals.unconverted.length > 0 && (
         <p className="-mt-2 text-caption text-ink-3">
