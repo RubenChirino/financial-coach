@@ -2,6 +2,7 @@
 
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
@@ -44,31 +45,34 @@ export interface DialogContentProps
 export const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
->(({ className, children, hideClose, ...props }, ref) => (
-  <DialogPortal>
-    <DialogOverlay />
-    <DialogPrimitive.Content
-      ref={ref}
-      className={cn(
-        // Centered panel with the same card surface used elsewhere.
-        "fixed left-1/2 top-1/2 z-50 grid w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 gap-4 rounded-group border border-stroke bg-sheet p-6 text-ink-1 shadow-float glass-blur",
-        "data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out",
-        className,
-      )}
-      {...props}
-    >
-      {children}
-      {!hideClose ? (
-        <DialogPrimitive.Close
-          className="absolute right-3 top-3 rounded-md p-1.5 text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none"
-          aria-label="Close"
-        >
-          <X className="h-4 w-4" />
-        </DialogPrimitive.Close>
-      ) : null}
-    </DialogPrimitive.Content>
-  </DialogPortal>
-));
+>(({ className, children, hideClose, ...props }, ref) => {
+  const t = useTranslations("common.a11y");
+  return (
+    <DialogPortal>
+      <DialogOverlay />
+      <DialogPrimitive.Content
+        ref={ref}
+        className={cn(
+          // Centered panel with the same card surface used elsewhere.
+          "fixed left-1/2 top-1/2 z-50 grid w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 gap-4 rounded-group border border-stroke bg-sheet p-6 text-ink-1 shadow-float glass-blur",
+          "data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out",
+          className,
+        )}
+        {...props}
+      >
+        {children}
+        {!hideClose ? (
+          <DialogPrimitive.Close
+            className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-glass-2 hover:text-ink-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:pointer-events-none"
+            aria-label={t("close")}
+          >
+            <X className="h-4 w-4" />
+          </DialogPrimitive.Close>
+        ) : null}
+      </DialogPrimitive.Content>
+    </DialogPortal>
+  );
+});
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 export function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
@@ -92,7 +96,7 @@ export const DialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn("text-lg font-semibold leading-tight tracking-tight", className)}
+    className={cn("pr-8 text-headline text-ink-1", className)}
     {...props}
   />
 ));
@@ -104,7 +108,7 @@ export const DialogDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Description
     ref={ref}
-    className={cn("text-sm text-muted-foreground", className)}
+    className={cn("text-subhead text-ink-2", className)}
     {...props}
   />
 ));

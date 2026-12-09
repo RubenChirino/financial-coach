@@ -1,13 +1,11 @@
 "use client";
 
-import { useConvertedFmt } from "@/lib/currency/store";
-import { usePrivacy } from "@/lib/privacy/use-privacy";
-import { cn } from "@/lib/utils";
+import { Money } from "@/components/money/money";
 
 /**
  * Predictions-page amount: converts to the selected display currency and
  * keeps the page's visual sign conventions ("+", "−") and suffixes ("/mo")
- * around the number. Honours privacy blur.
+ * around the number, inside the privacy blur.
  */
 export function PredAmount({
   cents,
@@ -24,14 +22,14 @@ export function PredAmount({
   suffix?: string;
   className?: string;
 }) {
-  const fmt = useConvertedFmt(intlLocale);
-  const [privacy] = usePrivacy();
   return (
-    <span
-      className={cn("sensitive", privacy && "balance-hidden", className)}
-      aria-hidden={privacy || undefined}
-    >
-      {`${prefix}${fmt(cents, currency)}${suffix}`}
-    </span>
+    <Money
+      cents={cents}
+      currency={currency}
+      intlLocale={intlLocale}
+      prefix={prefix}
+      suffix={suffix}
+      className={className}
+    />
   );
 }
