@@ -3,8 +3,15 @@ import { createTestDb } from "@/test/db-fixture";
 
 const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
+// Totals convert other currencies at stored rates; never reach the ECB here.
+vi.mock("@/lib/investments/fx", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/investments/fx")>()),
+  syncFxRates: vi.fn(async () => 0),
+}));
 
-const { accounts, institutions, requisitions, transactions } = await import("@/db/schema");
+const { accounts, institutions, investFxRates, requisitions, transactions } = await import(
+  "@/db/schema"
+);
 const { getTransactionTotals, listTransactions } = await import("./list");
 type Filters = import("./list").TransactionFilters;
 
@@ -219,6 +226,7 @@ describe("getTransactionTotals", () => {
       outCents: 5_619,
       netCents: 244_381,
       currency: "EUR",
+      unconverted: [],
     });
   });
 
@@ -241,6 +249,80 @@ describe("getTransactionTotals", () => {
 
   it("is empty for a user with no rows", async () => {
     const totals = await getTransactionTotals({ userId: 99 });
-    expect(totals).toEqual({ inCents: 0, outCents: 0, netCents: 0, currency: null });
+    expect(totals).toEqual({
+      inCents: 0,
+      outCents: 0,
+      netCents: 0,
+      currency: "EUR",
+      unconverted: [],
+    });
+  });
+
+  describe("other currencies and literal search characters", () => {
+    const USER_D = 4;
+
+    beforeAll(async () => {
+      const accountD = await createAccount(USER_D, "d");
+      const base = { userId: USER_D, accountId: accountD, needsReview: false };
+      const day = new Date(Date.UTC(2026, 10, 10));
+      await fixture.db.insert(transactions).values([
+        {
+          ...base,
+          externalId: "d-1",
+          bookingDate: day,
+          amountCents: -1_000,
+          currency: "EUR",
+          merchantName: "Shop",
+          rawDescription: "Compra",
+        },
+        {
+          ...base,
+          externalId: "d-2",
+          bookingDate: day,
+          amountCents: -500,
+          currency: "EUR",
+          merchantName: "Cashback 5%",
+          rawDescription: "Promo",
+        },
+        {
+          ...base,
+          externalId: "d-3",
+          bookingDate: day,
+          amountCents: -10_000,
+          currency: "USD",
+          merchantName: "Store",
+          rawDescription: "Online",
+        },
+        {
+          ...base,
+          externalId: "d-4",
+          bookingDate: day,
+          amountCents: -700,
+          currency: "JPY",
+          merchantName: "Kiosk",
+          rawDescription: "Tokyo",
+        },
+      ]);
+      // 1 EUR = 1.25 USD, so 100 USD = 80 EUR. No rate for JPY.
+      await fixture.db
+        .insert(investFxRates)
+        .values({ base: "EUR", quote: "USD", day: "2026-11-10", rate: 1.25 });
+    });
+
+    it("converts each currency before adding, and names the ones it can't", async () => {
+      const totals = await getTransactionTotals({ userId: USER_D });
+      expect(totals.currency).toBe("EUR");
+      expect(totals.outCents).toBe(1_000 + 500 + 8_000);
+      expect(totals.unconverted).toEqual(["JPY"]);
+    });
+
+    it("treats % and _ in a search as literal characters", async () => {
+      const percent = await getTransactionTotals({ userId: USER_D, query: "%" });
+      expect(percent.outCents).toBe(500);
+      const listed = await listTransactions({ userId: USER_D, query: "%" });
+      expect(listed.rows.map((r) => r.merchantName)).toEqual(["Cashback 5%"]);
+      const underscore = await listTransactions({ userId: USER_D, query: "_" });
+      expect(underscore.rows).toEqual([]);
+    });
   });
 });

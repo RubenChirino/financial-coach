@@ -3,6 +3,7 @@ import "server-only";
 import { and, desc, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, categories, institutions, requisitions, transactions } from "@/db/schema";
+import { converter, ensureFxRates, homeCurrencyOf } from "@/lib/accounts/balances";
 
 export interface TransactionRow {
   id: number;
@@ -57,6 +58,11 @@ export interface TransactionScope extends TransactionFilters {
   dates?: string[];
 }
 
+/** Escape LIKE's wildcards (and the escape character itself) with a backslash. */
+function escapeLike(text: string): string {
+  return text.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
 /** WHERE conditions for one user's transactions under the given filters. */
 function transactionConditions(opts: TransactionScope): SQL[] {
   const conds: SQL[] = [eq(transactions.userId, opts.userId)];
@@ -64,11 +70,13 @@ function transactionConditions(opts: TransactionScope): SQL[] {
   if (opts.categoryId) conds.push(eq(transactions.categoryId, opts.categoryId));
   if (opts.needsReviewOnly) conds.push(eq(transactions.needsReview, true));
   if (opts.query?.trim()) {
-    const pattern = `%${opts.query.trim().toLowerCase()}%`;
+    // `%` and `_` the user types are literal characters, as in the list's
+    // own quick search, not LIKE wildcards.
+    const pattern = `%${escapeLike(opts.query.trim().toLowerCase())}%`;
     conds.push(
       or(
-        sql`lower(${transactions.merchantName}) LIKE ${pattern}`,
-        sql`lower(${transactions.rawDescription}) LIKE ${pattern}`,
+        sql`lower(${transactions.merchantName}) LIKE ${pattern} ESCAPE '\\'`,
+        sql`lower(${transactions.rawDescription}) LIKE ${pattern} ESCAPE '\\'`,
       ) ?? sql`1=1`,
     );
   }
@@ -151,40 +159,53 @@ export interface TransactionTotals {
   inCents: number;
   outCents: number;
   netCents: number;
-  /** Currency of the newest matching row, or null when nothing matches. */
-  currency: string | null;
+  /** The user's home currency: every total is converted into it. */
+  currency: string;
+  /** Currencies left out because no exchange rate is stored for them yet. */
+  unconverted: string[];
 }
 
 /**
- * Money in / out over EVERY row the filters match, not just the loaded page.
+ * Money in / out over EVERY row the filters match, not just the loaded page,
+ * in the user's home currency. Sums are kept per currency and each one is
+ * converted at the latest stored rate before they are added together.
  * Internal transfers (rows with a transfer group) are neither income nor
  * spending, so they are left out, as in the list's own totals.
  */
 export async function getTransactionTotals(opts: TransactionScope): Promise<TransactionTotals> {
-  const where = and(...transactionConditions(opts), isNull(transactions.transferGroupId));
-  const [sums] = await db
-    .select({
-      inCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} > 0 then ${transactions.amountCents} else 0 end), 0)`,
-      outCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} < 0 then -${transactions.amountCents} else 0 end), 0)`,
-    })
-    .from(transactions)
-    // Same joins as the listing, so a row the list can't show isn't counted.
-    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
-    .innerJoin(requisitions, eq(requisitions.id, accounts.requisitionId))
-    .innerJoin(institutions, eq(institutions.id, requisitions.institutionId))
-    .where(where);
-  const [newest] = await db
-    .select({ currency: transactions.currency })
-    .from(transactions)
-    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
-    .innerJoin(requisitions, eq(requisitions.id, accounts.requisitionId))
-    .innerJoin(institutions, eq(institutions.id, requisitions.institutionId))
-    .where(where)
-    .orderBy(desc(transactions.bookingDate), desc(transactions.id))
-    .limit(1);
-  const inCents = Number(sums?.inCents ?? 0);
-  const outCents = Number(sums?.outCents ?? 0);
-  return { inCents, outCents, netCents: inCents - outCents, currency: newest?.currency ?? null };
+  const [home, rows] = await Promise.all([
+    homeCurrencyOf(opts.userId),
+    db
+      .select({
+        currency: transactions.currency,
+        inCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} > 0 then ${transactions.amountCents} else 0 end), 0)`,
+        outCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} < 0 then -${transactions.amountCents} else 0 end), 0)`,
+      })
+      .from(transactions)
+      // Same joins as the listing, so a row the list can't show isn't counted.
+      .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+      .innerJoin(requisitions, eq(requisitions.id, accounts.requisitionId))
+      .innerJoin(institutions, eq(institutions.id, requisitions.institutionId))
+      .where(and(...transactionConditions(opts), isNull(transactions.transferGroupId)))
+      .groupBy(transactions.currency),
+  ]);
+  const currencies = rows.map((r) => r.currency);
+  await ensureFxRates(currencies, home);
+  const convert = await converter(currencies, home);
+  let inCents = 0;
+  let outCents = 0;
+  const unconverted: string[] = [];
+  for (const r of rows) {
+    const inHome = convert(Number(r.inCents), r.currency);
+    const outHome = convert(Number(r.outCents), r.currency);
+    if (inHome === null || outHome === null) {
+      unconverted.push(r.currency.toUpperCase());
+      continue;
+    }
+    inCents += inHome;
+    outCents += outHome;
+  }
+  return { inCents, outCents, netCents: inCents - outCents, currency: home, unconverted };
 }
 
 export async function getTransactionStats(userId: number) {

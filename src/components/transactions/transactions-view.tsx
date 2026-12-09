@@ -24,6 +24,8 @@ export interface TxLabels {
   netFlow: string;
   /** Shown under the totals when a quick filter narrows only the loaded rows. */
   totalsLoadedOnly: string;
+  /** Shown when some currencies have no exchange rate yet; `{currencies}` is replaced. */
+  totalsUnconverted: string;
   today: string;
   yesterday: string;
   uncategorized: string;
@@ -74,9 +76,13 @@ function rowMatches(r: TransactionRow, bankFilter: string, catFilter: string, q:
     const id = catFilter === "none" ? null : Number(catFilter);
     if (r.categoryId !== id) return false;
   }
-  if (q) {
-    const hay = `${r.merchantName ?? ""} ${r.rawDescription}`.toLowerCase();
-    if (!hay.includes(q)) return false;
+  // Field by field, like the server-side search, so both match the same rows.
+  if (
+    q &&
+    !(r.merchantName ?? "").toLowerCase().includes(q) &&
+    !r.rawDescription.toLowerCase().includes(q)
+  ) {
+    return false;
   }
   return true;
 }
@@ -384,6 +390,14 @@ export function TransactionsView(props: TransactionsViewProps) {
       {totalsArePartial && (
         <p className="-mt-2 text-[12px] text-[color:var(--text-tertiary)]">
           {props.labels.totalsLoadedOnly}
+        </p>
+      )}
+      {!quickFilterActive && props.filterTotals.unconverted.length > 0 && (
+        <p className="-mt-2 text-[12px] text-[color:var(--text-tertiary)]">
+          {props.labels.totalsUnconverted.replace(
+            "{currencies}",
+            props.filterTotals.unconverted.join(", "),
+          )}
         </p>
       )}
 

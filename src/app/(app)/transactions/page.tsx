@@ -244,6 +244,7 @@ export default async function TransactionsPage({
                 moneyOut: t("moneyOut"),
                 netFlow: t("netFlow"),
                 totalsLoadedOnly: t("totalsLoadedOnly"),
+                totalsUnconverted: t.raw("totalsUnconverted") as string,
                 today: t("today"),
                 yesterday: t("yesterday"),
                 uncategorized: t("uncategorized"),
