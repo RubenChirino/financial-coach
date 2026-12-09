@@ -2057,5 +2057,40 @@
     "paidIn": "{count, plural, one {pagada en # mes} other {pagada en # meses}}",
     "saveError": "No se pudo guardar el importe. Inténtalo de nuevo.",
     "saved": "Plan de pago actualizado"
+  },
+  "charts": {
+    "showData": "Ver datos",
+    "summary": "De <start></start> a <end></end>. Mínimo <min></min>, máximo <max></max>.",
+    "other": "Otros",
+    "rangeLabel": "Periodo",
+    "ranges": {
+      "1W": "1S",
+      "1M": "1M",
+      "3M": "3M",
+      "YTD": "Año",
+      "1Y": "1A",
+      "ALL": "Todo"
+    },
+    "rangesLong": {
+      "1W": "Última semana",
+      "1M": "Último mes",
+      "3M": "Últimos 3 meses",
+      "YTD": "Este año",
+      "1Y": "Último año",
+      "ALL": "Todo el periodo"
+    },
+    "scrubLabel": "{title}: recorre el gráfico con las flechas",
+    "scrubValue": "{date}: {amount}",
+    "table": {
+      "date": "Fecha",
+      "value": "Valor",
+      "item": "Elemento",
+      "amount": "Importe",
+      "share": "Peso"
+    },
+    "legend": "Leyenda",
+    "today": "Hoy",
+    "target": "Objetivo",
+    "pace": "Previsto a hoy"
   }
 }

@@ -1,0 +1,237 @@
+import { NextIntlClientProvider } from "next-intl";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import en from "@/messages/en.json";
+import { AreaLine } from "./area-line";
+import { Bars } from "./bars";
+import { Bullet } from "./bullet";
+import { CalendarHeatmap } from "./calendar-heatmap";
+import { ChartFrame } from "./chart-frame";
+import { Donut } from "./donut";
+import { HeroChart, HeroFigure, HeroRangeSelector, HeroScrubProvider } from "./hero-chart";
+import { LiquidGauge } from "./liquid-gauge";
+import { SeriesSummary } from "./series-summary";
+import { trendTone } from "./tone";
+
+const html = (node: ReactNode) =>
+  renderToStaticMarkup(
+    <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
+      {node}
+    </NextIntlClientProvider>,
+  );
+
+describe("ChartFrame", () => {
+  it("hides the drawing from screen readers and gives them a summary and a table", () => {
+    const out = html(
+      <ChartFrame
+        title="Net worth"
+        summary="From €1 to €2."
+        table={{ columns: ["Date", "Value"], rows: [{ key: "a", cells: ["1 Dec", "€1"] }] }}
+      >
+        <svg />
+      </ChartFrame>,
+    );
+    expect(out).toContain('<figcaption class="sr-only">Net worth</figcaption>');
+    expect(out).toContain('<p class="sr-only">From €1 to €2.</p>');
+    expect(out).toContain('<div aria-hidden="true"><svg></svg></div>');
+    expect(out).toContain("<summary");
+    expect(out).toContain("Show data");
+    expect(out).toContain('<th scope="row"');
+  });
+
+  it("shows the not-enough-data state instead when empty", () => {
+    const out = html(
+      <ChartFrame title="Net worth" empty>
+        <svg data-chart />
+      </ChartFrame>,
+    );
+    expect(out).toContain("Not enough data yet");
+    expect(out).not.toContain("data-chart");
+  });
+
+  it("leaves readable charts (with links) in the accessibility tree", () => {
+    const out = html(
+      <ChartFrame title="Top merchants" readable>
+        <a href="/x">Shop</a>
+      </ChartFrame>,
+    );
+    expect(out).not.toContain("aria-hidden");
+  });
+});
+
+describe("SeriesSummary", () => {
+  it("names start, end, low and high as amounts", () => {
+    const out = html(
+      <SeriesSummary values={[100_00, 80_00, 140_00, 120_00]} currency="EUR" intlLocale="en-GB" />,
+    );
+    const text = out.replace(/<[^>]+>/g, "");
+    expect(text).toContain("From €100.00");
+    expect(text).toContain("to €120.00");
+    expect(text).toContain("Lowest €80.00, highest €140.00.");
+  });
+});
+
+describe("AreaLine", () => {
+  it("draws a stretched line with a non-scaling stroke and an end dot", () => {
+    const out = html(<AreaLine values={[1, 3, 2, 5]} />);
+    expect(out).toContain('preserveAspectRatio="none"');
+    expect(out).toContain('vector-effect="non-scaling-stroke"');
+    expect(out).toContain("animate-pulse-dot");
+  });
+
+  it("draws nothing with fewer than two points", () => {
+    expect(html(<AreaLine values={[1]} />)).toBe("");
+  });
+
+  it("moves the dot to the scrubbed point and stops pulsing", () => {
+    const out = html(<AreaLine values={[1, 3, 2, 5]} activeIndex={1} />);
+    expect(out).toContain("left:33.33");
+    expect(out).not.toContain("animate-pulse-dot");
+  });
+});
+
+describe("Bars", () => {
+  it("adds a zero line when values go negative", () => {
+    const out = html(
+      <Bars
+        categories={[
+          { key: "n", label: "Nov" },
+          { key: "d", label: "Dec" },
+        ]}
+        series={[
+          { key: "in", label: "In", tone: "gain" },
+          { key: "out", label: "Out", tone: "loss" },
+        ]}
+        values={[
+          [300, -200],
+          [100, -300],
+        ]}
+      />,
+    );
+    // Range −300..300: zero sits halfway up.
+    expect(out).toContain("bottom:50%");
+    expect(out).toContain("origin-top");
+    expect(out).toContain("In");
+  });
+});
+
+describe("Donut", () => {
+  it("lists each share as a percentage", () => {
+    const out = html(
+      <Donut
+        intlLocale="en-GB"
+        segments={[
+          { key: "a", label: "Rent", value: 75, tone: 1 },
+          { key: "b", label: "Food", value: 25, tone: 2 },
+        ]}
+      />,
+    );
+    expect(out).toContain("75%");
+    expect(out).toContain("25%");
+  });
+});
+
+describe("Bullet", () => {
+  const fill = (out: string) => out.match(/background:var\(--(\w+)\)/)?.[1];
+  it("is coral over budget, amber ahead of pace, mint otherwise", () => {
+    expect(fill(html(<Bullet value={120} target={100} />))).toBe("loss");
+    expect(fill(html(<Bullet value={60} target={100} pace={50} />))).toBe("warn");
+    expect(fill(html(<Bullet value={40} target={100} pace={50} />))).toBe("gain");
+  });
+});
+
+describe("LiquidGauge", () => {
+  it("clips the water to the vessel and clamps the value", () => {
+    const out = html(<LiquidGauge value={1.4} />);
+    expect(out).toContain("<clipPath");
+    // Full: the level sits at the top (2) and the water is flat.
+    expect(out).toContain("M0,2.00Q12.5,2.00");
+  });
+});
+
+describe("Hero", () => {
+  const ranges = {
+    "1W": {
+      points: [
+        { date: "2026-12-02", value: 100_00 },
+        { date: "2026-12-09", value: 110_00 },
+      ],
+    },
+    "1M": {
+      points: [
+        { date: "2026-11-09", value: 80_00 },
+        { date: "2026-12-09", value: 110_00 },
+      ],
+    },
+    "1Y": { points: [{ date: "2026-12-09", value: 110_00 }] },
+  };
+  const hero = (node: ReactNode) =>
+    html(
+      <HeroScrubProvider ranges={ranges} defaultRange="1M" currency="EUR" intlLocale="en-GB">
+        {node}
+      </HeroScrubProvider>,
+    );
+
+  it("offers only ranges with at least two points, with spoken names", () => {
+    const out = hero(<HeroRangeSelector />);
+    expect(out).toContain('value="1W"');
+    expect(out).toContain('value="1M"');
+    expect(out).not.toContain('value="1Y"');
+    expect(out).toContain('aria-label="Past week"');
+  });
+
+  it("shows the latest value and the change over the range", () => {
+    const text = hero(<HeroFigure current={0} />).replace(/<[^>]+>/g, " ");
+    expect(text).toContain("€110.00");
+    expect(text).toContain("+€30.00");
+    expect(text).toContain("Past month");
+  });
+
+  it("is a keyboard slider that reads the date and amount", () => {
+    const out = hero(<HeroChart title="Net worth" />);
+    expect(out).toContain('role="slider"');
+    expect(out).toContain('aria-valuenow="1"');
+    expect(out).toContain('aria-valuetext="9 Dec 2026: €110.00"');
+  });
+});
+
+describe("CalendarHeatmap", () => {
+  const labels = (weekStartsOn: 0 | 1) =>
+    [
+      ...html(
+        <CalendarHeatmap
+          from="2026-12-01"
+          to="2026-12-09"
+          levels={{ "2026-12-02": 3, "2026-12-03": -2 }}
+          intlLocale="en-GB"
+          weekStartsOn={weekStartsOn}
+        />,
+      ).matchAll(/leading-none">([^<]*)</g),
+    ].map((m) => m[1]);
+
+  it("labels the rows from the day the week starts on", () => {
+    expect(labels(1)).toEqual(["M", "", "W", "", "F", "", "S"]);
+    expect(labels(0)).toEqual(["S", "", "T", "", "T", "", "S"]);
+  });
+
+  it("colours saved days mint and overspent days coral", () => {
+    const out = html(
+      <CalendarHeatmap
+        from="2026-12-01"
+        to="2026-12-09"
+        levels={{ "2026-12-02": 3, "2026-12-03": -2 }}
+        intlLocale="en-GB"
+      />,
+    );
+    expect(out).toMatch(/data-day="2026-12-02" class="[^"]*bg-gain\/70/);
+    expect(out).toMatch(/data-day="2026-12-03" class="[^"]*bg-loss\/45/);
+  });
+});
+
+describe("trendTone", () => {
+  it("is gain when a series ends at or above its start", () => {
+    expect(trendTone([5, 3, 5])).toBe("gain");
+    expect(trendTone([5, 8, 4])).toBe("loss");
+  });
+});

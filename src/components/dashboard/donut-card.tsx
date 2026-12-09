@@ -1,4 +1,4 @@
-import { Donut, type DonutSegment } from "@/components/charts/donut";
+import { Donut, type DonutSegment } from "@/components/charts/legacy/donut";
 import { ConvertedAmount } from "@/components/converted-amount";
 
 export interface DonutCardProps {

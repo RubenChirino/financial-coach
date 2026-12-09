@@ -1,6 +1,6 @@
 "use client";
 
-import { type BarDatum, Bars } from "@/components/charts/bars";
+import { type BarDatum, Bars } from "@/components/charts/legacy/bars";
 import { useConvertedFmt } from "@/lib/currency/store";
 
 export interface MonthlyFlowCardProps {

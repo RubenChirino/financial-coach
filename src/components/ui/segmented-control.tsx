@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 export interface SegmentOption<T extends string> {
   value: T;
   label: string;
+  /** What a screen reader says instead of a terse label ("Past week" for "1W"). */
+  spokenLabel?: string;
   Icon?: LucideIcon;
 }
 
@@ -53,6 +55,7 @@ export function SegmentedControl<T extends string>({
             value={o.value}
             checked={o.value === value}
             onChange={() => onChange(o.value)}
+            aria-label={o.spokenLabel}
             className="peer sr-only"
           />
           <span

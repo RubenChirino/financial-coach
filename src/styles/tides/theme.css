@@ -85,6 +85,13 @@
   --animate-toast-in: fc-toast-in var(--dur-3) var(--ease-tide) both;
   --animate-toast-out: fc-fade-out var(--dur-2) ease-in both;
   --animate-rise: fc-rise var(--dur-3) var(--ease-tide) both;
+  /* Charts: a line drawing in from the left, bars growing from their base, water moving. */
+  --animate-reveal-x: fc-reveal-x var(--dur-tide) var(--ease-tide) both;
+  --animate-grow-y: fc-grow-y var(--dur-4) var(--ease-tide) both;
+  --animate-grow-x: fc-grow-x var(--dur-4) var(--ease-tide) both;
+  --animate-wave: fc-wave 7s linear infinite;
+  --animate-wave-slow: fc-wave 11s linear infinite;
+  --animate-pulse-dot: fc-pulse-dot 2.4s var(--ease-tide) infinite;
 
   /* ── Legacy (Coin + shadcn) mapping, retired in the cleanup PR ── */
   --color-background: var(--background);
