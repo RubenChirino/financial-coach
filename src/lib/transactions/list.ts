@@ -3,7 +3,8 @@ import "server-only";
 import { and, desc, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, categories, institutions, requisitions, transactions } from "@/db/schema";
-import { converter, ensureFxRates, homeCurrencyOf } from "@/lib/accounts/balances";
+import { ensureFxRates, homeCurrencyOf, homeRates } from "@/lib/accounts/balances";
+import { type HomeTotals, totalsInHome } from "./totals";
 
 export interface TransactionRow {
   id: number;
@@ -155,14 +156,13 @@ export async function listTransactions(
   return { rows: slice, nextCursor };
 }
 
-export interface TransactionTotals {
-  inCents: number;
-  outCents: number;
-  netCents: number;
-  /** The user's home currency: every total is converted into it. */
-  currency: string;
-  /** Currencies left out because no exchange rate is stored for them yet. */
-  unconverted: string[];
+export interface TransactionTotals extends HomeTotals {
+  /**
+   * The rates the totals used, per foreign currency (units of the home
+   * currency per unit), so the view converts its quick-filter totals the
+   * same way.
+   */
+  rates: Record<string, number>;
 }
 
 /**
@@ -191,21 +191,13 @@ export async function getTransactionTotals(opts: TransactionScope): Promise<Tran
   ]);
   const currencies = rows.map((r) => r.currency);
   await ensureFxRates(currencies, home);
-  const convert = await converter(currencies, home);
-  let inCents = 0;
-  let outCents = 0;
-  const unconverted: string[] = [];
-  for (const r of rows) {
-    const inHome = convert(Number(r.inCents), r.currency);
-    const outHome = convert(Number(r.outCents), r.currency);
-    if (inHome === null || outHome === null) {
-      unconverted.push(r.currency.toUpperCase());
-      continue;
-    }
-    inCents += inHome;
-    outCents += outHome;
-  }
-  return { inCents, outCents, netCents: inCents - outCents, currency: home, unconverted };
+  const rates = await homeRates(currencies, home);
+  const sums = rows.map((r) => ({
+    currency: r.currency,
+    inCents: Number(r.inCents),
+    outCents: Number(r.outCents),
+  }));
+  return { ...totalsInHome(sums, rates, home), rates };
 }
 
 export async function getTransactionStats(userId: number) {

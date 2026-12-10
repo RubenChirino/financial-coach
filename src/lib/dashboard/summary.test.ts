@@ -357,6 +357,14 @@ describe("accounts in more than one currency", () => {
   }
 
   it("converts this month's cash flow per currency", async () => {
+    // The stored rate is enough; if the day rolls over mid-suite and a sync is
+    // attempted, it fails instead of reaching the network.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    );
     await fixture.client.execute("DELETE FROM transactions"); // seed() adds EUR rows
     await fixture.db
       .insert(investFxRates)
