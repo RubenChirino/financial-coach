@@ -64,6 +64,12 @@ export interface DigestStat {
   /** Tailwind-friendly hex/var — used for the icon swatch tint only. */
   color: string;
   iconKey: "savings" | "subs" | "alerts" | "confidence";
+  /**
+   * The number behind `value`, for the stat tile's mini visual: cents a month
+   * for savings, a count for subscriptions and alerts, the transaction count
+   * for confidence. Null when there is nothing to show.
+   */
+  raw: number | null;
 }
 
 export interface DigestPayload {
@@ -235,6 +241,7 @@ export async function buildDigest(
       value: potentialSavingsCents > 0 ? `${fmt(potentialSavingsCents)}/mo` : "—",
       color: "#10B981",
       iconKey: "savings",
+      raw: potentialSavingsCents > 0 ? potentialSavingsCents : null,
     },
     {
       key: "subs",
@@ -242,6 +249,7 @@ export async function buildDigest(
       value: String(subs.length),
       color: "#EC4899",
       iconKey: "subs",
+      raw: subs.length,
     },
     {
       key: "alerts",
@@ -249,6 +257,7 @@ export async function buildDigest(
       value: String(items.filter((i) => i.kind === "warning").length),
       color: "#F59E0B",
       iconKey: "alerts",
+      raw: items.filter((i) => i.kind === "warning").length,
     },
     {
       key: "confidence",
@@ -256,6 +265,7 @@ export async function buildDigest(
       value: confidence,
       color: "#5389FF",
       iconKey: "confidence",
+      raw: Number(txStats.count) || 0,
     },
   ];
 

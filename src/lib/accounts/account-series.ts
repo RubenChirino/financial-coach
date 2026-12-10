@@ -1,0 +1,143 @@
+import "server-only";
+
+import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
+import { db } from "@/db/client";
+import { accounts, balanceHistory, transactions } from "@/db/schema";
+import { type BalancePoint, buildBalanceSeries, utcDay } from "./series";
+
+export interface AccountSeries {
+  accountId: number;
+  /** The account's own currency: balances are not converted. */
+  currency: string;
+  points: BalancePoint[];
+  /** True when any point was worked out from transactions. */
+  approximate: boolean;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Daily balance series for the user's accounts over the last `days` days
+ * (default 90, at most 730), keyed by account id.
+ *
+ * Stored snapshots (`balance_history`) are used where they exist; before the
+ * first one, and on days without one, the balance is worked back from each
+ * day's transactions, transfers included, since they move real money between
+ * accounts. Snapshots and payments in a currency other than the account's
+ * are left out. Two queries, however many accounts.
+ */
+export async function getAccountSeries(
+  userId: number,
+  opts?: { days?: number; accountIds?: readonly number[]; now?: Date },
+): Promise<Map<number, AccountSeries>> {
+  const days = Math.max(2, Math.min(opts?.days ?? 90, 730));
+  const now = opts?.now ?? new Date();
+  const today = utcDay(now);
+  const from = utcDay(now.getTime() - (days - 1) * DAY_MS);
+  const since = new Date(`${from}T00:00:00Z`);
+
+  const ids = opts?.accountIds;
+  const accRows = await db
+    .select({ id: accounts.id, balanceCents: accounts.balanceCents, currency: accounts.currency })
+    .from(accounts)
+    .where(
+      and(
+        eq(accounts.userId, userId),
+        ids && ids.length > 0 ? inArray(accounts.id, [...ids]) : undefined,
+      ),
+    );
+  const out = new Map<number, AccountSeries>();
+  if (accRows.length === 0) return out;
+  const accountIds = accRows.map((a) => a.id);
+
+  const day = (col: typeof balanceHistory.capturedAt | typeof transactions.bookingDate) =>
+    sql<string>`strftime('%Y-%m-%d', ${col} / 1000, 'unixepoch')`;
+  const [snapRows, netRows] = await Promise.all([
+    db
+      .select({
+        accountId: balanceHistory.accountId,
+        day: day(balanceHistory.capturedAt),
+        balanceCents: balanceHistory.balanceCents,
+        currency: balanceHistory.currency,
+      })
+      .from(balanceHistory)
+      .where(
+        and(
+          eq(balanceHistory.userId, userId),
+          inArray(balanceHistory.accountId, accountIds),
+          gte(balanceHistory.capturedAt, since),
+        ),
+      )
+      // Ascending, so the last row of a day wins below.
+      .orderBy(asc(balanceHistory.capturedAt), asc(balanceHistory.id)),
+    db
+      .select({
+        accountId: transactions.accountId,
+        day: day(transactions.bookingDate),
+        currency: transactions.currency,
+        net: sql<number>`coalesce(sum(${transactions.amountCents}), 0)`,
+      })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.userId, userId),
+          inArray(transactions.accountId, accountIds),
+          gte(transactions.bookingDate, since),
+        ),
+      )
+      .groupBy(transactions.accountId, day(transactions.bookingDate), transactions.currency),
+  ]);
+
+  const { snaps, nets, mixed } = byAccountDay(accRows, snapRows, netRows);
+
+  for (const a of accRows) {
+    const points = buildBalanceSeries({
+      currentBalanceCents: a.balanceCents,
+      snapshots: snaps.get(a.id) ?? new Map(),
+      dailyNet: nets.get(a.id) ?? new Map(),
+      from,
+      today,
+    });
+    out.set(a.id, {
+      accountId: a.id,
+      currency: a.currency.toUpperCase(),
+      points,
+      approximate: mixed.has(a.id) || points.some((p) => p.approximate),
+    });
+  }
+  return out;
+}
+
+/**
+ * Snapshots and daily transaction sums keyed by account and day. Only amounts
+ * in the account's own currency can be added to its balance: a snapshot taken
+ * before its currency was edited, or a payment in another currency, is
+ * skipped, and `mixed` lists accounts that had such payments.
+ */
+function byAccountDay(
+  accRows: readonly { id: number; currency: string }[],
+  snapRows: readonly { accountId: number; day: string; balanceCents: number; currency: string }[],
+  netRows: readonly { accountId: number; day: string; currency: string; net: number }[],
+) {
+  const ccyOf = new Map(accRows.map((a) => [a.id, a.currency.toUpperCase()]));
+  const mixed = new Set<number>();
+  const snaps = new Map<number, Map<string, number>>();
+  for (const r of snapRows) {
+    if (r.currency.toUpperCase() !== ccyOf.get(r.accountId)) continue;
+    const m = snaps.get(r.accountId) ?? new Map<string, number>();
+    m.set(String(r.day), Number(r.balanceCents));
+    snaps.set(r.accountId, m);
+  }
+  const nets = new Map<number, Map<string, number>>();
+  for (const r of netRows) {
+    const net = Number(r.net) || 0;
+    if (r.currency.toUpperCase() !== ccyOf.get(r.accountId)) {
+      if (net !== 0) mixed.add(r.accountId);
+      continue;
+    }
+    const m = nets.get(r.accountId) ?? new Map<string, number>();
+    m.set(String(r.day), (m.get(String(r.day)) ?? 0) + net);
+    nets.set(r.accountId, m);
+  }
+  return { snaps, nets, mixed };
+}

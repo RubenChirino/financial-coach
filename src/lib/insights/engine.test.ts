@@ -87,11 +87,42 @@ describe("insights", () => {
       actionHref: "/banks",
     });
     expect(en[0]?.body).toContain("€42");
+    expect(en[0]?.metrics).toEqual({ accountId, balanceCents: 4_200, thresholdCents: 10_000 });
+    expect(en[0]?.currency).toBe("EUR");
+    expect(en.find((i) => i.kind === "on_track")?.currency).toBeNull();
     const es = await computeInsights(USER, "es");
     expect(es.find((i) => i.kind === "on_track")?.title).toBe("¡Vas bien este mes!");
 
     expect(await fixture.db.select().from(insights)).toEqual([]);
     expect(await fixture.db.select().from(insightDismissals)).toEqual([]);
+  });
+
+  it("show a low balance in its account's own currency", async () => {
+    const [{ requisitionId } = { requisitionId: 0 }] = await fixture.db
+      .select({ requisitionId: accounts.requisitionId })
+      .from(accounts)
+      .where(eq(accounts.id, accountId));
+    const [gbp] = await fixture.db
+      .insert(accounts)
+      .values({
+        userId: USER,
+        requisitionId,
+        providerAccountId: "enc-gbp",
+        name: "London",
+        balanceCents: 9_000,
+        currency: "GBP",
+      })
+      .returning({ id: accounts.id });
+    try {
+      const low = (await computeInsights(USER, "en")).find(
+        (i) => i.key === `low_balance:${gbp?.id}`,
+      );
+      expect(low?.body).toContain("£90");
+      expect(low?.body).not.toContain("€");
+      expect(low?.currency).toBe("GBP");
+    } finally {
+      await fixture.db.delete(accounts).where(eq(accounts.id, gbp?.id as number));
+    }
   });
 
   it("stay dismissed across recomputes, and come back when the key changes", async () => {

@@ -32,7 +32,7 @@ import es from "@/messages/es.json";
  *   needs_review                              transactions waiting for review
  *   overspend:<categoryId>:<YYYY-MM>          a budget exceeded this month
  *   on_track:<YYYY-MM>                        saving this month
- *   low_balance:<accountId>                   a linked account under €100
+ *   low_balance:<accountId>                   a linked account under 100 of its currency
  *   goal_near:<goalId>                        a goal 80–99 % funded
  *   recurring_increase:<subscriptionId>:<cents>  a subscription's price rose
  *   invest_alert:<alertId>                    an open Investments alert (warning or worse)
@@ -65,6 +65,19 @@ export interface InsightView {
   body: string;
   actionLabel: string;
   actionHref: string;
+  /**
+   * The raw numbers behind the text, for the story mini charts: counts, ids
+   * and amounts in minor units. Amounts are exactly those the rule compared
+   * and shows in `body`. Keys depend on `kind`.
+   */
+  metrics: Record<string, number>;
+  /**
+   * The currency of the amounts in `metrics`, when the rule knows it (a low
+   * balance is in its account's currency). Null otherwise: the budget, month
+   * and subscription queries the other rules read do not convert between
+   * currencies yet.
+   */
+  currency: string | null;
 }
 
 /** How long a dismissal hides its key. */
@@ -78,6 +91,8 @@ interface Hit {
   severity: InsightSeverity;
   href: string;
   values?: Record<string, string | number>;
+  metrics?: Record<string, number>;
+  currency?: string;
 }
 
 interface RuleContext {
@@ -113,6 +128,7 @@ async function ruleNeedsReview(ctx: RuleContext): Promise<Hit[]> {
       severity: "warning",
       href: "/transactions?review=1",
       values: { count },
+      metrics: { count },
     },
   ];
 }
@@ -132,6 +148,7 @@ async function ruleOverspend(ctx: RuleContext): Promise<Hit[]> {
           name: ctx.locale === "es" ? c.nameEs : c.nameEn,
           pct: Math.round(((c.spentCents - budget) / budget) * 100),
         },
+        metrics: { categoryId: c.categoryId, spentCents: c.spentCents, budgetCents: budget },
       };
     });
 }
@@ -146,15 +163,26 @@ async function ruleOnTrack(ctx: RuleContext): Promise<Hit[]> {
       severity: "positive",
       href: "/goals",
       values: { saved: money(thisMonth.netCents, ctx, thisMonth.currency || "EUR") },
+      metrics: {
+        savedCents: thisMonth.netCents,
+        incomeCents: thisMonth.incomeCents,
+        expenseCents: -thisMonth.expenseCents,
+      },
     },
   ];
 }
 
-const LOW_BALANCE_CENTS = 10_000; // €100
+/** 100 units of the account's own currency (€100, $100, £100). */
+const LOW_BALANCE_CENTS = 10_000;
 
 async function ruleLowBalance(ctx: RuleContext): Promise<Hit[]> {
   const rows = await db
-    .select({ id: accounts.id, name: accounts.name, balanceCents: accounts.balanceCents })
+    .select({
+      id: accounts.id,
+      name: accounts.name,
+      balanceCents: accounts.balanceCents,
+      currency: accounts.currency,
+    })
     .from(accounts)
     .innerJoin(requisitions, eq(accounts.requisitionId, requisitions.id))
     .where(
@@ -170,7 +198,9 @@ async function ruleLowBalance(ctx: RuleContext): Promise<Hit[]> {
     kind: "low_balance",
     severity: "warning",
     href: "/banks",
-    values: { name: a.name, balance: money(a.balanceCents, ctx) },
+    values: { name: a.name, balance: money(a.balanceCents, ctx, a.currency.toUpperCase()) },
+    metrics: { accountId: a.id, balanceCents: a.balanceCents, thresholdCents: LOW_BALANCE_CENTS },
+    currency: a.currency.toUpperCase(),
   }));
 }
 
@@ -196,6 +226,7 @@ async function ruleGoalNear(ctx: RuleContext): Promise<Hit[]> {
       title: g.title,
       pct: Math.round((g.savedCents / g.targetCents) * 100),
     },
+    metrics: { goalId: g.id, savedCents: g.savedCents, targetCents: g.targetCents },
   }));
 }
 
@@ -246,6 +277,7 @@ async function ruleRecurringIncrease(ctx: RuleContext): Promise<Hit[]> {
         average: money(avg, ctx, "EUR", 2),
         pct: Math.round(((latestAbs - avg) / avg) * 100),
       },
+      metrics: { subscriptionId: s.id, latestCents: latestAbs, averageCents: avg },
     });
   }
   return hits;
@@ -306,6 +338,7 @@ async function ruleInvestAlerts(ctx: RuleContext): Promise<Hit[]> {
     severity: "warning",
     href: "/investments?tab=alerts",
     values: { name: a.name ?? "", kind: a.kind, action: a.action },
+    metrics: { alertId: a.id },
   }));
 }
 
@@ -362,6 +395,8 @@ function render(hits: Hit[], locale: RuleContext["locale"]): InsightView[] {
     body: text(`${h.kind}.body`, h.values),
     actionLabel: text(`${h.kind}.action`),
     actionHref: h.href,
+    metrics: h.metrics ?? {},
+    currency: h.currency ?? null,
   }));
 }
 
