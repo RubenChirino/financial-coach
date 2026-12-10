@@ -66,8 +66,11 @@ export interface InsightView {
   actionLabel: string;
   actionHref: string;
   /**
-   * The raw numbers behind the text (cents in the home currency, counts,
-   * ids), for the story mini charts. Keys depend on `kind`.
+   * The raw numbers behind the text, for the story mini charts: counts, ids
+   * and amounts in cents. Amounts are exactly those the rule compared and
+   * shows in `body`, so they share its units; the rules do not convert
+   * between currencies yet (see the budget, month and subscription queries
+   * they read). Keys depend on `kind`.
    */
   metrics: Record<string, number>;
 }

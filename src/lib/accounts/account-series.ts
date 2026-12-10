@@ -23,7 +23,8 @@ const DAY_MS = 86_400_000;
  * Stored snapshots (`balance_history`) are used where they exist; before the
  * first one, and on days without one, the balance is worked back from each
  * day's transactions, transfers included, since they move real money between
- * accounts. Two queries, however many accounts.
+ * accounts. Snapshots and payments in a currency other than the account's
+ * are left out. Two queries, however many accounts.
  */
 export async function getAccountSeries(
   userId: number,
@@ -57,6 +58,7 @@ export async function getAccountSeries(
         accountId: balanceHistory.accountId,
         day: day(balanceHistory.capturedAt),
         balanceCents: balanceHistory.balanceCents,
+        currency: balanceHistory.currency,
       })
       .from(balanceHistory)
       .where(
@@ -72,6 +74,7 @@ export async function getAccountSeries(
       .select({
         accountId: transactions.accountId,
         day: day(transactions.bookingDate),
+        currency: transactions.currency,
         net: sql<number>`coalesce(sum(${transactions.amountCents}), 0)`,
       })
       .from(transactions)
@@ -82,21 +85,10 @@ export async function getAccountSeries(
           gte(transactions.bookingDate, since),
         ),
       )
-      .groupBy(transactions.accountId, day(transactions.bookingDate)),
+      .groupBy(transactions.accountId, day(transactions.bookingDate), transactions.currency),
   ]);
 
-  const snaps = new Map<number, Map<string, number>>();
-  for (const r of snapRows) {
-    const m = snaps.get(r.accountId) ?? new Map<string, number>();
-    m.set(String(r.day), Number(r.balanceCents));
-    snaps.set(r.accountId, m);
-  }
-  const nets = new Map<number, Map<string, number>>();
-  for (const r of netRows) {
-    const m = nets.get(r.accountId) ?? new Map<string, number>();
-    m.set(String(r.day), Number(r.net) || 0);
-    nets.set(r.accountId, m);
-  }
+  const { snaps, nets, mixed } = byAccountDay(accRows, snapRows, netRows);
 
   for (const a of accRows) {
     const points = buildBalanceSeries({
@@ -110,8 +102,42 @@ export async function getAccountSeries(
       accountId: a.id,
       currency: a.currency.toUpperCase(),
       points,
-      approximate: points.some((p) => p.approximate),
+      approximate: mixed.has(a.id) || points.some((p) => p.approximate),
     });
   }
   return out;
+}
+
+/**
+ * Snapshots and daily transaction sums keyed by account and day. Only amounts
+ * in the account's own currency can be added to its balance: a snapshot taken
+ * before its currency was edited, or a payment in another currency, is
+ * skipped, and `mixed` lists accounts that had such payments.
+ */
+function byAccountDay(
+  accRows: readonly { id: number; currency: string }[],
+  snapRows: readonly { accountId: number; day: string; balanceCents: number; currency: string }[],
+  netRows: readonly { accountId: number; day: string; currency: string; net: number }[],
+) {
+  const ccyOf = new Map(accRows.map((a) => [a.id, a.currency.toUpperCase()]));
+  const mixed = new Set<number>();
+  const snaps = new Map<number, Map<string, number>>();
+  for (const r of snapRows) {
+    if (r.currency.toUpperCase() !== ccyOf.get(r.accountId)) continue;
+    const m = snaps.get(r.accountId) ?? new Map<string, number>();
+    m.set(String(r.day), Number(r.balanceCents));
+    snaps.set(r.accountId, m);
+  }
+  const nets = new Map<number, Map<string, number>>();
+  for (const r of netRows) {
+    const net = Number(r.net) || 0;
+    if (r.currency.toUpperCase() !== ccyOf.get(r.accountId)) {
+      if (net !== 0) mixed.add(r.accountId);
+      continue;
+    }
+    const m = nets.get(r.accountId) ?? new Map<string, number>();
+    m.set(String(r.day), (m.get(String(r.day)) ?? 0) + net);
+    nets.set(r.accountId, m);
+  }
+  return { snaps, nets, mixed };
 }

@@ -12,6 +12,7 @@ import {
   transactions,
 } from "@/db/schema";
 import { converter, ensureFxRates, homeCurrencyOf } from "@/lib/accounts/balances";
+import { knownConsentExpiry } from "@/lib/accounts/consent";
 import { monthRange } from "@/lib/dates";
 
 export interface MonthSummary {
@@ -359,7 +360,7 @@ export interface InstitutionGroup {
   provider: string;
   status: string;
   lastSyncedAt: Date | null;
-  /** When the bank consent ends (the provider's link stops syncing); null if unknown. */
+  /** When the bank consent ends (the link stops syncing); null if unknown. See `knownConsentExpiry`. */
   expiresAt: Date | null;
   accounts: {
     id: number;
@@ -417,7 +418,7 @@ export async function listInstitutionGroups(userId: number): Promise<Institution
         provider: r.provider,
         status: r.status,
         lastSyncedAt: null,
-        expiresAt: r.expiresAt ?? null,
+        expiresAt: knownConsentExpiry(r.provider, r.expiresAt ?? null),
         accounts: [],
       };
       map.set(r.requisitionId, group);

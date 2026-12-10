@@ -4,7 +4,7 @@
  */
 
 import type { SankeyLinkIn, SankeyNodeIn } from "@/lib/charts/sankey";
-import { OTHER_KEY, topNWithOther } from "@/lib/charts/top-n";
+import { topNWithOther } from "@/lib/charts/top-n";
 
 export interface FlowItem {
   key: string;
@@ -71,7 +71,9 @@ export function buildMoneyFlow(input: {
   if (incomeCents === 0 && expenseCents === 0) {
     return { nodes, links, incomeCents, expenseCents, savedCents };
   }
-  const id = (side: "in" | "out", key: string) => `${side}:${key === OTHER_KEY ? "other" : key}`;
+  // The folded remainder keeps OTHER_KEY ("__other__") in its id, so it never
+  // collides with a real category whose slug is "other".
+  const id = (side: "in" | "out", key: string) => `${side}:${key}`;
 
   for (const s of incomes) {
     nodes.push({

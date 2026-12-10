@@ -4,6 +4,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { cookies, headers } from "next/headers";
 import { db } from "@/db/client";
 import { accounts, institutions, requisitions, users } from "@/db/schema";
+import { knownConsentExpiry } from "@/lib/accounts/consent";
 import { getCurrentSession } from "@/lib/auth/session";
 import { decryptField, FIELD } from "@/lib/crypto";
 import { env } from "@/lib/env";
@@ -224,7 +225,7 @@ export interface BankConnectionSummary {
   institutionLogo: string | null;
   accountCount: number;
   lastSyncedAt: number | null;
-  /** When the bank consent ends, epoch ms; null if the provider gave no date. */
+  /** When the bank consent ends, epoch ms; null if unknown. See `knownConsentExpiry`. */
   expiresAt: number | null;
   createdAt: number;
 }
@@ -264,7 +265,7 @@ export async function listBankConnectionsAction(): Promise<BankConnectionSummary
       institutionLogo: r.institutionLogo,
       accountCount: acc.length,
       lastSyncedAt: lastSyncedAt || null,
-      expiresAt: r.expiresAt ? r.expiresAt.getTime() : null,
+      expiresAt: knownConsentExpiry(r.provider, r.expiresAt)?.getTime() ?? null,
       createdAt: r.createdAt.getTime(),
     });
   }

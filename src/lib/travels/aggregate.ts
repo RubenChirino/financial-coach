@@ -8,8 +8,11 @@ import type { Travel } from "./detect";
 export interface CountryVisits {
   countryCode: string;
   trips: number;
-  /** Positive cents, summed from each trip's own total. */
-  spentCents: number;
+  /**
+   * Positive cents per currency, from each trip's own total in that trip's
+   * currency: amounts in different currencies are never added together.
+   */
+  spentByCurrency: Record<string, number>;
   /** Calendar days spent there, counting each trip's first and last day. */
   days: number;
   /** End of the most recent trip, epoch ms. */
@@ -30,29 +33,30 @@ function tripDays(t: Pick<Travel, "startDate" | "endDate">): number {
   return Math.max(1, Math.round((end - start) / DAY_MS) + 1);
 }
 
-/** One entry per country, the most visited (by trips, then spend) first. */
+/** One entry per country, the most visited (by trips, then days) first. */
 export function aggregateTravelsByCountry(
   travels: readonly Pick<
     Travel,
-    "countryCode" | "region" | "totalSpentCents" | "startDate" | "endDate"
+    "countryCode" | "region" | "currency" | "totalSpentCents" | "startDate" | "endDate"
   >[],
 ): CountryVisits[] {
   const by = new Map<string, CountryVisits>();
   for (const t of travels) {
     const code = t.countryCode.toUpperCase();
+    const ccy = t.currency.toUpperCase();
     const c = by.get(code) ?? {
       countryCode: code,
       trips: 0,
-      spentCents: 0,
+      spentByCurrency: {},
       days: 0,
-      lastVisited: 0,
+      lastVisited: t.endDate.getTime(),
       domestic: t.region !== null,
     };
     c.trips += 1;
-    c.spentCents += t.totalSpentCents;
+    c.spentByCurrency[ccy] = (c.spentByCurrency[ccy] ?? 0) + t.totalSpentCents;
     c.days += tripDays(t);
     c.lastVisited = Math.max(c.lastVisited, t.endDate.getTime());
     by.set(code, c);
   }
-  return [...by.values()].sort((a, b) => b.trips - a.trips || b.spentCents - a.spentCents);
+  return [...by.values()].sort((a, b) => b.trips - a.trips || b.days - a.days);
 }

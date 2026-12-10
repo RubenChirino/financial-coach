@@ -100,6 +100,29 @@ describe("getAccountSeries", () => {
   });
 });
 
+describe("getAccountSeries with amounts in another currency", () => {
+  it("skips snapshots and payments not in the account's currency", async () => {
+    // Edited from EUR to USD: its EUR snapshot no longer applies.
+    const acc = await account({ name: "Edited", balanceCents: 10_000, currency: "USD" });
+    await fixture.db.insert(balanceHistory).values({
+      userId: USER,
+      accountId: acc,
+      balanceCents: 99_999,
+      currency: "EUR",
+      capturedAt: new Date("2026-03-09T20:00:00Z"),
+    });
+    await tx(acc, "2026-03-10", 1_000, "USD");
+    await tx(acc, "2026-03-10", -50_000, "GBP"); // not addable to a USD balance
+
+    const s = (await getAccountSeries(USER, { days: 2, now: NOW })).get(acc);
+    expect(s?.points).toEqual([
+      { date: "2026-03-09", balanceCents: 9_000, approximate: true },
+      { date: "2026-03-10", balanceCents: 10_000, approximate: false },
+    ]);
+    expect(s?.approximate).toBe(true);
+  });
+});
+
 describe("getUnifiedNetWorthSeries", () => {
   it("converts each day at that day's rate and adds the portfolio", async () => {
     await account({ name: "Euro", balanceCents: 100_000 });

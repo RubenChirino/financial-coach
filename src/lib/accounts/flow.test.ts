@@ -54,9 +54,30 @@ describe("buildMoneyFlow", () => {
     }));
     const flow = buildMoneyFlow({ incomes: [], expenses, labels, top: 3 });
     const right = flow.nodes.filter((n) => n.kind === "expense");
-    expect(right.map((n) => n.id)).toEqual(["out:c7", "out:c6", "out:c5", "out:other"]);
+    expect(right.map((n) => n.id)).toEqual(["out:c7", "out:c6", "out:c5", "out:__other__"]);
     expect(right.at(-1)?.tone).toBe(8);
     expect(buildMoneyFlow({ incomes: [], expenses: [], labels }).nodes).toEqual([]);
+  });
+});
+
+describe("buildMoneyFlow with a category called other", () => {
+  it("keeps the real Other category apart from the folded remainder", () => {
+    const expenses = [
+      { key: "other", label: "Other", cents: 90_000 },
+      ...Array.from({ length: 7 }, (_, i) => ({
+        key: `c${i}`,
+        label: `C${i}`,
+        cents: 1_000 * (i + 1),
+      })),
+    ];
+    const flow = buildMoneyFlow({ incomes: [], expenses, labels, top: 5 });
+    const ids = flow.nodes.filter((n) => n.kind === "expense").map((n) => n.id);
+    expect(ids).toContain("out:other");
+    expect(ids).toContain("out:__other__");
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(sankeyLayout(flow.nodes, flow.links, { width: 300, height: 200 }).nodes).toHaveLength(
+      flow.nodes.length,
+    );
   });
 });
 
