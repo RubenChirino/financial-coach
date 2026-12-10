@@ -4,7 +4,8 @@
  * salary, rent, groceries, subscriptions (one with a price rise), a trip to
  * Portugal, budgets with one overspent, a goal at 85 %, an emergency fund, a
  * dollar account, a car loan, a manual investment account, a low cash
- * balance, transactions to review, and daily balance snapshots.
+ * balance, transactions to review, daily balance snapshots, and an
+ * investments ledger with prices (see seed-showcase-invest.ts).
  *
  * Every name is made up. Run it after onboarding a throwaway user:
  *
@@ -13,7 +14,8 @@
  *     dev pnpm db:seed:showcase
  *
  * It refuses any database whose path does not contain "scratch", a wrong PIN,
- * and a user who already has accounts, transactions, budgets or goals. If
+ * and a user who already has accounts, transactions, budgets, goals or
+ * investments. If
  * only the final derived-data step fails, rerun with SEED_DERIVED_ONLY=1.
  * Same output on every run (fixed PRNG seed),
  * relative to today.
@@ -25,6 +27,7 @@
  */
 import "./load-env";
 import { asc, eq, inArray, sql } from "drizzle-orm";
+import { seedInvestments } from "./seed-showcase-invest";
 
 const DAY_MS = 86_400_000;
 const MONTHS = 15;
@@ -109,6 +112,8 @@ async function main() {
     categories,
     goals,
     institutions,
+    investBrokers,
+    investTransactions,
     requisitions,
     transactions,
     users,
@@ -155,10 +160,12 @@ async function main() {
     select (select count(*) from ${transactions} where ${transactions.userId} = ${user.id})
          + (select count(*) from ${accounts} where ${accounts.userId} = ${user.id})
          + (select count(*) from ${budgets} where ${budgets.userId} = ${user.id})
-         + (select count(*) from ${goals} where ${goals.userId} = ${user.id}) as n`);
+         + (select count(*) from ${goals} where ${goals.userId} = ${user.id})
+         + (select count(*) from ${investTransactions} where ${investTransactions.userId} = ${user.id})
+         + (select count(*) from ${investBrokers} where ${investBrokers.userId} = ${user.id}) as n`);
   if (Number(existing?.n) > 0)
     refuse(
-      "This user already has accounts, transactions, budgets or goals; start from a fresh scratch database.",
+      "This user already has accounts, transactions, budgets, goals or investments; start from a fresh scratch database.",
     );
 
   let key: Buffer;
@@ -575,7 +582,15 @@ async function main() {
       },
     ]);
 
-    return { transactions: txs.length, accounts: accRows.length, snapshots: snapshots.length };
+    const invest = await seedInvestments(db, schema, { userId, today, rand });
+
+    return {
+      transactions: txs.length,
+      accounts: accRows.length,
+      snapshots: snapshots.length,
+      investTransactions: invest.transactions,
+      priceBars: invest.bars,
+    };
   });
 
   await finishDerived(userId, stats);
@@ -589,13 +604,22 @@ async function main() {
  */
 async function finishDerived(
   userId: number,
-  stats: { transactions: number; accounts: number; snapshots: number } | null,
+  stats: {
+    transactions: number;
+    accounts: number;
+    snapshots: number;
+    investTransactions: number;
+    priceBars: number;
+  } | null,
 ) {
   const { refreshDerivedData } = await import("../src/lib/ingest/pipeline");
   const derived = await refreshDerivedData(userId, { newRows: true, source: "demo" });
   if (stats) {
     console.info(
       `✓ showcase: ${stats.transactions} transactions, ${stats.accounts} accounts, ${stats.snapshots} snapshots`,
+    );
+    console.info(
+      `✓ investments: ${stats.investTransactions} ledger rows, ${stats.priceBars} price bars`,
     );
   }
   if (derived.failed.length > 0) {
@@ -605,9 +629,7 @@ async function finishDerived(
     process.exit(1);
   }
   console.info(`✓ derived data: ${derived.recurring ?? 0} subscriptions detected`);
-  console.info(
-    "  Trips are detected on read: open /travels. Investments data comes with the Invest PRs.",
-  );
+  console.info("  Trips are detected on read: open /travels.");
   process.exit(0);
 }
 
