@@ -351,7 +351,7 @@ describe("amounts in another currency", () => {
     ]);
   });
 
-  it("show subscription prices in the home currency, and skip merchants charged in two", async () => {
+  it("show subscription prices in the home currency, and skip series charged in two", async () => {
     const { recurringSubscriptions } = await import("@/db/schema");
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(MARCH_20);
@@ -368,9 +368,16 @@ describe("amounts in another currency", () => {
       frequencyDays: 30,
       lastSeenAt: MARCH_20,
     });
-    const [cloud] = await fixture.db
+    const [cloud, casebox] = await fixture.db
       .insert(recurringSubscriptions)
-      .values([sub("Cloudbox", 1_000), sub("Tinyapp", 600), sub("Mixbox", 1_000)])
+      .values([
+        sub("Cloudbox", 1_000),
+        sub("Casebox", 2_000),
+        sub("Tinyapp", 600),
+        sub("Mixbox", 1_000),
+        sub("Spellco", 1_000),
+        sub("Oldbox", 1_000),
+      ])
       .returning({ id: recurringSubscriptions.id });
     // Cloudbox: $10 → $13 (+30 %), €8.00 → €10.40.
     await charge("Cloudbox", 1_000, "USD", 30);
@@ -381,11 +388,26 @@ describe("amounts in another currency", () => {
     // Mixbox: charged in euros, then dollars: its average mixes the two.
     await charge("Mixbox", 1_000, "EUR", 30);
     await charge("Mixbox", 1_300, "USD", 2);
+    // Casebox: one series under two spellings; its latest charge uses the other.
+    await charge("Casebox", 2_000, "USD", 30);
+    await charge("CASEBOX", 2_600, "USD", 2);
+    // Spellco: the euro charge hides behind another spelling of the same series.
+    await charge("SPELLCO", 1_000, "EUR", 60);
+    await charge("Spellco", 1_000, "USD", 30);
+    await charge("Spellco", 1_300, "USD", 2);
+    // Oldbox: charged in euros once, longer ago than detection looks back.
+    await charge("Oldbox", 1_000, "EUR", 400);
+    await charge("Oldbox", 1_000, "USD", 30);
+    await charge("Oldbox", 1_300, "USD", 2);
 
     const hits = (await computeInsights(SUBS, "en", MARCH_20)).filter(
       (i) => i.kind === "recurring_increase",
     );
     expect(hits.map((i) => [i.key, i.body])).toEqual([
+      [
+        `recurring_increase:${casebox?.id}:2600`,
+        "Your latest Casebox charge was €20.80 — 30% above its €16.00 average.",
+      ],
       [
         `recurring_increase:${cloud?.id}:1300`,
         "Your latest Cloudbox charge was €10.40 — 30% above its €8.00 average.",

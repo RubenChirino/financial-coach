@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { createTranslator } from "next-intl";
 import { db } from "@/db/client";
 import {
@@ -11,6 +11,7 @@ import {
   investJobs,
   investSecurities,
   requisitions,
+  transactions,
 } from "@/db/schema";
 import { converter, ensureFxRates, homeCurrencyOf } from "@/lib/accounts/balances";
 import {
@@ -19,7 +20,7 @@ import {
   getTopCategoriesThisMonth,
 } from "@/lib/dashboard/summary";
 import { investEnabled } from "@/lib/investments/config";
-import { DEFAULT_LOOKBACK_DAYS } from "@/lib/recurring/detect";
+import { seriesKeyFor } from "@/lib/recurring/detect";
 import { listRecurringSubscriptions } from "@/lib/recurring/list";
 import en from "@/messages/en.json";
 import es from "@/messages/es.json";
@@ -91,7 +92,6 @@ interface RuleContext {
   locale: "es" | "en";
   /** `YYYY-MM` of `now` in UTC, the month the summary queries use. */
   month: string;
-  now: Date;
   /** The user's home currency, which every amount is shown in. */
   home: string;
 }
@@ -236,53 +236,69 @@ async function ruleGoalNear(ctx: RuleContext): Promise<Hit[]> {
   }));
 }
 
-/**
- * Subscriptions whose latest charge jumped above their average — the silent
- * price hike. Needs a ≥ 15 % rise and at least 1 unit of the home currency
- * (€1), to ignore rounding noise.
- *
- * `recurring_subscriptions` stores no currency: a series' currency is that of
- * its charges. The average is in that currency, so the latest charge is
- * compared with it there, and both are converted to the home currency to
- * test the minimum rise and to be shown. A merchant charged in more than one
- * currency within the detection window is skipped (its average mixes them),
- * and so is one whose currency has no stored rate.
- */
-async function ruleRecurringIncrease(ctx: RuleContext): Promise<Hit[]> {
-  const subs = (await listRecurringSubscriptions(ctx.userId)).filter(
-    (s) => s.isActive && s.merchantName && s.averageAmountCents > 0,
-  );
-  if (subs.length === 0) return [];
+interface ChargeSeries {
+  /** The merchant names (spellings) detection groups into this series. */
+  names: Set<string>;
+  currencies: Set<string>;
+}
 
-  // The latest charge per merchant, with its currency and the currencies the
-  // merchant charged in over the detection window, for every subscription at
-  // once: one window query instead of one query per subscription.
-  const since = ctx.now.getTime() - DEFAULT_LOOKBACK_DAYS * 24 * 60 * 60 * 1000;
-  const merchants = [...new Set(subs.map((s) => s.merchantName))];
-  const latestRows = await db.all<{
-    merchant: string;
-    amountCents: number;
-    currency: string;
-    minCurrency: string | null;
-    maxCurrency: string | null;
-  }>(sql`
+/**
+ * Every currency each outflow series was ever charged in, keyed by
+ * `seriesKeyFor` as detection groups them. One row per merchant name and
+ * currency from SQL; transfers count, since detection reads them too.
+ */
+async function outflowSeries(userId: number): Promise<Map<string, ChargeSeries>> {
+  const rows = await db
+    .select({
+      merchant: sql<string>`${transactions.merchantName}`,
+      currency: sql<string>`upper(${transactions.currency})`,
+    })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.userId, userId),
+        lt(transactions.amountCents, 0),
+        isNotNull(transactions.merchantName),
+      ),
+    )
+    .groupBy(transactions.merchantName, sql`upper(${transactions.currency})`);
+  const series = new Map<string, ChargeSeries>();
+  for (const r of rows) {
+    const key = seriesKeyFor(r.merchant, -1);
+    if (!key) continue;
+    const s = series.get(key) ?? { names: new Set(), currencies: new Set() };
+    s.names.add(r.merchant);
+    s.currencies.add(r.currency);
+    series.set(key, s);
+  }
+  return series;
+}
+
+interface LatestCharge {
+  merchant: string;
+  amountCents: number;
+  bookingDate: number;
+  id: number;
+}
+
+/** The latest outflow per merchant name: one window query for all of them. */
+async function latestChargeByName(
+  userId: number,
+  merchants: readonly string[],
+): Promise<Map<string, LatestCharge>> {
+  if (merchants.length === 0) return new Map();
+  const rows = await db.all<LatestCharge>(sql`
     select "merchant_name" as "merchant", "amount_cents" as "amountCents",
-      "currency", "min_currency" as "minCurrency", "max_currency" as "maxCurrency"
+      "booking_date" as "bookingDate", "id"
     from (
       select "transactions"."merchant_name", "transactions"."amount_cents",
-        upper("transactions"."currency") as "currency",
-        min(case when "transactions"."booking_date" >= ${since}
-          then upper("transactions"."currency") end)
-          over (partition by "transactions"."merchant_name") as "min_currency",
-        max(case when "transactions"."booking_date" >= ${since}
-          then upper("transactions"."currency") end)
-          over (partition by "transactions"."merchant_name") as "max_currency",
+        "transactions"."booking_date", "transactions"."id",
         row_number() over (
           partition by "transactions"."merchant_name"
           order by "transactions"."booking_date" desc, "transactions"."id" desc
         ) as "rn"
       from "transactions"
-      where "transactions"."user_id" = ${ctx.userId}
+      where "transactions"."user_id" = ${userId}
         and "transactions"."amount_cents" < 0
         and "transactions"."transfer_group_id" is null
         and "transactions"."merchant_name" in (${sql.join(
@@ -290,12 +306,61 @@ async function ruleRecurringIncrease(ctx: RuleContext): Promise<Hit[]> {
           sql`, `,
         )})
     ) where "rn" = 1`);
+  return new Map(rows.map((r) => [r.merchant, r]));
+}
+
+/** The most recent of a series' charges across its spellings. */
+function latestOf(names: Iterable<string>, byName: Map<string, LatestCharge>) {
+  let latest: LatestCharge | undefined;
+  for (const name of names) {
+    const r = byName.get(name);
+    if (!r) continue;
+    const order = latest
+      ? Number(r.bookingDate) - Number(latest.bookingDate) || r.id - latest.id
+      : 1;
+    if (order > 0) latest = r;
+  }
+  return latest;
+}
+
+/**
+ * Subscriptions whose latest charge jumped above their average — the silent
+ * price hike. Needs a ≥ 15 % rise and at least 1 unit of the home currency
+ * (€1), to ignore rounding noise.
+ *
+ * `recurring_subscriptions` stores no currency: a series' currency is that of
+ * its charges, grouped into series the way detection groups them
+ * (`seriesKeyFor`, so "Cloudbox" and "CLOUDBOX" are one series). A series
+ * whose charges ever used more than one currency is skipped: its stored
+ * average may mix them, whichever window detection last averaged over. Its
+ * average is otherwise in that one currency, so the latest charge is compared
+ * with it there, and both are converted to the home currency to test the
+ * minimum rise and to be shown. A currency with no stored rate is skipped too.
+ */
+async function ruleRecurringIncrease(ctx: RuleContext): Promise<Hit[]> {
+  const subs = (await listRecurringSubscriptions(ctx.userId)).filter(
+    (s) => s.isActive && s.merchantName && s.averageAmountCents > 0,
+  );
+  if (subs.length === 0) return [];
+
+  // A subscription's series, when it was only ever charged in one currency.
+  const series = await outflowSeries(ctx.userId);
+  const singleCurrency = new Map<string, ChargeSeries>();
+  for (const sub of subs) {
+    const key = seriesKeyFor(sub.merchantName, -1);
+    const s = key ? series.get(key) : undefined;
+    if (s?.currencies.size === 1) singleCurrency.set(sub.merchantName, s);
+  }
+  const byName = await latestChargeByName(ctx.userId, [
+    ...new Set([...singleCurrency.values()].flatMap((s) => [...s.names])),
+  ]);
   const latestBy = new Map<string, { cents: number; currency: string }>();
-  for (const r of latestRows) {
-    // Charged in another currency within the window: the average mixes units.
-    const inWindow = [r.minCurrency, r.maxCurrency].filter((c) => c !== null);
-    if (inWindow.some((c) => c !== r.currency)) continue;
-    latestBy.set(r.merchant, { cents: Math.abs(Number(r.amountCents)), currency: r.currency });
+  for (const [merchant, s] of singleCurrency) {
+    const latest = latestOf(s.names, byName);
+    const [currency] = s.currencies;
+    if (latest && currency) {
+      latestBy.set(merchant, { cents: Math.abs(Number(latest.amountCents)), currency });
+    }
   }
 
   const currencies = [...latestBy.values()].map((l) => l.currency);
@@ -453,7 +518,6 @@ export async function computeInsights(
     userId,
     locale: locale === "en" ? "en" : "es",
     month: monthKey(now),
-    now,
     home: await homeCurrencyOf(userId),
   };
   const hits = (await Promise.all(RULES.map((rule) => rule(ctx)))).flat();

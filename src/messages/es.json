@@ -154,6 +154,7 @@
     "briefEyebrow": "Resumen diario IA",
     "briefHeadlineSaving": "Vas camino de ahorrar este mes — buen trabajo.",
     "briefHeadlineNeutral": "Aquí tienes un vistazo rápido de tus finanzas.",
+    "monthUnconverted": "Los totales de este mes no incluyen los importes en {currencies}: aún no hay tipo de cambio.",
     "briefBodyReview": "{count, plural, =1 {Hay 1 movimiento esperando revisión.} other {Hay # movimientos esperando revisión.}}",
     "briefBodySubs": "Tienes {count, plural, =1 {1 suscripción activa} other {# suscripciones activas}} por unos {amount}/mes.",
     "briefBodyGeneric": "Pregúntale al coach sobre tu presupuesto, gastos u objetivos de ahorro.",

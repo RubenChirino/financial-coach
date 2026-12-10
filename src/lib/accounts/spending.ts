@@ -5,7 +5,8 @@ import { mean, median, stdDev } from "@/lib/stats";
 
 /**
  * Income and spending over the last six complete months that have
- * transactions. Investment sizing and the debt plan both read it.
+ * transactions, in the home currency. Months with a currency that can't be
+ * converted don't count. Investment sizing and the debt plan both read it.
  */
 
 const HISTORY_MONTHS = 6;
@@ -19,8 +20,10 @@ export interface SpendingStats {
 }
 
 export async function getSpendingStats(userId: number): Promise<SpendingStats> {
+  // A month with amounts in a currency that has no exchange rate is left out:
+  // its totals miss that money, and counting it would read as spending zero.
   const months = (await getMonthSummaries(userId, -HISTORY_MONTHS, -1)).filter(
-    (m) => m.txCount > 0,
+    (m) => m.txCount > 0 && m.unconverted.length === 0,
   );
   const incomes = months.map((m) => m.incomeCents);
   const avgIncome = mean(incomes);

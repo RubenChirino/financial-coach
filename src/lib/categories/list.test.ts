@@ -90,7 +90,9 @@ beforeAll(async () => {
     .values({ base: "EUR", quote: "USD", day: new Date().toISOString().slice(0, 10), rate: 1.25 });
 });
 
-beforeEach(() => {
+beforeEach(async () => {
+  // Each test seeds its own spending.
+  await fixture.client.execute("DELETE FROM transactions");
   // Nothing goes online: a missing rate stays missing.
   vi.stubGlobal(
     "fetch",
@@ -124,6 +126,7 @@ describe("listCategoriesWithSpend", () => {
   });
 
   it("leaves out and lists a currency with no stored rate", async () => {
+    await spend("EUR", 4_000, groceriesId);
     await spend("GBP", 2_000, groceriesId);
     const groceries = (await listCategoriesWithSpend(USER)).find((r) => r.slug === "groceries");
     expect(groceries).toMatchObject({
