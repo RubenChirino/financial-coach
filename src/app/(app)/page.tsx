@@ -23,6 +23,7 @@ import { getNetWorthSeries } from "@/lib/accounts/history";
 import { getCurrentSession } from "@/lib/auth/session";
 import { userExists } from "@/lib/auth/user";
 import { netWorthChangeVsLastMonth } from "@/lib/dashboard/net-worth-change";
+import { savedThisMonth } from "@/lib/dashboard/saving";
 import {
   getAccountsTotal,
   getMonthNetInHome,
@@ -75,14 +76,6 @@ function buildNetWorthSpark(
     points.push(running);
   }
   return points.reverse();
-}
-
-/**
- * This month's saving, or null while one of its currencies has no exchange
- * rate: leaving out that spending could show a saving that isn't there.
- */
-function savedOrNull(month: MonthSummary): number | null {
-  return month.unconverted.length > 0 ? null : month.netCents;
 }
 
 /** A saving above zero, else 0 (also for an unknown one). */
@@ -202,7 +195,7 @@ export default async function DashboardPage({
 
   // ── Derived data ──────────────────────────────────────────────────────
   const currency = accountsTotal.currency;
-  const savedThisMonthCents = savedOrNull(thisMonth);
+  const savedThisMonthCents = savedThisMonth(thisMonth);
   const monthNote = unconvertedNote(thisMonth, t);
 
   // Net-worth sparkline (real snapshots when available; see helper).

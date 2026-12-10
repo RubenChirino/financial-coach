@@ -14,6 +14,7 @@ import {
   transactions,
 } from "@/db/schema";
 import { converter, ensureFxRates, homeCurrencyOf } from "@/lib/accounts/balances";
+import { savedThisMonth } from "@/lib/dashboard/saving";
 import {
   getMonthSummary,
   getNeedsReviewCount,
@@ -156,15 +157,15 @@ async function ruleOverspend(ctx: RuleContext): Promise<Hit[]> {
  * converted: leaving out its spending could turn a loss into a saving.
  */
 async function ruleOnTrack(ctx: RuleContext): Promise<Hit[]> {
-  const thisMonth = await getMonthSummary(ctx.userId, 0);
-  if (thisMonth.unconverted.length > 0 || thisMonth.netCents <= 0) return [];
+  const saved = savedThisMonth(await getMonthSummary(ctx.userId, 0));
+  if (saved === null || saved <= 0) return [];
   return [
     {
       key: `on_track:${ctx.month}`,
       kind: "on_track",
       severity: "positive",
       href: "/goals",
-      values: { saved: money(thisMonth.netCents, ctx) },
+      values: { saved: money(saved, ctx) },
     },
   ];
 }
@@ -277,6 +278,8 @@ async function outflowSeries(userId: number): Promise<Map<string, ChargeSeries>>
 interface LatestCharge {
   merchant: string;
   amountCents: number;
+  /** Upper-cased, read with the amount so the two always match. */
+  currency: string;
   bookingDate: number;
   id: number;
 }
@@ -289,9 +292,10 @@ async function latestChargeByName(
   if (merchants.length === 0) return new Map();
   const rows = await db.all<LatestCharge>(sql`
     select "merchant_name" as "merchant", "amount_cents" as "amountCents",
-      "booking_date" as "bookingDate", "id"
+      "currency", "booking_date" as "bookingDate", "id"
     from (
       select "transactions"."merchant_name", "transactions"."amount_cents",
+        upper("transactions"."currency") as "currency",
         "transactions"."booking_date", "transactions"."id",
         row_number() over (
           partition by "transactions"."merchant_name"
@@ -358,7 +362,9 @@ async function ruleRecurringIncrease(ctx: RuleContext): Promise<Hit[]> {
   for (const [merchant, s] of singleCurrency) {
     const latest = latestOf(s.names, byName);
     const [currency] = s.currencies;
-    if (latest && currency) {
+    // A charge in another currency (one imported between the two queries)
+    // makes the series mixed: skip it rather than label its amount wrongly.
+    if (latest && latest.currency === currency) {
       latestBy.set(merchant, { cents: Math.abs(Number(latest.amountCents)), currency });
     }
   }
