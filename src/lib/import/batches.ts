@@ -3,6 +3,7 @@ import "server-only";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, importBatches, transactions } from "@/db/schema";
+import { detectRecurringSubscriptions } from "@/lib/recurring/detect";
 
 /**
  * "running": the import is in progress. "interrupted": it has been running for
@@ -69,6 +70,9 @@ export async function listImportBatches(userId: number): Promise<ImportBatchRow[
  * The balance update runs first and sums each account's rows minus this
  * batch's, so the set of affected accounts and the new balances come from
  * the same snapshot as the delete (no read before the batch).
+ *
+ * Then recurring detection runs again (`refreshRecurring`), so no stored
+ * subscription keeps an average or a currency taken from the deleted rows.
  */
 export async function deleteImportBatch(
   userId: number,
@@ -98,13 +102,15 @@ export async function deleteImportBatch(
       .delete(importBatches)
       .where(and(eq(importBatches.userId, userId), eq(importBatches.id, batchId))),
   ]);
+  await refreshRecurring(userId);
   return { deleted: deleted.length };
 }
 
 /**
  * "Start over": every transaction and import batch of `userId`, and their
  * accounts' cached balances zeroed — one atomic batch. Reaches rows imported
- * before batch tracking existed, which per-batch undo cannot.
+ * before batch tracking existed, which per-batch undo cannot. Recurring
+ * detection runs again afterwards, as after `deleteImportBatch`.
  */
 export async function resetAllTransactions(userId: number): Promise<{ deleted: number }> {
   const [deleted] = await db.batch([
@@ -115,5 +121,25 @@ export async function resetAllTransactions(userId: number): Promise<{ deleted: n
     db.delete(importBatches).where(eq(importBatches.userId, userId)),
     db.update(accounts).set({ balanceCents: 0 }).where(eq(accounts.userId, userId)),
   ]);
+  await refreshRecurring(userId);
   return { deleted: deleted.length };
+}
+
+/**
+ * Re-runs recurring detection after rows were deleted: a series that lost
+ * charges gets its average, currency and dates recomputed from what remains,
+ * and one that no longer forms a series is removed (unless the user paused or
+ * resumed it). Runs even when nothing was deleted, which repairs what an
+ * earlier failed run left. Detection refuses to write a result read before
+ * another writer changed the transactions (see `detect.ts`), so an older,
+ * overlapping run can't restore rows this delete removed. A failure is
+ * logged, not thrown: the delete has already committed, and the next ingest
+ * or the daily job runs detection again.
+ */
+async function refreshRecurring(userId: number): Promise<void> {
+  try {
+    await detectRecurringSubscriptions({ userId });
+  } catch (err) {
+    console.warn("recurring detection after delete failed (non-fatal)", err);
+  }
 }

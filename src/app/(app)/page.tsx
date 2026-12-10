@@ -39,7 +39,11 @@ import { env } from "@/lib/env";
 import { formatAmount } from "@/lib/format";
 import { getLocale } from "@/lib/i18n/locale";
 import { getVisibleInsights } from "@/lib/insights/visible";
-import { getActiveSubscriptionsTotals } from "@/lib/recurring/list";
+import {
+  getActiveSubscriptionsTotals,
+  isCompleteTotal,
+  type SubscriptionsTotals,
+} from "@/lib/recurring/list";
 import { listTransactions } from "@/lib/transactions/list";
 import { ManualAccountButton } from "./banks/manual-account-button";
 
@@ -111,6 +115,14 @@ function netWorthPill(
   if (pct === null) return null;
   const sign = pct >= 0 ? "+" : "";
   return { pctFormatted: `${sign}${pct.toFixed(1)}%`, up: pct >= 0 };
+}
+
+/**
+ * The brief quotes the subscriptions' monthly cost only when it is complete:
+ * one left out (no rate, or a currency still unknown) would read as cheaper.
+ */
+function quotesSubsTotal(totals: SubscriptionsTotals): boolean {
+  return totals.activeCount > 0 && isCompleteTotal(totals);
 }
 
 export default async function DashboardPage({
@@ -287,7 +299,7 @@ export default async function DashboardPage({
   const briefBody =
     needsReview > 0
       ? t("briefBodyReview", { count: needsReview })
-      : subsTotals.activeCount > 0
+      : quotesSubsTotal(subsTotals)
         ? t("briefBodySubs", {
             count: subsTotals.activeCount,
             amount: fmtAmount(subsTotals.monthlyTotalCents, currency, intlLocale, true),

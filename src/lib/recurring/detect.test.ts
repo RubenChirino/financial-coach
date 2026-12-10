@@ -260,6 +260,112 @@ describe("detectRecurringSubscriptions (DB)", () => {
     expect(out[0]?.merchantName.toLowerCase()).toContain("gymplus");
   });
 
+  describe("currency", () => {
+    let accountId = 0;
+    let n = 0;
+    const charge = (days: number, amount: number, currency: string, merchant = "Cloudbox") => ({
+      userId: USER,
+      accountId,
+      externalId: `ccy-${n++}`,
+      bookingDate: daysAgo(days),
+      amountCents: -amount,
+      currency,
+      merchantName: merchant,
+      rawDescription: merchant,
+      categoryId: null,
+      needsReview: false,
+    });
+    const subs = () => fixture.db.select().from(recurringSubscriptions);
+
+    beforeEach(async () => {
+      ({ accountId } = await seedSkeleton());
+    });
+
+    it("stores the currency of the charges it averaged, upper-cased", async () => {
+      await fixture.db
+        .insert(transactions)
+        .values([90, 60, 30, 2].map((d) => charge(d, 1_000, d === 30 ? "usd" : "USD")));
+      const [out] = await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      expect(out).toMatchObject({ currency: "USD", averageAmountCents: 1_000 });
+      expect((await subs())[0]).toMatchObject({ currency: "USD", averageAmountCents: 1_000 });
+    });
+
+    it("averages only the latest currency once it forms a series on its own", async () => {
+      // €8 charges until the series moved to $10: the average is $10, not a mix.
+      await fixture.db
+        .insert(transactions)
+        .values([
+          ...[210, 180, 150, 120].map((d) => charge(d, 800, "EUR")),
+          ...[90, 60, 30, 2].map((d) => charge(d, 1_000, "USD")),
+        ]);
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      const rows = await subs();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        seriesKey: "-cloudbox",
+        currency: "USD",
+        averageAmountCents: 1_000,
+      });
+      expect(rows[0]!.lastSeenAt.getTime()).toBe(daysAgo(2).getTime());
+    });
+
+    it("keeps the previous currency's series until the new one has enough charges", async () => {
+      await fixture.db
+        .insert(transactions)
+        .values([
+          ...[150, 120, 90, 60].map((d) => charge(d, 800, "EUR")),
+          ...[30, 2].map((d) => charge(d, 1_000, "USD")),
+        ]);
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      const rows = await subs();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ currency: "EUR", averageAmountCents: 800 });
+      expect(rows[0]!.lastSeenAt.getTime()).toBe(daysAgo(60).getTime());
+    });
+  });
+
+  describe("a write that raced another writer", () => {
+    it("is refused and detection runs again on what is there now", async () => {
+      const { accountId } = await seedSkeleton();
+      let k = 0;
+      const charge = (days: number, amount: number, currency: string) => ({
+        userId: USER,
+        accountId,
+        externalId: `race-${k++}`,
+        bookingDate: daysAgo(days),
+        amountCents: -amount,
+        currency,
+        merchantName: "Cloudbox",
+        rawDescription: "Cloudbox",
+        needsReview: false,
+      });
+      await fixture.db
+        .insert(transactions)
+        .values([
+          ...[180, 150, 120].map((d) => charge(d, 800, "EUR")),
+          ...[90, 60, 30].map((d) => charge(d, 1_000, "USD")),
+        ]);
+      // An undo deletes the dollar charges after detection read them but
+      // before its write (the second batch: read, write).
+      const batch = fixture.db.batch.bind(fixture.db);
+      let calls = 0;
+      vi.spyOn(fixture.db, "batch").mockImplementation((async (items: never) => {
+        calls++;
+        if (calls === 2) {
+          await fixture.client.execute("DELETE FROM transactions WHERE currency = 'USD'");
+        }
+        return batch(items);
+      }) as typeof fixture.db.batch);
+
+      const out = await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      expect(calls).toBe(4);
+      expect(out).toMatchObject([{ currency: "EUR", averageAmountCents: 800 }]);
+      expect(await fixture.db.select().from(recurringSubscriptions)).toMatchObject([
+        { currency: "EUR", averageAmountCents: 800 },
+      ]);
+    });
+  });
+
   describe("identity across runs", () => {
     let accountId = 0;
     let n = 0;
@@ -303,6 +409,20 @@ describe("detectRecurringSubscriptions (DB)", () => {
         averageAmountCents: 1_219,
       });
       expect(rows[0]!.lastSeenAt.getTime()).toBe(daysAgo(0).getTime());
+    });
+
+    it("a pause for a row detection already removed saves nothing and says so", async () => {
+      await fixture.db.insert(transactions).values(monthly("Netflix"));
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      const [row] = await subs();
+      await fixture.client.execute("DELETE FROM transactions");
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+
+      expect(await setSubscriptionActiveAction(row!.id, false)).toEqual({
+        ok: false,
+        error: "notFound",
+      });
+      expect(await subs()).toEqual([]);
     });
 
     it("drops a series that is no longer found, unless the user set its status", async () => {

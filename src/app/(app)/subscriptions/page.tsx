@@ -17,6 +17,7 @@ import {
   listRecurringSubscriptions,
   monthlyEquivalentCents,
   type SubscriptionRow,
+  type SubscriptionsTotals,
   type UpcomingRenewal,
 } from "@/lib/recurring/list";
 import { RunDetectionButton } from "./run-detection-button";
@@ -64,34 +65,10 @@ export default async function SubscriptionsPage() {
         />
       ) : (
         <>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">
-                {t("monthlyTotal")}
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-semibold tracking-tight">
-                <ConvertedAmount
-                  cents={totals.monthlyTotalCents}
-                  currency={currency}
-                  intlLocale={intlLocale}
-                />
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {t("activeCount", { count: totals.activeCount })}
-              </p>
-            </CardContent>
-          </Card>
+          <TotalsCard totals={totals} currency={currency} intlLocale={intlLocale} t={t} />
 
           {renewals.length > 0 ? (
-            <RenewalsCard
-              renewals={renewals}
-              locale={locale}
-              intlLocale={intlLocale}
-              currency={currency}
-              t={t}
-            />
+            <RenewalsCard renewals={renewals} locale={locale} intlLocale={intlLocale} t={t} />
           ) : null}
 
           {active.length > 0 ? (
@@ -134,6 +111,50 @@ interface SectionProps {
   muted?: boolean;
 }
 
+function TotalsCard({
+  totals,
+  currency,
+  intlLocale,
+  t,
+}: {
+  totals: SubscriptionsTotals;
+  currency: string;
+  intlLocale: string;
+  t: Translator;
+}) {
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-sm font-medium text-muted-foreground">
+          {t("monthlyTotal")}
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="text-2xl font-semibold tracking-tight">
+          <ConvertedAmount
+            cents={totals.monthlyTotalCents}
+            currency={currency}
+            intlLocale={intlLocale}
+          />
+        </div>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {t("activeCount", { count: totals.activeCount })}
+        </p>
+        {totals.unconverted.length > 0 ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("unconverted", { currencies: totals.unconverted.join(", ") })}
+          </p>
+        ) : null}
+        {totals.unknownCurrency > 0 ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("unknownCurrency", { count: totals.unknownCurrency })}
+          </p>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
 function frequencyLabel(days: number, t: Translator): string {
   if (days <= 7) return t("freqWeekly");
   if (days <= 14) return t("freqBiweekly");
@@ -151,13 +172,11 @@ function dueLabel(daysUntil: number, t: Translator): string {
 function RenewalsCard({
   renewals,
   intlLocale,
-  currency,
   t,
 }: {
   renewals: UpcomingRenewal[];
   locale: "es" | "en";
   intlLocale: string;
-  currency: string;
   t: Translator;
 }) {
   return (
@@ -193,7 +212,7 @@ function RenewalsCard({
               <div className="font-semibold tabular-nums">
                 <ConvertedAmount
                   cents={r.amountCents}
-                  currency={currency}
+                  currency={r.currency}
                   intlLocale={intlLocale}
                 />
               </div>
@@ -215,6 +234,8 @@ function Section({ title, rows, locale, intlLocale, currency, t, muted }: Sectio
         <ul className="divide-y">
           {rows.map((s) => {
             const monthly = monthlyEquivalentCents(s.averageAmountCents, s.frequencyDays);
+            // A row from before the currency column: home, until detection runs.
+            const rowCurrency = s.currency ?? currency;
             const catName = locale === "es" ? s.categoryNameEs : s.categoryNameEn;
             return (
               <li
@@ -249,7 +270,7 @@ function Section({ title, rows, locale, intlLocale, currency, t, muted }: Sectio
                     <div className="font-semibold tabular-nums">
                       <ConvertedAmount
                         cents={s.averageAmountCents}
-                        currency={currency}
+                        currency={rowCurrency}
                         intlLocale={intlLocale}
                       />
                     </div>
@@ -258,7 +279,7 @@ function Section({ title, rows, locale, intlLocale, currency, t, muted }: Sectio
                         amt: () => (
                           <ConvertedAmount
                             cents={monthly}
-                            currency={currency}
+                            currency={rowCurrency}
                             intlLocale={intlLocale}
                           />
                         ),

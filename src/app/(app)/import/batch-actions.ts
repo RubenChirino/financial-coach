@@ -14,6 +14,7 @@ export async function deleteImportBatchAction(
   const { deleted } = await deleteImportBatch(session.userId, batchId);
   revalidatePath("/import");
   revalidatePath("/transactions");
+  revalidatePath("/subscriptions");
   revalidatePath("/");
   return { ok: true, deleted };
 }
@@ -40,6 +41,7 @@ export async function resetAllTransactionsAction(): Promise<{
   revalidatePath("/banks");
   revalidatePath("/import");
   revalidatePath("/transactions");
+  revalidatePath("/subscriptions");
 
   return { ok: true, deletedTransactions: deleted };
 }

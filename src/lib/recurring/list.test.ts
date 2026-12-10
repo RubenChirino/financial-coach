@@ -1,11 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
 const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 
-const { recurringSubscriptions, users } = await import("@/db/schema");
-const { getUpcomingRenewals } = await import("./list");
+const { investFxRates, recurringSubscriptions, users } = await import("@/db/schema");
+const { getActiveSubscriptionsTotals, getUpcomingRenewals } = await import("./list");
 
 const USER = 1;
 const DAY = 24 * 60 * 60 * 1000;
@@ -20,6 +20,7 @@ async function addSub(opts: {
   frequencyDays: number;
   lastSeenDaysAgo: number;
   isActive?: boolean;
+  currency?: string | null;
 }) {
   await fixture.db.insert(recurringSubscriptions).values({
     userId: USER,
@@ -28,6 +29,7 @@ async function addSub(opts: {
     frequencyDays: opts.frequencyDays,
     lastSeenAt: new Date(Date.now() - opts.lastSeenDaysAgo * DAY),
     isActive: opts.isActive ?? true,
+    currency: opts.currency === undefined ? "EUR" : opts.currency,
   });
 }
 
@@ -70,5 +72,66 @@ describe("getUpcomingRenewals", () => {
     const names = renewals.map((r) => r.merchantName);
     expect(names).not.toContain("OldGym");
     expect(names).not.toContain("Domain");
+  });
+});
+
+describe("amounts in each subscription's currency", () => {
+  // 1 EUR = 1.25 USD, so $1 = €0.80; no GBP rate. Home is EUR.
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("totals convert to the home currency and leave out a currency without a rate", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    );
+    await fixture.client.execute("DELETE FROM recurring_subscriptions");
+    await fixture.db.insert(investFxRates).values({
+      base: "EUR",
+      quote: "USD",
+      day: new Date().toISOString().slice(0, 10),
+      rate: 1.25,
+    });
+    await addSub({ merchant: "Gym", amountCents: 3_000, frequencyDays: 30, lastSeenDaysAgo: 5 });
+    await addSub({
+      merchant: "Cloudbox",
+      amountCents: 1_000,
+      frequencyDays: 30,
+      lastSeenDaysAgo: 25,
+      currency: "USD",
+    });
+    await addSub({
+      merchant: "Teabox",
+      amountCents: 500,
+      frequencyDays: 30,
+      lastSeenDaysAgo: 5,
+      currency: "GBP",
+    });
+    // From before the currency column, its unit unknown: left out and counted.
+    await addSub({
+      merchant: "Oldrow",
+      amountCents: 200,
+      frequencyDays: 30,
+      lastSeenDaysAgo: 5,
+      currency: null,
+    });
+
+    // €30 + $10 (= €8); £5 and the unknown €?2 left out.
+    expect(await getActiveSubscriptionsTotals(USER)).toEqual({
+      activeCount: 4,
+      monthlyTotalCents: 3_800,
+      unconverted: ["GBP"],
+      unknownCurrency: 1,
+    });
+
+    const renewals = await getUpcomingRenewals(USER, { withinDays: 35 });
+    expect(renewals.find((r) => r.merchantName === "Cloudbox")).toMatchObject({
+      amountCents: 1_000,
+      currency: "USD",
+    });
+    expect(renewals.find((r) => r.merchantName === "Oldrow")?.currency).toBe("EUR");
   });
 });
