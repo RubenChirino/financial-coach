@@ -18,3 +18,14 @@ export function monthRange(offset = 0, now: Date = new Date()): MonthRange {
   const label = `${start.getUTCFullYear()}-${String(start.getUTCMonth() + 1).padStart(2, "0")}`;
   return { start, end, label };
 }
+
+/**
+ * How many calendar months `date` lies from `now`'s month (UTC), as a
+ * non-positive offset for `monthRange`: 0 = same month (or later), -2 = two
+ * months earlier.
+ */
+export function monthOffsetOf(date: Date, now: Date = new Date()): number {
+  const offset =
+    (date.getUTCFullYear() - now.getUTCFullYear()) * 12 + (date.getUTCMonth() - now.getUTCMonth());
+  return Math.min(0, offset);
+}

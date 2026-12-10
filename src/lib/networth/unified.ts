@@ -1,0 +1,103 @@
+import "server-only";
+
+import { and, eq } from "drizzle-orm";
+import { db } from "@/db/client";
+import { accounts } from "@/db/schema";
+import { getAccountSeries } from "@/lib/accounts/account-series";
+import { converter, ensureFxRates, homeCurrencyOf } from "@/lib/accounts/balances";
+import { accountIsVisible } from "@/lib/dashboard/summary";
+import { loadFxTable } from "@/lib/investments/fx";
+import {
+  buildNetWorthBreakdown,
+  type DatedValue,
+  mergeNetWorth,
+  type NetWorthBreakdown,
+  type UnifiedPoint,
+} from "./breakdown";
+
+/**
+ * Net worth by line (spending, emergency, savings, investment accounts, the
+ * Investments portfolio, property, vehicles, other, debts), in the home
+ * currency at the latest stored rate. The caller passes the portfolio's
+ * current value (`getPortfolio(...).totals.valueCents`), or null when
+ * Investments is off, so a page that already loaded the portfolio does not
+ * load it twice.
+ */
+export async function getNetWorthBreakdown(
+  userId: number,
+  opts: { portfolioCents: number | null },
+): Promise<NetWorthBreakdown> {
+  const [home, rows] = await Promise.all([
+    homeCurrencyOf(userId),
+    db
+      .select({
+        kind: accounts.kind,
+        purpose: accounts.purpose,
+        balanceCents: accounts.balanceCents,
+        currency: accounts.currency,
+      })
+      .from(accounts)
+      .where(and(eq(accounts.userId, userId), accountIsVisible)),
+  ]);
+  const currencies = rows.map((r) => r.currency);
+  await ensureFxRates(currencies, home);
+  const convert = await converter(currencies, home);
+  return buildNetWorthBreakdown({
+    currency: home,
+    accounts: rows.map((r) => ({
+      kind: r.kind,
+      purpose: r.purpose,
+      homeCents: convert(r.balanceCents, r.currency),
+    })),
+    portfolioCents: opts.portfolioCents,
+  });
+}
+
+export interface UnifiedNetWorthSeries {
+  currency: string;
+  points: UnifiedPoint[];
+  /** Some account balances were worked out from transactions, not snapshots. */
+  approximate: boolean;
+}
+
+/**
+ * Net worth for every day of the last `days` days (default 365): each
+ * account's daily balance (see `getAccountSeries`) converted at that day's
+ * stored rate, plus the portfolio's daily value when the caller passes one.
+ * A day where a non-zero balance has no rate on or before it leaves that
+ * balance out and is marked incomplete.
+ */
+export async function getUnifiedNetWorthSeries(
+  userId: number,
+  opts?: { days?: number; portfolio?: readonly DatedValue[]; now?: Date },
+): Promise<UnifiedNetWorthSeries> {
+  const [home, series] = await Promise.all([
+    homeCurrencyOf(userId),
+    getAccountSeries(userId, { days: opts?.days ?? 365, now: opts?.now }),
+  ]);
+  const all = [...series.values()];
+  const foreign = [...new Set(all.map((s) => s.currency))].filter((c) => c !== home);
+  const firstDay = all[0]?.points[0]?.date;
+  const fx =
+    foreign.length > 0 && firstDay ? await loadFxTable([home, ...foreign], firstDay) : null;
+
+  const byDay = new Map<string, DatedValue & { complete: boolean }>();
+  for (const s of all) {
+    for (const p of s.points) {
+      const rate = s.currency === home ? 1 : fx?.rate(s.currency, home, p.date)?.rate;
+      const day = byDay.get(p.date) ?? { date: p.date, cents: 0, complete: true };
+      if (rate === undefined) {
+        if (p.balanceCents !== 0) day.complete = false;
+      } else {
+        day.cents += Math.round(p.balanceCents * rate);
+      }
+      byDay.set(p.date, day);
+    }
+  }
+  const accountPoints = [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date));
+  return {
+    currency: home,
+    points: mergeNetWorth(accountPoints, opts?.portfolio ?? []),
+    approximate: all.some((s) => s.approximate),
+  };
+}

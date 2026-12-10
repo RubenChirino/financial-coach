@@ -253,7 +253,7 @@ export async function getTopCategoriesByMonth(
  * "Imported Transactions" fallback out of the UI once the user has imported
  * to a real (IBAN-keyed) account instead.
  */
-const accountIsVisible = sql`NOT (${accounts.balanceCents} = 0 AND NOT EXISTS (SELECT 1 FROM ${transactions} WHERE ${transactions.accountId} = ${accounts.id}))`;
+export const accountIsVisible = sql`NOT (${accounts.balanceCents} = 0 AND NOT EXISTS (SELECT 1 FROM ${transactions} WHERE ${transactions.accountId} = ${accounts.id}))`;
 
 /**
  * Net worth: every visible account's balance, each converted from its own
@@ -359,6 +359,8 @@ export interface InstitutionGroup {
   provider: string;
   status: string;
   lastSyncedAt: Date | null;
+  /** When the bank consent ends (the provider's link stops syncing); null if unknown. */
+  expiresAt: Date | null;
   accounts: {
     id: number;
     name: string;
@@ -392,6 +394,7 @@ export async function listInstitutionGroups(userId: number): Promise<Institution
       requisitionId: requisitions.id,
       provider: requisitions.provider,
       status: requisitions.status,
+      expiresAt: requisitions.expiresAt,
       institutionName: institutions.name,
       institutionLogoUrl: institutions.logoUrl,
     })
@@ -414,6 +417,7 @@ export async function listInstitutionGroups(userId: number): Promise<Institution
         provider: r.provider,
         status: r.status,
         lastSyncedAt: null,
+        expiresAt: r.expiresAt ?? null,
         accounts: [],
       };
       map.set(r.requisitionId, group);

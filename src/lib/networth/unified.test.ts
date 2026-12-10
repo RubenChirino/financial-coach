@@ -1,0 +1,166 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTestDb } from "@/test/db-fixture";
+
+const fixture = await createTestDb();
+vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
+
+const { accounts, balanceHistory, institutions, investFxRates, requisitions, transactions, users } =
+  await import("@/db/schema");
+const { getAccountSeries } = await import("@/lib/accounts/account-series");
+const { getNetWorthBreakdown, getUnifiedNetWorthSeries } = await import("./unified");
+
+const USER = 1;
+const NOW = new Date("2026-03-10T15:00:00Z");
+let reqId = 0;
+
+async function account(values: Partial<typeof accounts.$inferInsert> & { name: string }) {
+  const [row] = await fixture.db
+    .insert(accounts)
+    .values({
+      userId: USER,
+      requisitionId: reqId,
+      providerAccountId: `ENC-${values.name}`,
+      ...values,
+    })
+    .returning({ id: accounts.id });
+  return row?.id as number;
+}
+
+async function tx(accountId: number, day: string, amountCents: number, currency = "EUR") {
+  await fixture.db.insert(transactions).values({
+    userId: USER,
+    accountId,
+    externalId: `${accountId}-${day}-${amountCents}-${Math.random()}`,
+    bookingDate: new Date(`${day}T09:00:00Z`),
+    amountCents,
+    currency,
+    rawDescription: "test",
+  });
+}
+
+beforeEach(async () => {
+  for (const t of [
+    "balance_history",
+    "transactions",
+    "invest_fx_rates",
+    "accounts",
+    "requisitions",
+    "institutions",
+    "users",
+  ]) {
+    await fixture.client.execute(`DELETE FROM ${t}`);
+  }
+  await fixture.db.insert(users).values({ id: USER, encryptionSalt: "salt" });
+  const [inst] = await fixture.db
+    .insert(institutions)
+    .values({ providerInstitutionId: "I", name: "Bank", country: "ES" })
+    .returning({ id: institutions.id });
+  const [req] = await fixture.db
+    .insert(requisitions)
+    .values({
+      userId: USER,
+      institutionId: inst?.id as number,
+      providerRequisitionId: "ENC",
+      status: "linked",
+      reference: "r",
+    })
+    .returning({ id: requisitions.id });
+  reqId = req?.id as number;
+  // Rates are only read from the table; never fetch them.
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("getAccountSeries", () => {
+  it("rebuilds each account's days from transactions, using snapshots where they exist", async () => {
+    const main = await account({ name: "Main", balanceCents: 10_000 });
+    const other = await account({ name: "Other", balanceCents: 500 });
+    await tx(main, "2026-03-10", 2_000);
+    await tx(main, "2026-03-09", -1_000);
+    await fixture.db.insert(balanceHistory).values({
+      userId: USER,
+      accountId: main,
+      balanceCents: 7_777,
+      currency: "EUR",
+      capturedAt: new Date("2026-03-08T20:00:00Z"),
+    });
+
+    const series = await getAccountSeries(USER, { days: 4, now: NOW });
+    expect(series.get(main)?.points).toEqual([
+      { date: "2026-03-07", balanceCents: 7_777, approximate: true }, // nothing booked on the 8th
+      { date: "2026-03-08", balanceCents: 7_777, approximate: false },
+      { date: "2026-03-09", balanceCents: 8_000, approximate: true },
+      { date: "2026-03-10", balanceCents: 10_000, approximate: false },
+    ]);
+    expect(series.get(other)?.points.map((p) => p.balanceCents)).toEqual([500, 500, 500, 500]);
+    expect((await getAccountSeries(USER, { days: 4, now: NOW, accountIds: [other] })).size).toBe(1);
+  });
+});
+
+describe("getUnifiedNetWorthSeries", () => {
+  it("converts each day at that day's rate and adds the portfolio", async () => {
+    await account({ name: "Euro", balanceCents: 100_000 });
+    const usd = await account({ name: "Dollar", balanceCents: 20_000, currency: "USD" });
+    await tx(usd, "2026-03-10", 10_000, "USD"); // $100 yesterday
+    await fixture.db.insert(investFxRates).values([
+      { base: "EUR", quote: "USD", day: "2026-03-09", rate: 2 },
+      { base: "EUR", quote: "USD", day: "2026-03-10", rate: 1.25 },
+    ]);
+
+    const s = await getUnifiedNetWorthSeries(USER, {
+      days: 3,
+      now: NOW,
+      portfolio: [{ date: "2026-03-09", cents: 50_000 }],
+    });
+    expect(s.currency).toBe("EUR");
+    expect(s.approximate).toBe(true);
+    expect(s.points).toEqual([
+      // No rate on or before the 8th: the dollars are left out.
+      {
+        date: "2026-03-08",
+        netCents: 100_000,
+        accountsCents: 100_000,
+        portfolioCents: 0,
+        complete: false,
+      },
+      {
+        date: "2026-03-09",
+        netCents: 155_000,
+        accountsCents: 105_000,
+        portfolioCents: 50_000,
+        complete: true,
+      },
+      {
+        date: "2026-03-10",
+        netCents: 166_000,
+        accountsCents: 116_000,
+        portfolioCents: 50_000,
+        complete: true,
+      },
+    ]);
+  });
+});
+
+describe("getNetWorthBreakdown", () => {
+  it("lists visible accounts by line next to the portfolio", async () => {
+    await account({ name: "Main", balanceCents: 200_000 });
+    await account({ name: "Rainy day", balanceCents: 300_000, purpose: "emergency" });
+    await account({ name: "Broker", kind: "investment", balanceCents: 400_000 });
+    await account({ name: "Car loan", kind: "loan", balanceCents: -150_000 });
+    await account({ name: "Empty shell", balanceCents: 0 }); // hidden: no balance, no transactions
+
+    const b = await getNetWorthBreakdown(USER, { portfolioCents: 410_000 });
+    expect(b.lines.map((l) => [l.key, l.cents])).toEqual([
+      ["spending", 200_000],
+      ["emergency", 300_000],
+      ["investmentAccounts", 400_000],
+      ["portfolio", 410_000],
+      ["debts", -150_000],
+    ]);
+    expect(b.totalCents).toBe(1_160_000);
+    expect(b.possibleDuplicate).toBe(true);
+  });
+});

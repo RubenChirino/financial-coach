@@ -65,6 +65,11 @@ export interface InsightView {
   body: string;
   actionLabel: string;
   actionHref: string;
+  /**
+   * The raw numbers behind the text (cents in the home currency, counts,
+   * ids), for the story mini charts. Keys depend on `kind`.
+   */
+  metrics: Record<string, number>;
 }
 
 /** How long a dismissal hides its key. */
@@ -78,6 +83,7 @@ interface Hit {
   severity: InsightSeverity;
   href: string;
   values?: Record<string, string | number>;
+  metrics?: Record<string, number>;
 }
 
 interface RuleContext {
@@ -113,6 +119,7 @@ async function ruleNeedsReview(ctx: RuleContext): Promise<Hit[]> {
       severity: "warning",
       href: "/transactions?review=1",
       values: { count },
+      metrics: { count },
     },
   ];
 }
@@ -132,6 +139,7 @@ async function ruleOverspend(ctx: RuleContext): Promise<Hit[]> {
           name: ctx.locale === "es" ? c.nameEs : c.nameEn,
           pct: Math.round(((c.spentCents - budget) / budget) * 100),
         },
+        metrics: { categoryId: c.categoryId, spentCents: c.spentCents, budgetCents: budget },
       };
     });
 }
@@ -146,6 +154,11 @@ async function ruleOnTrack(ctx: RuleContext): Promise<Hit[]> {
       severity: "positive",
       href: "/goals",
       values: { saved: money(thisMonth.netCents, ctx, thisMonth.currency || "EUR") },
+      metrics: {
+        savedCents: thisMonth.netCents,
+        incomeCents: thisMonth.incomeCents,
+        expenseCents: -thisMonth.expenseCents,
+      },
     },
   ];
 }
@@ -171,6 +184,7 @@ async function ruleLowBalance(ctx: RuleContext): Promise<Hit[]> {
     severity: "warning",
     href: "/banks",
     values: { name: a.name, balance: money(a.balanceCents, ctx) },
+    metrics: { accountId: a.id, balanceCents: a.balanceCents, thresholdCents: LOW_BALANCE_CENTS },
   }));
 }
 
@@ -196,6 +210,7 @@ async function ruleGoalNear(ctx: RuleContext): Promise<Hit[]> {
       title: g.title,
       pct: Math.round((g.savedCents / g.targetCents) * 100),
     },
+    metrics: { goalId: g.id, savedCents: g.savedCents, targetCents: g.targetCents },
   }));
 }
 
@@ -246,6 +261,7 @@ async function ruleRecurringIncrease(ctx: RuleContext): Promise<Hit[]> {
         average: money(avg, ctx, "EUR", 2),
         pct: Math.round(((latestAbs - avg) / avg) * 100),
       },
+      metrics: { subscriptionId: s.id, latestCents: latestAbs, averageCents: avg },
     });
   }
   return hits;
@@ -306,6 +322,7 @@ async function ruleInvestAlerts(ctx: RuleContext): Promise<Hit[]> {
     severity: "warning",
     href: "/investments?tab=alerts",
     values: { name: a.name ?? "", kind: a.kind, action: a.action },
+    metrics: { alertId: a.id },
   }));
 }
 
@@ -362,6 +379,7 @@ function render(hits: Hit[], locale: RuleContext["locale"]): InsightView[] {
     body: text(`${h.kind}.body`, h.values),
     actionLabel: text(`${h.kind}.action`),
     actionHref: h.href,
+    metrics: h.metrics ?? {},
   }));
 }
 

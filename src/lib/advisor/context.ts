@@ -21,6 +21,7 @@ import {
 } from "@/lib/predictions/forecast";
 import { listRecurringSubscriptions, monthlyEquivalentCents } from "@/lib/recurring/list";
 import { type Redacted, redact } from "@/lib/redact";
+import { latestDataMonthOffset } from "@/lib/transactions/latest-month";
 import { type AdvisorDebts, type AdvisorSizing, advisorMoney } from "./money-context";
 
 export interface AdvisorContext {
@@ -106,28 +107,6 @@ const CENTS_TO_UNITS = (n: number) => Math.round(n) / 100;
 function monthStartUTC(offset: number): Date {
   const now = new Date();
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
-}
-
-/**
- * How many months back the user's most recent transaction is, as a non-positive
- * offset relative to the current month (0 = current month has data, -2 = latest
- * data is two months old). Returns 0 when there are no transactions or the
- * latest one is in the current/future month, so the snapshot defaults to the
- * usual "current month" anchor.
- */
-async function latestDataMonthOffset(userId: number): Promise<number> {
-  const rows = await db
-    .select({ latest: sql<number | null>`max(${transactions.bookingDate})` })
-    .from(transactions)
-    .where(eq(transactions.userId, userId));
-  const ms = rows[0]?.latest;
-  if (ms == null) return 0;
-  const latest = new Date(Number(ms));
-  const now = new Date();
-  const offset =
-    (latest.getUTCFullYear() - now.getUTCFullYear()) * 12 +
-    (latest.getUTCMonth() - now.getUTCMonth());
-  return Math.min(0, offset);
 }
 
 /**

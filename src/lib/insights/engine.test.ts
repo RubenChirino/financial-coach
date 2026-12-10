@@ -87,6 +87,7 @@ describe("insights", () => {
       actionHref: "/banks",
     });
     expect(en[0]?.body).toContain("€42");
+    expect(en[0]?.metrics).toEqual({ accountId, balanceCents: 4_200, thresholdCents: 10_000 });
     const es = await computeInsights(USER, "es");
     expect(es.find((i) => i.kind === "on_track")?.title).toBe("¡Vas bien este mes!");
 

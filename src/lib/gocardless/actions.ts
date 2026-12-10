@@ -224,6 +224,8 @@ export interface BankConnectionSummary {
   institutionLogo: string | null;
   accountCount: number;
   lastSyncedAt: number | null;
+  /** When the bank consent ends, epoch ms; null if the provider gave no date. */
+  expiresAt: number | null;
   createdAt: number;
 }
 
@@ -237,6 +239,7 @@ export async function listBankConnectionsAction(): Promise<BankConnectionSummary
       provider: requisitions.provider,
       institutionName: institutions.name,
       institutionLogo: institutions.logoUrl,
+      expiresAt: requisitions.expiresAt,
       createdAt: requisitions.createdAt,
     })
     .from(requisitions)
@@ -261,6 +264,7 @@ export async function listBankConnectionsAction(): Promise<BankConnectionSummary
       institutionLogo: r.institutionLogo,
       accountCount: acc.length,
       lastSyncedAt: lastSyncedAt || null,
+      expiresAt: r.expiresAt ? r.expiresAt.getTime() : null,
       createdAt: r.createdAt.getTime(),
     });
   }
