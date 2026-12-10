@@ -3,7 +3,13 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { type InvestTransaction, investBrokers, users } from "@/db/schema";
-import { addDays, localDay } from "./exchanges";
+import {
+  type DayLot,
+  holdingDayChange,
+  type PortfolioDayChange,
+  portfolioDayChange,
+} from "./day-change";
+import { addDays, localDay, zonedToUtc } from "./exchanges";
 import { buildFxTable, type FxTable, loadFxTable } from "./fx";
 import { type Ledger, type LedgerListing, loadLedger, toLedgerTxns } from "./ledger";
 import { buildLots, type LedgerProblem, type Lot, priceReturnPct, type Realization } from "./lots";
@@ -38,6 +44,8 @@ export interface LotView {
   quoteCurrency: string;
   /** Today's price of the lot's listing; null when it has none. */
   priceNow: number | null;
+  /** Bought on an Ideas recommendation (the robo-advisor). */
+  fromRecommendation: boolean;
   valueCents: number | null;
   unrealizedCents: number | null;
 }
@@ -65,6 +73,8 @@ export interface HoldingView {
    * `priceReturnPct`): what most broker apps show for a foreign stock.
    */
   priceReturnPct: number | null;
+  /** Change since the previous close, home cents; null without a live quote. */
+  dayChangeCents: number | null;
   /** Gain/loss split, home currency: price moves vs currency moves. */
   priceEffectCents: number | null;
   fxEffectCents: number | null;
@@ -94,6 +104,8 @@ export interface PortfolioView {
   problems: LedgerProblem[];
   /** Holdings without any price (manual mode with no typed price yet). */
   unpricedCount: number;
+  /** Today's change of the holdings that have a live quote; null when none has. */
+  dayChange: PortfolioDayChange | null;
   /** A conversion used a rate over a week older than the day it was for. */
   staleFx: boolean;
   hasTransactions: boolean;
@@ -185,7 +197,11 @@ function converter(fx: FxTable, home: string, ledger: Ledger, flagStale: () => v
   return (cents: number, row: InvestTransaction) => strict(cents, row) ?? cents;
 }
 
-async function loadContext(userId: number) {
+/**
+ * The user's ledger with every row's cents in the current home currency,
+ * plus the FX table that converted it. Shared with the value series.
+ */
+export async function loadPortfolioContext(userId: number) {
   const home = await homeCurrencyOf(userId);
   const ledger = await loadLedger(userId);
   const currencies = new Set<string>([home]);
@@ -273,11 +289,14 @@ function valueLot(lot: Lot, price: PriceInfo | null, fxNow: number | null): LotV
 }
 
 export async function getPortfolio(userId: number): Promise<PortfolioView> {
-  const ctx = await loadContext(userId);
+  const ctx = await loadPortfolioContext(userId);
   const { home, ledger, fx, txns } = ctx;
   const { open, realized, problems } = buildLots(txns);
   const brokers = await brokerNames(userId);
   const day = today();
+  const recommended = new Set(
+    ledger.rows.filter((r) => r.recommendationId !== null).map((r) => r.id),
+  );
 
   const prices = new Map<number, PriceInfo | null>();
   for (const lot of open) {
@@ -315,10 +334,19 @@ export async function getPortfolio(userId: number): Promise<PortfolioView> {
     let priceEffect: number | null = 0;
     let fxEffect: number | null = 0;
     const lotViews: LotView[] = [];
+    const dayLots: DayLot[] = [];
     for (const lot of lots) {
       const lotListing = ledger.listings.get(lot.listingId);
       const price = prices.get(lot.listingId) ?? null;
       const v = valueLot(lot, price, lotListing ? fxNow(lotListing.quoteCurrency) : null);
+      const tz = lotListing?.timezone ?? "UTC";
+      dayLots.push({
+        openedAt: lot.openedAt,
+        valueCents: v.valueCents,
+        costCents: lot.costCents,
+        dayChangePct: price?.dayChangePct ?? null,
+        sessionStartMs: zonedToUtc(localDay(price?.at ?? Date.now(), tz), "00:00", tz),
+      });
       value = value === null || v.valueCents === null ? null : value + v.valueCents;
       priceEffect =
         priceEffect === null || v.priceEffect === null ? null : priceEffect + v.priceEffect;
@@ -333,6 +361,7 @@ export async function getPortfolio(userId: number): Promise<PortfolioView> {
         entryPrice: lot.entryPrice,
         quoteCurrency: lotListing?.quoteCurrency ?? listing.quoteCurrency,
         priceNow: price?.value ?? null,
+        fromRecommendation: recommended.has(lot.buyTxnId),
         valueCents: v.valueCents,
         unrealizedCents: v.valueCents === null ? null : v.valueCents - lot.costCents,
       });
@@ -358,6 +387,7 @@ export async function getPortfolio(userId: number): Promise<PortfolioView> {
       unrealizedCents: value === null ? null : value - cost,
       unrealizedPct: value === null || cost <= 0 ? null : (value - cost) / cost,
       priceReturnPct: priceReturnPct(lotViews, listing.quoteCurrency),
+      dayChangeCents: holdingDayChange(dayLots),
       priceEffectCents: priceEffect,
       fxEffectCents: fxEffect,
       firstBoughtAt: Math.min(...lots.map((l) => l.openedAt)),
@@ -409,6 +439,7 @@ export async function getPortfolio(userId: number): Promise<PortfolioView> {
     },
     problems,
     unpricedCount,
+    dayChange: portfolioDayChange(holdings),
     staleFx: ctx.staleFx(),
     hasTransactions: ledger.rows.length > 0,
   };
@@ -475,7 +506,7 @@ export function summarizeSells(
 }
 
 export async function getHistory(userId: number): Promise<HistoryView> {
-  const { home, ledger, txns } = await loadContext(userId);
+  const { home, ledger, txns } = await loadPortfolioContext(userId);
   const { realized } = buildLots(txns);
   const bySecurityMeta = new Map<number, { symbol: string; name: string }>();
   for (const l of ledger.listings.values()) {
@@ -577,7 +608,7 @@ export interface TxnRow {
 
 /** The whole ledger, newest first, for the transactions list and its edit dialogs. */
 export async function listTransactions(userId: number): Promise<TxnRow[]> {
-  const { ledger, convertStrict: convert } = await loadContext(userId);
+  const { ledger, convertStrict: convert } = await loadPortfolioContext(userId);
   const brokers = await brokerNames(userId);
   return ledger.rows
     .map((r) => {
@@ -621,7 +652,7 @@ export async function heldUnits(
   listingId: number,
   ownership: Ownership,
 ): Promise<number> {
-  const { ledger, txns } = await loadContext(userId);
+  const { ledger, txns } = await loadPortfolioContext(userId);
   const securityId = ledger.listings.get(listingId)?.securityId;
   if (securityId === undefined) return 0;
   return buildLots(txns)
