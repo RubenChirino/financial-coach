@@ -222,6 +222,17 @@ export default async function PredictionsPage({
             · {t("basedOnMonths", { months: forecast.inputs.trailingMonths })}
           </span>
         </div>
+        {/* An incomplete forecast says so: amounts without a rate are left out. */}
+        {forecast.unconverted.length > 0 ? (
+          <p className="mt-2 text-[12px] text-amber-700 dark:text-amber-400">
+            {t("unconverted", { currencies: forecast.unconverted.join(", ") })}
+          </p>
+        ) : null}
+        {forecast.unknownCurrencySubscriptions > 0 ? (
+          <p className="mt-2 text-[12px] text-amber-700 dark:text-amber-400">
+            {t("unknownCurrency", { count: forecast.unknownCurrencySubscriptions })}
+          </p>
+        ) : null}
       </section>
 
       {/* Per-month projections */}
