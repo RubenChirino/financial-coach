@@ -18,7 +18,14 @@
     "predictions": "Predictions",
     "opportunities": "Opportunities",
     "travels": "Travels",
-    "investments": "Investments"
+    "investments": "Investments",
+    "hubs": {
+      "home": "Home",
+      "money": "Money",
+      "plan": "Plan",
+      "invest": "Invest",
+      "coach": "Coach"
+    }
   },
   "shell": {
     "main": "Main",
@@ -41,7 +48,27 @@
     "notificationsDismiss": "Dismiss",
     "notificationsClearAll": "Clear all",
     "notificationsRefresh": "Refresh",
-    "lock": "Lock app"
+    "lock": "Lock app",
+    "sectionsOf": "{hub} sections",
+    "openProfile": "Profile and settings",
+    "skipToContent": "Skip to content",
+    "notificationsWithCount": "{count, plural, one {Notifications, # new} other {Notifications, # new}}",
+    "profile": {
+      "appearance": "Appearance",
+      "theme": "Theme",
+      "themeLight": "Light",
+      "themeDark": "Dark",
+      "themeSystem": "System",
+      "reduceTransparency": "Reduce transparency",
+      "reduceTransparencyHint": "Solid surfaces instead of glass.",
+      "reduceMotion": "Reduce motion",
+      "reduceMotionHint": "No moving backgrounds, rolling numbers or charts drawing in.",
+      "preferences": "Preferences",
+      "language": "Language",
+      "settings": "Settings",
+      "bankConnections": "Bank connections",
+      "tour": "Take the tour of this page"
+    }
   },
   "common": {
     "back": "Back",
@@ -231,6 +258,8 @@
     "moneyIn": "Money in",
     "moneyOut": "Money out",
     "netFlow": "Net flow",
+    "totalsLoadedOnly": "These totals cover only the transactions loaded so far. Load more to include the rest.",
+    "totalsUnconverted": "Amounts in {currencies} are left out of these totals: no exchange rate is available yet.",
     "today": "Today",
     "yesterday": "Yesterday",
     "transferBadge": "Transfer",
@@ -658,7 +687,8 @@
     "notificationsDescription": "Enable periodic insight refresh. A background job recomputes spending alerts every hour while the app is open.",
     "notificationsEnable": "Enable background refresh",
     "notificationsEnabled": "Background refresh enabled",
-    "notificationsDisable": "Disable"
+    "notificationsDisable": "Disable",
+    "languageHint": "{language} · change it from your profile: the avatar at the top."
   },
   "bank": {
     "title": "Bank",

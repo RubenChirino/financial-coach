@@ -15,6 +15,7 @@ export const CLIENT_MESSAGE_PATHS: readonly string[] = [
   "debts",
   "investments.ui",
   "lock",
+  "nav",
   "onboarding.pin",
   "predictions",
   "settings",

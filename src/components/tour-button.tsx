@@ -1,7 +1,8 @@
 "use client";
 
 import { HelpCircle } from "lucide-react";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
+import { tourStore } from "@/components/shell/tour-store";
 
 export interface TourStep {
   /** CSS selector of the element to highlight. Omit for a centred modal step. */
@@ -73,6 +74,9 @@ export function TourButton({
     });
     driverObj.drive();
   }, [steps, progressText, prevBtnText, nextBtnText, doneBtnText]);
+
+  // The profile sheet offers "Take the tour" while this page's button is mounted.
+  useEffect(() => tourStore.register(() => void startTour()), [startTour]);
 
   return (
     <button

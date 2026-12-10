@@ -59,15 +59,34 @@ export async function converter(
   currencies: Iterable<string>,
   home: string,
 ): Promise<(cents: number, currency: string) => number | null> {
-  const foreign = foreignOf(currencies, home);
-  const fx = foreign.length > 0 ? await loadFxTable([home, ...foreign]) : null;
-  const today = new Date().toISOString().slice(0, 10);
+  const rates = await homeRates(currencies, home);
   return (cents, currency) => {
     const ccy = currency.toUpperCase();
     if (ccy === home || cents === 0) return cents;
-    const rate = fx?.rate(ccy, home, today);
-    return rate ? Math.round(cents * rate.rate) : null;
+    const rate = rates[ccy];
+    return rate === undefined ? null : Math.round(cents * rate);
   };
+}
+
+/**
+ * The latest stored rate into `home` for each foreign currency, as plain
+ * data a client component can use: units of `home` per unit. Currencies
+ * without a stored rate are absent.
+ */
+export async function homeRates(
+  currencies: Iterable<string>,
+  home: string,
+): Promise<Record<string, number>> {
+  const foreign = foreignOf(currencies, home);
+  if (foreign.length === 0) return {};
+  const fx = await loadFxTable([home, ...foreign]);
+  const today = new Date().toISOString().slice(0, 10);
+  const rates: Record<string, number> = {};
+  for (const ccy of foreign) {
+    const rate = fx.rate(ccy, home, today);
+    if (rate) rates[ccy] = rate.rate;
+  }
+  return rates;
 }
 
 export interface MoneyByPurpose {

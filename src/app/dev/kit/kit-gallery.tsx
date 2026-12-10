@@ -23,6 +23,7 @@ import { Delta } from "@/components/money/delta";
 import { InstitutionMark } from "@/components/money/institution-mark";
 import { Money } from "@/components/money/money";
 import { Monogram } from "@/components/money/monogram";
+import { AmbientBackdrop } from "@/components/shell/ambient-backdrop";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -75,16 +76,8 @@ export function KitGallery({ intlLocale }: { intlLocale: string }) {
   const money = { currency: "EUR", intlLocale };
 
   return (
-    <div data-hub={hub} className="relative min-h-dvh overflow-hidden">
-      {/* A still stand-in for the ambient backdrop the shell PR adds. */}
-      <div
-        aria-hidden
-        className="pointer-events-none fixed inset-0 -z-10"
-        style={{
-          background:
-            "radial-gradient(60% 50% at 20% 0%, var(--tide-1), transparent 70%), radial-gradient(50% 40% at 90% 10%, var(--tide-2), transparent 70%), var(--tide-3)",
-        }}
-      />
+    <div data-hub={hub} className="relative isolate min-h-dvh overflow-hidden">
+      <AmbientBackdrop hub={hub} />
       <main className="mx-auto max-w-5xl space-y-10 px-5 py-10">
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div>

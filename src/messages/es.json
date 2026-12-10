@@ -18,7 +18,14 @@
     "predictions": "Predicciones",
     "opportunities": "Oportunidades",
     "travels": "Viajes",
-    "investments": "Inversiones"
+    "investments": "Inversiones",
+    "hubs": {
+      "home": "Inicio",
+      "money": "Dinero",
+      "plan": "Plan",
+      "invest": "Invertir",
+      "coach": "Coach"
+    }
   },
   "shell": {
     "main": "Principal",
@@ -41,7 +48,27 @@
     "notificationsDismiss": "Descartar",
     "notificationsClearAll": "Borrar todo",
     "notificationsRefresh": "Actualizar",
-    "lock": "Bloquear app"
+    "lock": "Bloquear app",
+    "sectionsOf": "Secciones de {hub}",
+    "openProfile": "Perfil y ajustes",
+    "skipToContent": "Saltar al contenido",
+    "notificationsWithCount": "{count, plural, one {Notificaciones, # nueva} other {Notificaciones, # nuevas}}",
+    "profile": {
+      "appearance": "Apariencia",
+      "theme": "Tema",
+      "themeLight": "Claro",
+      "themeDark": "Oscuro",
+      "themeSystem": "Sistema",
+      "reduceTransparency": "Reducir transparencia",
+      "reduceTransparencyHint": "Superficies sólidas en lugar de cristal.",
+      "reduceMotion": "Reducir movimiento",
+      "reduceMotionHint": "Sin fondos en movimiento, números que ruedan ni gráficos que se dibujan.",
+      "preferences": "Preferencias",
+      "language": "Idioma",
+      "settings": "Ajustes",
+      "bankConnections": "Conexiones bancarias",
+      "tour": "Hacer el tour de esta página"
+    }
   },
   "common": {
     "back": "Atrás",
@@ -231,6 +258,8 @@
     "moneyIn": "Ingresos",
     "moneyOut": "Gastos",
     "netFlow": "Flujo neto",
+    "totalsLoadedOnly": "Estos totales solo cubren las transacciones cargadas. Carga más para incluir el resto.",
+    "totalsUnconverted": "Los importes en {currencies} no se incluyen en estos totales: aún no hay tipo de cambio.",
     "today": "Hoy",
     "yesterday": "Ayer",
     "transferBadge": "Traspaso",
@@ -658,7 +687,8 @@
     "notificationsDescription": "Activa el refresco periódico de insights. Un proceso en segundo plano recalcula las alertas de gasto cada hora mientras la app está abierta.",
     "notificationsEnable": "Activar refresco en segundo plano",
     "notificationsEnabled": "Refresco en segundo plano activado",
-    "notificationsDisable": "Desactivar"
+    "notificationsDisable": "Desactivar",
+    "languageHint": "{language} · cámbialo desde tu perfil: el avatar de arriba."
   },
   "bank": {
     "title": "Banco",

@@ -78,6 +78,14 @@
     transform: translate3d(4%, 3%, 0) scale(1.1);
   }
 }
+/* No fill mode: once done the page has no translate, so it never becomes the
+   containing block of fixed elements inside it. */
+@keyframes fc-page-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
 @keyframes fc-wave {
   to {
     transform: translateX(-50%);

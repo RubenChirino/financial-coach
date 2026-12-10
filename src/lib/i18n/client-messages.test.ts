@@ -33,6 +33,7 @@ describe("client messages", () => {
     expect(picked.app.name).toBe(en.app.name);
     expect(picked.dashboard.subtitleGreeting).toBe(en.dashboard.subtitleGreeting);
     expect(Object.keys(picked.dashboard).sort()).toEqual(["subtitle", "subtitleGreeting", "title"]);
+    expect(picked.nav.hubs).toEqual(en.nav.hubs);
     expect(picked).not.toHaveProperty("insights");
     expect(JSON.stringify(picked).length).toBeLessThan(JSON.stringify(en).length);
   });

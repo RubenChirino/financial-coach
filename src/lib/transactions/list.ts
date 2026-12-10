@@ -1,8 +1,10 @@
 import "server-only";
 
-import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, categories, institutions, requisitions, transactions } from "@/db/schema";
+import { ensureFxRates, homeCurrencyOf, homeRates } from "@/lib/accounts/balances";
+import { type HomeTotals, totalsInHome } from "./totals";
 
 export interface TransactionRow {
   id: number;
@@ -46,33 +48,40 @@ export interface TransactionFilters {
   query?: string;
 }
 
-export async function listTransactions(
-  opts: TransactionFilters & {
-    /** Owner whose transactions to list — every query is scoped to this user. */
-    userId: number;
-    cursor?: TransactionCursor | null;
-    limit?: number;
-    /**
-     * Filter to specific calendar days (YYYY-MM-DD). When non-empty, pagination
-     * is disabled — the result set is small by definition (≤ 31 days).
-     */
-    dates?: string[];
-  },
-): Promise<{ rows: TransactionRow[]; nextCursor: TransactionCursor | null }> {
-  const conds = [eq(transactions.userId, opts.userId)];
-  if (opts?.accountId) conds.push(eq(transactions.accountId, opts.accountId));
-  if (opts?.categoryId) conds.push(eq(transactions.categoryId, opts.categoryId));
-  if (opts?.needsReviewOnly) conds.push(eq(transactions.needsReview, true));
-  if (opts?.query?.trim()) {
-    const pattern = `%${opts.query.trim().toLowerCase()}%`;
+/**
+ * The owner plus every row filter. Shared by the listing and its totals, so
+ * both cover exactly the same rows.
+ */
+export interface TransactionScope extends TransactionFilters {
+  /** Owner whose transactions to read — every query is scoped to this user. */
+  userId: number;
+  /** Only these calendar days (YYYY-MM-DD, UTC). */
+  dates?: string[];
+}
+
+/** Escape LIKE's wildcards (and the escape character itself) with a backslash. */
+function escapeLike(text: string): string {
+  return text.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
+/** WHERE conditions for one user's transactions under the given filters. */
+function transactionConditions(opts: TransactionScope): SQL[] {
+  const conds: SQL[] = [eq(transactions.userId, opts.userId)];
+  if (opts.accountId) conds.push(eq(transactions.accountId, opts.accountId));
+  if (opts.categoryId) conds.push(eq(transactions.categoryId, opts.categoryId));
+  if (opts.needsReviewOnly) conds.push(eq(transactions.needsReview, true));
+  if (opts.query?.trim()) {
+    // `%` and `_` the user types are literal characters, as in the list's
+    // own quick search, not LIKE wildcards.
+    const pattern = `%${escapeLike(opts.query.trim().toLowerCase())}%`;
     conds.push(
       or(
-        sql`lower(${transactions.merchantName}) LIKE ${pattern}`,
-        sql`lower(${transactions.rawDescription}) LIKE ${pattern}`,
+        sql`lower(${transactions.merchantName}) LIKE ${pattern} ESCAPE '\\'`,
+        sql`lower(${transactions.rawDescription}) LIKE ${pattern} ESCAPE '\\'`,
       ) ?? sql`1=1`,
     );
   }
-  if (opts?.dates?.length) {
+  if (opts.dates?.length) {
     // Match rows whose booking_date falls on one of the selected UTC calendar days.
     conds.push(
       inArray(
@@ -81,6 +90,18 @@ export async function listTransactions(
       ),
     );
   }
+  return conds;
+}
+
+export async function listTransactions(
+  opts: TransactionScope & {
+    cursor?: TransactionCursor | null;
+    limit?: number;
+    // When `dates` is non-empty, pagination is disabled: the result set is
+    // small by definition (at most 31 days).
+  },
+): Promise<{ rows: TransactionRow[]; nextCursor: TransactionCursor | null }> {
+  const conds = transactionConditions(opts);
   if (opts?.cursor && !opts?.dates?.length) {
     // Strict row comparison: (booking_date, id) < (cursor.date, cursor.id).
     const cursorDate = new Date(opts.cursor.bookingDate);
@@ -133,6 +154,50 @@ export async function listTransactions(
       : null;
 
   return { rows: slice, nextCursor };
+}
+
+export interface TransactionTotals extends HomeTotals {
+  /**
+   * The rates the totals used, per foreign currency (units of the home
+   * currency per unit), so the view converts its quick-filter totals the
+   * same way.
+   */
+  rates: Record<string, number>;
+}
+
+/**
+ * Money in / out over EVERY row the filters match, not just the loaded page,
+ * in the user's home currency. Sums are kept per currency and each one is
+ * converted at the latest stored rate before they are added together.
+ * Internal transfers (rows with a transfer group) are neither income nor
+ * spending, so they are left out, as in the list's own totals.
+ */
+export async function getTransactionTotals(opts: TransactionScope): Promise<TransactionTotals> {
+  const [home, rows] = await Promise.all([
+    homeCurrencyOf(opts.userId),
+    db
+      .select({
+        currency: transactions.currency,
+        inCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} > 0 then ${transactions.amountCents} else 0 end), 0)`,
+        outCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} < 0 then -${transactions.amountCents} else 0 end), 0)`,
+      })
+      .from(transactions)
+      // Same joins as the listing, so a row the list can't show isn't counted.
+      .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+      .innerJoin(requisitions, eq(requisitions.id, accounts.requisitionId))
+      .innerJoin(institutions, eq(institutions.id, requisitions.institutionId))
+      .where(and(...transactionConditions(opts), isNull(transactions.transferGroupId)))
+      .groupBy(transactions.currency),
+  ]);
+  const currencies = rows.map((r) => r.currency);
+  await ensureFxRates(currencies, home);
+  const rates = await homeRates(currencies, home);
+  const sums = rows.map((r) => ({
+    currency: r.currency,
+    inCents: Number(r.inCents),
+    outCents: Number(r.outCents),
+  }));
+  return { ...totalsInHome(sums, rates, home), rates };
 }
 
 export async function getTransactionStats(userId: number) {

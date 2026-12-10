@@ -8,6 +8,22 @@
     color: var(--ink-1);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
+  /*
+   * Chrome offsets. Anchors (#debt-plan), tour steps and driver.js scroll a
+   * target below the sticky top bar, not under it; on phones, things pinned
+   * to the bottom (toasts, the progress stack) sit above the tab bar.
+   */
+  html {
+    --chrome-top: 4rem;
+    --chrome-bottom: 0px;
+    scroll-padding-top: calc(var(--chrome-top) + 0.75rem);
+    scroll-padding-bottom: var(--chrome-bottom);
+  }
+  @media (width < 48rem) {
+    html:has([data-tabbar]) {
+      --chrome-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+    }
+  }
   body {
     font-family: var(--font-sans);
     font-size: var(--body-size);

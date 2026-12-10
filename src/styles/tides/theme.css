@@ -92,6 +92,10 @@
   --animate-wave: fc-wave 7s linear infinite;
   --animate-wave-slow: fc-wave 11s linear infinite;
   --animate-pulse-dot: fc-pulse-dot 2.4s var(--ease-tide) infinite;
+  /* Shell: a new hub's tide fading in, the ambient blob drifting, a page arriving. */
+  --animate-tide-in: fc-fade-in var(--dur-tide) var(--ease-tide) both;
+  --animate-drift: fc-drift 26s ease-in-out infinite;
+  --animate-page-in: fc-page-in var(--dur-3) var(--ease-tide);
 
   /* ── Legacy (Coin + shadcn) mapping, retired in the cleanup PR ── */
   --color-background: var(--background);

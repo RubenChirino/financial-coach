@@ -42,8 +42,7 @@ export default async function SettingsPage() {
         <CardHeader>
           <CardTitle>{t("language")}</CardTitle>
           <CardDescription>
-            {locale === "es" ? "Español" : "English"} · use the globe button in the sidebar to
-            switch.
+            {t("languageHint", { language: locale === "es" ? "Español" : "English" })}
           </CardDescription>
         </CardHeader>
       </Card>
