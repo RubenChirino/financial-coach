@@ -169,6 +169,40 @@ describe("buildAdvisorContext", () => {
     expect(g?.spent).toBe(200); // 120 + 80
   });
 
+  it("marks a month whose figures leave out a currency with no exchange rate", async () => {
+    // Nothing goes online: GBP has no stored rate, so it stays left out.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    );
+    try {
+      const complete = await buildAdvisorContext({ userId });
+      expect(complete.months.every((m) => !("unconverted" in m))).toBe(true);
+
+      const [acc] = await fixture.db.select({ id: accounts.id }).from(accounts);
+      await fixture.db.insert(transactions).values({
+        userId,
+        accountId: acc!.id,
+        externalId: "tx-gbp",
+        bookingDate: new Date(),
+        amountCents: -9_000,
+        currency: "GBP",
+        rawDescription: "London",
+        needsReview: false,
+      });
+      const ctx = await buildAdvisorContext({ userId });
+      // The GBP spending isn't in the totals, and the month says so.
+      expect(ctx.months[0]).toMatchObject({
+        expense: -(120 + 80 + 45),
+        unconverted: ["GBP"],
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("groups money by purpose and sends debts without their names", async () => {
     const [first] = await fixture.db
       .select({ requisitionId: accounts.requisitionId })

@@ -83,6 +83,11 @@ export interface AdvisorMonth {
   net: number;
   txCount: number;
   categories: { slug: string; nameEn: string; spent: number; txCount: number }[];
+  /**
+   * Currencies left out of this month's figures (no exchange rate stored yet).
+   * Present only when some are, so a complete month's snapshot is unchanged.
+   */
+  unconverted?: string[];
 }
 
 export interface AdvisorMerchant {
@@ -202,6 +207,7 @@ export async function buildAdvisorContext(opts: {
       spent: CENTS_TO_UNITS(c.spentCents),
       txCount: c.txCount,
     })),
+    ...(summary.unconverted.length > 0 ? { unconverted: summary.unconverted } : {}),
   }));
 
   return {

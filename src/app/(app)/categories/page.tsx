@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { getCurrentSession } from "@/lib/auth/session";
 import type { CategoryWithSpend } from "@/lib/categories/list";
 import { listCategoriesWithSpend } from "@/lib/categories/list";
+import { savedThisMonth } from "@/lib/dashboard/saving";
 import { getAccountsTotal, getMonthSummary } from "@/lib/dashboard/summary";
 import { formatAmount } from "@/lib/format";
 import { getLocale } from "@/lib/i18n/locale";
@@ -123,6 +124,65 @@ function categoryRowProps(
 }
 
 /**
+ * This month's saving and savings rate, or null for both while a currency has
+ * no exchange rate: its missing spending could turn a loss into a saving.
+ */
+function savingOf(
+  incomeCents: number,
+  spentCents: number,
+  unconverted: string[],
+): { cents: number; pct: number } | null {
+  const net = savedThisMonth({ netCents: incomeCents - spentCents, unconverted });
+  if (net === null) return null;
+  const cents = Math.max(0, net);
+  return { cents, pct: incomeCents > 0 ? (cents / incomeCents) * 100 : 0 };
+}
+
+/** The green "saved this month" card; "—" while the saving can't be known. */
+function SavedCard({
+  saving,
+  currency,
+  intlLocale,
+  label,
+  rateLabel,
+}: {
+  saving: { cents: number; pct: number } | null;
+  currency: string;
+  intlLocale: string;
+  label: string;
+  rateLabel: (pct: number) => string;
+}) {
+  return (
+    <div
+      className="coin-card p-5 text-white"
+      style={{
+        background: "linear-gradient(135deg, #10B981 0%, #059669 100%)",
+      }}
+    >
+      <div className="text-[11px] font-medium uppercase tracking-[0.06em] opacity-85">{label}</div>
+      <div className="tnum mt-1 text-[22px] font-semibold tracking-[-0.015em]">
+        {saving ? (
+          <ConvertedAmount cents={saving.cents} currency={currency} intlLocale={intlLocale} />
+        ) : (
+          "—"
+        )}
+      </div>
+      {saving ? (
+        <>
+          <div className="mt-0.5 text-[11.5px] opacity-90">{rateLabel(Math.round(saving.pct))}</div>
+          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/25">
+            <div
+              className="h-full rounded-full bg-white"
+              style={{ width: `${Math.min(100, saving.pct)}%` }}
+            />
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * Every amount on the page is in the home currency; this names the currencies
  * left out because no exchange rate is stored for them yet. Nothing when none.
  */
@@ -204,8 +264,9 @@ export default async function CategoriesPage({
   const totalBudget = rows.reduce((s, c) => s + (c.budgetMonthlyCents ?? 0), 0);
   const totalSpent = rows.reduce((s, c) => s + c.spentThisMonthCents, 0);
   const totalIncome = monthSummary.incomeCents;
-  const saved = Math.max(0, totalIncome - totalSpent);
-  const pctSaved = totalIncome > 0 ? (saved / totalIncome) * 100 : 0;
+  // Every amount here is in the home currency; one without a rate is left out.
+  const unconverted = [...monthSummary.unconverted, ...rows.flatMap((c) => c.unconverted)];
+  const saving = savingOf(totalIncome, totalSpent, unconverted);
   const pctBudget = totalBudget > 0 ? Math.min(100, (totalSpent / totalBudget) * 100) : 0;
 
   const incomeDeltaPct = deltaPct(lastMonthSummary.incomeCents, totalIncome);
@@ -290,32 +351,17 @@ export default async function CategoriesPage({
           ) : null}
         </div>
 
-        <div
-          className="coin-card p-5 text-white"
-          style={{
-            background: "linear-gradient(135deg, #10B981 0%, #059669 100%)",
-          }}
-        >
-          <div className="text-[11px] font-medium uppercase tracking-[0.06em] opacity-85">
-            {t("savedThisMonth")}
-          </div>
-          <div className="tnum mt-1 text-[22px] font-semibold tracking-[-0.015em]">
-            <ConvertedAmount cents={saved} currency={currency} intlLocale={intlLocale} />
-          </div>
-          <div className="mt-0.5 text-[11.5px] opacity-90">
-            {t("savingsRate", { pct: Math.round(pctSaved) })}
-          </div>
-          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/25">
-            <div
-              className="h-full rounded-full bg-white"
-              style={{ width: `${Math.min(100, pctSaved)}%` }}
-            />
-          </div>
-        </div>
+        <SavedCard
+          saving={saving}
+          currency={currency}
+          intlLocale={intlLocale}
+          label={t("savedThisMonth")}
+          rateLabel={(pct) => t("savingsRate", { pct })}
+        />
       </div>
 
       <UnconvertedNote
-        currencies={[...monthSummary.unconverted, ...rows.flatMap((c) => c.unconverted)]}
+        currencies={unconverted}
         text={(currencies) => t("unconverted", { currencies })}
       />
 

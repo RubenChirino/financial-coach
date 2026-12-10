@@ -1,5 +1,6 @@
 import "server-only";
 
+import { savedThisMonth } from "@/lib/dashboard/saving";
 import {
   getAccountsTotal,
   getMonthSummary,
@@ -134,10 +135,12 @@ export async function buildDigest(
   const isEmpty = accountsTotal.accountCount === 0 && thisMonth.txCount === 0;
 
   // ── Headline ─────────────────────────────────────────────────────────
+  // No saving claim while a currency of this month has no exchange rate.
+  const saved = savedThisMonth(thisMonth) ?? 0;
   const headline = isEmpty
     ? s.headlineEmpty
-    : thisMonth.netCents > 0
-      ? s.headlineSaving.replace("{amount}", fmt(thisMonth.netCents))
+    : saved > 0
+      ? s.headlineSaving.replace("{amount}", fmt(saved))
       : s.headlineFlat;
 
   // ── Items (max 3) ────────────────────────────────────────────────────
