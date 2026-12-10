@@ -99,8 +99,38 @@ describe("getNetWorthSeries with balances in another currency", () => {
     const series = await getNetWorthSeries(USER, { days: 30 });
     expect(series.currency).toBe("EUR");
     expect(series.points).toEqual([
-      { date: yesterday, netCents: 50_000 }, // $1,000 at 2.00
-      { date: today, netCents: -750_000 + 80_000 }, // $1,000 at 1.25
+      { date: yesterday, netCents: 50_000, complete: true }, // $1,000 at 2.00
+      { date: today, netCents: -750_000 + 80_000, complete: true }, // $1,000 at 1.25
     ]);
+  });
+
+  it("marks a day incomplete when a foreign balance has no rate yet", async () => {
+    // Reuses the rows above; the only EUR→USD rates start yesterday.
+    const [acc] = await fixture.db.select({ id: accounts.id }).from(accounts);
+    const earlier = new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10);
+    await fixture.db.insert(balanceHistory).values([
+      {
+        userId: USER,
+        accountId: acc!.id,
+        balanceCents: 100_000,
+        currency: "EUR",
+        capturedAt: new Date(`${earlier}T12:00:00Z`),
+      },
+      {
+        userId: USER,
+        accountId: acc!.id,
+        balanceCents: 100_000,
+        currency: "USD",
+        capturedAt: new Date(`${earlier}T12:00:00Z`),
+      },
+    ]);
+
+    const series = await getNetWorthSeries(USER, { days: 30 });
+    expect(series.points.find((p) => p.date === earlier)).toEqual({
+      date: earlier,
+      netCents: 100_000, // the dollars are left out…
+      complete: false, // …and the day says so
+    });
+    expect(series.points.filter((p) => p.date !== earlier).every((p) => p.complete)).toBe(true);
   });
 });

@@ -84,7 +84,7 @@ function buildNetWorthSpark(
  */
 function netWorthPill(
   total: { totalCents: number; unconverted: number },
-  points: { date: string; netCents: number }[],
+  points: { date: string; netCents: number; complete: boolean }[],
   thisMonthNetCents: number | null,
 ): { pctFormatted: string; up: boolean } | null {
   if (total.unconverted > 0) return null;

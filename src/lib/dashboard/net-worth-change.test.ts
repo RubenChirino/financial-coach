@@ -58,4 +58,29 @@ describe("netWorthChangeVsLastMonth", () => {
     });
     expect(pct).toBeCloseTo(10);
   });
+
+  it("gives no comparison when the baseline snapshot is incomplete", () => {
+    // EUR and USD balances, but the USD one had no rate on Nov 30: the
+    // snapshot shows only the euros, so +80% would be made up.
+    const pct = netWorthChangeVsLastMonth({
+      points: [
+        { date: "2026-11-30", netCents: 100_000, complete: false },
+        { date: "2026-12-09", netCents: 180_000, complete: true },
+      ],
+      totalCents: 180_000,
+      thisMonthNetCents: 0,
+      now,
+    });
+    expect(pct).toBeNull();
+  });
+
+  it("still compares with a complete snapshot when cash flow can't be converted", () => {
+    const pct = netWorthChangeVsLastMonth({
+      points: [{ date: "2026-11-30", netCents: 100_000, complete: true }],
+      totalCents: 110_000,
+      thisMonthNetCents: null,
+      now,
+    });
+    expect(pct).toBeCloseTo(10);
+  });
 });

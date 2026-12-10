@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { useConvertedFmt } from "@/lib/currency/store";
 import { type CategoryOption, loadMoreTransactionsAction } from "@/lib/transactions/actions";
 import type { TransactionCursor, TransactionRow, TransactionTotals } from "@/lib/transactions/list";
+import { sumsByCurrency, totalsInHome } from "@/lib/transactions/totals";
 import { unlinkTransferAction } from "@/lib/transfers/actions";
 import { cn } from "@/lib/utils";
 
@@ -281,31 +282,12 @@ export function TransactionsView(props: TransactionsViewProps) {
     search.trim().toLowerCase() !== (props.initialSearch ?? "").trim().toLowerCase();
 
   const totals = useMemo(() => {
-    if (!quickFilterActive) {
-      return {
-        currency: props.filterTotals.currency ?? props.fallbackCurrency,
-        inCents: props.filterTotals.inCents,
-        outCents: props.filterTotals.outCents,
-        netCents: props.filterTotals.netCents,
-      };
-    }
-    let inCents = 0;
-    let outCents = 0;
-    const currency = filtered[0]?.currency ?? allRows[0]?.currency ?? props.fallbackCurrency;
-    for (const r of filtered) {
-      // Internal transfers move money between the user's own accounts — they're
-      // neither income nor expense, so keep them out of the Money in/out totals.
-      if (r.transferGroupId) continue;
-      if (r.amountCents > 0) inCents += r.amountCents;
-      else outCents += Math.abs(r.amountCents);
-    }
-    return {
-      currency,
-      inCents,
-      outCents,
-      netCents: inCents - outCents,
-    };
-  }, [quickFilterActive, props.filterTotals, filtered, allRows, props.fallbackCurrency]);
+    const home = props.filterTotals.currency || props.fallbackCurrency;
+    if (!quickFilterActive) return { ...props.filterTotals, currency: home };
+    // The loaded rows the quick filters keep, converted at the same rates as
+    // the server's totals (transfers left out, as there).
+    return totalsInHome(sumsByCurrency(filtered), props.filterTotals.rates, home);
+  }, [quickFilterActive, props.filterTotals, filtered, props.fallbackCurrency]);
 
   // Quick-filter totals leave out rows that haven't been loaded yet: say so.
   const totalsArePartial = quickFilterActive && cursor !== null;
@@ -390,12 +372,9 @@ export function TransactionsView(props: TransactionsViewProps) {
       {totalsArePartial && (
         <p className="-mt-2 text-caption text-ink-3">{props.labels.totalsLoadedOnly}</p>
       )}
-      {!quickFilterActive && props.filterTotals.unconverted.length > 0 && (
+      {totals.unconverted.length > 0 && (
         <p className="-mt-2 text-caption text-ink-3">
-          {props.labels.totalsUnconverted.replace(
-            "{currencies}",
-            props.filterTotals.unconverted.join(", "),
-          )}
+          {props.labels.totalsUnconverted.replace("{currencies}", totals.unconverted.join(", "))}
         </p>
       )}
 
