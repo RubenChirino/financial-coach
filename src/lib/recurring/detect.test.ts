@@ -438,6 +438,45 @@ describe("detectRecurringSubscriptions (DB)", () => {
       expect((await subs()).map((r) => r.seriesKey)).toEqual(["-spotify"]);
     });
 
+    it("gives a kept row of unknown currency the one all its series' charges share", async () => {
+      const legacy = (merchantName: string) => ({
+        userId: USER,
+        merchantName,
+        averageAmountCents: 1_000,
+        currency: null,
+        frequencyDays: 30,
+        lastSeenAt: daysAgo(30),
+        isActive: true,
+        userStatus: "active" as const,
+      });
+      await fixture.db
+        .insert(recurringSubscriptions)
+        .values([legacy("Cloudbox"), legacy("Mixbox"), legacy("Gonebox")]);
+      // Too few charges to be found as a series again, so the rows are only kept.
+      const charged = (merchant: string, days: number, currency: string) => ({
+        ...charge(daysAgo(days), merchant, -1_000),
+        currency,
+      });
+      await fixture.db.insert(transactions).values([
+        charged("Cloudbox", 300, "usd"),
+        charged("CLOUDBOX", 30, "USD"),
+        charged("Mixbox", 300, "EUR"),
+        charged("Mixbox", 30, "USD"),
+        // A refund is another series: it doesn't make Cloudbox's unit unsure.
+        { ...charged("Cloudbox", 20, "EUR"), amountCents: 1_000 },
+      ]);
+
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      const rows = await subs();
+      expect(rows.map((r) => [r.merchantName, r.currency, r.isActive]).sort()).toEqual([
+        // Every charge in dollars: certainly a dollar average.
+        ["Cloudbox", "USD", true],
+        // Charged in two currencies, or not at all: still unknown.
+        ["Gonebox", null, true],
+        ["Mixbox", null, true],
+      ]);
+    });
+
     it("gives rows from before series keys their key, keeping their id", async () => {
       const [legacy] = await fixture.db
         .insert(recurringSubscriptions)
