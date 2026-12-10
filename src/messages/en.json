@@ -358,6 +358,7 @@
     "monthlyTotal": "Estimated monthly cost",
     "activeCount": "{count, plural, one {# active subscription} other {# active subscriptions}}",
     "unconverted": "Subscriptions in {currencies} are left out of this total: no exchange rate is available yet.",
+    "unknownCurrency": "{count, plural, one {One subscription detected before currencies were tracked is} other {# subscriptions detected before currencies were tracked are}} left out of this total until detection finds {count, plural, one {it} other {them}} again.",
     "active": "Active",
     "inactive": "Inactive",
     "pause": "Pause",

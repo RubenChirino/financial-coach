@@ -33,7 +33,7 @@ export async function runRecurringDetectionAction(): Promise<ActionResult> {
  * Manually toggle a subscription's active state. Useful when the detector
  * misclassifies a one-off as recurring, or when the user cancels a service
  * but the detector hasn't picked up the gap yet. Stored as `user_status`,
- * which detection never overwrites.
+ * which detection never overwrites. `notFound` when the row no longer exists.
  */
 export async function setSubscriptionActiveAction(
   id: number,
@@ -41,13 +41,17 @@ export async function setSubscriptionActiveAction(
 ): Promise<ActionResult> {
   const session = await getCurrentSession();
   if (!session) return { ok: false, error: "unauthenticated" };
-  await db
+  const updated = await db
     .update(recurringSubscriptions)
     .set({ isActive, userStatus: isActive ? "active" : "inactive" })
     .where(
       and(eq(recurringSubscriptions.id, id), eq(recurringSubscriptions.userId, session.userId)),
-    );
+    )
+    .returning({ id: recurringSubscriptions.id });
   revalidatePath("/subscriptions");
   revalidatePath("/");
+  // The row is gone (detection removed it since the page loaded): nothing
+  // was saved, and the refreshed page shows the current list.
+  if (updated.length === 0) return { ok: false, error: "notFound" };
   return { ok: true };
 }

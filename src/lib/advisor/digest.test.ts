@@ -1,7 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import type { MonthSummary } from "@/lib/dashboard/summary";
+import type { SubscriptionInHome } from "@/lib/recurring/list";
 
-const data = vi.hoisted(() => ({ months: {} as Record<number, MonthSummary> }));
+const data = vi.hoisted(() => ({
+  months: {} as Record<number, MonthSummary>,
+  subs: [] as SubscriptionInHome[],
+  subsTotals: { activeCount: 0, monthlyTotalCents: 0, unconverted: [], unknownCurrency: 0 } as {
+    activeCount: number;
+    monthlyTotalCents: number;
+    unconverted: string[];
+    unknownCurrency: number;
+  },
+}));
 vi.mock("@/lib/dashboard/summary", () => ({
   getAccountsTotal: async () => ({
     totalCents: 0,
@@ -14,9 +24,17 @@ vi.mock("@/lib/dashboard/summary", () => ({
   getTopCategoriesThisMonth: async () => [{ slug: "travel", nameEn: "Travel", spentCents: 50_000 }],
 }));
 vi.mock("@/lib/recurring/list", () => ({
-  getActiveSubscriptionsTotals: async () => ({ activeCount: 0, monthlyTotalCents: 0 }),
-  listRecurringSubscriptions: async () => [],
-  monthlyEquivalentCents: () => 0,
+  getActiveSubscriptionsTotals: async () => ({
+    activeCount: 0,
+    monthlyTotalCents: 0,
+    unconverted: [],
+    unknownCurrency: 0,
+  }),
+  isCompleteTotal: (t: { unconverted: string[]; unknownCurrency: number }) =>
+    t.unconverted.length === 0 && t.unknownCurrency === 0,
+  listSubscriptionsInHome: async () => ({ home: "EUR", rows: data.subs }),
+  monthlyEquivalentCents: (cents: number) => cents,
+  subscriptionsTotalsOf: () => data.subsTotals,
 }));
 vi.mock("@/lib/transactions/list", () => ({ getTransactionStats: async () => ({ count: 50 }) }));
 const { buildDigest } = await import("./digest");
@@ -60,5 +78,50 @@ describe("buildDigest with amounts in a currency that has no rate", () => {
     const digest = await buildDigest(1, strings, fmt);
     expect(digest.headline).toBe("headlineSaving");
     expect(digest.items.map((i) => i.key)).not.toContain("top-cat-trend");
+  });
+});
+
+describe("buildDigest with a subscription that can't be converted", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const sub = (homeAverageCents: number | null, lastSeenDaysAgo: number): SubscriptionInHome => ({
+    id: 1,
+    merchantName: "Teabox",
+    averageAmountCents: 1_000,
+    currency: homeAverageCents === null ? "GBP" : "EUR",
+    homeAverageCents,
+    frequencyDays: 30,
+    lastSeenAt: new Date(Date.now() - lastSeenDaysAgo * DAY),
+    isActive: true,
+    categoryId: null,
+    categoryNameEs: null,
+    categoryNameEn: null,
+    categoryColor: null,
+    categoryIcon: null,
+  });
+
+  it("shows the monthly cost and potential savings only when every one converts", async () => {
+    data.months = { 0: month(300_000, -100_000), [-1]: month(300_000, -100_000) };
+    data.subs = [sub(1_000, 90), sub(2_000, 5), sub(500, 5)];
+    data.subsTotals = {
+      activeCount: 3,
+      monthlyTotalCents: 3_500,
+      unconverted: [],
+      unknownCurrency: 0,
+    };
+    const complete = await buildDigest(1, strings, fmt);
+    expect(complete.items.map((i) => i.key)).toContain("subs");
+    expect(complete.stats.find((st) => st.key === "savings")?.value).toBe("€10/mo");
+
+    // A stale £10 subscription with no rate: no total, no savings figure.
+    data.subs = [sub(null, 90), sub(2_000, 5), sub(500, 5)];
+    data.subsTotals = {
+      activeCount: 3,
+      monthlyTotalCents: 2_500,
+      unconverted: ["GBP"],
+      unknownCurrency: 0,
+    };
+    const partial = await buildDigest(1, strings, fmt);
+    expect(partial.items.map((i) => i.key)).not.toContain("subs");
+    expect(partial.stats.find((st) => st.key === "savings")?.value).toBe("—");
   });
 });

@@ -442,7 +442,7 @@ describe("transactions in more than one currency", () => {
     await addTx("USD", 50_000); // income $500 = €400
     await addTx("EUR", -4_500, groceriesId); // €45
     await addTx("usd", -1_000, groceriesId); // $10 = €8 (lower-case code from a provider)
-    await addTx("USD", -5_000, restaurantsId); // $50 = €40
+    await addTx("USD", -6_000, restaurantsId); // $60 = €48
   }
 
   it("converts each month's income and spending to the home currency", async () => {
@@ -450,8 +450,8 @@ describe("transactions in more than one currency", () => {
     const s = await getMonthSummary(USER_A, 0);
     expect(s).toMatchObject({
       incomeCents: 140_000,
-      expenseCents: -9_300,
-      netCents: 130_700,
+      expenseCents: -10_100,
+      netCents: 129_900,
       txCount: 5,
       currency: "EUR",
       unconverted: [],
@@ -466,7 +466,7 @@ describe("transactions in more than one currency", () => {
     const s = await getMonthSummary(USER_A, 0);
     expect(s).toMatchObject({
       incomeCents: 140_000,
-      expenseCents: -9_300,
+      expenseCents: -10_100,
       txCount: 6,
       unconverted: ["GBP"],
     });
@@ -474,13 +474,16 @@ describe("transactions in more than one currency", () => {
 
   it("ranks and totals categories by their spending in the home currency", async () => {
     await seedMixed();
-    // Summed as raw cents, restaurants (5,000) would lead groceries (5,500 → but
-    // only 4,500 of it in euros); converted, groceries is €53 and restaurants €40.
+    // Summed as raw cents, restaurants (6,000) would lead groceries (5,500);
+    // converted, groceries is €53 and restaurants €48.
     const top = await getTopCategoriesThisMonth(USER_A, 10, 0);
     expect(top.map((c) => [c.slug, c.spentCents, c.txCount, c.unconverted])).toEqual([
       ["groceries", 5_300, 2, []],
-      ["restaurants", 4_000, 1, []],
+      ["restaurants", 4_800, 1, []],
     ]);
+    // The limit applies after converting, too.
+    const first = await getTopCategoriesThisMonth(USER_A, 1, 0);
+    expect(first.map((c) => [c.slug, c.spentCents])).toEqual([["groceries", 5_300]]);
     const byMonth = await getTopCategoriesByMonth(USER_A, 0, 0, 10);
     expect([...byMonth.values()][0]).toEqual(top);
   });
@@ -491,7 +494,7 @@ describe("transactions in more than one currency", () => {
     const top = await getTopCategoriesThisMonth(USER_A, 10, 0);
     expect(top.map((c) => [c.slug, c.spentCents, c.txCount, c.unconverted])).toEqual([
       ["groceries", 5_300, 2, []],
-      ["restaurants", 4_000, 2, ["GBP"]],
+      ["restaurants", 4_800, 2, ["GBP"]],
     ]);
   });
 });

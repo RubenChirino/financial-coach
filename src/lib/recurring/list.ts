@@ -116,6 +116,8 @@ export async function getUpcomingRenewals(
       id: s.id,
       merchantName: s.merchantName,
       amountCents: s.averageAmountCents,
+      // A row whose currency is still unknown is shown as home, as before;
+      // totals and the advisor leave it out.
       currency: s.currency ?? home,
       frequencyDays: s.frequencyDays,
       nextChargeAt: new Date(next),
@@ -128,56 +130,84 @@ export async function getUpcomingRenewals(
   return out;
 }
 
+export interface SubscriptionInHome extends SubscriptionRow {
+  /**
+   * `averageAmountCents` in the home currency, at the latest stored rate.
+   * Null when it can't be known: no rate for its currency, or a row from
+   * before the currency column (whose unit is unknown).
+   */
+  homeAverageCents: number | null;
+}
+
+/**
+ * `listRecurringSubscriptions` with each average converted to the home
+ * currency, for every reader that adds subscriptions up or compares them with
+ * home-currency figures. Rates are synced first when missing or old.
+ */
+export async function listSubscriptionsInHome(
+  userId: number,
+): Promise<{ home: string; rows: SubscriptionInHome[] }> {
+  const [subs, home] = await Promise.all([
+    listRecurringSubscriptions(userId),
+    homeCurrencyOf(userId),
+  ]);
+  const currencies = subs.flatMap((s) => (s.currency ? [s.currency] : []));
+  const rates = await syncedHomeRates(currencies, home);
+  const rows = subs.map((s) => {
+    const currency = s.currency?.toUpperCase() ?? null;
+    const rate = currency === home ? 1 : currency ? rates[currency] : undefined;
+    return {
+      ...s,
+      homeAverageCents: rate === undefined ? null : Math.round(s.averageAmountCents * rate),
+    };
+  });
+  return { home, rows };
+}
+
 export interface SubscriptionsTotals {
   activeCount: number;
   /** In the home currency: the sum of what could be converted. */
   monthlyTotalCents: number;
   /** Currencies with no stored rate, whose subscriptions are left out of the total. */
   unconverted: string[];
+  /**
+   * Subscriptions from before the currency column whose unit is still
+   * unknown, left out of the total too.
+   */
+  unknownCurrency: number;
+}
+
+/** True when `monthlyTotalCents` covers every active subscription. */
+export function isCompleteTotal(t: SubscriptionsTotals): boolean {
+  return t.unconverted.length === 0 && t.unknownCurrency === 0;
 }
 
 /**
- * Active outflow subscriptions and their monthly cost in the home currency.
- * Each subscription is converted from its own currency at the latest stored
- * rate (synced first when missing or old); one with no rate is left out of
- * the total and its currency listed in `unconverted`, never added in mixed
- * units. A row from before the currency column counts as home currency until
- * detection runs again and stores its real one.
+ * Active subscriptions and their monthly cost in the home currency. Each is
+ * converted from its own currency; one that can't be (no rate, or a currency
+ * still unknown) is left out of the total and reported, never added in mixed
+ * units.
  */
 export async function getActiveSubscriptionsTotals(userId: number): Promise<SubscriptionsTotals> {
-  const [rows, home] = await Promise.all([
-    db
-      .select({
-        averageAmountCents: recurringSubscriptions.averageAmountCents,
-        currency: recurringSubscriptions.currency,
-        frequencyDays: recurringSubscriptions.frequencyDays,
-      })
-      .from(recurringSubscriptions)
-      .where(
-        and(
-          eq(recurringSubscriptions.userId, userId),
-          eq(recurringSubscriptions.isActive, true),
-          // Outflows only — see comment in `listRecurringSubscriptions`.
-          gt(recurringSubscriptions.averageAmountCents, 0),
-        ),
-      ),
-    homeCurrencyOf(userId),
-  ]);
+  return subscriptionsTotalsOf((await listSubscriptionsInHome(userId)).rows);
+}
 
-  // Sum per currency first, then convert each sum once.
-  const byCurrency = new Map<string, number>();
-  for (const r of rows) {
-    const currency = (r.currency ?? home).toUpperCase();
-    const monthly = monthlyEquivalentCents(r.averageAmountCents, r.frequencyDays);
-    byCurrency.set(currency, (byCurrency.get(currency) ?? 0) + monthly);
-  }
-  const rates = await syncedHomeRates(byCurrency.keys(), home);
+/** `getActiveSubscriptionsTotals` over rows already read and converted. */
+export function subscriptionsTotalsOf(rows: readonly SubscriptionInHome[]): SubscriptionsTotals {
+  const active = rows.filter((r) => r.isActive);
   let total = 0;
-  const unconverted: string[] = [];
-  for (const [currency, cents] of byCurrency) {
-    if (currency === home) total += cents;
-    else if (rates[currency] !== undefined) total += Math.round(cents * rates[currency]);
-    else unconverted.push(currency);
+  const unconverted = new Set<string>();
+  let unknownCurrency = 0;
+  for (const r of active) {
+    if (r.homeAverageCents !== null) {
+      total += monthlyEquivalentCents(r.homeAverageCents, r.frequencyDays);
+    } else if (r.currency) unconverted.add(r.currency.toUpperCase());
+    else unknownCurrency++;
   }
-  return { activeCount: rows.length, monthlyTotalCents: total, unconverted: unconverted.sort() };
+  return {
+    activeCount: active.length,
+    monthlyTotalCents: total,
+    unconverted: [...unconverted].sort(),
+    unknownCurrency,
+  };
 }

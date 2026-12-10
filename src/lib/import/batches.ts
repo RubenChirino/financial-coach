@@ -102,7 +102,7 @@ export async function deleteImportBatch(
       .delete(importBatches)
       .where(and(eq(importBatches.userId, userId), eq(importBatches.id, batchId))),
   ]);
-  if (deleted.length > 0) await refreshRecurring(userId);
+  await refreshRecurring(userId);
   return { deleted: deleted.length };
 }
 
@@ -121,7 +121,7 @@ export async function resetAllTransactions(userId: number): Promise<{ deleted: n
     db.delete(importBatches).where(eq(importBatches.userId, userId)),
     db.update(accounts).set({ balanceCents: 0 }).where(eq(accounts.userId, userId)),
   ]);
-  if (deleted.length > 0) await refreshRecurring(userId);
+  await refreshRecurring(userId);
   return { deleted: deleted.length };
 }
 
@@ -129,8 +129,12 @@ export async function resetAllTransactions(userId: number): Promise<{ deleted: n
  * Re-runs recurring detection after rows were deleted: a series that lost
  * charges gets its average, currency and dates recomputed from what remains,
  * and one that no longer forms a series is removed (unless the user paused or
- * resumed it). A failure is logged, not thrown: the delete has already
- * committed, and the next ingest or the daily job runs detection again.
+ * resumed it). Runs even when nothing was deleted, which repairs what an
+ * earlier failed run left. Detection refuses to write a result read before
+ * another writer changed the transactions (see `detect.ts`), so an older,
+ * overlapping run can't restore rows this delete removed. A failure is
+ * logged, not thrown: the delete has already committed, and the next ingest
+ * or the daily job runs detection again.
  */
 async function refreshRecurring(userId: number): Promise<void> {
   try {

@@ -101,4 +101,54 @@ describe("applyMigrations", () => {
       [1, "needs_review"],
     ]);
   });
+
+  it("backfills a subscription's currency only for users whose transactions are all at home", async () => {
+    const real = path.resolve(__dirname, "migrations");
+    const journal = JSON.parse(fs.readFileSync(path.join(real, "meta/_journal.json"), "utf8")) as {
+      entries: { idx: number; tag: string; when: number }[];
+    };
+    // The schema as it was before the subscription currency column (0038).
+    const before = fs.mkdtempSync(path.join(os.tmpdir(), "fc-migrator-"));
+    dirs.push(before);
+    fs.mkdirSync(path.join(before, "meta"));
+    const entries = journal.entries.filter((e) => e.idx < 38);
+    fs.writeFileSync(path.join(before, "meta/_journal.json"), JSON.stringify({ entries }));
+    for (const e of entries)
+      fs.copyFileSync(path.join(real, `${e.tag}.sql`), path.join(before, `${e.tag}.sql`));
+
+    const client = createClient({ url: ":memory:" });
+    await applyMigrations(client, before);
+    // Rows without their accounts: only currencies matter here.
+    await client.execute("PRAGMA foreign_keys = OFF");
+    // 1: euros only, one lower-case code. 2: euros and dollars. 3: home GBP, no rows.
+    await client.execute(
+      "INSERT INTO users (id, encryption_salt, currency) VALUES (1, 's', 'EUR'), (2, 's', 'EUR'), (3, 's', 'gbp')",
+    );
+    let n = 0;
+    const tx = (userId: number, currency: string) =>
+      client.execute({
+        sql: "INSERT INTO transactions (user_id, account_id, gocardless_transaction_id, booking_date, amount_cents, currency, raw_description) VALUES (?, 1, ?, 1, -1000, ?, 'x')",
+        args: [userId, `t${n++}`, currency],
+      });
+    await tx(1, "EUR");
+    await tx(1, "eur");
+    await tx(2, "EUR");
+    await tx(2, "USD");
+    for (const userId of [1, 2, 3])
+      await client.execute({
+        sql: "INSERT INTO recurring_subscriptions (user_id, merchant_name, average_amount_cents, frequency_days, last_seen_at) VALUES (?, 'Cloudbox', 1000, 30, 1)",
+        args: [userId],
+      });
+
+    expect(await applyMigrations(client, real)).toContain("0038_recurring_currency");
+    const rows = await client.execute(
+      "SELECT user_id, currency FROM recurring_subscriptions ORDER BY user_id",
+    );
+    expect(rows.rows.map((r) => [Number(r.user_id), r.currency])).toEqual([
+      [1, "EUR"],
+      [2, null],
+      [3, "GBP"],
+    ]);
+    client.close();
+  });
 });

@@ -110,7 +110,7 @@ describe("amounts in each subscription's currency", () => {
       lastSeenDaysAgo: 5,
       currency: "GBP",
     });
-    // From before the currency column: counted as home until detection runs.
+    // From before the currency column, its unit unknown: left out and counted.
     await addSub({
       merchant: "Oldrow",
       amountCents: 200,
@@ -119,11 +119,12 @@ describe("amounts in each subscription's currency", () => {
       currency: null,
     });
 
-    // €30 + $10 (= €8) + €2; £5 left out.
+    // €30 + $10 (= €8); £5 and the unknown €?2 left out.
     expect(await getActiveSubscriptionsTotals(USER)).toEqual({
       activeCount: 4,
-      monthlyTotalCents: 4_000,
+      monthlyTotalCents: 3_800,
       unconverted: ["GBP"],
+      unknownCurrency: 1,
     });
 
     const renewals = await getUpcomingRenewals(USER, { withinDays: 35 });

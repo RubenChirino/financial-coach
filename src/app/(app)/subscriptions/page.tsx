@@ -17,6 +17,7 @@ import {
   listRecurringSubscriptions,
   monthlyEquivalentCents,
   type SubscriptionRow,
+  type SubscriptionsTotals,
   type UpcomingRenewal,
 } from "@/lib/recurring/list";
 import { RunDetectionButton } from "./run-detection-button";
@@ -64,30 +65,7 @@ export default async function SubscriptionsPage() {
         />
       ) : (
         <>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">
-                {t("monthlyTotal")}
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-semibold tracking-tight">
-                <ConvertedAmount
-                  cents={totals.monthlyTotalCents}
-                  currency={currency}
-                  intlLocale={intlLocale}
-                />
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {t("activeCount", { count: totals.activeCount })}
-              </p>
-              {totals.unconverted.length > 0 ? (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {t("unconverted", { currencies: totals.unconverted.join(", ") })}
-                </p>
-              ) : null}
-            </CardContent>
-          </Card>
+          <TotalsCard totals={totals} currency={currency} intlLocale={intlLocale} t={t} />
 
           {renewals.length > 0 ? (
             <RenewalsCard renewals={renewals} locale={locale} intlLocale={intlLocale} t={t} />
@@ -131,6 +109,50 @@ interface SectionProps {
   currency: string;
   t: Translator;
   muted?: boolean;
+}
+
+function TotalsCard({
+  totals,
+  currency,
+  intlLocale,
+  t,
+}: {
+  totals: SubscriptionsTotals;
+  currency: string;
+  intlLocale: string;
+  t: Translator;
+}) {
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-sm font-medium text-muted-foreground">
+          {t("monthlyTotal")}
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="text-2xl font-semibold tracking-tight">
+          <ConvertedAmount
+            cents={totals.monthlyTotalCents}
+            currency={currency}
+            intlLocale={intlLocale}
+          />
+        </div>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {t("activeCount", { count: totals.activeCount })}
+        </p>
+        {totals.unconverted.length > 0 ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("unconverted", { currencies: totals.unconverted.join(", ") })}
+          </p>
+        ) : null}
+        {totals.unknownCurrency > 0 ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("unknownCurrency", { count: totals.unknownCurrency })}
+          </p>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
 }
 
 function frequencyLabel(days: number, t: Translator): string {

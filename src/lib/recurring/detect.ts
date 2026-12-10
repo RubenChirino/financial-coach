@@ -222,24 +222,60 @@ export async function detectRecurringSubscriptions(
   const now = opts.now ?? new Date();
   const since = new Date(now.getTime() - lookbackDays * 24 * 60 * 60 * 1000);
 
-  const rows = await db
-    .select({
-      merchantName: transactions.merchantName,
-      rawDescription: transactions.rawDescription,
-      bookingDate: transactions.bookingDate,
-      amountCents: transactions.amountCents,
-      currency: transactions.currency,
-      categoryId: transactions.categoryId,
-    })
-    .from(transactions)
-    .where(
-      and(
-        eq(transactions.userId, userId),
-        gte(transactions.bookingDate, since),
-        isNotNull(transactions.merchantName),
-      ),
-    );
+  // Another writer (an ingest, an undo) can change the transactions between
+  // this read and the write: the write is then refused and detection runs
+  // again on what is there now, so a stale result never overwrites a newer one.
+  for (let attempt = 1; ; attempt++) {
+    const [[snapshot], rows] = await db.batch([
+      db.all<{ value: string }>(sql`select ${transactionsSnapshot(userId)} as "value"`),
+      db
+        .select({
+          merchantName: transactions.merchantName,
+          rawDescription: transactions.rawDescription,
+          bookingDate: transactions.bookingDate,
+          amountCents: transactions.amountCents,
+          currency: transactions.currency,
+          categoryId: transactions.categoryId,
+        })
+        .from(transactions)
+        .where(
+          and(
+            eq(transactions.userId, userId),
+            gte(transactions.bookingDate, since),
+            isNotNull(transactions.merchantName),
+          ),
+        ),
+    ]);
+    const detected = detectInRows(rows, now);
+    if (await reconcile(userId, detected, snapshot?.value ?? "")) return detected;
+    if (attempt === MAX_RECONCILE_ATTEMPTS) {
+      throw new Error("recurring detection: transactions kept changing during detection");
+    }
+  }
+}
 
+/** How many times detection re-reads after its write was refused as stale. */
+const MAX_RECONCILE_ATTEMPTS = 3;
+
+/**
+ * A fingerprint of the user's transactions that changes on any insert, delete
+ * or amount edit: row count, highest id and amount total.
+ */
+function transactionsSnapshot(userId: number) {
+  return sql<string>`(select count(*) || ':' || coalesce(max("id"), 0) || ':' || total("amount_cents") from "transactions" where "user_id" = ${userId})`;
+}
+
+interface CandidateRow {
+  merchantName: string | null;
+  rawDescription: string;
+  bookingDate: Date;
+  amountCents: number;
+  currency: string;
+  categoryId: number | null;
+}
+
+/** The series found in `rows` (see `evaluateSeries`); pure. */
+function detectInRows(rows: readonly CandidateRow[], now: Date): DetectedSubscription[] {
   // Group by normalized merchant name AND sign — a series mixing inflows and
   // outflows under the same merchant (e.g. a refund) would corrupt the cadence
   // / stability stats. Keying with a sign suffix keeps them independent.
@@ -275,8 +311,6 @@ export async function detectRecurringSubscriptions(
     const found = evaluateSeries(byCurrency, now);
     if (found) detected.push({ seriesKey, ...found });
   }
-
-  await reconcile(userId, detected);
   return detected;
 }
 
@@ -288,8 +322,16 @@ export async function detectRecurringSubscriptions(
  *     effective `is_active` is the user's status when set, else detection's;
  *  3. rows whose series was not found are deleted, unless the user set a
  *     status on them.
+ *
+ * The batch starts with a guard that fails it, writing nothing, when the
+ * user's transactions no longer match `snapshot` (they changed since
+ * detection read them). Returns false in that case.
  */
-async function reconcile(userId: number, detected: DetectedSubscription[]): Promise<void> {
+async function reconcile(
+  userId: number,
+  detected: DetectedSubscription[],
+  snapshot: string,
+): Promise<boolean> {
   const keys = new Set(detected.map((d) => d.seriesKey));
   const existing = await db
     .select({
@@ -368,6 +410,26 @@ async function reconcile(userId: number, detected: DetectedSubscription[]): Prom
       ),
     );
 
-  const [first, ...rest] = [...adoptKey, ...upserts];
-  await db.batch(first ? [first, ...rest, vanished] : [vanished]);
+  // SQLite has no RAISE outside triggers: json() of a non-JSON string is the
+  // error that aborts the batch, evaluated only when the snapshot differs.
+  const guard = db.run(
+    sql`select case when ${transactionsSnapshot(userId)} = ${snapshot} then 1 else json(${STALE}) end`,
+  );
+  try {
+    await db.batch([guard, ...adoptKey, ...upserts, vanished]);
+    return true;
+  } catch (err) {
+    if (isStale(err)) return false;
+    throw err;
+  }
+}
+
+const STALE = "stale snapshot";
+
+/** The guard's error: SQLite's "malformed JSON", anywhere in the cause chain. */
+function isStale(err: unknown): boolean {
+  for (let e: unknown = err, depth = 0; e instanceof Error && depth < 5; e = e.cause, depth++) {
+    if (/malformed JSON/i.test(e.message)) return true;
+  }
+  return false;
 }

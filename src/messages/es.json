@@ -358,6 +358,7 @@
     "monthlyTotal": "Coste mensual estimado",
     "activeCount": "{count, plural, one {# suscripción activa} other {# suscripciones activas}}",
     "unconverted": "Las suscripciones en {currencies} no se suman a este total: aún no hay tipo de cambio.",
+    "unknownCurrency": "{count, plural, one {Una suscripción detectada antes de guardar su moneda no se suma} other {# suscripciones detectadas antes de guardar su moneda no se suman}} a este total hasta que la detección {count, plural, one {la} other {las}} vuelva a encontrar.",
     "active": "Activas",
     "inactive": "Inactivas",
     "pause": "Pausar",

@@ -42,8 +42,10 @@ function applyCount(template: string, count: number): string {
 
 import {
   getActiveSubscriptionsTotals,
-  listRecurringSubscriptions,
+  isCompleteTotal,
+  listSubscriptionsInHome,
   monthlyEquivalentCents,
+  subscriptionsTotalsOf,
 } from "@/lib/recurring/list";
 import { getTransactionStats } from "@/lib/transactions/list";
 
@@ -137,17 +139,18 @@ export async function buildDigest(
   s: DigestStrings,
   fmt: (cents: number) => string,
 ): Promise<DigestPayload> {
-  const [accountsTotal, thisMonth, lastMonth, needsReview, topCats, subsTotals, subs, txStats] =
+  const [accountsTotal, thisMonth, lastMonth, needsReview, topCats, subsInHome, txStats] =
     await Promise.all([
       getAccountsTotal(userId),
       getMonthSummary(userId, 0),
       getMonthSummary(userId, -1),
       getNeedsReviewCount(userId),
       getTopCategoriesThisMonth(userId, 5, 0),
-      getActiveSubscriptionsTotals(userId),
-      listRecurringSubscriptions(userId),
+      listSubscriptionsInHome(userId),
       getTransactionStats(userId),
     ]);
+  const subs = subsInHome.rows;
+  const subsTotals = subscriptionsTotalsOf(subs);
 
   const isEmpty = accountsTotal.accountCount === 0 && thisMonth.txCount === 0;
 
@@ -171,7 +174,12 @@ export async function buildDigest(
   // Subscriptions: highlight if monthly cost is non-trivial OR we just have
   // many of them (>5). The threshold is a deliberately rough proxy for
   // "worth a glance" until 7h's heuristics replace it.
-  if (subsTotals.activeCount >= 3 || subsTotals.monthlyTotalCents >= 3000) {
+  // Only with a complete total: a subscription left out (no rate, or a
+  // currency still unknown) would make the monthly cost read too low.
+  if (
+    isCompleteTotal(subsTotals) &&
+    (subsTotals.activeCount >= 3 || subsTotals.monthlyTotalCents >= 3000)
+  ) {
     items.push({
       key: "subs",
       kind: "suggestion",
@@ -229,10 +237,13 @@ export async function buildDigest(
   const stale = subs.filter(
     (sub) => sub.isActive && now - sub.lastSeenAt.getTime() > 60 * 24 * 60 * 60 * 1000,
   );
-  const potentialSavingsCents = stale.reduce(
-    (sum, sub) => sum + monthlyEquivalentCents(sub.averageAmountCents, sub.frequencyDays),
-    0,
-  );
+  // In the home currency; unknown ("—") when any of them can't be converted.
+  const potentialSavingsCents = stale.some((sub) => sub.homeAverageCents === null)
+    ? 0
+    : stale.reduce(
+        (sum, sub) => sum + monthlyEquivalentCents(sub.homeAverageCents ?? 0, sub.frequencyDays),
+        0,
+      );
 
   // Coach confidence — proxy for how much the advisor knows. Scales with
   // total transaction count, since the LLM context tier (3 months window)
