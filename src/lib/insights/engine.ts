@@ -32,7 +32,7 @@ import es from "@/messages/es.json";
  *   needs_review                              transactions waiting for review
  *   overspend:<categoryId>:<YYYY-MM>          a budget exceeded this month
  *   on_track:<YYYY-MM>                        saving this month
- *   low_balance:<accountId>                   a linked account under €100
+ *   low_balance:<accountId>                   a linked account under 100 of its currency
  *   goal_near:<goalId>                        a goal 80–99 % funded
  *   recurring_increase:<subscriptionId>:<cents>  a subscription's price rose
  *   invest_alert:<alertId>                    an open Investments alert (warning or worse)
@@ -67,12 +67,17 @@ export interface InsightView {
   actionHref: string;
   /**
    * The raw numbers behind the text, for the story mini charts: counts, ids
-   * and amounts in cents. Amounts are exactly those the rule compared and
-   * shows in `body`, so they share its units; the rules do not convert
-   * between currencies yet (see the budget, month and subscription queries
-   * they read). Keys depend on `kind`.
+   * and amounts in minor units. Amounts are exactly those the rule compared
+   * and shows in `body`. Keys depend on `kind`.
    */
   metrics: Record<string, number>;
+  /**
+   * The currency of the amounts in `metrics`, when the rule knows it (a low
+   * balance is in its account's currency). Null otherwise: the budget, month
+   * and subscription queries the other rules read do not convert between
+   * currencies yet.
+   */
+  currency: string | null;
 }
 
 /** How long a dismissal hides its key. */
@@ -87,6 +92,7 @@ interface Hit {
   href: string;
   values?: Record<string, string | number>;
   metrics?: Record<string, number>;
+  currency?: string;
 }
 
 interface RuleContext {
@@ -166,11 +172,17 @@ async function ruleOnTrack(ctx: RuleContext): Promise<Hit[]> {
   ];
 }
 
-const LOW_BALANCE_CENTS = 10_000; // €100
+/** 100 units of the account's own currency (€100, $100, £100). */
+const LOW_BALANCE_CENTS = 10_000;
 
 async function ruleLowBalance(ctx: RuleContext): Promise<Hit[]> {
   const rows = await db
-    .select({ id: accounts.id, name: accounts.name, balanceCents: accounts.balanceCents })
+    .select({
+      id: accounts.id,
+      name: accounts.name,
+      balanceCents: accounts.balanceCents,
+      currency: accounts.currency,
+    })
     .from(accounts)
     .innerJoin(requisitions, eq(accounts.requisitionId, requisitions.id))
     .where(
@@ -186,8 +198,9 @@ async function ruleLowBalance(ctx: RuleContext): Promise<Hit[]> {
     kind: "low_balance",
     severity: "warning",
     href: "/banks",
-    values: { name: a.name, balance: money(a.balanceCents, ctx) },
+    values: { name: a.name, balance: money(a.balanceCents, ctx, a.currency.toUpperCase()) },
     metrics: { accountId: a.id, balanceCents: a.balanceCents, thresholdCents: LOW_BALANCE_CENTS },
+    currency: a.currency.toUpperCase(),
   }));
 }
 
@@ -383,6 +396,7 @@ function render(hits: Hit[], locale: RuleContext["locale"]): InsightView[] {
     actionLabel: text(`${h.kind}.action`),
     actionHref: h.href,
     metrics: h.metrics ?? {},
+    currency: h.currency ?? null,
   }));
 }
 

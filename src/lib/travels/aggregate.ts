@@ -9,8 +9,9 @@ export interface CountryVisits {
   countryCode: string;
   trips: number;
   /**
-   * Positive cents per currency, from each trip's own total in that trip's
-   * currency: amounts in different currencies are never added together.
+   * Money spent (outflows, positive cents) per currency, from each payment's
+   * own currency: amounts in different currencies are never added together,
+   * not even within one trip.
    */
   spentByCurrency: Record<string, number>;
   /** Calendar days spent there, counting each trip's first and last day. */
@@ -37,13 +38,12 @@ function tripDays(t: Pick<Travel, "startDate" | "endDate">): number {
 export function aggregateTravelsByCountry(
   travels: readonly Pick<
     Travel,
-    "countryCode" | "region" | "currency" | "totalSpentCents" | "startDate" | "endDate"
+    "countryCode" | "region" | "startDate" | "endDate" | "transactions"
   >[],
 ): CountryVisits[] {
   const by = new Map<string, CountryVisits>();
   for (const t of travels) {
     const code = t.countryCode.toUpperCase();
-    const ccy = t.currency.toUpperCase();
     const c = by.get(code) ?? {
       countryCode: code,
       trips: 0,
@@ -53,7 +53,11 @@ export function aggregateTravelsByCountry(
       domestic: t.region !== null,
     };
     c.trips += 1;
-    c.spentByCurrency[ccy] = (c.spentByCurrency[ccy] ?? 0) + t.totalSpentCents;
+    for (const tx of t.transactions) {
+      if (tx.amountCents >= 0) continue;
+      const ccy = tx.currency.toUpperCase();
+      c.spentByCurrency[ccy] = (c.spentByCurrency[ccy] ?? 0) - tx.amountCents;
+    }
     c.days += tripDays(t);
     c.lastVisited = Math.max(c.lastVisited, t.endDate.getTime());
     by.set(code, c);

@@ -12,8 +12,10 @@
  *     -e DATABASE_URL=/app/data/scratch-showcase.db -e APP_SECRET=… -e SEED_PIN=… \
  *     dev pnpm db:seed:showcase
  *
- * It refuses any database whose path does not contain "scratch", and a user
- * who already has transactions. Same output on every run (fixed PRNG seed),
+ * It refuses any database whose path does not contain "scratch", a wrong PIN,
+ * and a user who already has accounts, transactions, budgets or goals. If
+ * only the final derived-data step fails, rerun with SEED_DERIVED_ONLY=1.
+ * Same output on every run (fixed PRNG seed),
  * relative to today.
  *
  * Runs with `--conditions=react-server` (see package.json) so it can reuse
@@ -99,7 +101,7 @@ async function main() {
   const schema = await import("../src/db/schema");
   const { encryptField, FIELD } = await import("../src/lib/crypto");
   const { pinKeySource, readDataKey } = await import("../src/lib/auth/keys");
-  const { refreshDerivedData } = await import("../src/lib/ingest/pipeline");
+  const { checkPin } = await import("../src/lib/auth/pin");
   const {
     accounts,
     balanceHistory,
@@ -118,11 +120,24 @@ async function main() {
       encryptionSalt: users.encryptionSalt,
       wrappedDek: users.wrappedDek,
       pinHash: users.pinHash,
+      pinSalt: users.pinSalt,
     })
     .from(users)
     .orderBy(asc(users.id))
     .limit(1);
-  if (!user?.pinHash) refuse("No PIN user yet: complete onboarding first.");
+  if (!user?.pinHash || !user.pinSalt) refuse("No PIN user yet: complete onboarding first.");
+  // Check the PIN as sign-in does. A user without a wrapped key yet would
+  // otherwise get a key derived from any PIN, and the encrypted references
+  // written below would never open again.
+  if (!checkPin(pin as string, user.pinSalt, user.pinHash).ok)
+    refuse("SEED_PIN is not this user's PIN.");
+
+  // A run whose derived step failed: redo only that step on the committed seed.
+  if (process.env.SEED_DERIVED_ONLY === "1") {
+    await finishDerived(user.id, null);
+    return;
+  }
+
   // Anything the seed would add to (or collide with, like a budget's unique
   // user/category pair) means this is not a fresh user: refuse before writing.
   const [existing] = await db.all<{ n: number }>(sql`
@@ -552,13 +567,33 @@ async function main() {
     return { transactions: txs.length, accounts: accRows.length, snapshots: snapshots.length };
   });
 
-  // ── Derived data, as after an import ────────────────────────────────────
-  const derived = await refreshDerivedData(userId, { newRows: true, source: "demo" });
+  await finishDerived(userId, stats);
+}
 
-  console.info(
-    `✓ showcase: ${stats.transactions} transactions, ${stats.accounts} accounts, ${stats.snapshots} snapshots, ` +
-      `${derived.recurring ?? 0} subscriptions detected${derived.failed.length ? ` (failed: ${derived.failed.join(", ")})` : ""}`,
-  );
+/**
+ * Recurring subscriptions, transfers and today's snapshot, through the same
+ * pipeline step as an import. That step logs a failure instead of throwing,
+ * so a failed step exits non-zero here, with the command that retries only
+ * this step (the seed's own rows are already committed).
+ */
+async function finishDerived(
+  userId: number,
+  stats: { transactions: number; accounts: number; snapshots: number } | null,
+) {
+  const { refreshDerivedData } = await import("../src/lib/ingest/pipeline");
+  const derived = await refreshDerivedData(userId, { newRows: true, source: "demo" });
+  if (stats) {
+    console.info(
+      `✓ showcase: ${stats.transactions} transactions, ${stats.accounts} accounts, ${stats.snapshots} snapshots`,
+    );
+  }
+  if (derived.failed.length > 0) {
+    console.error(
+      `✗ derived data failed: ${derived.failed.join(", ")}. Retry just that step with SEED_DERIVED_ONLY=1.`,
+    );
+    process.exit(1);
+  }
+  console.info(`✓ derived data: ${derived.recurring ?? 0} subscriptions detected`);
   console.info(
     "  Trips are detected on read: open /travels. Investments data comes with the Invest PRs.",
   );
