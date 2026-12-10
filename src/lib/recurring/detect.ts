@@ -42,9 +42,11 @@ import { mean, median, stdDev } from "@/lib/stats";
  * is deleted unless the user set a status on it. One batch per run.
  *
  * A row kept that way can't get its currency from a run, so a row from before
- * the currency column would stay of unknown unit. When every one of the
- * user's transactions in its series is in one currency, that is certainly its
- * unit, and the run stores it (the migration's backfill rule, per series).
+ * the currency column would stay of unknown unit. Its stored average can't be
+ * labelled from today's charges (an import undo may have deleted the ones it
+ * came from), so the run rebuilds the average AND its currency together from
+ * the series' latest charges, the way detection picks a series' currency.
+ * With no charges left, the row stays unknown.
  */
 
 export interface DetectedSubscription {
@@ -327,8 +329,8 @@ function detectInRows(rows: readonly CandidateRow[], now: Date): DetectedSubscri
  *     effective `is_active` is the user's status when set, else detection's;
  *  3. rows whose series was not found are deleted, unless the user set a
  *     status on them;
- *  4. a row kept that way with no currency gets the one its series' charges
- *     all share, if they share one (`knownCurrencyFills`).
+ *  4. a row kept that way with no currency gets its average and currency
+ *     rebuilt together from its series' charges (`unknownCurrencyRebuilds`).
  *
  * The batch starts with a guard that fails it, writing nothing, when the
  * user's transactions no longer match `snapshot` (they changed since
@@ -420,7 +422,7 @@ async function reconcile(
     );
 
   // 4.
-  const fills = await knownCurrencyFills(userId, existing, keys);
+  const fills = await unknownCurrencyRebuilds(userId, existing, keys);
 
   // SQLite has no RAISE outside triggers: json() of a non-JSON string is the
   // error that aborts the batch, evaluated only when the snapshot differs.
@@ -438,15 +440,21 @@ async function reconcile(
 
 const STALE = "stale snapshot";
 
+/** How many of a series' latest charges rebuild a kept row's average. */
+const REBUILD_CHARGES = 3;
+
 /**
- * Updates giving a kept row of unknown currency (one the user set a status
- * on, whose series this run didn't find) the currency all of its series'
- * charges share. A series charged in more than one currency, or with no
- * charges left, stays unknown: its average's unit can't be told. The read
- * covers all the user's transactions; the batch's guard refuses the write if
- * they changed since detection read them.
+ * Updates for a kept row of unknown currency (one the user set a status on,
+ * whose series this run didn't find): its average and currency rebuilt
+ * together from the series' charges in the currency of its latest charge,
+ * the mean of up to `REBUILD_CHARGES` of the newest. The stored average is
+ * never relabelled on its own: the charges it came from may be gone (an
+ * import undo deletes them and keeps the row), so only an amount computed
+ * from the charges that name the unit is stored with it. A series with no
+ * charges left stays unknown. The read covers all the user's transactions;
+ * the batch's guard refuses the write if they changed since detection read them.
  */
-async function knownCurrencyFills(
+async function unknownCurrencyRebuilds(
   userId: number,
   existing: readonly {
     id: number;
@@ -461,14 +469,18 @@ async function knownCurrencyFills(
   const unknown = existing.flatMap((r) => {
     if (r.currency !== null || r.userStatus === null) return [];
     const key = r.seriesKey ?? seriesKeyFor(r.merchantName, -r.averageAmountCents);
-    // A series found again gets its currency from the upsert.
+    // A series found again gets its average and currency from the upsert.
     return key && !detectedKeys.has(key) ? [{ id: r.id, key }] : [];
   });
   if (unknown.length === 0) return [];
 
-  const positive = sql<number>`${transactions.amountCents} > 0`;
   const rows = await db
-    .select({ merchantName: transactions.merchantName, currency: transactions.currency, positive })
+    .select({
+      merchantName: transactions.merchantName,
+      bookingDate: transactions.bookingDate,
+      amountCents: transactions.amountCents,
+      currency: transactions.currency,
+    })
     .from(transactions)
     .where(
       and(
@@ -476,25 +488,35 @@ async function knownCurrencyFills(
         isNotNull(transactions.merchantName),
         sql`${transactions.amountCents} <> 0`,
       ),
-    )
-    .groupBy(transactions.merchantName, transactions.currency, positive);
-  const currenciesByKey = new Map<string, Set<string>>();
+    );
+  const wanted = new Set(unknown.map((u) => u.key));
+  const chargesByKey = new Map<string, { date: number; amountCents: number; currency: string }[]>();
   for (const r of rows) {
-    const key = seriesKeyFor(r.merchantName ?? "", Number(r.positive) ? 1 : -1);
-    if (!key) continue;
-    const set = currenciesByKey.get(key) ?? new Set<string>();
-    set.add(r.currency.toUpperCase());
-    currenciesByKey.set(key, set);
+    const key = seriesKeyFor(r.merchantName ?? "", r.amountCents);
+    if (!key || !wanted.has(key)) continue;
+    const list = chargesByKey.get(key) ?? [];
+    list.push({
+      date: r.bookingDate.getTime(),
+      amountCents: r.amountCents,
+      currency: r.currency.toUpperCase(),
+    });
+    chargesByKey.set(key, list);
   }
 
   return unknown.flatMap(({ id, key }) => {
-    const currencies = currenciesByKey.get(key);
-    if (currencies?.size !== 1) return [];
-    const [currency] = currencies;
+    const newestFirst = (chargesByKey.get(key) ?? []).sort((x, y) => y.date - x.date);
+    const currency = newestFirst[0]?.currency;
+    if (!currency) return [];
+    const latest = newestFirst
+      .filter((c) => c.currency === currency)
+      .slice(0, REBUILD_CHARGES)
+      .map((c) => c.amountCents);
+    // Stored convention: positive average = money out.
+    const averageAmountCents = Math.round(-mean(latest));
     return [
       db
         .update(recurringSubscriptions)
-        .set({ currency })
+        .set({ averageAmountCents, currency })
         .where(
           and(
             eq(recurringSubscriptions.userId, userId),
