@@ -9,6 +9,7 @@ vi.mock("@/lib/investments/config", () => ({ investEnabled: () => false, marketD
 
 const { accounts, budgets, categories, institutions, requisitions, transactions, users } =
   await import("@/db/schema");
+const { eq } = await import("drizzle-orm");
 const { buildAdvisorContext } = await import("./context");
 
 // Captured from the seeded user row so every call scopes to the same owner.
@@ -179,12 +180,17 @@ describe("buildAdvisorContext", () => {
     );
     try {
       const complete = await buildAdvisorContext({ userId });
-      expect(complete.months.every((m) => !("unconverted" in m))).toBe(true);
+      expect(JSON.stringify(complete.months)).not.toContain("unconverted");
 
       const [acc] = await fixture.db.select({ id: accounts.id }).from(accounts);
+      const [groceries] = await fixture.db
+        .select({ id: categories.id })
+        .from(categories)
+        .where(eq(categories.slug, "groceries"));
       await fixture.db.insert(transactions).values({
         userId,
         accountId: acc!.id,
+        categoryId: groceries!.id,
         externalId: "tx-gbp",
         bookingDate: new Date(),
         amountCents: -9_000,
@@ -198,6 +204,13 @@ describe("buildAdvisorContext", () => {
         expense: -(120 + 80 + 45),
         unconverted: ["GBP"],
       });
+      // Its category says so too; the others stay as they were.
+      const cats = ctx.months[0]!.categories;
+      expect(cats.find((c) => c.slug === "groceries")).toMatchObject({
+        spent: 200,
+        unconverted: ["GBP"],
+      });
+      expect(cats.filter((c) => "unconverted" in c).map((c) => c.slug)).toEqual(["groceries"]);
     } finally {
       vi.unstubAllGlobals();
     }

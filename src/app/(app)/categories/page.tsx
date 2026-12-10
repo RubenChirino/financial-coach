@@ -8,6 +8,7 @@ import { ConvertedAmount } from "@/components/converted-amount";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { getCurrentSession } from "@/lib/auth/session";
+import { type BudgetStatus, budgetStatus } from "@/lib/categories/budget-status";
 import type { CategoryWithSpend } from "@/lib/categories/list";
 import { listCategoriesWithSpend } from "@/lib/categories/list";
 import { savedThisMonth } from "@/lib/dashboard/saving";
@@ -67,25 +68,21 @@ function buildCoachTipBody(
   },
 ): string {
   const selName = (ctx.locale === "es" ? sel.nameEs : sel.nameEn).toLowerCase();
-  const budgetCents = sel.budgetMonthlyCents ?? 0;
-  const isOver = budgetCents > 0 && sel.spentThisMonthCents > budgetCents;
-  if (isOver) {
-    return ctx.t("coachTipOver", {
-      name: selName,
-      amount: formatAmount(sel.spentThisMonthCents - budgetCents, ctx.currency, ctx.intlLocale),
-    });
+  const fmt = (cents: number) => formatAmount(cents, ctx.currency, ctx.intlLocale);
+  const status = budgetStatus(sel);
+  switch (status.kind) {
+    case "over":
+      return ctx.t("coachTipOver", { name: selName, amount: fmt(status.overCents) });
+    case "unknown":
+      return ctx.t("coachTipIncomplete", {
+        name: selName,
+        currencies: status.currencies.join(", "),
+      });
+    case "under":
+      return ctx.t("coachTipUnder", { amount: fmt(status.leftCents), name: selName });
+    default:
+      return ctx.t("coachTipNoBudget", { name: selName });
   }
-  // Spending in a currency without a rate is missing: what's left is unknown.
-  if (budgetCents > 0 && sel.unconverted.length > 0) {
-    return ctx.t("coachTipIncomplete", { name: selName, currencies: sel.unconverted.join(", ") });
-  }
-  if (budgetCents > 0) {
-    return ctx.t("coachTipUnder", {
-      amount: formatAmount(budgetCents - sel.spentThisMonthCents, ctx.currency, ctx.intlLocale),
-      name: selName,
-    });
-  }
-  return ctx.t("coachTipNoBudget", { name: selName });
 }
 
 /**
@@ -108,7 +105,7 @@ function categoryRowProps(
   const name = ctx.locale === "es" ? c.nameEs : c.nameEn;
   const budget = c.budgetMonthlyCents ?? 0;
   const pct = budget > 0 ? (c.spentThisMonthCents / budget) * 100 : 0;
-  const over = budget > 0 && c.spentThisMonthCents > budget;
+  const status = budgetStatus(c);
   return {
     id: c.id,
     name,
@@ -120,12 +117,47 @@ function categoryRowProps(
     intlLocale: ctx.intlLocale,
     noBudgetLabel: ctx.noBudgetLabel,
     pct,
-    over,
+    over: status.kind === "over",
+    // Spending in a currency without a rate is missing: what's left is unknown.
+    leftUnknown: status.kind === "unknown",
     selected: c.id === ctx.selectedId,
     locale: ctx.locale,
     leftLabel: ctx.leftLabel,
     overSuffix: ctx.overSuffix,
   };
+}
+
+/**
+ * Month-over-month changes on the summary cards, only when both months are
+ * complete: a currency left out of either one would skew the comparison.
+ */
+function monthDeltas(
+  thisMonth: { incomeCents: number; spentCents: number; unconverted: readonly string[] },
+  lastMonth: { incomeCents: number; expenseCents: number; unconverted: readonly string[] },
+): { incomeDeltaPct: number | null; spentDeltaPct: number | null } {
+  if (thisMonth.unconverted.length > 0 || lastMonth.unconverted.length > 0) {
+    return { incomeDeltaPct: null, spentDeltaPct: null };
+  }
+  return {
+    incomeDeltaPct: deltaPct(lastMonth.incomeCents, thisMonth.incomeCents),
+    spentDeltaPct: deltaPct(Math.abs(lastMonth.expenseCents), thisMonth.spentCents),
+  };
+}
+
+/** The selected category's remaining (or over) amount; "—" when it can't be known. */
+function RemainingAmount({
+  status,
+  fallbackCents,
+  currency,
+  intlLocale,
+}: {
+  status: BudgetStatus;
+  fallbackCents: number;
+  currency: string;
+  intlLocale: string;
+}) {
+  if (status.kind === "unknown") return <>—</>;
+  return <ConvertedAmount cents={fallbackCents} currency={currency} intlLocale={intlLocale} />;
 }
 
 /**
@@ -274,8 +306,10 @@ export default async function CategoriesPage({
   const saving = savingOf(totalIncome, totalSpent, unconverted);
   const pctBudget = totalBudget > 0 ? Math.min(100, (totalSpent / totalBudget) * 100) : 0;
 
-  const incomeDeltaPct = deltaPct(lastMonthSummary.incomeCents, totalIncome);
-  const spentDeltaPct = deltaPct(Math.abs(lastMonthSummary.expenseCents), totalSpent);
+  const { incomeDeltaPct, spentDeltaPct } = monthDeltas(
+    { incomeCents: totalIncome, spentCents: totalSpent, unconverted },
+    lastMonthSummary,
+  );
 
   const selected = resolveSelected(rows, sp.id);
   if (!selected) {
@@ -287,7 +321,8 @@ export default async function CategoriesPage({
   const selectedBudget = selected.budgetMonthlyCents ?? 0;
   const selectedPct =
     selectedBudget > 0 ? (selected.spentThisMonthCents / selectedBudget) * 100 : 0;
-  const selectedOver = selectedBudget > 0 && selected.spentThisMonthCents > selectedBudget;
+  const selectedStatus = budgetStatus(selected);
+  const selectedOver = selectedStatus.kind === "over";
 
   // Recent transactions in the selected category (max 6, this month only is a fair
   // approximation — listTransactions filters by categoryId, grouping is skipped here).
@@ -457,8 +492,9 @@ export default async function CategoriesPage({
                   className="tnum mt-0.5 text-[18px] font-semibold"
                   style={{ color: selectedOver ? "#DC2626" : "#059669" }}
                 >
-                  <ConvertedAmount
-                    cents={Math.abs(selectedBudget - selected.spentThisMonthCents)}
+                  <RemainingAmount
+                    status={selectedStatus}
+                    fallbackCents={Math.abs(selectedBudget - selected.spentThisMonthCents)}
                     currency={currency}
                     intlLocale={intlLocale}
                   />

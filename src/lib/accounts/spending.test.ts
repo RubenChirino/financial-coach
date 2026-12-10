@@ -33,6 +33,7 @@ describe("getSpendingStats", () => {
     ];
     expect(await getSpendingStats(1)).toMatchObject({
       monthsOfData: 2,
+      monthsUnconverted: 1,
       avgMonthlyExpenseCents: 160_000,
       avgMonthlyIncomeCents: 200_000,
       monthlySurplusCents: 40_000,
@@ -41,6 +42,10 @@ describe("getSpendingStats", () => {
 
   it("has no data when every month is incomplete", async () => {
     summaries.months = [month("2026-01", 200_000, 0, ["GBP"])];
-    expect(await getSpendingStats(1)).toMatchObject({ monthsOfData: 0, monthlySurplusCents: 0 });
+    expect(await getSpendingStats(1)).toMatchObject({
+      monthsOfData: 0,
+      monthsUnconverted: 1,
+      monthlySurplusCents: 0,
+    });
   });
 });
