@@ -237,23 +237,14 @@ async function ruleGoalNear(ctx: RuleContext): Promise<Hit[]> {
   }));
 }
 
-interface ChargeSeries {
-  /** The merchant names (spellings) detection groups into this series. */
-  names: Set<string>;
-  currencies: Set<string>;
-}
-
 /**
- * Every currency each outflow series was ever charged in, keyed by
- * `seriesKeyFor` as detection groups them. One row per merchant name and
- * currency from SQL; transfers count, since detection reads them too.
+ * The merchant names (spellings) of each outflow series, keyed by
+ * `seriesKeyFor` as detection groups them ("Cloudbox" and "CLOUDBOX" are one
+ * series). One row per merchant name from SQL.
  */
-async function outflowSeries(userId: number): Promise<Map<string, ChargeSeries>> {
+async function outflowSeriesNames(userId: number): Promise<Map<string, Set<string>>> {
   const rows = await db
-    .select({
-      merchant: sql<string>`${transactions.merchantName}`,
-      currency: sql<string>`upper(${transactions.currency})`,
-    })
+    .selectDistinct({ merchant: sql<string>`${transactions.merchantName}` })
     .from(transactions)
     .where(
       and(
@@ -261,16 +252,14 @@ async function outflowSeries(userId: number): Promise<Map<string, ChargeSeries>>
         lt(transactions.amountCents, 0),
         isNotNull(transactions.merchantName),
       ),
-    )
-    .groupBy(transactions.merchantName, sql`upper(${transactions.currency})`);
-  const series = new Map<string, ChargeSeries>();
+    );
+  const series = new Map<string, Set<string>>();
   for (const r of rows) {
     const key = seriesKeyFor(r.merchant, -1);
     if (!key) continue;
-    const s = series.get(key) ?? { names: new Set(), currencies: new Set() };
-    s.names.add(r.merchant);
-    s.currencies.add(r.currency);
-    series.set(key, s);
+    const names = series.get(key) ?? new Set<string>();
+    names.add(r.merchant);
+    series.set(key, names);
   }
   return series;
 }
@@ -332,40 +321,40 @@ function latestOf(names: Iterable<string>, byName: Map<string, LatestCharge>) {
  * price hike. Needs a ≥ 15 % rise and at least 1 unit of the home currency
  * (€1), to ignore rounding noise.
  *
- * `recurring_subscriptions` stores no currency: a series' currency is that of
- * its charges, grouped into series the way detection groups them
- * (`seriesKeyFor`, so "Cloudbox" and "CLOUDBOX" are one series). A series
- * whose charges ever used more than one currency is skipped: its stored
- * average may mix them, whichever window detection last averaged over. Its
- * average is otherwise in that one currency, so the latest charge is compared
- * with it there, and both are converted to the home currency to test the
- * minimum rise and to be shown. A currency with no stored rate is skipped too.
+ * A subscription's average is in the currency detection stored with it, so
+ * the latest charge is compared with it in that currency (the ratio needs no
+ * rate), then both are converted to the home currency to test the minimum
+ * rise and to be shown. Skipped: a row from before the currency column (until
+ * detection runs again), a latest charge in another currency (the series is
+ * switching currency, or the charge came in after detection last ran), and a
+ * currency with no stored rate.
  */
 async function ruleRecurringIncrease(ctx: RuleContext): Promise<Hit[]> {
   const subs = (await listRecurringSubscriptions(ctx.userId)).filter(
-    (s) => s.isActive && s.merchantName && s.averageAmountCents > 0,
+    (s): s is typeof s & { currency: string } =>
+      s.isActive && !!s.merchantName && s.averageAmountCents > 0 && s.currency !== null,
   );
   if (subs.length === 0) return [];
 
-  // A subscription's series, when it was only ever charged in one currency.
-  const series = await outflowSeries(ctx.userId);
-  const singleCurrency = new Map<string, ChargeSeries>();
+  // The latest charge of each subscription's series, across its spellings.
+  const seriesNames = await outflowSeriesNames(ctx.userId);
+  const namesOf = new Map<number, Set<string>>();
   for (const sub of subs) {
+    // The stored name is a spelling of the series, so it gives the same key.
     const key = seriesKeyFor(sub.merchantName, -1);
-    const s = key ? series.get(key) : undefined;
-    if (s?.currencies.size === 1) singleCurrency.set(sub.merchantName, s);
+    const names = key ? seriesNames.get(key) : undefined;
+    if (names) namesOf.set(sub.id, names);
   }
   const byName = await latestChargeByName(ctx.userId, [
-    ...new Set([...singleCurrency.values()].flatMap((s) => [...s.names])),
+    ...new Set([...namesOf.values()].flatMap((names) => [...names])),
   ]);
-  const latestBy = new Map<string, { cents: number; currency: string }>();
-  for (const [merchant, s] of singleCurrency) {
-    const latest = latestOf(s.names, byName);
-    const [currency] = s.currencies;
-    // A charge in another currency (one imported between the two queries)
-    // makes the series mixed: skip it rather than label its amount wrongly.
-    if (latest && latest.currency === currency) {
-      latestBy.set(merchant, { cents: Math.abs(Number(latest.amountCents)), currency });
+  const latestBy = new Map<number, { cents: number; currency: string }>();
+  for (const sub of subs) {
+    const names = namesOf.get(sub.id);
+    const latest = names ? latestOf(names, byName) : undefined;
+    // The average's unit must be the charge's: never compare across currencies.
+    if (latest && latest.currency === sub.currency) {
+      latestBy.set(sub.id, { cents: Math.abs(Number(latest.amountCents)), currency: sub.currency });
     }
   }
 
@@ -375,7 +364,7 @@ async function ruleRecurringIncrease(ctx: RuleContext): Promise<Hit[]> {
 
   const hits: Hit[] = [];
   for (const s of subs) {
-    const latest = latestBy.get(s.merchantName);
+    const latest = latestBy.get(s.id);
     if (!latest) continue;
     const avg = s.averageAmountCents;
     // Both in the series' own currency, so the ratio needs no rate.

@@ -160,6 +160,7 @@ describe("recurring_increase", () => {
       merchantName,
       seriesKey: `out:${merchantName.toLowerCase()}`,
       averageAmountCents,
+      currency: "EUR",
       frequencyDays: 30,
       lastSeenAt: MARCH_20,
     });
@@ -351,7 +352,7 @@ describe("amounts in another currency", () => {
     ]);
   });
 
-  it("show subscription prices in the home currency, and skip series charged in two", async () => {
+  it("compare each subscription in its stored currency and show it in the home one", async () => {
     const { recurringSubscriptions } = await import("@/db/schema");
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(MARCH_20);
@@ -360,23 +361,24 @@ describe("amounts in another currency", () => {
     const add = await setUp(SUBS, 500_000, "USD");
     const charge = (merchantName: string, cents: number, ccy: string, daysAgo: number) =>
       add(-cents, ccy, new Date(MARCH_20.getTime() - daysAgo * DAY_MS), { merchantName });
-    const sub = (merchantName: string, averageAmountCents: number) => ({
+    const sub = (merchantName: string, averageAmountCents: number, currency: string | null) => ({
       userId: SUBS,
       merchantName,
       seriesKey: `-${merchantName.toLowerCase()}`,
       averageAmountCents,
+      currency,
       frequencyDays: 30,
       lastSeenAt: MARCH_20,
     });
-    const [cloud, casebox] = await fixture.db
+    const [cloud, casebox, , , spellco] = await fixture.db
       .insert(recurringSubscriptions)
       .values([
-        sub("Cloudbox", 1_000),
-        sub("Casebox", 2_000),
-        sub("Tinyapp", 600),
-        sub("Mixbox", 1_000),
-        sub("Spellco", 1_000),
-        sub("Oldbox", 1_000),
+        sub("Cloudbox", 1_000, "USD"),
+        sub("Casebox", 2_000, "USD"),
+        sub("Tinyapp", 600, "USD"),
+        sub("Mixbox", 1_000, "EUR"),
+        sub("Spellco", 1_000, "USD"),
+        sub("Oldrow", 1_000, null),
       ])
       .returning({ id: recurringSubscriptions.id });
     // Cloudbox: $10 → $13 (+30 %), €8.00 → €10.40.
@@ -385,33 +387,40 @@ describe("amounts in another currency", () => {
     // Tinyapp: $6.00 → $7.20 (+20 %), but only €0.96 more: under the €1 minimum.
     await charge("Tinyapp", 600, "USD", 30);
     await charge("Tinyapp", 720, "USD", 2);
-    // Mixbox: charged in euros, then dollars: its average mixes the two.
+    // Mixbox: its average is in euros, but the latest charge is in dollars.
     await charge("Mixbox", 1_000, "EUR", 30);
     await charge("Mixbox", 1_300, "USD", 2);
     // Casebox: one series under two spellings; its latest charge uses the other.
     await charge("Casebox", 2_000, "USD", 30);
     await charge("CASEBOX", 2_600, "USD", 2);
-    // Spellco: the euro charge hides behind another spelling of the same series.
+    // Spellco: an older euro charge under another spelling doesn't matter: the
+    // stored average is in dollars, like the latest charge.
     await charge("SPELLCO", 1_000, "EUR", 60);
     await charge("Spellco", 1_000, "USD", 30);
     await charge("Spellco", 1_300, "USD", 2);
-    // Oldbox: charged in euros once, longer ago than detection looks back.
-    await charge("Oldbox", 1_000, "EUR", 400);
-    await charge("Oldbox", 1_000, "USD", 30);
-    await charge("Oldbox", 1_300, "USD", 2);
+    // Oldrow: from before the currency column, so its unit is unknown.
+    await charge("Oldrow", 1_000, "USD", 30);
+    await charge("Oldrow", 1_300, "USD", 2);
 
     const hits = (await computeInsights(SUBS, "en", MARCH_20)).filter(
       (i) => i.kind === "recurring_increase",
     );
-    expect(hits.map((i) => [i.key, i.body])).toEqual([
-      [
-        `recurring_increase:${casebox?.id}:2600`,
-        "Your latest Casebox charge was €20.80 — 30% above its €16.00 average.",
-      ],
-      [
-        `recurring_increase:${cloud?.id}:1300`,
-        "Your latest Cloudbox charge was €10.40 — 30% above its €8.00 average.",
-      ],
-    ]);
+    expect(hits).toHaveLength(3);
+    expect(hits.map((i) => [i.key, i.body])).toEqual(
+      expect.arrayContaining([
+        [
+          `recurring_increase:${casebox?.id}:2600`,
+          "Your latest Casebox charge was €20.80 — 30% above its €16.00 average.",
+        ],
+        [
+          `recurring_increase:${cloud?.id}:1300`,
+          "Your latest Cloudbox charge was €10.40 — 30% above its €8.00 average.",
+        ],
+        [
+          `recurring_increase:${spellco?.id}:1300`,
+          "Your latest Spellco charge was €10.40 — 30% above its €8.00 average.",
+        ],
+      ]),
+    );
   });
 });

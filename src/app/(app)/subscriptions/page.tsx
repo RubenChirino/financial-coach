@@ -81,17 +81,16 @@ export default async function SubscriptionsPage() {
               <p className="mt-1 text-xs text-muted-foreground">
                 {t("activeCount", { count: totals.activeCount })}
               </p>
+              {totals.unconverted.length > 0 ? (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t("unconverted", { currencies: totals.unconverted.join(", ") })}
+                </p>
+              ) : null}
             </CardContent>
           </Card>
 
           {renewals.length > 0 ? (
-            <RenewalsCard
-              renewals={renewals}
-              locale={locale}
-              intlLocale={intlLocale}
-              currency={currency}
-              t={t}
-            />
+            <RenewalsCard renewals={renewals} locale={locale} intlLocale={intlLocale} t={t} />
           ) : null}
 
           {active.length > 0 ? (
@@ -151,13 +150,11 @@ function dueLabel(daysUntil: number, t: Translator): string {
 function RenewalsCard({
   renewals,
   intlLocale,
-  currency,
   t,
 }: {
   renewals: UpcomingRenewal[];
   locale: "es" | "en";
   intlLocale: string;
-  currency: string;
   t: Translator;
 }) {
   return (
@@ -193,7 +190,7 @@ function RenewalsCard({
               <div className="font-semibold tabular-nums">
                 <ConvertedAmount
                   cents={r.amountCents}
-                  currency={currency}
+                  currency={r.currency}
                   intlLocale={intlLocale}
                 />
               </div>
@@ -215,6 +212,8 @@ function Section({ title, rows, locale, intlLocale, currency, t, muted }: Sectio
         <ul className="divide-y">
           {rows.map((s) => {
             const monthly = monthlyEquivalentCents(s.averageAmountCents, s.frequencyDays);
+            // A row from before the currency column: home, until detection runs.
+            const rowCurrency = s.currency ?? currency;
             const catName = locale === "es" ? s.categoryNameEs : s.categoryNameEn;
             return (
               <li
@@ -249,7 +248,7 @@ function Section({ title, rows, locale, intlLocale, currency, t, muted }: Sectio
                     <div className="font-semibold tabular-nums">
                       <ConvertedAmount
                         cents={s.averageAmountCents}
-                        currency={currency}
+                        currency={rowCurrency}
                         intlLocale={intlLocale}
                       />
                     </div>
@@ -258,7 +257,7 @@ function Section({ title, rows, locale, intlLocale, currency, t, muted }: Sectio
                         amt: () => (
                           <ConvertedAmount
                             cents={monthly}
-                            currency={currency}
+                            currency={rowCurrency}
                             intlLocale={intlLocale}
                           />
                         ),

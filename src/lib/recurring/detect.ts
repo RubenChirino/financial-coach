@@ -29,6 +29,13 @@ import { mean, median, stdDev } from "@/lib/stats";
  * inflows (e.g. payroll). The forecast layer reads the sign to bucket each
  * row into income vs spending.
  *
+ * Currency: an average never mixes units. Each series is split by currency
+ * (upper-cased, so `usd` and `USD` are one), and the currency of its latest
+ * charge that still forms a series is the one stored: a subscription that
+ * moved from USD to EUR switches to EUR once it has enough EUR charges, and
+ * meanwhile keeps its USD average labelled USD. The row's `currency` names the
+ * unit of `average_amount_cents`, so readers never infer it from transactions.
+ *
  * Persistence reconciles by series key (see `seriesKeyFor`): a series found
  * again keeps its row and id, with its derived fields updated; the user's own
  * pause/resume (`user_status`) is never overwritten; a series no longer found
@@ -40,6 +47,8 @@ export interface DetectedSubscription {
   seriesKey: string;
   merchantName: string;
   averageAmountCents: number;
+  /** Upper-case ISO 4217 code of `averageAmountCents` and of every charge averaged. */
+  currency: string;
   frequencyDays: number;
   lastSeenAt: Date;
   categoryId: number | null;
@@ -112,7 +121,7 @@ export function evaluateMerchant(
   merchantDisplayName: string,
   txs: CandidateTx[],
   now: Date = new Date(),
-): Omit<DetectedSubscription, "seriesKey"> | null {
+): Omit<DetectedSubscription, "seriesKey" | "currency"> | null {
   if (txs.length < MIN_OCCURRENCES) return null;
   const sorted = [...txs].sort((a, b) => a.date.getTime() - b.date.getTime());
 
@@ -157,6 +166,30 @@ export function evaluateMerchant(
   };
 }
 
+/** One series' charges in one currency, with the latest charge's spelling. */
+interface CurrencyGroup {
+  display: string;
+  latestDate: number;
+  txs: CandidateTx[];
+}
+
+/**
+ * Evaluates one series split by currency: the currency charged most recently
+ * wins if its charges alone form a series; otherwise the next most recent,
+ * and so on. Never averages across currencies.
+ */
+function evaluateSeries(
+  byCurrency: Map<string, CurrencyGroup>,
+  now: Date,
+): Omit<DetectedSubscription, "seriesKey"> | null {
+  const newestFirst = [...byCurrency].sort(([, a], [, b]) => b.latestDate - a.latestDate);
+  for (const [currency, g] of newestFirst) {
+    const result = evaluateMerchant(g.display, g.txs, now);
+    if (result) return { currency, ...result };
+  }
+  return null;
+}
+
 interface DetectOptions {
   /** Owner whose transactions/subscriptions this pass operates on. */
   userId: number;
@@ -195,6 +228,7 @@ export async function detectRecurringSubscriptions(
       rawDescription: transactions.rawDescription,
       bookingDate: transactions.bookingDate,
       amountCents: transactions.amountCents,
+      currency: transactions.currency,
       categoryId: transactions.categoryId,
     })
     .from(transactions)
@@ -209,14 +243,17 @@ export async function detectRecurringSubscriptions(
   // Group by normalized merchant name AND sign — a series mixing inflows and
   // outflows under the same merchant (e.g. a refund) would corrupt the cadence
   // / stability stats. Keying with a sign suffix keeps them independent.
-  type Group = { display: string; latestDate: number; txs: CandidateTx[] };
-  const groups = new Map<string, Group>();
+  // Within a series, charges are split by currency for the same reason.
+  const series = new Map<string, Map<string, CurrencyGroup>>();
   for (const r of rows) {
     if (r.amountCents === 0) continue;
     const display = (r.merchantName ?? r.rawDescription).trim();
     const key = seriesKeyFor(display, r.amountCents);
     if (!key) continue;
-    const existing = groups.get(key);
+    const currency = r.currency.toUpperCase();
+    const byCurrency = series.get(key) ?? new Map<string, CurrencyGroup>();
+    series.set(key, byCurrency);
+    const existing = byCurrency.get(currency);
     const tx: CandidateTx = {
       date: r.bookingDate,
       amountCents: r.amountCents,
@@ -229,14 +266,14 @@ export async function detectRecurringSubscriptions(
         existing.display = display;
       }
     } else {
-      groups.set(key, { display, latestDate: tx.date.getTime(), txs: [tx] });
+      byCurrency.set(currency, { display, latestDate: tx.date.getTime(), txs: [tx] });
     }
   }
 
   const detected: DetectedSubscription[] = [];
-  for (const [seriesKey, g] of groups) {
-    const result = evaluateMerchant(g.display, g.txs, now);
-    if (result) detected.push({ seriesKey, ...result });
+  for (const [seriesKey, byCurrency] of series) {
+    const found = evaluateSeries(byCurrency, now);
+    if (found) detected.push({ seriesKey, ...found });
   }
 
   await reconcile(userId, detected);
@@ -295,6 +332,7 @@ async function reconcile(userId: number, detected: DetectedSubscription[]): Prom
         seriesKey: d.seriesKey,
         merchantName: d.merchantName,
         averageAmountCents: d.averageAmountCents,
+        currency: d.currency,
         frequencyDays: d.frequencyDays,
         lastSeenAt: d.lastSeenAt,
         categoryId: d.categoryId,
@@ -305,6 +343,7 @@ async function reconcile(userId: number, detected: DetectedSubscription[]): Prom
         set: {
           merchantName: d.merchantName,
           averageAmountCents: d.averageAmountCents,
+          currency: d.currency,
           frequencyDays: d.frequencyDays,
           lastSeenAt: d.lastSeenAt,
           categoryId: d.categoryId,
