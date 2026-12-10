@@ -343,6 +343,7 @@
     "coachTipOver": "You're over on {name} by {amount}. Want me to suggest a cap for next month?",
     "coachTipUnder": "You have {amount} left for {name} this month. Nice pace — keep it up.",
     "coachTipNoBudget": "Set a monthly budget for {name} so the coach can track your pace.",
+    "coachTipIncomplete": "Part of your {name} spending this month is in {currencies}, which has no exchange rate yet, so the coach can't tell how much budget is left.",
     "askCoach": "Ask coach"
   },
   "subscriptions": {
@@ -537,6 +538,7 @@
       "markResolvedNone": "No active insight to resolve",
       "headlineSaving": "You're saving {amount} this month — let's keep the streak alive.",
       "headlineFlat": "Your spending is holding steady — here's what to watch.",
+      "headlineIncomplete": "Some of this month's amounts are in a currency without an exchange rate yet, so its totals are incomplete.",
       "headlineEmpty": "Connect a bank to unlock your daily brief.",
       "itemReviewTitle": "Transactions need a quick look",
       "itemReviewBody": "{count, plural, =1 {1 transaction is unclassified.} other {# transactions are unclassified.}} Categorize them so insights stay accurate.",

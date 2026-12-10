@@ -60,6 +60,7 @@ export default async function AdvisorPage({
       {
         headlineSaving: tDigest("headlineSaving"),
         headlineFlat: tDigest("headlineFlat"),
+        headlineIncomplete: tDigest("headlineIncomplete"),
         headlineEmpty: tDigest("headlineEmpty"),
         itemReviewTitle: tDigest("itemReviewTitle"),
         itemReviewBody: tDigest("itemReviewBody"),

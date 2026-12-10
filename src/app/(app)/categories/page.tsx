@@ -57,6 +57,7 @@ function buildCoachTipBody(
     nameEn: string;
     budgetMonthlyCents: number | null;
     spentThisMonthCents: number;
+    unconverted: string[];
   },
   ctx: {
     locale: "es" | "en";
@@ -73,6 +74,10 @@ function buildCoachTipBody(
       name: selName,
       amount: formatAmount(sel.spentThisMonthCents - budgetCents, ctx.currency, ctx.intlLocale),
     });
+  }
+  // Spending in a currency without a rate is missing: what's left is unknown.
+  if (budgetCents > 0 && sel.unconverted.length > 0) {
+    return ctx.t("coachTipIncomplete", { name: selName, currencies: sel.unconverted.join(", ") });
   }
   if (budgetCents > 0) {
     return ctx.t("coachTipUnder", {

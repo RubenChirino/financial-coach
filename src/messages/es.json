@@ -343,6 +343,7 @@
     "coachTipOver": "Te has pasado con {name} por {amount}. ¿Te sugiero un tope para el próximo mes?",
     "coachTipUnder": "Te quedan {amount} para {name} este mes. Buen ritmo — sigue así.",
     "coachTipNoBudget": "Define un presupuesto mensual para {name} y el coach podrá seguir tu ritmo.",
+    "coachTipIncomplete": "Parte de tu gasto en {name} este mes está en {currencies}, que aún no tiene tipo de cambio, así que el coach no puede saber cuánto presupuesto te queda.",
     "askCoach": "Preguntar al coach"
   },
   "subscriptions": {
@@ -537,6 +538,7 @@
       "markResolvedNone": "No hay ningún insight activo por resolver",
       "headlineSaving": "Estás ahorrando {amount} este mes — sigamos con la racha.",
       "headlineFlat": "Tu gasto se mantiene estable — esto es lo que conviene vigilar.",
+      "headlineIncomplete": "Parte de los importes de este mes están en una moneda sin tipo de cambio todavía, así que sus totales están incompletos.",
       "headlineEmpty": "Conecta un banco para desbloquear tu resumen diario.",
       "itemReviewTitle": "Movimientos por revisar",
       "itemReviewBody": "{count, plural, =1 {Hay 1 movimiento sin clasificar.} other {Hay # movimientos sin clasificar.}} Categorízalos para que los insights sean precisos.",
