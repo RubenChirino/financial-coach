@@ -227,6 +227,7 @@ describe("getTransactionTotals", () => {
       netCents: 244_381,
       currency: "EUR",
       unconverted: [],
+      rates: {},
     });
   });
 
@@ -255,6 +256,7 @@ describe("getTransactionTotals", () => {
       netCents: 0,
       currency: "EUR",
       unconverted: [],
+      rates: {},
     });
   });
 
