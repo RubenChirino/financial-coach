@@ -151,9 +151,26 @@ export async function listSubscriptionsInHome(
     listRecurringSubscriptions(userId),
     homeCurrencyOf(userId),
   ]);
-  const currencies = subs.flatMap((s) => (s.currency ? [s.currency] : []));
-  const rates = await syncedHomeRates(currencies, home);
-  const rows = subs.map((s) => {
+  const rates = await syncedHomeRates(subscriptionCurrencies(subs), home);
+  return { home, rows: subscriptionsInHome(subs, rates, home) };
+}
+
+/** The currencies a set of subscriptions needs rates for (unknown ones skipped). */
+export function subscriptionCurrencies(subs: readonly SubscriptionRow[]): string[] {
+  return subs.flatMap((s) => (s.currency ? [s.currency] : []));
+}
+
+/**
+ * Converts each subscription's average with rates already loaded (units of
+ * `home` per unit, as `syncedHomeRates` returns them), for a reader that
+ * converts other amounts too and needs them all on one rate snapshot.
+ */
+export function subscriptionsInHome(
+  subs: readonly SubscriptionRow[],
+  rates: Readonly<Record<string, number>>,
+  home: string,
+): SubscriptionInHome[] {
+  return subs.map((s) => {
     const currency = s.currency?.toUpperCase() ?? null;
     const rate = currency === home ? 1 : currency ? rates[currency] : undefined;
     return {
@@ -161,7 +178,6 @@ export async function listSubscriptionsInHome(
       homeAverageCents: rate === undefined ? null : Math.round(s.averageAmountCents * rate),
     };
   });
-  return { home, rows };
 }
 
 export interface SubscriptionsTotals {

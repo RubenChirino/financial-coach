@@ -252,4 +252,65 @@ describe("getSpendingForecast", () => {
     expect(f.inputs.habitualMerchants.map((h) => h.merchant)).toEqual(["Grocer", "Diner"]);
     expect(f.unconverted).toEqual(["GBP"]);
   });
+
+  it("converts subscriptions and transactions on one rate snapshot, from one sync", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    const SNAP = 2;
+    await fixture.db.insert(users).values({ id: SNAP, encryptionSalt: "s2" });
+    const [inst] = await fixture.db.select({ id: institutions.id }).from(institutions).limit(1);
+    const [req] = await fixture.db
+      .insert(requisitions)
+      .values({
+        userId: SNAP,
+        institutionId: inst!.id,
+        providerRequisitionId: "enc2",
+        status: "linked",
+        reference: "ref2",
+      })
+      .returning({ id: requisitions.id });
+    const [acc] = await fixture.db
+      .insert(accounts)
+      .values({ userId: SNAP, requisitionId: req!.id, providerAccountId: "enc2", name: "Abroad" })
+      .returning({ id: accounts.id });
+    // Pounds in every month, a subscription in francs: neither has a stored rate.
+    for (const month of [0, 1, 2]) {
+      await fixture.db.insert(transactions).values({
+        userId: SNAP,
+        accountId: acc!.id,
+        externalId: `snap-${month}`,
+        bookingDate: new Date(Date.UTC(2026, month, 1, 12)),
+        amountCents: 100_000,
+        currency: "GBP",
+        merchantName: "Salary",
+        rawDescription: "Salary",
+        needsReview: false,
+      });
+    }
+    await fixture.db.insert(recurringSubscriptions).values({
+      ...sub("Swissbox", 1_000, "CHF"),
+      userId: SNAP,
+    });
+    // The ECB answers with both rates: 1 EUR = 0.8 GBP = 2 CHF.
+    const csv = [
+      "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE,TITLE_COMPL",
+      "EXR.D.CHF.EUR.SP00.A,D,CHF,EUR,SP00,A,2026-04-14,2,x",
+      "EXR.D.GBP.EUR.SP00.A,D,GBP,EUR,SP00,A,2026-04-14,0.8,x",
+    ].join("\n");
+    const fetchMock = vi.fn(
+      async (_url: string | URL | Request) =>
+        new Response(csv, { status: 200, headers: { "content-type": "text/csv" } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const f = await getSpendingForecast({ userId: SNAP, horizonMonths: 3 });
+    // One sync asks for every currency the forecast needs, subscriptions' included.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("CHF+GBP");
+    expect(f.unconverted).toEqual([]);
+    expect(isCompleteForecast(f)).toBe(true);
+    // £1,000 = €1,250 a month; 10 francs = €5 a month.
+    expect(f.inputs.avgMonthlyIncomeCents).toBe(125_000);
+    expect(f.inputs.recurringMonthlyOutCents).toBe(500);
+  });
 });

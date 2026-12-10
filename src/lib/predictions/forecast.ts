@@ -3,13 +3,15 @@ import "server-only";
 import { and, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { transactions } from "@/db/schema";
-import { syncedHomeRates } from "@/lib/accounts/balances";
+import { homeCurrencyOf, syncedHomeRates } from "@/lib/accounts/balances";
 import { monthRange } from "@/lib/dates";
 import { normalizeMerchant } from "@/lib/merchant";
 import {
-  listSubscriptionsInHome,
+  listRecurringSubscriptions,
   monthlyEquivalentCents,
   type SubscriptionInHome,
+  subscriptionCurrencies,
+  subscriptionsInHome,
 } from "@/lib/recurring/list";
 import { mean, median, stdDev } from "@/lib/stats";
 import { type CurrencySums, totalsInHome } from "@/lib/transactions/totals";
@@ -461,17 +463,19 @@ export async function getSpendingForecast(opts: {
   // income/expense averages so the math stays consistent.
   const trailingStart = monthRange(-TRAILING_WINDOW_MONTHS).start;
   const trailingEnd = monthRange(0).start;
-  const [historyRows, subscriptions, habitualOutRows, habitualInRows] = await Promise.all([
+  const [home, historyRows, subscriptions, habitualOutRows, habitualInRows] = await Promise.all([
+    homeCurrencyOf(userId),
     getMonthlyHistoryRows(userId, accountId),
-    listSubscriptionsInHome(userId),
+    listRecurringSubscriptions(userId),
     getHabitualRows(userId, "out", trailingStart, trailingEnd, accountId),
     getHabitualRows(userId, "in", trailingStart, trailingEnd, accountId),
   ]);
-  // Subscriptions sync their own rates; this brings the transactions' up to
-  // date too, once, after that sync has stored what it could.
-  const home = subscriptions.home;
+  // One sync and one rate snapshot for every input: subscriptions and
+  // transactions are converted at the same rates, so a sync that lands
+  // between two reads can't leave them on different ones.
   const rates = await syncedHomeRates(
     [
+      ...subscriptionCurrencies(subscriptions),
       ...historyRows.map((r) => r.sums.currency),
       ...habitualOutRows.map((r) => r.currency),
       ...habitualInRows.map((r) => r.currency),
@@ -484,7 +488,7 @@ export async function getSpendingForecast(opts: {
     rates,
     home,
   );
-  const recurring = recurringInHome(subscriptions.rows);
+  const recurring = recurringInHome(subscriptionsInHome(subscriptions, rates, home));
   const {
     outCents: recurringMonthlyOutCents,
     inCents: recurringMonthlyInCents,
