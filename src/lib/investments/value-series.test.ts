@@ -154,6 +154,17 @@ describe("buildValueSeries", () => {
     expect(points[0]?.valueCents).toBe(10_000);
   });
 
+  it("keeps today without value when the live total has none", () => {
+    const points = buildValueSeries({
+      txns: [txn({ type: "buy", executedAt: at("2026-01-05"), unitsE8: U, grossCents: 10_000 })],
+      dayOf,
+      prices: new Map([[1, prices({ "2026-01-05": 100 })]]),
+      today: "2026-01-06",
+      todayValueCents: null,
+    });
+    expect(points.map((p) => p.valueCents)).toEqual([10_000, null]);
+  });
+
   it("is empty without transactions", () => {
     expect(buildValueSeries({ txns: [], dayOf, prices: new Map(), today: "2026-01-06" })).toEqual(
       [],
@@ -219,7 +230,11 @@ describe("rangeReturn", () => {
 describe("rangeStart", () => {
   it("names each range's first day", () => {
     expect(rangeStart("1W", "2026-03-31", "2020-01-01")).toBe("2026-03-24");
-    expect(rangeStart("1M", "2026-03-31", "2020-01-01")).toBe("2026-03-03");
+    expect(rangeStart("1M", "2026-03-31", "2020-01-01")).toBe("2026-02-28");
+    expect(rangeStart("1M", "2024-03-31", "2020-01-01")).toBe("2024-02-29");
+    expect(rangeStart("3M", "2026-05-31", "2020-01-01")).toBe("2026-02-28");
+    expect(rangeStart("1Y", "2024-02-29", "2020-01-01")).toBe("2023-02-28");
+    expect(rangeStart("1M", "2026-01-15", "2020-01-01")).toBe("2025-12-15");
     expect(rangeStart("YTD", "2026-03-31", "2020-01-01")).toBe("2025-12-31");
     expect(rangeStart("1Y", "2026-03-31", "2020-01-01")).toBe("2025-03-31");
     expect(rangeStart("ALL", "2026-03-31", "2020-01-01")).toBe("2019-12-31");

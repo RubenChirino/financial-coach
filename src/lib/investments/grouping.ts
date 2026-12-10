@@ -87,6 +87,9 @@ export function groupHoldings<H extends GroupableHolding>(
   kind: Grouping,
 ): HoldingGroup<H>[] {
   const groups = new Map<string, HoldingGroup<H>>();
+  // Every priced lot counts toward the shares, even in a group that has an
+  // unpriced lot (that group's own value and share stay null).
+  let pricedTotal = 0;
   for (const holding of holdings) {
     const parts = new Map<string, GroupedHolding<H> & { name: string | null }>();
     for (const lot of holding.lots) {
@@ -101,6 +104,7 @@ export function groupHoldings<H extends GroupableHolding>(
       part.unitsE8 += lot.unitsE8;
       part.costCents += lot.costCents;
       part.valueCents = sum(part.valueCents, lot.valueCents);
+      pricedTotal += lot.valueCents ?? 0;
       parts.set(key, part);
     }
     for (const [key, { name, ...item }] of parts) {
@@ -121,8 +125,8 @@ export function groupHoldings<H extends GroupableHolding>(
   }
 
   const list = [...groups.values()];
-  const total = list.reduce((n, g) => n + (g.valueCents ?? 0), 0);
-  for (const g of list) g.share = g.valueCents !== null && total > 0 ? g.valueCents / total : null;
+  for (const g of list)
+    g.share = g.valueCents !== null && pricedTotal > 0 ? g.valueCents / pricedTotal : null;
   const size = (g: HoldingGroup<H>) => g.valueCents ?? g.costCents;
   return list.sort(
     (a, b) =>

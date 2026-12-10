@@ -3,7 +3,12 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { type InvestTransaction, investBrokers, users } from "@/db/schema";
-import { holdingDayChange, type PortfolioDayChange, portfolioDayChange } from "./day-change";
+import {
+  type DayLot,
+  holdingDayChange,
+  type PortfolioDayChange,
+  portfolioDayChange,
+} from "./day-change";
 import { addDays, localDay, zonedToUtc } from "./exchanges";
 import { buildFxTable, type FxTable, loadFxTable } from "./fx";
 import { type Ledger, type LedgerListing, loadLedger, toLedgerTxns } from "./ledger";
@@ -329,10 +334,19 @@ export async function getPortfolio(userId: number): Promise<PortfolioView> {
     let priceEffect: number | null = 0;
     let fxEffect: number | null = 0;
     const lotViews: LotView[] = [];
+    const dayLots: DayLot[] = [];
     for (const lot of lots) {
       const lotListing = ledger.listings.get(lot.listingId);
       const price = prices.get(lot.listingId) ?? null;
       const v = valueLot(lot, price, lotListing ? fxNow(lotListing.quoteCurrency) : null);
+      const tz = lotListing?.timezone ?? "UTC";
+      dayLots.push({
+        openedAt: lot.openedAt,
+        valueCents: v.valueCents,
+        costCents: lot.costCents,
+        dayChangePct: price?.dayChangePct ?? null,
+        sessionStartMs: zonedToUtc(localDay(price?.at ?? Date.now(), tz), "00:00", tz),
+      });
       value = value === null || v.valueCents === null ? null : value + v.valueCents;
       priceEffect =
         priceEffect === null || v.priceEffect === null ? null : priceEffect + v.priceEffect;
@@ -373,11 +387,7 @@ export async function getPortfolio(userId: number): Promise<PortfolioView> {
       unrealizedCents: value === null ? null : value - cost,
       unrealizedPct: value === null || cost <= 0 ? null : (value - cost) / cost,
       priceReturnPct: priceReturnPct(lotViews, listing.quoteCurrency),
-      dayChangeCents: holdingDayChange(
-        lotViews,
-        price?.dayChangePct ?? null,
-        zonedToUtc(localDay(Date.now(), listing.timezone), "00:00", listing.timezone),
-      ),
+      dayChangeCents: holdingDayChange(dayLots),
       priceEffectCents: priceEffect,
       fxEffectCents: fxEffect,
       firstBoughtAt: Math.min(...lots.map((l) => l.openedAt)),

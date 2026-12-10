@@ -57,6 +57,51 @@ function barAt(bars: readonly Bar[], today: number, daysAgo: number): Bar {
 
 const at = (bar: Bar) => new Date(`${bar.day}T14:30:00Z`);
 
+/**
+ * Gold spot is in the app's own catalog (XAUUSD.FOREX), which opening the
+ * Invest page writes: reuse that listing when it is there, so the seed works
+ * before and after a first visit, and create it only when absent.
+ */
+async function goldListing(
+  db: Tx,
+  schema: typeof Schema,
+  quote: Partial<typeof Schema.investListings.$inferInsert>,
+): Promise<{ id: number }> {
+  const { investListings, investSecurities } = schema;
+  const { eq } = await import("drizzle-orm");
+  const [existing] = await db
+    .select({ id: investListings.id })
+    .from(investListings)
+    .where(eq(investListings.symbol, "XAUUSD.FOREX"));
+  if (existing) {
+    await db.update(investListings).set(quote).where(eq(investListings.id, existing.id));
+    return existing;
+  }
+  const [security] = await db
+    .insert(investSecurities)
+    .values({
+      name: "Gold (spot, troy ounce)",
+      vehicle: "commodity",
+      tracks: "Gold spot",
+      exposureKey: "gold",
+      sleeve: "real_assets",
+      metadataSource: "seed",
+    })
+    .returning({ id: investSecurities.id });
+  const [listing] = await db
+    .insert(investListings)
+    .values({
+      symbol: "XAUUSD.FOREX",
+      securityId: security?.id as number,
+      exchange: "FOREX",
+      quoteCurrency: "USD",
+      timezone: "UTC",
+      ...quote,
+    })
+    .returning({ id: investListings.id });
+  return listing as { id: number };
+}
+
 export async function seedInvestments(
   db: Tx,
   schema: typeof Schema,
@@ -76,7 +121,7 @@ export async function seedInvestments(
   const span = 430;
 
   // ── Securities, listings, prices and FX ─────────────────────────────────
-  const [etfSec, stockSec, goldSec] = await db
+  const [etfSec, stockSec] = await db
     .insert(investSecurities)
     .values([
       {
@@ -99,14 +144,6 @@ export async function seedInvestments(
         sleeve: "satellite",
         metadataSource: "seed",
       },
-      {
-        name: "Gold (spot, troy ounce)",
-        vehicle: "commodity",
-        tracks: "Gold spot",
-        exposureKey: "gold",
-        sleeve: "real_assets",
-        metadataSource: "seed",
-      },
     ])
     .returning({ id: investSecurities.id });
   const etfBars = walk(rand, today, span, 92, 118, 0.018);
@@ -122,7 +159,7 @@ export async function seedInvestments(
     lastPriceAt: new Date(),
     firstBarDay: (bars[0] as Bar).day,
   });
-  const [etf, stock, gold] = await db
+  const [etf, stock] = await db
     .insert(investListings)
     .values([
       {
@@ -143,16 +180,9 @@ export async function seedInvestments(
         euRegulated: false,
         ...quote(stockBars),
       },
-      {
-        symbol: "XAUUSD.FOREX",
-        securityId: goldSec?.id as number,
-        exchange: "FOREX",
-        quoteCurrency: "USD",
-        timezone: "UTC",
-        ...quote(goldBars),
-      },
     ])
     .returning({ id: investListings.id });
+  const gold = await goldListing(db, schema, quote(goldBars));
   const barRows = (
     [
       [etf?.id, etfBars],
@@ -163,7 +193,10 @@ export async function seedInvestments(
     bars.map((b) => ({ listingId: listingId as number, day: b.day, close: b.close })),
   );
   for (let k = 0; k < barRows.length; k += 500)
-    await db.insert(investPriceBars).values(barRows.slice(k, k + 500));
+    await db
+      .insert(investPriceBars)
+      .values(barRows.slice(k, k + 500))
+      .onConflictDoNothing();
   const fxRows = eurUsd.map((b) => ({ base: "EUR", quote: "USD", day: b.day, rate: b.close }));
   for (let k = 0; k < fxRows.length; k += 500)
     await db

@@ -60,6 +60,24 @@ describe("groupHoldings", () => {
   });
 });
 
+describe("group shares", () => {
+  it("counts priced lots of an incomplete group in the denominator", () => {
+    const stocks: GroupableHolding = {
+      key: "4:sole",
+      vehicle: "stock",
+      lots: [lot({ valueCents: 100 }), lot({ valueCents: null })],
+    };
+    const funds: GroupableHolding = {
+      key: "5:sole",
+      vehicle: "etf",
+      lots: [lot({ valueCents: 100 })],
+    };
+    const groups = groupHoldings([stocks, funds], "asset");
+    expect(groups.find((g) => g.key === "funds")?.share).toBe(0.5);
+    expect(groups.find((g) => g.key === "stocks")).toMatchObject({ valueCents: null, share: null });
+  });
+});
+
 describe("assetGroupOf", () => {
   it("maps every vehicle", () => {
     expect(assetGroupOf("index_fund")).toBe("funds");

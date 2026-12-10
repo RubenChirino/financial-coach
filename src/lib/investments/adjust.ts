@@ -88,6 +88,22 @@ export function adjustedCloses(
   }));
 }
 
+/**
+ * Puts a series on today's split basis: `adjustedCloses` keeps the last bar
+ * as traded, so a split whose ex-date comes after the last stored bar would
+ * otherwise leave every point on the old basis (prices twice as high after a
+ * 2-for-1). A no-op once a bar from after the split is stored.
+ */
+export function toTodayBasis(
+  series: readonly SeriesPoint[],
+  splits: readonly SplitLike[],
+): SeriesPoint[] {
+  const last = series[series.length - 1];
+  if (!last) return [];
+  const factor = splitFactor(splits, last.day);
+  return factor === 1 ? [...series] : series.map((p) => ({ day: p.day, value: p.value / factor }));
+}
+
 /** Simple returns between consecutive points. */
 export function returnsOf(series: readonly SeriesPoint[]): number[] {
   const out: number[] = [];

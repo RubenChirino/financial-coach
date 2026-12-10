@@ -1,7 +1,7 @@
 import "server-only";
 
 import { lttb } from "@/lib/charts/lttb";
-import { adjustedCloses } from "./adjust";
+import { adjustedCloses, toTodayBasis } from "./adjust";
 import { addDays, localDay } from "./exchanges";
 import type { LedgerListing } from "./ledger";
 import type { LedgerTxn } from "./lots";
@@ -44,7 +44,8 @@ const YEARS = 5;
 const MAX_POINTS = 260;
 
 export function parseHoldingKey(key: string): { securityId: number; ownership: Ownership } | null {
-  const match = /^(\d{1,12}):([a-z]+)$/.exec(key);
+  // Canonical keys only (no leading zero), so the key matches the portfolio's.
+  const match = /^([1-9]\d{0,11}):([a-z]+)$/.exec(key);
   if (!match) return null;
   const ownership = OWNERSHIPS.find((o) => o === match[2]);
   const securityId = Number(match[1]);
@@ -101,7 +102,9 @@ export async function getHoldingDetail(
     getCorporateActions([listing.id]),
     getPortfolio(userId),
   ]);
-  const closes = adjustedCloses(bars, actions.get(listing.id)?.splits ?? [], null).map((p) => ({
+  const splits = actions.get(listing.id)?.splits ?? [];
+  // The same basis as the markers: today's, splits after the last bar included.
+  const closes = toTodayBasis(adjustedCloses(bars, splits, null), splits).map((p) => ({
     day: p.day,
     close: p.value,
   }));
@@ -123,6 +126,7 @@ export async function getHoldingDetail(
       (p) => p.close,
     ),
     markers,
-    holding: portfolio.holdings.find((h) => h.key === key) ?? null,
+    holding:
+      portfolio.holdings.find((h) => h.key === `${parsed.securityId}:${parsed.ownership}`) ?? null,
   };
 }

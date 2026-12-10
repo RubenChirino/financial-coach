@@ -1,5 +1,6 @@
 import "server-only";
 
+import { toTodayBasis } from "./adjust";
 import { localDay } from "./exchanges";
 import { getPortfolio, loadPortfolioContext } from "./portfolio";
 import { loadHomeSeries } from "./series";
@@ -23,6 +24,12 @@ export type ValueSeriesStatus =
   | "no_prices"
   /** Some days are missing because a holding had no price yet; they are left out. */
   | "partial"
+  /**
+   * A transaction in another currency has no rate for its day (the home
+   * currency changed since), so its cost can't be stated in the home
+   * currency: no series rather than one mixing currencies.
+   */
+  | "missing_fx"
   | "ok";
 
 export interface PortfolioValueSeries {
@@ -45,11 +52,22 @@ export async function getPortfolioValueSeries(
   opts: { now?: number; maxPoints?: number } = {},
 ): Promise<PortfolioValueSeries> {
   const now = opts.now ?? Date.now();
-  const today = new Date(now).toISOString().slice(0, 10);
   const [ctx, portfolio] = await Promise.all([loadPortfolioContext(userId), getPortfolio(userId)]);
   const { home, ledger, txns } = ctx;
   const valueCents = portfolio.totals.valueCents;
   if (txns.length === 0) return { homeCurrency: home, status: "empty", valueCents, ranges: [] };
+  const unconvertible = ledger.rows.some((r) =>
+    [r.grossCents, r.feesCents, r.withholdingCents].some((c) => ctx.convertStrict(c, r) === null),
+  );
+  if (unconvertible) return { homeCurrency: home, status: "missing_fx", valueCents, ranges: [] };
+
+  // Transactions fall on exchange-local days, so the series runs to the
+  // latest of those "todays": a buy already on tomorrow in Tokyo is kept.
+  let today = new Date(now).toISOString().slice(0, 10);
+  for (const l of ledger.listings.values()) {
+    const local = localDay(now, l.timezone);
+    if (local > today) today = local;
+  }
 
   const pricing = pricingListings(txns);
   const listings = [...new Set(pricing.values())]
@@ -60,7 +78,11 @@ export async function getPortfolioValueSeries(
   const years = Math.max(1, (now - firstMs) / (365.25 * 86_400_000));
   const series = await loadHomeSeries(listings, home, { years, today });
   const prices = new Map(
-    [...pricing].map(([sec, listingId]) => [sec, series.get(listingId)?.price ?? []]),
+    [...pricing].map(([sec, listingId]) => [
+      sec,
+      // Units are in today's split basis; so must the closes be.
+      toTodayBasis(series.get(listingId)?.price ?? [], ledger.splits.get(listingId) ?? []),
+    ]),
   );
 
   const points = buildValueSeries({

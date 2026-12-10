@@ -216,6 +216,28 @@ describe("getPortfolioValueSeries", () => {
     await fixture.db.insert(users).values({ id: 2, encryptionSalt: "b", currency: "EUR" });
     expect(await getPortfolioValueSeries(2)).toMatchObject({ status: "empty", ranges: [] });
   });
+
+  it("gives no series when a transaction's currency has no rate for its day", async () => {
+    // Recorded while the home currency was pounds; there are no EUR/GBP rates.
+    await fixture.db.insert(users).values({ id: 3, encryptionSalt: "c", currency: "EUR" });
+    await ledger.recordTransaction(
+      3,
+      {
+        ...base,
+        currency: "GBP",
+        type: "buy",
+        listingId: etfId,
+        executedAt: new Date("2026-11-02T10:00:00Z"),
+        unitsE8: U,
+        price: 100,
+        priceCurrency: "EUR",
+        fxToHome: 0.85,
+        grossCents: 8_500,
+      },
+      Date.parse("2026-12-05T12:00:00Z"),
+    );
+    expect(await getPortfolioValueSeries(3)).toMatchObject({ status: "missing_fx", ranges: [] });
+  });
 });
 
 describe("holding detail", () => {
@@ -224,6 +246,8 @@ describe("holding detail", () => {
     expect(parseHoldingKey("12:shared")).toBe(null);
     expect(parseHoldingKey("0:sole")).toBe(null);
     expect(parseHoldingKey("x:sole")).toBe(null);
+    // Not canonical: it would load security 12 but miss the "12:sole" holding.
+    expect(parseHoldingKey("012:sole")).toBe(null);
   });
 
   it("returns the price line, the user's trades on it and the open position", async () => {

@@ -41,7 +41,7 @@ export interface ValueSeriesInput {
   /** Split-adjusted closes in home currency per security, ascending. */
   prices: ReadonlyMap<number, readonly SeriesPoint[]>;
   today: string;
-  /** Replaces today's value: the live total the portfolio hero shows. */
+  /** Replaces today's value: the live total the portfolio hero shows; null when it has none. */
   todayValueCents?: number | null;
 }
 
@@ -189,7 +189,8 @@ export function buildValueSeries(input: ValueSeriesInput): ValuePoint[] {
   }
 
   const last = points[points.length - 1];
-  if (last && input.todayValueCents != null) last.valueCents = input.todayValueCents;
+  // An explicit null (the portfolio can't value today) is kept as null.
+  if (last && input.todayValueCents !== undefined) last.valueCents = input.todayValueCents;
   return points;
 }
 
@@ -278,9 +279,14 @@ export type ValueRange = (typeof VALUE_RANGES)[number];
 /** First day of a range ending `today`; the range's change is measured from the close before. */
 export function rangeStart(range: ValueRange, today: string, firstDay: string): string {
   const months = (n: number) => {
-    const d = new Date(`${today}T00:00:00Z`);
-    d.setUTCMonth(d.getUTCMonth() - n);
-    return d.toISOString().slice(0, 10);
+    // Clamped to the target month's last day: 31 March less a month is 28 February.
+    const [y, m, day] = today.split("-").map(Number) as [number, number, number];
+    const first = new Date(Date.UTC(y, m - 1 - n, 1));
+    const lastDay = new Date(
+      Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0),
+    ).getUTCDate();
+    first.setUTCDate(Math.min(day, lastDay));
+    return first.toISOString().slice(0, 10);
   };
   switch (range) {
     case "1W":
