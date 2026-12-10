@@ -133,7 +133,18 @@ async function main() {
     refuse("SEED_PIN is not this user's PIN.");
 
   // A run whose derived step failed: redo only that step on the committed seed.
+  // Only a user whose data is exactly this seed's (its showcase connections
+  // and nothing else) qualifies, since the step reconciles all of a user's
+  // transfers, subscriptions and snapshots.
   if (process.env.SEED_DERIVED_ONLY === "1") {
+    const [mine] = await db.all<{ showcase: number; other: number }>(sql`
+      select
+        (select count(*) from ${requisitions} where ${requisitions.userId} = ${user.id}
+           and ${requisitions.reference} like 'showcase-%') as showcase,
+        (select count(*) from ${requisitions} where ${requisitions.userId} = ${user.id}
+           and ${requisitions.reference} not like 'showcase-%') as other`);
+    if (Number(mine?.showcase) === 0 || Number(mine?.other) > 0)
+      refuse("SEED_DERIVED_ONLY needs a user whose only data is a committed showcase seed.");
     await finishDerived(user.id, null);
     return;
   }
