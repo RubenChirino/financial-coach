@@ -36,6 +36,19 @@ export interface Projection {
   realLossProbability: number;
   /** Median over simulated paths of the largest peak-to-trough fall (0.18 = −18%). */
   typicalWorstDrawdown: number;
+  /**
+   * Year by year from today (year 0) to the horizon, for the fan chart. The
+   * last entry's percentiles are `nominal` and `real`.
+   */
+  path: ProjectionYear[];
+}
+
+export interface ProjectionYear {
+  year: number;
+  /** Start plus contributions made by the end of this year. */
+  contributedCents: number;
+  nominal: Percentiles;
+  real: Percentiles;
 }
 
 export interface ProjectionInput {
@@ -135,6 +148,8 @@ function quantile(sorted: readonly number[], q: number): number {
 
 interface Simulation {
   finals: number[];
+  /** Wealth of every path at the end of each year: `yearly[y][p]`, year 0 = the start. */
+  yearly: number[][];
   drawdowns: number[];
   /** Contributions grown with inflation to the horizon, in cents. */
   inflatedContributions: number;
@@ -153,11 +168,14 @@ function simulate(
   const s = sigma / Math.sqrt(12);
   const finals = new Array<number>(paths);
   const drawdowns = new Array<number>(paths);
+  const years = months / 12;
+  const yearly = Array.from({ length: years + 1 }, () => new Array<number>(paths));
   for (let p = 0; p < paths; p++) {
     let wealth = input.startCents;
     let index = 1;
     let peak = 1;
     let worst = 0;
+    (yearly[0] as number[])[p] = wealth;
     for (let k = 0; k < months; k++) {
       wealth += input.monthlyCents;
       const growth = Math.exp(m + s * normal());
@@ -166,6 +184,7 @@ function simulate(
       if (index > peak) peak = index;
       const dd = 1 - index / peak;
       if (dd > worst) worst = dd;
+      if ((k + 1) % 12 === 0) (yearly[(k + 1) / 12] as number[])[p] = wealth;
     }
     finals[p] = wealth;
     drawdowns[p] = worst;
@@ -175,10 +194,18 @@ function simulate(
   let inflated = input.startCents * monthlyInflation ** months;
   for (let k = 0; k < months; k++)
     inflated += input.monthlyCents * monthlyInflation ** (months - k);
-  return { finals, drawdowns, inflatedContributions: inflated };
+  return { finals, drawdowns, yearly, inflatedContributions: inflated };
 }
 
 const round = (n: number) => Math.round(n);
+
+function realOf(nominal: Percentiles, deflator: number): Percentiles {
+  return {
+    p10: round(nominal.p10 / deflator),
+    p50: round(nominal.p50 / deflator),
+    p90: round(nominal.p90 / deflator),
+  };
+}
 
 export function project(input: ProjectionInput): Projection {
   const years = Math.max(1, Math.round(input.years));
@@ -198,6 +225,18 @@ export function project(input: ProjectionInput): Projection {
     const center = mu * years;
     const at = (z: number) => input.startCents * Math.exp(center + z * spread);
     const nominal = { p10: round(at(-Z90)), p50: round(at(0)), p90: round(at(Z90)) };
+    const path = Array.from({ length: years + 1 }, (_, y): ProjectionYear => {
+      const c = mu * y;
+      const sp = sigma * Math.sqrt(y);
+      const v = (z: number) => round(input.startCents * Math.exp(c + z * sp));
+      const n = y === years ? nominal : { p10: v(-Z90), p50: v(0), p90: v(Z90) };
+      return {
+        year: y,
+        contributedCents: input.startCents,
+        nominal: n,
+        real: realOf(n, (1 + inflation) ** y),
+      };
+    });
     const probBelow = (threshold: number) =>
       spread === 0 ? (center < threshold ? 1 : 0) : normalCdf((threshold - center) / spread);
     return {
@@ -215,6 +254,7 @@ export function project(input: ProjectionInput): Projection {
       lossProbability: input.startCents > 0 ? probBelow(0) : 0,
       realLossProbability: input.startCents > 0 ? probBelow(years * Math.log(1 + inflation)) : 0,
       typicalWorstDrawdown,
+      path,
     };
   }
 
@@ -225,6 +265,23 @@ export function project(input: ProjectionInput): Projection {
     p90: round(quantile(finals, 0.9)),
   };
   const share = (pred: (v: number) => boolean) => finals.filter(pred).length / finals.length;
+  const path = sim.yearly.map((wealth, y): ProjectionYear => {
+    let n = nominal;
+    if (y < years) {
+      const sorted = [...wealth].sort((a, b) => a - b);
+      n = {
+        p10: round(quantile(sorted, 0.1)),
+        p50: round(quantile(sorted, 0.5)),
+        p90: round(quantile(sorted, 0.9)),
+      };
+    }
+    return {
+      year: y,
+      contributedCents: input.startCents + input.monthlyCents * 12 * y,
+      nominal: n,
+      real: realOf(n, (1 + inflation) ** y),
+    };
+  });
   return {
     years,
     method: "monte_carlo",
@@ -240,5 +297,6 @@ export function project(input: ProjectionInput): Projection {
     lossProbability: share((v) => v < contributedCents),
     realLossProbability: share((v) => v < sim.inflatedContributions),
     typicalWorstDrawdown,
+    path,
   };
 }

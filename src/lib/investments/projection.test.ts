@@ -110,4 +110,29 @@ describe("projection", () => {
     expect(Math.max(...draws)).toBeLessThan(1);
     expect(draws.reduce((s, x) => s + x, 0) / draws.length).toBeCloseTo(0.5, 1);
   });
+  it("gives a year-by-year path that ends on the final percentiles", () => {
+    for (const monthlyCents of [0, 20_000]) {
+      const p = project({
+        weights: weights("moderate"),
+        cma,
+        startCents: 1_000_000,
+        monthlyCents,
+        years: 10,
+      });
+      expect(p.path.map((y) => y.year)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      expect(p.path[0]?.nominal).toEqual({ p10: 1_000_000, p50: 1_000_000, p90: 1_000_000 });
+      expect(p.path.at(-1)?.nominal).toEqual(p.nominal);
+      expect(p.path.at(-1)?.real).toEqual(p.real);
+      expect(p.path.at(-1)?.contributedCents).toBe(p.contributedCents);
+      for (let y = 1; y < p.path.length; y++) {
+        const prev = p.path[y - 1]!;
+        const cur = p.path[y]!;
+        // The band widens and the median grows with a positive expected return.
+        expect(cur.nominal.p90 - cur.nominal.p10).toBeGreaterThan(
+          prev.nominal.p90 - prev.nominal.p10,
+        );
+        expect(cur.nominal.p50).toBeGreaterThan(prev.nominal.p50);
+      }
+    }
+  });
 });
