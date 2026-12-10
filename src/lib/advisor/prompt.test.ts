@@ -75,6 +75,14 @@ const ctx: AdvisorContext = {
 };
 
 describe("buildSystemPrompt", () => {
+  it("names the snapshot's home currency, euros only for EUR", () => {
+    expect(buildSystemPrompt("en", ctx)).toContain("amounts in euros");
+    const gbp = buildSystemPrompt("en", { ...ctx, currency: "GBP" });
+    expect(gbp).toContain("amounts in GBP");
+    expect(gbp).not.toContain("euro");
+    expect(buildSystemPrompt("es", { ...ctx, currency: "GBP" })).toContain("importes en GBP");
+  });
+
   it("includes the JSON snapshot inline so the model can use it", () => {
     const p = buildSystemPrompt("en", ctx);
     expect(p).toContain("USER_FINANCIAL_SNAPSHOT");

@@ -236,3 +236,182 @@ describe("investments", () => {
     await fixture.db.delete(investJobs);
   });
 });
+
+describe("amounts in another currency", () => {
+  // 1 EUR = 1.25 USD, so $1 = €0.80. Every user here has EUR as home; no GBP rate.
+  async function setUp(userId: number, balanceCents: number, currency: string) {
+    const { investFxRates } = await import("@/db/schema");
+    await fixture.db.insert(users).values({ id: userId, encryptionSalt: `s${userId}` });
+    await fixture.db
+      .insert(investFxRates)
+      .values({ base: "EUR", quote: "USD", day: "2026-03-20", rate: 1.25 })
+      .onConflictDoNothing();
+    const [inst] = await fixture.db
+      .insert(institutions)
+      .values({ providerInstitutionId: `BANK-${userId}`, name: "Bank", country: "US" })
+      .returning({ id: institutions.id });
+    const [req] = await fixture.db
+      .insert(requisitions)
+      .values({
+        userId,
+        institutionId: inst!.id,
+        providerRequisitionId: "enc",
+        status: "linked",
+        reference: `ref-${userId}`,
+      })
+      .returning({ id: requisitions.id });
+    const [acc] = await fixture.db
+      .insert(accounts)
+      .values({
+        userId,
+        requisitionId: req!.id,
+        providerAccountId: `enc-${userId}`,
+        name: "Travel card",
+        balanceCents,
+        currency,
+      })
+      .returning({ id: accounts.id });
+    return async (
+      cents: number,
+      ccy: string,
+      date: Date,
+      extra: Partial<typeof transactions.$inferInsert> = {},
+    ) =>
+      fixture.db.insert(transactions).values({
+        userId,
+        accountId: acc!.id,
+        externalId: `tx-${tx++}`,
+        bookingDate: date,
+        amountCents: cents,
+        currency: ccy,
+        rawDescription: "tx",
+        needsReview: false,
+        ...extra,
+      });
+  }
+
+  const offline = () =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    );
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("compare budgets, savings and balances in the home currency", async () => {
+    const { budgets, categories } = await import("@/db/schema");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(MARCH_20);
+    offline();
+    const BUDGETS = 3;
+    // $110 = €88: under €100, though 11,000 raw cents is not.
+    const add = await setUp(BUDGETS, 11_000, "USD");
+    const [dining, books] = await fixture.db
+      .insert(categories)
+      .values([
+        { slug: "fx-dining", nameEs: "Restaurantes", nameEn: "Dining", icon: "🍽️", color: "#f00" },
+        { slug: "fx-books", nameEs: "Libros", nameEn: "Books", icon: "📚", color: "#00f" },
+      ])
+      .returning({ id: categories.id });
+    await fixture.db.insert(budgets).values([
+      { userId: BUDGETS, categoryId: dining!.id, monthlyCents: 10_000 },
+      { userId: BUDGETS, categoryId: books!.id, monthlyCents: 10_000 },
+    ]);
+    const day = (d: number) => new Date(Date.UTC(2026, 2, d, 12));
+    await add(20_000, "EUR", day(2)); // €200 in
+    await add(10_000, "USD", day(3)); // $100 = €80 in
+    await add(-6_000, "EUR", day(4), { categoryId: dining!.id }); // €60
+    await add(-6_000, "USD", day(5), { categoryId: dining!.id }); // $60 = €48
+    await add(-11_000, "USD", day(6), { categoryId: books!.id }); // $110 = €88
+
+    const insights = await computeInsights(BUDGETS, "en", MARCH_20);
+    const of = (kind: string) => insights.filter((i) => i.kind === kind);
+    // Dining: €108 of €100 (8 % over). Books: €88 of €100, not over (raw cents read 110 %).
+    expect(of("overspend").map((i) => [i.key, i.body])).toEqual([
+      [`overspend:${dining!.id}:2026-03`, "You've spent 8% over your Dining budget this month."],
+    ]);
+    // €280 in, €196 out: €84 saved (raw cents would read 70).
+    expect(of("on_track").map((i) => i.body)).toEqual([
+      "You've saved €84 so far this month. Keep it up!",
+    ]);
+    expect(of("low_balance").map((i) => i.body)).toEqual([
+      "Your Travel card balance is €88. Consider transferring funds.",
+    ]);
+
+    // Spending in a currency with no rate: the saving can't be known, so no
+    // on-track insight; the overspend stands without it.
+    await add(-1_000, "GBP", day(7), { categoryId: books!.id });
+    const after = await computeInsights(BUDGETS, "en", MARCH_20);
+    expect(after.map((i) => i.kind)).not.toContain("on_track");
+    expect(after.filter((i) => i.kind === "overspend").map((i) => i.key)).toEqual([
+      `overspend:${dining!.id}:2026-03`,
+    ]);
+  });
+
+  it("show subscription prices in the home currency, and skip series charged in two", async () => {
+    const { recurringSubscriptions } = await import("@/db/schema");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(MARCH_20);
+    offline();
+    const SUBS = 4;
+    const add = await setUp(SUBS, 500_000, "USD");
+    const charge = (merchantName: string, cents: number, ccy: string, daysAgo: number) =>
+      add(-cents, ccy, new Date(MARCH_20.getTime() - daysAgo * DAY_MS), { merchantName });
+    const sub = (merchantName: string, averageAmountCents: number) => ({
+      userId: SUBS,
+      merchantName,
+      seriesKey: `-${merchantName.toLowerCase()}`,
+      averageAmountCents,
+      frequencyDays: 30,
+      lastSeenAt: MARCH_20,
+    });
+    const [cloud, casebox] = await fixture.db
+      .insert(recurringSubscriptions)
+      .values([
+        sub("Cloudbox", 1_000),
+        sub("Casebox", 2_000),
+        sub("Tinyapp", 600),
+        sub("Mixbox", 1_000),
+        sub("Spellco", 1_000),
+        sub("Oldbox", 1_000),
+      ])
+      .returning({ id: recurringSubscriptions.id });
+    // Cloudbox: $10 → $13 (+30 %), €8.00 → €10.40.
+    await charge("Cloudbox", 1_000, "USD", 30);
+    await charge("Cloudbox", 1_300, "USD", 2);
+    // Tinyapp: $6.00 → $7.20 (+20 %), but only €0.96 more: under the €1 minimum.
+    await charge("Tinyapp", 600, "USD", 30);
+    await charge("Tinyapp", 720, "USD", 2);
+    // Mixbox: charged in euros, then dollars: its average mixes the two.
+    await charge("Mixbox", 1_000, "EUR", 30);
+    await charge("Mixbox", 1_300, "USD", 2);
+    // Casebox: one series under two spellings; its latest charge uses the other.
+    await charge("Casebox", 2_000, "USD", 30);
+    await charge("CASEBOX", 2_600, "USD", 2);
+    // Spellco: the euro charge hides behind another spelling of the same series.
+    await charge("SPELLCO", 1_000, "EUR", 60);
+    await charge("Spellco", 1_000, "USD", 30);
+    await charge("Spellco", 1_300, "USD", 2);
+    // Oldbox: charged in euros once, longer ago than detection looks back.
+    await charge("Oldbox", 1_000, "EUR", 400);
+    await charge("Oldbox", 1_000, "USD", 30);
+    await charge("Oldbox", 1_300, "USD", 2);
+
+    const hits = (await computeInsights(SUBS, "en", MARCH_20)).filter(
+      (i) => i.kind === "recurring_increase",
+    );
+    expect(hits.map((i) => [i.key, i.body])).toEqual([
+      [
+        `recurring_increase:${casebox?.id}:2600`,
+        "Your latest Casebox charge was €20.80 — 30% above its €16.00 average.",
+      ],
+      [
+        `recurring_increase:${cloud?.id}:1300`,
+        "Your latest Cloudbox charge was €10.40 — 30% above its €8.00 average.",
+      ],
+    ]);
+  });
+});

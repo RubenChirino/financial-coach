@@ -21,9 +21,11 @@ export interface TotalBalanceCardProps {
   kpis: {
     key: string;
     label: string;
-    /** Raw cents for conversion. */
-    valueCents: number;
+    /** Raw cents for conversion; null when the figure can't be known, shown as "—". */
+    valueCents: number | null;
   }[];
+  /** A line under the KPIs, e.g. which currencies their totals leave out. */
+  note?: string;
 }
 
 /**
@@ -42,6 +44,7 @@ export function TotalBalanceCard({
   delta,
   vsLastMonthLabel,
   kpis,
+  note,
 }: TotalBalanceCardProps) {
   const displayCurrency = useCurrencyStore((st) => st.displayCurrency);
   const rates = useCurrencyStore((st) => st.rates);
@@ -96,14 +99,12 @@ export function TotalBalanceCard({
 
       <div className="grid grid-cols-3 gap-3">
         {kpis.map((k) => {
-          const displayValue = convertAndFormat(
-            k.valueCents,
-            baseCurrency,
-            intlLocale,
-            displayCurrency,
-            rates,
-            { round: true },
-          );
+          const displayValue =
+            k.valueCents === null
+              ? "—"
+              : convertAndFormat(k.valueCents, baseCurrency, intlLocale, displayCurrency, rates, {
+                  round: true,
+                });
           return (
             <div key={k.key}>
               <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-[color:var(--text-tertiary)]">
@@ -116,6 +117,7 @@ export function TotalBalanceCard({
           );
         })}
       </div>
+      {note ? <p className="mt-3 text-[12px] text-[color:var(--text-tertiary)]">{note}</p> : null}
     </section>
   );
 }

@@ -1,10 +1,12 @@
 import "server-only";
 
+import { savedThisMonth } from "@/lib/dashboard/saving";
 import {
   getAccountsTotal,
   getMonthSummary,
   getNeedsReviewCount,
   getTopCategoriesThisMonth,
+  type MonthSummary,
 } from "@/lib/dashboard/summary";
 
 /**
@@ -83,6 +85,8 @@ export interface DigestPayload {
 export interface DigestStrings {
   headlineSaving: string;
   headlineFlat: string;
+  /** This month's totals leave out a currency with no exchange rate. */
+  headlineIncomplete: string;
   headlineEmpty: string;
   itemReviewTitle: string;
   itemReviewBody: string;
@@ -103,6 +107,20 @@ export interface DigestStrings {
   confidenceLow: string;
   confidenceMedium: string;
   confidenceHigh: string;
+}
+
+/**
+ * The headline for a month with data: a saving, a neutral note while one of
+ * its currencies has no exchange rate (its totals are incomplete), or flat.
+ */
+function monthHeadline(
+  month: MonthSummary,
+  s: DigestStrings,
+  fmt: (cents: number) => string,
+): string {
+  const saved = savedThisMonth(month);
+  if (saved === null) return s.headlineIncomplete;
+  return saved > 0 ? s.headlineSaving.replace("{amount}", fmt(saved)) : s.headlineFlat;
 }
 
 /**
@@ -134,11 +152,7 @@ export async function buildDigest(
   const isEmpty = accountsTotal.accountCount === 0 && thisMonth.txCount === 0;
 
   // ── Headline ─────────────────────────────────────────────────────────
-  const headline = isEmpty
-    ? s.headlineEmpty
-    : thisMonth.netCents > 0
-      ? s.headlineSaving.replace("{amount}", fmt(thisMonth.netCents))
-      : s.headlineFlat;
+  const headline = isEmpty ? s.headlineEmpty : monthHeadline(thisMonth, s, fmt);
 
   // ── Items (max 3) ────────────────────────────────────────────────────
   const items: DigestItem[] = [];
@@ -174,8 +188,10 @@ export async function buildDigest(
   // Top category trend: when last-month had spend in the top category and
   // this month is materially higher, surface it. We don't have per-category
   // last-month numbers without an extra query, so use total expense delta.
+  // Both months complete: a currency left out of either would skew the delta.
   const topCat = topCats[0];
-  if (topCat && lastMonth.expenseCents !== 0) {
+  const comparable = thisMonth.unconverted.length === 0 && lastMonth.unconverted.length === 0;
+  if (topCat && comparable && lastMonth.expenseCents !== 0) {
     const thisExp = Math.abs(thisMonth.expenseCents);
     const lastExp = Math.abs(lastMonth.expenseCents);
     if (lastExp > 0 && thisExp > lastExp * 1.15) {

@@ -9,6 +9,7 @@ vi.mock("@/lib/investments/config", () => ({ investEnabled: () => false, marketD
 
 const { accounts, budgets, categories, institutions, requisitions, transactions, users } =
   await import("@/db/schema");
+const { eq } = await import("drizzle-orm");
 const { buildAdvisorContext } = await import("./context");
 
 // Captured from the seeded user row so every call scopes to the same owner.
@@ -167,6 +168,52 @@ describe("buildAdvisorContext", () => {
     // Categories within the month also in whole units
     const g = current.categories.find((c) => c.slug === "groceries");
     expect(g?.spent).toBe(200); // 120 + 80
+  });
+
+  it("marks a month whose figures leave out a currency with no exchange rate", async () => {
+    // Nothing goes online: GBP has no stored rate, so it stays left out.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    );
+    try {
+      const complete = await buildAdvisorContext({ userId });
+      expect(JSON.stringify(complete.months)).not.toContain("unconverted");
+
+      const [acc] = await fixture.db.select({ id: accounts.id }).from(accounts);
+      const [groceries] = await fixture.db
+        .select({ id: categories.id })
+        .from(categories)
+        .where(eq(categories.slug, "groceries"));
+      await fixture.db.insert(transactions).values({
+        userId,
+        accountId: acc!.id,
+        categoryId: groceries!.id,
+        externalId: "tx-gbp",
+        bookingDate: new Date(),
+        amountCents: -9_000,
+        currency: "GBP",
+        rawDescription: "London",
+        needsReview: false,
+      });
+      const ctx = await buildAdvisorContext({ userId });
+      // The GBP spending isn't in the totals, and the month says so.
+      expect(ctx.months[0]).toMatchObject({
+        expense: -(120 + 80 + 45),
+        unconverted: ["GBP"],
+      });
+      // Its category says so too; the others stay as they were.
+      const cats = ctx.months[0]!.categories;
+      expect(cats.find((c) => c.slug === "groceries")).toMatchObject({
+        spent: 200,
+        unconverted: ["GBP"],
+      });
+      expect(cats.filter((c) => "unconverted" in c).map((c) => c.slug)).toEqual(["groceries"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("groups money by purpose and sends debts without their names", async () => {

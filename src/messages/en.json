@@ -154,6 +154,7 @@
     "briefEyebrow": "AI daily brief",
     "briefHeadlineSaving": "You're on track to save money this month — nice work.",
     "briefHeadlineNeutral": "Here's a quick look at your finances today.",
+    "monthUnconverted": "This month's totals leave out amounts in {currencies}: no exchange rate is available yet.",
     "briefBodyReview": "{count, plural, =1 {There's 1 transaction waiting for review.} other {There are # transactions waiting for review.}}",
     "briefBodySubs": "You have {count, plural, =1 {1 active subscription} other {# active subscriptions}} costing about {amount}/month.",
     "briefBodyGeneric": "Ask the coach anything about your budget, spending, or savings goals.",
@@ -314,6 +315,7 @@
     "title": "Budgets & categories",
     "subtitle": "Set a monthly budget per category. Spend is tracked from your synced transactions.",
     "empty": "Categories will be auto-created when you connect your bank.",
+    "unconverted": "Amounts in {currencies} are left out of these totals: no exchange rate is available yet.",
     "category": "Category",
     "monthToDate": "Month to date",
     "progress": "Progress",
@@ -341,6 +343,7 @@
     "coachTipOver": "You're over on {name} by {amount}. Want me to suggest a cap for next month?",
     "coachTipUnder": "You have {amount} left for {name} this month. Nice pace — keep it up.",
     "coachTipNoBudget": "Set a monthly budget for {name} so the coach can track your pace.",
+    "coachTipIncomplete": "Part of your {name} spending this month is in {currencies}, which has no exchange rate yet, so the coach can't tell how much budget is left.",
     "askCoach": "Ask coach"
   },
   "subscriptions": {
@@ -535,6 +538,7 @@
       "markResolvedNone": "No active insight to resolve",
       "headlineSaving": "You're saving {amount} this month — let's keep the streak alive.",
       "headlineFlat": "Your spending is holding steady — here's what to watch.",
+      "headlineIncomplete": "Some of this month's amounts are in a currency without an exchange rate yet, so its totals are incomplete.",
       "headlineEmpty": "Connect a bank to unlock your daily brief.",
       "itemReviewTitle": "Transactions need a quick look",
       "itemReviewBody": "{count, plural, =1 {1 transaction is unclassified.} other {# transactions are unclassified.}} Categorize them so insights stay accurate.",
@@ -1650,6 +1654,7 @@
             "pay_debt_first": "Pay off your expensive debt first: you owe <owed></owed> at 6% a year or more (or without a rate). It costs more than investing is likely to earn. <plan>See your payoff plan</plan>."
           },
           "unconverted": "{count, plural, one {One account} other {# accounts}} in another currency couldn't be converted, so {count, plural, one {it isn't} other {they aren't}} counted.",
+          "monthsUnconverted": "{count, plural, one {One month} other {# months}} with amounts in a currency without an exchange rate {count, plural, one {is} other {are}} left out of the spending estimate, so it may be low. Enter your monthly spending under Adjust if it is.",
           "debt": "Your debts cost less than 6% a year, so investing can go ahead alongside their payments.",
           "invested": "You already have <amount></amount> invested; the orders cover the whole portfolio, not just the new money.",
           "liquidByPurpose": "Day-to-day <spending></spending> · emergency fund <emergency></emergency> · savings <savings></savings>.",

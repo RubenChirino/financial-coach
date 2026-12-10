@@ -387,3 +387,111 @@ describe("accounts in more than one currency", () => {
     expect(await getMonthNetInHome(USER_A)).toBeNull();
   });
 });
+
+describe("transactions in more than one currency", () => {
+  const today = new Date().toISOString().slice(0, 10);
+  let groceriesId = 0;
+  let restaurantsId = 0;
+
+  beforeEach(async () => {
+    await fixture.client.executeMultiple(`
+      DELETE FROM transactions; DELETE FROM accounts; DELETE FROM requisitions;
+      DELETE FROM institutions; DELETE FROM categories; DELETE FROM invest_fx_rates;
+    `);
+    await seed();
+    await fixture.client.execute("DELETE FROM transactions"); // seed() adds EUR rows
+    const cats = await fixture.db
+      .select({ id: categories.id, slug: categories.slug })
+      .from(categories);
+    groceriesId = cats.find((c) => c.slug === "groceries")!.id;
+    restaurantsId = cats.find((c) => c.slug === "restaurants")!.id;
+    // Nothing goes online: a missing rate stays missing.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    );
+    // 1 EUR = 1.25 USD, so $1 = €0.80. No GBP rate.
+    await fixture.db
+      .insert(investFxRates)
+      .values({ base: "EUR", quote: "USD", day: today, rate: 1.25 });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  let n = 0;
+  async function addTx(currency: string, amountCents: number, categoryId: number | null = null) {
+    const [acc] = await fixture.db.select({ id: accounts.id }).from(accounts);
+    await fixture.db.insert(transactions).values({
+      userId: USER_A,
+      accountId: acc!.id,
+      externalId: `multi-${n++}`,
+      bookingDate: new Date(),
+      amountCents,
+      currency,
+      rawDescription: "multi",
+      categoryId,
+      needsReview: false,
+    });
+  }
+
+  async function seedMixed() {
+    await addTx("EUR", 100_000); // income €1,000
+    await addTx("USD", 50_000); // income $500 = €400
+    await addTx("EUR", -4_500, groceriesId); // €45
+    await addTx("usd", -1_000, groceriesId); // $10 = €8 (lower-case code from a provider)
+    await addTx("USD", -5_000, restaurantsId); // $50 = €40
+  }
+
+  it("converts each month's income and spending to the home currency", async () => {
+    await seedMixed();
+    const s = await getMonthSummary(USER_A, 0);
+    expect(s).toMatchObject({
+      incomeCents: 140_000,
+      expenseCents: -9_300,
+      netCents: 130_700,
+      txCount: 5,
+      currency: "EUR",
+      unconverted: [],
+    });
+    const [range] = await getMonthSummaries(USER_A, 0, 0);
+    expect(range).toEqual(s);
+  });
+
+  it("leaves out and lists a currency with no rate in the month summary", async () => {
+    await seedMixed();
+    await addTx("GBP", -2_000, groceriesId);
+    const s = await getMonthSummary(USER_A, 0);
+    expect(s).toMatchObject({
+      incomeCents: 140_000,
+      expenseCents: -9_300,
+      txCount: 6,
+      unconverted: ["GBP"],
+    });
+  });
+
+  it("ranks and totals categories by their spending in the home currency", async () => {
+    await seedMixed();
+    // Summed as raw cents, restaurants (5,000) would lead groceries (5,500 → but
+    // only 4,500 of it in euros); converted, groceries is €53 and restaurants €40.
+    const top = await getTopCategoriesThisMonth(USER_A, 10, 0);
+    expect(top.map((c) => [c.slug, c.spentCents, c.txCount, c.unconverted])).toEqual([
+      ["groceries", 5_300, 2, []],
+      ["restaurants", 4_000, 1, []],
+    ]);
+    const byMonth = await getTopCategoriesByMonth(USER_A, 0, 0, 10);
+    expect([...byMonth.values()][0]).toEqual(top);
+  });
+
+  it("leaves out and lists a currency with no rate in category spending", async () => {
+    await seedMixed();
+    await addTx("GBP", -2_000, restaurantsId);
+    const top = await getTopCategoriesThisMonth(USER_A, 10, 0);
+    expect(top.map((c) => [c.slug, c.spentCents, c.txCount, c.unconverted])).toEqual([
+      ["groceries", 5_300, 2, []],
+      ["restaurants", 4_000, 2, ["GBP"]],
+    ]);
+  });
+});

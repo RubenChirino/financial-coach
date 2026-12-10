@@ -23,6 +23,7 @@ import { getNetWorthSeries } from "@/lib/accounts/history";
 import { getCurrentSession } from "@/lib/auth/session";
 import { userExists } from "@/lib/auth/user";
 import { netWorthChangeVsLastMonth } from "@/lib/dashboard/net-worth-change";
+import { savedThisMonth } from "@/lib/dashboard/saving";
 import {
   getAccountsTotal,
   getMonthNetInHome,
@@ -75,6 +76,20 @@ function buildNetWorthSpark(
     points.push(running);
   }
   return points.reverse();
+}
+
+/** A saving above zero, else 0 (also for an unknown one). */
+function positivePart(cents: number | null): number {
+  return Math.max(0, cents ?? 0);
+}
+
+/** Names the currencies this month's totals leave out, if any. */
+function unconvertedNote(
+  month: MonthSummary,
+  t: (key: "monthUnconverted", values: { currencies: string }) => string,
+): string | undefined {
+  if (month.unconverted.length === 0) return undefined;
+  return t("monthUnconverted", { currencies: [...month.unconverted].sort().join(", ") });
 }
 
 /**
@@ -180,7 +195,8 @@ export default async function DashboardPage({
 
   // ── Derived data ──────────────────────────────────────────────────────
   const currency = accountsTotal.currency;
-  const savedThisMonthCents = thisMonth.netCents;
+  const savedThisMonthCents = savedThisMonth(thisMonth);
+  const monthNote = unconvertedNote(thisMonth, t);
 
   // Net-worth sparkline (real snapshots when available; see helper).
   const sparkValues = buildNetWorthSpark(
@@ -264,10 +280,10 @@ export default async function DashboardPage({
   });
 
   // Coach brief — deterministic copy derived from available signals.
+  const savingCents = positivePart(savedThisMonthCents);
   const briefHighlight =
-    savedThisMonthCents > 0 ? fmtAmount(savedThisMonthCents, currency, intlLocale, true) : null;
-  const briefHeadline =
-    savedThisMonthCents > 0 ? t("briefHeadlineSaving") : t("briefHeadlineNeutral");
+    savingCents > 0 ? fmtAmount(savingCents, currency, intlLocale, true) : null;
+  const briefHeadline = savingCents > 0 ? t("briefHeadlineSaving") : t("briefHeadlineNeutral");
   const briefBody =
     needsReview > 0
       ? t("briefBodyReview", { count: needsReview })
@@ -319,6 +335,7 @@ export default async function DashboardPage({
             delta={delta}
             vsLastMonthLabel={t("vsLastMonth")}
             kpis={kpis}
+            note={monthNote}
           />
           {debtCard}
           {activeInsights.length > 0 ? (
@@ -351,6 +368,7 @@ export default async function DashboardPage({
               delta={delta}
               vsLastMonthLabel={t("vsLastMonth")}
               kpis={kpis}
+              note={monthNote}
             />
           </div>
           <div className="col-span-12 lg:col-span-4">

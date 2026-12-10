@@ -154,6 +154,7 @@
     "briefEyebrow": "Resumen diario IA",
     "briefHeadlineSaving": "Vas camino de ahorrar este mes — buen trabajo.",
     "briefHeadlineNeutral": "Aquí tienes un vistazo rápido de tus finanzas.",
+    "monthUnconverted": "Los totales de este mes no incluyen los importes en {currencies}: aún no hay tipo de cambio.",
     "briefBodyReview": "{count, plural, =1 {Hay 1 movimiento esperando revisión.} other {Hay # movimientos esperando revisión.}}",
     "briefBodySubs": "Tienes {count, plural, =1 {1 suscripción activa} other {# suscripciones activas}} por unos {amount}/mes.",
     "briefBodyGeneric": "Pregúntale al coach sobre tu presupuesto, gastos u objetivos de ahorro.",
@@ -314,6 +315,7 @@
     "title": "Presupuestos y categorías",
     "subtitle": "Define un presupuesto mensual por categoría. El gasto se calcula desde tus movimientos sincronizados.",
     "empty": "Se crearán automáticamente al conectar tu banco.",
+    "unconverted": "Los importes en {currencies} no se incluyen en estos totales: aún no hay tipo de cambio.",
     "category": "Categoría",
     "monthToDate": "Mes en curso",
     "progress": "Progreso",
@@ -341,6 +343,7 @@
     "coachTipOver": "Te has pasado con {name} por {amount}. ¿Te sugiero un tope para el próximo mes?",
     "coachTipUnder": "Te quedan {amount} para {name} este mes. Buen ritmo — sigue así.",
     "coachTipNoBudget": "Define un presupuesto mensual para {name} y el coach podrá seguir tu ritmo.",
+    "coachTipIncomplete": "Parte de tu gasto en {name} este mes está en {currencies}, que aún no tiene tipo de cambio, así que el coach no puede saber cuánto presupuesto te queda.",
     "askCoach": "Preguntar al coach"
   },
   "subscriptions": {
@@ -535,6 +538,7 @@
       "markResolvedNone": "No hay ningún insight activo por resolver",
       "headlineSaving": "Estás ahorrando {amount} este mes — sigamos con la racha.",
       "headlineFlat": "Tu gasto se mantiene estable — esto es lo que conviene vigilar.",
+      "headlineIncomplete": "Parte de los importes de este mes están en una moneda sin tipo de cambio todavía, así que sus totales están incompletos.",
       "headlineEmpty": "Conecta un banco para desbloquear tu resumen diario.",
       "itemReviewTitle": "Movimientos por revisar",
       "itemReviewBody": "{count, plural, =1 {Hay 1 movimiento sin clasificar.} other {Hay # movimientos sin clasificar.}} Categorízalos para que los insights sean precisos.",
@@ -1650,6 +1654,7 @@
             "pay_debt_first": "Primero, paga tu deuda cara: debes <owed></owed> al 6 % anual o más (o sin interés indicado). Cuesta más de lo que probablemente rendiría invertir. <plan>Ver tu plan de pago</plan>."
           },
           "unconverted": "No se {count, plural, one {ha podido convertir una cuenta} other {han podido convertir # cuentas}} en otra divisa, así que no entran en el cálculo.",
+          "monthsUnconverted": "{count, plural, one {Un mes} other {# meses}} con importes en una moneda sin tipo de cambio {count, plural, one {queda} other {quedan}} fuera de la estimación de gasto, así que puede quedarse corta. Si es así, indica tu gasto mensual en Ajustar.",
           "debt": "Tus deudas cuestan menos del 6 % anual, así que puedes invertir a la vez que las pagas.",
           "invested": "Ya tienes <amount></amount> invertidos; las órdenes cubren toda la cartera, no solo el dinero nuevo.",
           "liquidByPurpose": "Día a día <spending></spending> · fondo de emergencia <emergency></emergency> · ahorro <savings></savings>.",

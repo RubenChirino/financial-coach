@@ -152,6 +152,12 @@ export function SizingCard({
             {t("unconverted", { count: s.unconvertedAccounts })}
           </p>
         ) : null}
+        {s.monthsUnconverted > 0 && !s.expenseOverridden ? (
+          <p className="flex items-start gap-1.5 text-[12px] text-[color:var(--text-tertiary)]">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            {t("monthsUnconverted", { count: s.monthsUnconverted })}
+          </p>
+        ) : null}
         {s.debtNotice ? (
           <p className="flex items-start gap-1.5 text-[12px] text-[color:var(--text-tertiary)]">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />

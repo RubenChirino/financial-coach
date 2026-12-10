@@ -8,8 +8,10 @@ import { ConvertedAmount } from "@/components/converted-amount";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { getCurrentSession } from "@/lib/auth/session";
+import { type BudgetStatus, budgetStatus } from "@/lib/categories/budget-status";
 import type { CategoryWithSpend } from "@/lib/categories/list";
 import { listCategoriesWithSpend } from "@/lib/categories/list";
+import { savedThisMonth } from "@/lib/dashboard/saving";
 import { getAccountsTotal, getMonthSummary } from "@/lib/dashboard/summary";
 import { formatAmount } from "@/lib/format";
 import { getLocale } from "@/lib/i18n/locale";
@@ -56,6 +58,7 @@ function buildCoachTipBody(
     nameEn: string;
     budgetMonthlyCents: number | null;
     spentThisMonthCents: number;
+    unconverted: string[];
   },
   ctx: {
     locale: "es" | "en";
@@ -65,21 +68,21 @@ function buildCoachTipBody(
   },
 ): string {
   const selName = (ctx.locale === "es" ? sel.nameEs : sel.nameEn).toLowerCase();
-  const budgetCents = sel.budgetMonthlyCents ?? 0;
-  const isOver = budgetCents > 0 && sel.spentThisMonthCents > budgetCents;
-  if (isOver) {
-    return ctx.t("coachTipOver", {
-      name: selName,
-      amount: formatAmount(sel.spentThisMonthCents - budgetCents, ctx.currency, ctx.intlLocale),
-    });
+  const fmt = (cents: number) => formatAmount(cents, ctx.currency, ctx.intlLocale);
+  const status = budgetStatus(sel);
+  switch (status.kind) {
+    case "over":
+      return ctx.t("coachTipOver", { name: selName, amount: fmt(status.overCents) });
+    case "unknown":
+      return ctx.t("coachTipIncomplete", {
+        name: selName,
+        currencies: status.currencies.join(", "),
+      });
+    case "under":
+      return ctx.t("coachTipUnder", { amount: fmt(status.leftCents), name: selName });
+    default:
+      return ctx.t("coachTipNoBudget", { name: selName });
   }
-  if (budgetCents > 0) {
-    return ctx.t("coachTipUnder", {
-      amount: formatAmount(budgetCents - sel.spentThisMonthCents, ctx.currency, ctx.intlLocale),
-      name: selName,
-    });
-  }
-  return ctx.t("coachTipNoBudget", { name: selName });
 }
 
 /**
@@ -102,7 +105,7 @@ function categoryRowProps(
   const name = ctx.locale === "es" ? c.nameEs : c.nameEn;
   const budget = c.budgetMonthlyCents ?? 0;
   const pct = budget > 0 ? (c.spentThisMonthCents / budget) * 100 : 0;
-  const over = budget > 0 && c.spentThisMonthCents > budget;
+  const status = budgetStatus(c);
   return {
     id: c.id,
     name,
@@ -114,12 +117,122 @@ function categoryRowProps(
     intlLocale: ctx.intlLocale,
     noBudgetLabel: ctx.noBudgetLabel,
     pct,
-    over,
+    over: status.kind === "over",
+    // Spending in a currency without a rate is missing: what's left is unknown.
+    leftUnknown: status.kind === "unknown",
     selected: c.id === ctx.selectedId,
     locale: ctx.locale,
     leftLabel: ctx.leftLabel,
     overSuffix: ctx.overSuffix,
   };
+}
+
+/**
+ * Month-over-month changes on the summary cards, only when both months are
+ * complete: a currency left out of either one would skew the comparison.
+ */
+function monthDeltas(
+  thisMonth: { incomeCents: number; spentCents: number; unconverted: readonly string[] },
+  lastMonth: { incomeCents: number; expenseCents: number; unconverted: readonly string[] },
+): { incomeDeltaPct: number | null; spentDeltaPct: number | null } {
+  if (thisMonth.unconverted.length > 0 || lastMonth.unconverted.length > 0) {
+    return { incomeDeltaPct: null, spentDeltaPct: null };
+  }
+  return {
+    incomeDeltaPct: deltaPct(lastMonth.incomeCents, thisMonth.incomeCents),
+    spentDeltaPct: deltaPct(Math.abs(lastMonth.expenseCents), thisMonth.spentCents),
+  };
+}
+
+/** The selected category's remaining (or over) amount; "—" when it can't be known. */
+function RemainingAmount({
+  status,
+  fallbackCents,
+  currency,
+  intlLocale,
+}: {
+  status: BudgetStatus;
+  fallbackCents: number;
+  currency: string;
+  intlLocale: string;
+}) {
+  if (status.kind === "unknown") return <>—</>;
+  return <ConvertedAmount cents={fallbackCents} currency={currency} intlLocale={intlLocale} />;
+}
+
+/**
+ * This month's saving and savings rate, or null for both while a currency has
+ * no exchange rate: its missing spending could turn a loss into a saving.
+ */
+function savingOf(
+  incomeCents: number,
+  spentCents: number,
+  unconverted: string[],
+): { cents: number; pct: number } | null {
+  const net = savedThisMonth({ netCents: incomeCents - spentCents, unconverted });
+  if (net === null) return null;
+  const cents = Math.max(0, net);
+  return { cents, pct: incomeCents > 0 ? (cents / incomeCents) * 100 : 0 };
+}
+
+/** The green "saved this month" card; "—" while the saving can't be known. */
+function SavedCard({
+  saving,
+  currency,
+  intlLocale,
+  label,
+  rateLabel,
+}: {
+  saving: { cents: number; pct: number } | null;
+  currency: string;
+  intlLocale: string;
+  label: string;
+  rateLabel: (pct: number) => string;
+}) {
+  return (
+    <div
+      className="coin-card p-5 text-white"
+      style={{
+        background: "linear-gradient(135deg, #10B981 0%, #059669 100%)",
+      }}
+    >
+      <div className="text-[11px] font-medium uppercase tracking-[0.06em] opacity-85">{label}</div>
+      <div className="tnum mt-1 text-[22px] font-semibold tracking-[-0.015em]">
+        {saving ? (
+          <ConvertedAmount cents={saving.cents} currency={currency} intlLocale={intlLocale} />
+        ) : (
+          "—"
+        )}
+      </div>
+      {saving ? (
+        <>
+          <div className="mt-0.5 text-[11.5px] opacity-90">{rateLabel(Math.round(saving.pct))}</div>
+          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/25">
+            <div
+              className="h-full rounded-full bg-white"
+              style={{ width: `${Math.min(100, saving.pct)}%` }}
+            />
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Every amount on the page is in the home currency; this names the currencies
+ * left out because no exchange rate is stored for them yet. Nothing when none.
+ */
+function UnconvertedNote({
+  currencies,
+  text,
+}: {
+  currencies: string[];
+  text: (currencies: string) => string;
+}) {
+  const unique = [...new Set(currencies)].sort();
+  if (unique.length === 0) return null;
+  return <p className="text-[12px] text-[color:var(--text-tertiary)]">{text(unique.join(", "))}</p>;
 }
 
 /**
@@ -188,12 +301,15 @@ export default async function CategoriesPage({
   const totalBudget = rows.reduce((s, c) => s + (c.budgetMonthlyCents ?? 0), 0);
   const totalSpent = rows.reduce((s, c) => s + c.spentThisMonthCents, 0);
   const totalIncome = monthSummary.incomeCents;
-  const saved = Math.max(0, totalIncome - totalSpent);
-  const pctSaved = totalIncome > 0 ? (saved / totalIncome) * 100 : 0;
+  // Every amount here is in the home currency; one without a rate is left out.
+  const unconverted = [...monthSummary.unconverted, ...rows.flatMap((c) => c.unconverted)];
+  const saving = savingOf(totalIncome, totalSpent, unconverted);
   const pctBudget = totalBudget > 0 ? Math.min(100, (totalSpent / totalBudget) * 100) : 0;
 
-  const incomeDeltaPct = deltaPct(lastMonthSummary.incomeCents, totalIncome);
-  const spentDeltaPct = deltaPct(Math.abs(lastMonthSummary.expenseCents), totalSpent);
+  const { incomeDeltaPct, spentDeltaPct } = monthDeltas(
+    { incomeCents: totalIncome, spentCents: totalSpent, unconverted },
+    lastMonthSummary,
+  );
 
   const selected = resolveSelected(rows, sp.id);
   if (!selected) {
@@ -205,7 +321,8 @@ export default async function CategoriesPage({
   const selectedBudget = selected.budgetMonthlyCents ?? 0;
   const selectedPct =
     selectedBudget > 0 ? (selected.spentThisMonthCents / selectedBudget) * 100 : 0;
-  const selectedOver = selectedBudget > 0 && selected.spentThisMonthCents > selectedBudget;
+  const selectedStatus = budgetStatus(selected);
+  const selectedOver = selectedStatus.kind === "over";
 
   // Recent transactions in the selected category (max 6, this month only is a fair
   // approximation — listTransactions filters by categoryId, grouping is skipped here).
@@ -274,29 +391,19 @@ export default async function CategoriesPage({
           ) : null}
         </div>
 
-        <div
-          className="coin-card p-5 text-white"
-          style={{
-            background: "linear-gradient(135deg, #10B981 0%, #059669 100%)",
-          }}
-        >
-          <div className="text-[11px] font-medium uppercase tracking-[0.06em] opacity-85">
-            {t("savedThisMonth")}
-          </div>
-          <div className="tnum mt-1 text-[22px] font-semibold tracking-[-0.015em]">
-            <ConvertedAmount cents={saved} currency={currency} intlLocale={intlLocale} />
-          </div>
-          <div className="mt-0.5 text-[11.5px] opacity-90">
-            {t("savingsRate", { pct: Math.round(pctSaved) })}
-          </div>
-          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/25">
-            <div
-              className="h-full rounded-full bg-white"
-              style={{ width: `${Math.min(100, pctSaved)}%` }}
-            />
-          </div>
-        </div>
+        <SavedCard
+          saving={saving}
+          currency={currency}
+          intlLocale={intlLocale}
+          label={t("savedThisMonth")}
+          rateLabel={(pct) => t("savingsRate", { pct })}
+        />
       </div>
+
+      <UnconvertedNote
+        currencies={unconverted}
+        text={(currencies) => t("unconverted", { currencies })}
+      />
 
       {/* Two-col: categories list + detail */}
       <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
@@ -385,8 +492,9 @@ export default async function CategoriesPage({
                   className="tnum mt-0.5 text-[18px] font-semibold"
                   style={{ color: selectedOver ? "#DC2626" : "#059669" }}
                 >
-                  <ConvertedAmount
-                    cents={Math.abs(selectedBudget - selected.spentThisMonthCents)}
+                  <RemainingAmount
+                    status={selectedStatus}
+                    fallbackCents={Math.abs(selectedBudget - selected.spentThisMonthCents)}
                     currency={currency}
                     intlLocale={intlLocale}
                   />
