@@ -1,0 +1,135 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTestDb } from "@/test/db-fixture";
+
+const fixture = await createTestDb();
+vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
+
+const {
+  accounts,
+  budgets,
+  categories,
+  institutions,
+  investFxRates,
+  requisitions,
+  transactions,
+  users,
+} = await import("@/db/schema");
+const { listCategoriesWithSpend } = await import("./list");
+
+const USER = 1;
+let accountId = 0;
+let groceriesId = 0;
+let travelId = 0;
+let n = 0;
+
+async function spend(currency: string, cents: number, categoryId: number, date = new Date()) {
+  await fixture.db.insert(transactions).values({
+    userId: USER,
+    accountId,
+    externalId: `tx-${n++}`,
+    bookingDate: date,
+    amountCents: -cents,
+    currency,
+    rawDescription: "spend",
+    categoryId,
+    needsReview: false,
+  });
+}
+
+beforeAll(async () => {
+  await fixture.db.insert(users).values({ id: USER, encryptionSalt: "s" }); // home: EUR
+  const [inst] = await fixture.db
+    .insert(institutions)
+    .values({ providerInstitutionId: "BANK", name: "Bank", country: "ES" })
+    .returning({ id: institutions.id });
+  const [req] = await fixture.db
+    .insert(requisitions)
+    .values({
+      userId: USER,
+      institutionId: inst!.id,
+      providerRequisitionId: "enc",
+      status: "linked",
+      reference: "ref",
+    })
+    .returning({ id: requisitions.id });
+  const [acc] = await fixture.db
+    .insert(accounts)
+    .values({ userId: USER, requisitionId: req!.id, providerAccountId: "enc", name: "Main" })
+    .returning({ id: accounts.id });
+  accountId = acc!.id;
+  const cats = await fixture.db
+    .insert(categories)
+    .values([
+      {
+        slug: "groceries",
+        nameEs: "Alimentación",
+        nameEn: "Groceries",
+        icon: "🛒",
+        color: "#0a0",
+        sortOrder: 1,
+      },
+      {
+        slug: "travel",
+        nameEs: "Viajes",
+        nameEn: "Travel",
+        icon: "✈️",
+        color: "#00a",
+        sortOrder: 2,
+      },
+      { slug: "empty", nameEs: "Vacía", nameEn: "Empty", icon: "·", color: "#aaa", sortOrder: 3 },
+    ])
+    .returning({ id: categories.id });
+  groceriesId = cats[0]!.id;
+  travelId = cats[1]!.id;
+  await fixture.db
+    .insert(budgets)
+    .values({ userId: USER, categoryId: travelId, monthlyCents: 10_000 });
+  // 1 EUR = 1.25 USD, so $1 = €0.80. No GBP rate.
+  await fixture.db
+    .insert(investFxRates)
+    .values({ base: "EUR", quote: "USD", day: new Date().toISOString().slice(0, 10), rate: 1.25 });
+});
+
+beforeEach(() => {
+  // Nothing goes online: a missing rate stays missing.
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      throw new Error("offline");
+    }),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("listCategoriesWithSpend", () => {
+  it("gives each category's spending in the home currency, one row per category", async () => {
+    await spend("EUR", 4_000, groceriesId);
+    await spend("EUR", 6_000, travelId);
+    await spend("USD", 6_000, travelId); // $60 = €48
+    await spend("USD", 9_999, travelId, new Date(Date.now() - 62 * 24 * 60 * 60 * 1000)); // another month
+
+    // Migrations seed a few categories of their own; look at this test's.
+    const mine = new Set(["groceries", "travel", "empty"]);
+    const rows = (await listCategoriesWithSpend(USER)).filter((r) => mine.has(r.slug));
+    expect(rows.map((r) => [r.slug, r.spentThisMonthCents, r.txCount, r.unconverted])).toEqual([
+      ["groceries", 4_000, 1, []],
+      // €60 + €48 = €108 against a €100 budget (as raw cents it would read 12,000).
+      ["travel", 10_800, 2, []],
+      ["empty", 0, 0, []],
+    ]);
+    expect(rows.find((r) => r.slug === "travel")?.budgetMonthlyCents).toBe(10_000);
+  });
+
+  it("leaves out and lists a currency with no stored rate", async () => {
+    await spend("GBP", 2_000, groceriesId);
+    const groceries = (await listCategoriesWithSpend(USER)).find((r) => r.slug === "groceries");
+    expect(groceries).toMatchObject({
+      spentThisMonthCents: 4_000,
+      txCount: 2,
+      unconverted: ["GBP"],
+    });
+  });
+});

@@ -157,6 +157,9 @@ export function evaluateMerchant(
   };
 }
 
+/** How far back detection looks by default (see `detectRecurringSubscriptions`). */
+export const DEFAULT_LOOKBACK_DAYS = 270;
+
 interface DetectOptions {
   /** Owner whose transactions/subscriptions this pass operates on. */
   userId: number;
@@ -185,7 +188,7 @@ export async function detectRecurringSubscriptions(
   opts: DetectOptions,
 ): Promise<DetectedSubscription[]> {
   const { userId } = opts;
-  const lookbackDays = opts.lookbackDays ?? 270;
+  const lookbackDays = opts.lookbackDays ?? DEFAULT_LOOKBACK_DAYS;
   const now = opts.now ?? new Date();
   const since = new Date(now.getTime() - lookbackDays * 24 * 60 * 60 * 1000);
 

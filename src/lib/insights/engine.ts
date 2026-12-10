@@ -12,12 +12,14 @@ import {
   investSecurities,
   requisitions,
 } from "@/db/schema";
+import { converter, ensureFxRates, homeCurrencyOf } from "@/lib/accounts/balances";
 import {
   getMonthSummary,
   getNeedsReviewCount,
   getTopCategoriesThisMonth,
 } from "@/lib/dashboard/summary";
 import { investEnabled } from "@/lib/investments/config";
+import { DEFAULT_LOOKBACK_DAYS } from "@/lib/recurring/detect";
 import { listRecurringSubscriptions } from "@/lib/recurring/list";
 import en from "@/messages/en.json";
 import es from "@/messages/es.json";
@@ -42,6 +44,10 @@ import es from "@/messages/es.json";
  * A key that changes — a new month, a new price — is a new insight and shows
  * again. Dashboard, notifications bell and email digest all read
  * `listActiveInsights` = computed − dismissed.
+ *
+ * Every amount a rule compares or shows is in the user's home currency,
+ * converted at the latest stored rate. A figure that can't be converted (no
+ * rate stored for one of its currencies) is left out, not added in mixed units.
  *
  * No LLM calls. Text lives in `messages/*.json` under `insights`.
  */
@@ -85,14 +91,18 @@ interface RuleContext {
   locale: "es" | "en";
   /** `YYYY-MM` of `now` in UTC, the month the summary queries use. */
   month: string;
+  now: Date;
+  /** The user's home currency, which every amount is shown in. */
+  home: string;
 }
 
 const intlLocale = (locale: RuleContext["locale"]) => (locale === "es" ? "es-ES" : "en-GB");
 
-function money(cents: number, ctx: RuleContext, currency = "EUR", fractionDigits = 0): string {
+/** Cents of the home currency, formatted for the user's language. */
+function money(cents: number, ctx: RuleContext, fractionDigits = 0): string {
   return (cents / 100).toLocaleString(intlLocale(ctx.locale), {
     style: "currency",
-    currency,
+    currency: ctx.home,
     maximumFractionDigits: fractionDigits,
   });
 }
@@ -117,6 +127,11 @@ async function ruleNeedsReview(ctx: RuleContext): Promise<Hit[]> {
   ];
 }
 
+/**
+ * Spending and budget are both in the home currency. A currency without a
+ * rate is left out of the spending, so a category flagged here is over budget
+ * even without it.
+ */
 async function ruleOverspend(ctx: RuleContext): Promise<Hit[]> {
   const cats = await getTopCategoriesThisMonth(ctx.userId, 12, 0);
   return cats
@@ -136,42 +151,64 @@ async function ruleOverspend(ctx: RuleContext): Promise<Hit[]> {
     });
 }
 
+/**
+ * Saving this month, in the home currency. Silent while a currency can't be
+ * converted: leaving out its spending could turn a loss into a saving.
+ */
 async function ruleOnTrack(ctx: RuleContext): Promise<Hit[]> {
   const thisMonth = await getMonthSummary(ctx.userId, 0);
-  if (thisMonth.netCents <= 0) return [];
+  if (thisMonth.unconverted.length > 0 || thisMonth.netCents <= 0) return [];
   return [
     {
       key: `on_track:${ctx.month}`,
       kind: "on_track",
       severity: "positive",
       href: "/goals",
-      values: { saved: money(thisMonth.netCents, ctx, thisMonth.currency || "EUR") },
+      values: { saved: money(thisMonth.netCents, ctx) },
     },
   ];
 }
 
-const LOW_BALANCE_CENTS = 10_000; // €100
+/** 100 units of the home currency (€100 for a euro user). */
+const LOW_BALANCE_CENTS = 10_000;
 
+/**
+ * Linked accounts under the threshold, each balance converted to the home
+ * currency first. An account in a currency without a rate is skipped.
+ */
 async function ruleLowBalance(ctx: RuleContext): Promise<Hit[]> {
   const rows = await db
-    .select({ id: accounts.id, name: accounts.name, balanceCents: accounts.balanceCents })
+    .select({
+      id: accounts.id,
+      name: accounts.name,
+      balanceCents: accounts.balanceCents,
+      currency: accounts.currency,
+    })
     .from(accounts)
     .innerJoin(requisitions, eq(accounts.requisitionId, requisitions.id))
     .where(
       and(
         eq(accounts.userId, ctx.userId),
         eq(requisitions.status, "linked"),
-        lt(accounts.balanceCents, LOW_BALANCE_CENTS),
         gte(accounts.balanceCents, 0),
       ),
     );
-  return rows.map((a) => ({
-    key: `low_balance:${a.id}`,
-    kind: "low_balance",
-    severity: "warning",
-    href: "/banks",
-    values: { name: a.name, balance: money(a.balanceCents, ctx) },
-  }));
+  const currencies = rows.map((r) => r.currency);
+  await ensureFxRates(currencies, ctx.home);
+  const convert = await converter(currencies, ctx.home);
+  const hits: Hit[] = [];
+  for (const a of rows) {
+    const balance = convert(a.balanceCents, a.currency);
+    if (balance === null || balance >= LOW_BALANCE_CENTS) continue;
+    hits.push({
+      key: `low_balance:${a.id}`,
+      kind: "low_balance",
+      severity: "warning",
+      href: "/banks",
+      values: { name: a.name, balance: money(balance, ctx) },
+    });
+  }
+  return hits;
 }
 
 async function ruleGoalNear(ctx: RuleContext): Promise<Hit[]> {
@@ -201,7 +238,15 @@ async function ruleGoalNear(ctx: RuleContext): Promise<Hit[]> {
 
 /**
  * Subscriptions whose latest charge jumped above their average — the silent
- * price hike. Needs a ≥ 15 % rise and at least €1, to ignore rounding noise.
+ * price hike. Needs a ≥ 15 % rise and at least 1 unit of the home currency
+ * (€1), to ignore rounding noise.
+ *
+ * `recurring_subscriptions` stores no currency: a series' currency is that of
+ * its charges. The average is in that currency, so the latest charge is
+ * compared with it there, and both are converted to the home currency to
+ * test the minimum rise and to be shown. A merchant charged in more than one
+ * currency within the detection window is skipped (its average mixes them),
+ * and so is one whose currency has no stored rate.
  */
 async function ruleRecurringIncrease(ctx: RuleContext): Promise<Hit[]> {
   const subs = (await listRecurringSubscriptions(ctx.userId)).filter(
@@ -209,12 +254,29 @@ async function ruleRecurringIncrease(ctx: RuleContext): Promise<Hit[]> {
   );
   if (subs.length === 0) return [];
 
-  // The latest charge per merchant, for every subscription at once: one
-  // window query instead of one query per subscription.
+  // The latest charge per merchant, with its currency and the currencies the
+  // merchant charged in over the detection window, for every subscription at
+  // once: one window query instead of one query per subscription.
+  const since = ctx.now.getTime() - DEFAULT_LOOKBACK_DAYS * 24 * 60 * 60 * 1000;
   const merchants = [...new Set(subs.map((s) => s.merchantName))];
-  const latestRows = await db.all<{ merchant: string; amountCents: number }>(sql`
-    select "merchant_name" as "merchant", "amount_cents" as "amountCents" from (
+  const latestRows = await db.all<{
+    merchant: string;
+    amountCents: number;
+    currency: string;
+    minCurrency: string | null;
+    maxCurrency: string | null;
+  }>(sql`
+    select "merchant_name" as "merchant", "amount_cents" as "amountCents",
+      "currency", "min_currency" as "minCurrency", "max_currency" as "maxCurrency"
+    from (
       select "transactions"."merchant_name", "transactions"."amount_cents",
+        upper("transactions"."currency") as "currency",
+        min(case when "transactions"."booking_date" >= ${since}
+          then upper("transactions"."currency") end)
+          over (partition by "transactions"."merchant_name") as "min_currency",
+        max(case when "transactions"."booking_date" >= ${since}
+          then upper("transactions"."currency") end)
+          over (partition by "transactions"."merchant_name") as "max_currency",
         row_number() over (
           partition by "transactions"."merchant_name"
           order by "transactions"."booking_date" desc, "transactions"."id" desc
@@ -228,23 +290,39 @@ async function ruleRecurringIncrease(ctx: RuleContext): Promise<Hit[]> {
           sql`, `,
         )})
     ) where "rn" = 1`);
-  const latestBy = new Map(latestRows.map((r) => [r.merchant, Math.abs(Number(r.amountCents))]));
+  const latestBy = new Map<string, { cents: number; currency: string }>();
+  for (const r of latestRows) {
+    // Charged in another currency within the window: the average mixes units.
+    const inWindow = [r.minCurrency, r.maxCurrency].filter((c) => c !== null);
+    if (inWindow.some((c) => c !== r.currency)) continue;
+    latestBy.set(r.merchant, { cents: Math.abs(Number(r.amountCents)), currency: r.currency });
+  }
+
+  const currencies = [...latestBy.values()].map((l) => l.currency);
+  await ensureFxRates(currencies, ctx.home);
+  const convert = await converter(currencies, ctx.home);
 
   const hits: Hit[] = [];
   for (const s of subs) {
+    const latest = latestBy.get(s.merchantName);
+    if (!latest) continue;
     const avg = s.averageAmountCents;
-    const latestAbs = latestBy.get(s.merchantName) ?? 0;
-    if (latestAbs < avg * 1.15 || latestAbs - avg < 100) continue;
+    // Both in the series' own currency, so the ratio needs no rate.
+    if (latest.cents < avg * 1.15) continue;
+    const latestHome = convert(latest.cents, latest.currency);
+    const avgHome = convert(avg, latest.currency);
+    if (latestHome === null || avgHome === null || latestHome - avgHome < 100) continue;
     hits.push({
-      key: `recurring_increase:${s.id}:${latestAbs}`,
+      // The charge in its own currency: a key that doesn't move with the rate.
+      key: `recurring_increase:${s.id}:${latest.cents}`,
       kind: "recurring_increase",
       severity: "warning",
       href: "/subscriptions",
       values: {
         merchant: s.merchantName,
-        latest: money(latestAbs, ctx, "EUR", 2),
-        average: money(avg, ctx, "EUR", 2),
-        pct: Math.round(((latestAbs - avg) / avg) * 100),
+        latest: money(latestHome, ctx, 2),
+        average: money(avgHome, ctx, 2),
+        pct: Math.round(((latest.cents - avg) / avg) * 100),
       },
     });
   }
@@ -375,6 +453,8 @@ export async function computeInsights(
     userId,
     locale: locale === "en" ? "en" : "es",
     month: monthKey(now),
+    now,
+    home: await homeCurrencyOf(userId),
   };
   const hits = (await Promise.all(RULES.map((rule) => rule(ctx)))).flat();
   return render(hits, ctx.locale);

@@ -89,6 +89,20 @@ export async function homeRates(
   return rates;
 }
 
+/**
+ * `homeRates` after a best-effort `ensureFxRates`: the rates that add these
+ * currencies together in `home`, syncing them first when they are missing or
+ * old. Currencies still without a rate are absent, as in `homeRates`.
+ */
+export async function syncedHomeRates(
+  currencies: Iterable<string>,
+  home: string,
+): Promise<Record<string, number>> {
+  const list = [...currencies];
+  await ensureFxRates(list, home);
+  return homeRates(list, home);
+}
+
 export interface MoneyByPurpose {
   home: string;
   /** Bank and cash accounts, by what the money is for. Unset reads as spending. */

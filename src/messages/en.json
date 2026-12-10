@@ -314,6 +314,7 @@
     "title": "Budgets & categories",
     "subtitle": "Set a monthly budget per category. Spend is tracked from your synced transactions.",
     "empty": "Categories will be auto-created when you connect your bank.",
+    "unconverted": "Amounts in {currencies} are left out of these totals: no exchange rate is available yet.",
     "category": "Category",
     "monthToDate": "Month to date",
     "progress": "Progress",

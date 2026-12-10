@@ -123,6 +123,22 @@ function categoryRowProps(
 }
 
 /**
+ * Every amount on the page is in the home currency; this names the currencies
+ * left out because no exchange rate is stored for them yet. Nothing when none.
+ */
+function UnconvertedNote({
+  currencies,
+  text,
+}: {
+  currencies: string[];
+  text: (currencies: string) => string;
+}) {
+  const unique = [...new Set(currencies)].sort();
+  if (unique.length === 0) return null;
+  return <p className="text-[12px] text-[color:var(--text-tertiary)]">{text(unique.join(", "))}</p>;
+}
+
+/**
  * Small delta pill for the summary cards.
  * `goodWhenDown` flips the color semantics (e.g. spending less = positive).
  */
@@ -297,6 +313,11 @@ export default async function CategoriesPage({
           </div>
         </div>
       </div>
+
+      <UnconvertedNote
+        currencies={[...monthSummary.unconverted, ...rows.flatMap((c) => c.unconverted)]}
+        text={(currencies) => t("unconverted", { currencies })}
+      />
 
       {/* Two-col: categories list + detail */}
       <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">

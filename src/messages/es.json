@@ -314,6 +314,7 @@
     "title": "Presupuestos y categorías",
     "subtitle": "Define un presupuesto mensual por categoría. El gasto se calcula desde tus movimientos sincronizados.",
     "empty": "Se crearán automáticamente al conectar tu banco.",
+    "unconverted": "Los importes en {currencies} no se incluyen en estos totales: aún no hay tipo de cambio.",
     "category": "Categoría",
     "monthToDate": "Mes en curso",
     "progress": "Progreso",
