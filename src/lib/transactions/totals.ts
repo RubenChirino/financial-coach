@@ -24,7 +24,9 @@ export interface HomeTotals {
 /**
  * Adds per-currency sums together in `home`. `rates` maps a currency code to
  * how many units of `home` one unit is worth; the home currency needs none.
- * Each currency's sum is converted once, then rounded. A currency without a
+ * Sums whose codes differ only in case ("USD", "usd": providers keep the
+ * casing they send) are merged first, so each currency is converted once,
+ * then rounded, whichever way the rows were grouped. A currency without a
  * rate is left out and listed, unless its sums are zero.
  */
 export function totalsInHome(
@@ -33,15 +35,22 @@ export function totalsInHome(
   home: string,
 ): HomeTotals {
   const homeCode = home.toUpperCase();
-  let inCents = 0;
-  let outCents = 0;
-  const unconverted = new Set<string>();
+  const merged = new Map<string, CurrencySums>();
   for (const s of sums) {
     const ccy = s.currency.toUpperCase();
+    const m = merged.get(ccy) ?? { currency: ccy, inCents: 0, outCents: 0 };
+    m.inCents += s.inCents;
+    m.outCents += s.outCents;
+    merged.set(ccy, m);
+  }
+  let inCents = 0;
+  let outCents = 0;
+  const unconverted: string[] = [];
+  for (const [ccy, s] of merged) {
     if (s.inCents === 0 && s.outCents === 0) continue;
     const rate = ccy === homeCode ? 1 : rates[ccy];
     if (rate === undefined) {
-      unconverted.add(ccy);
+      unconverted.push(ccy);
       continue;
     }
     inCents += Math.round(s.inCents * rate);
@@ -52,7 +61,7 @@ export function totalsInHome(
     outCents,
     netCents: inCents - outCents,
     currency: homeCode,
-    unconverted: [...unconverted],
+    unconverted,
   };
 }
 

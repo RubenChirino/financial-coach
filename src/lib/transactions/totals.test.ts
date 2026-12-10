@@ -59,4 +59,27 @@ describe("totalsInHome", () => {
       unconverted: ["GBP"],
     });
   });
+
+  it("merges codes that differ only in case before rounding", () => {
+    // Two 2-cent outflows at 0.8: 4 × 0.8 = 3.2 → 3, whether the server
+    // grouped "USD" and "usd" apart or the view grouped them together.
+    const apart = totalsInHome(
+      [
+        { currency: "USD", inCents: 0, outCents: 2 },
+        { currency: "usd", inCents: 0, outCents: 2 },
+      ],
+      { USD: 0.8 },
+      "EUR",
+    );
+    const together = totalsInHome(
+      sumsByCurrency([
+        { currency: "USD", amountCents: -2 },
+        { currency: "usd", amountCents: -2 },
+      ]),
+      { USD: 0.8 },
+      "EUR",
+    );
+    expect(apart.outCents).toBe(3);
+    expect(together).toEqual(apart);
+  });
 });
