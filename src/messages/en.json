@@ -548,7 +548,8 @@
     "heatmapFull": "You have picked {count} days, the most you can. Take one off to pick another.",
     "heatmapPartial": "Partial",
     "heatmapPartialHint": "with amounts that have no exchange rate yet",
-    "ruleHistoryFailed": "The rule was saved and applies to new transactions, but the earlier ones couldn't be updated. Save it again to retry."
+    "ruleHistoryFailed": "The rule was saved and applies to new transactions, but the earlier ones couldn't be updated. Save it again to retry.",
+    "searchRetry": "Try again"
   },
   "categories": {
     "title": "Budgets",

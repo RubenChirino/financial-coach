@@ -548,7 +548,8 @@
     "heatmapFull": "Has elegido {count} días, el máximo. Quita alguno para elegir otro.",
     "heatmapPartial": "Parcial",
     "heatmapPartialHint": "con importes sin tipo de cambio todavía",
-    "ruleHistoryFailed": "La regla se ha guardado y se aplicará a los nuevos movimientos, pero no se han podido actualizar los anteriores. Vuelve a guardarla para intentarlo otra vez."
+    "ruleHistoryFailed": "La regla se ha guardado y se aplicará a los nuevos movimientos, pero no se han podido actualizar los anteriores. Vuelve a guardarla para intentarlo otra vez.",
+    "searchRetry": "Reintentar"
   },
   "categories": {
     "title": "Presupuestos",

@@ -5,12 +5,23 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/db/client";
 import { transactions } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth/session";
+import { detectRecurringSubscriptions } from "@/lib/recurring/detect";
 import { detectTransfers } from "./detect";
 
 export interface TransferActionResult {
   ok: boolean;
   error?: string;
   detected?: number;
+}
+
+/**
+ * Recurring detection leaves transfers out, so a series can appear or vanish
+ * when one changes. A failure leaves the next run to do it.
+ */
+async function refreshRecurring(userId: number) {
+  await detectRecurringSubscriptions({ userId }).catch((err: unknown) =>
+    console.warn("recurring detection after a transfer change failed (non-fatal)", err),
+  );
 }
 
 function revalidateMoneyViews() {
@@ -29,6 +40,7 @@ export async function runTransferDetectionAction(): Promise<TransferActionResult
   if (!session) return { ok: false, error: "unauthenticated" };
   if (session.isGuest) return { ok: false, error: "guestReadOnly" };
   const detected = await detectTransfers({ userId: session.userId });
+  await refreshRecurring(session.userId);
   revalidateMoneyViews();
   return { ok: true, detected };
 }
@@ -65,7 +77,9 @@ export async function unlinkTransferAction(txId: number): Promise<TransferAction
       .set({ transferGroupId: null, transferManual: true, updatedAt: new Date() })
       .where(and(eq(transactions.userId, session.userId), eq(transactions.id, id)));
   }
+  await refreshRecurring(session.userId);
   revalidateMoneyViews();
+  revalidatePath("/subscriptions");
   return { ok: true };
 }
 

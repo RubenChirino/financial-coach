@@ -58,6 +58,7 @@ const U = {
   truelayer: 12,
   demo: 13,
   manual: 14,
+  transfers: 15,
 } as const;
 
 beforeAll(async () => {
@@ -518,5 +519,55 @@ describe("source parity", () => {
     expect(state.recurring.length).toBeGreaterThan(0);
     expect(state.snapshots).toHaveLength(1);
     expect(state.lastSyncedAt).not.toBeNull();
+  });
+});
+
+describe("transfers before recurring detection", () => {
+  it("links monthly transfer pairs and makes no subscription of them", async () => {
+    const userId = U.transfers;
+    const checking = await importedAccount(userId, "ES9121000418450200051332");
+    const savings = await importedAccount(userId, "ES7921000813610123456789");
+    const months = [3, 33, 63, 93];
+    const leg = (side: "out" | "in", days: number): IngestRow => ({
+      externalId: `tr-${side}-${days}`,
+      bookingDate: daysAgo(days),
+      amountCents: side === "out" ? -50_000 : 50_000,
+      currency: "EUR",
+      merchantName: "Traspaso ahorro",
+      rawDescription: "Traspaso ahorro",
+    });
+    const netflix = (days: number): IngestRow => ({
+      externalId: `nf-${days}`,
+      bookingDate: daysAgo(days + 1),
+      amountCents: -1_199,
+      currency: "EUR",
+      merchantName: "Netflix",
+      rawDescription: "Netflix",
+    });
+    await ingestTransactions({
+      userId,
+      source: "csv",
+      accounts: [
+        {
+          accountId: checking,
+          rows: [...months.map((d) => leg("out", d)), ...months.map(netflix)],
+        },
+        { accountId: savings, rows: months.map((d) => leg("in", d)) },
+      ],
+    });
+
+    const legs = (
+      await fixture.db.select().from(transactions).where(eq(transactions.userId, userId))
+    ).filter((r) => r.merchantName === "Traspaso ahorro");
+    expect(legs).toHaveLength(8);
+    expect(legs.every((r) => r.transferGroupId !== null)).toBe(true);
+
+    const recurring = await fixture.db
+      .select({ merchant: recurringSubscriptions.merchantName })
+      .from(recurringSubscriptions)
+      .where(eq(recurringSubscriptions.userId, userId));
+    const names = recurring.map((r) => r.merchant.toLowerCase());
+    expect(names).toContain("netflix");
+    expect(names.some((n) => n.includes("traspaso"))).toBe(false);
   });
 });

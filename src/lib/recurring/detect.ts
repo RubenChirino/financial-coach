@@ -504,21 +504,27 @@ async function keptRowRebuilds(
       bookingDate: transactions.bookingDate,
       amountCents: transactions.amountCents,
       currency: transactions.currency,
+      transfer: sql<number>`${transactions.transferGroupId} is not null`,
     })
     .from(transactions)
     .where(
       and(
         eq(transactions.userId, userId),
         isNotNull(transactions.merchantName),
-        isNull(transactions.transferGroupId),
         sql`${transactions.amountCents} <> 0`,
       ),
     );
   const wanted = new Set(kept.map((k) => k.key));
   const chargesByKey = new Map<string, { date: number; amountCents: number; currency: string }[]>();
+  // Series with a charge that is now a transfer: their average may include it.
+  const lostToTransfers = new Set<string>();
   for (const r of rows) {
     const key = seriesKeyFor(r.merchantName ?? "", r.amountCents);
     if (!key || !wanted.has(key)) continue;
+    if (Number(r.transfer)) {
+      lostToTransfers.add(key);
+      continue;
+    }
     const list = chargesByKey.get(key) ?? [];
     list.push({
       date: r.bookingDate.getTime(),
@@ -543,7 +549,9 @@ async function keptRowRebuilds(
     }
     const seen = own.some((c) => c.date === lastSeenAt.getTime());
     // Unchanged unless an undo took some of its charges: its average may be theirs.
-    if (seen && own.length >= MIN_OCCURRENCES && !rebuild.has(key)) return [];
+    if (seen && own.length >= MIN_OCCURRENCES && !rebuild.has(key) && !lostToTransfers.has(key)) {
+      return [];
+    }
     const latest = newestFirst.filter((c) => c.currency === currency).slice(0, REBUILD_CHARGES);
     const rebuilt = {
       // Stored convention: positive average = money out.
