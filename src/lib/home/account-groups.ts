@@ -35,7 +35,7 @@ export interface AccountRow {
   currency: string;
   /** What it adds to the group's total, in the home currency; null without a rate. */
   homeCents: number | null;
-  /** The last 30 days; null when nothing was recorded over them. */
+  /** The last 30 days; null when the records don't go back that far. */
   trend: { values: number[]; changePct: number | null } | null;
 }
 
@@ -53,8 +53,8 @@ function trendOf(series: AccountSeries | undefined): AccountRow["trend"] {
   const points = series.points.slice(-(TREND_DAYS + 1));
   const first = points[0];
   const last = points[points.length - 1];
-  // Only today is known: a flat month would be made up.
-  if (!first || !last || series.knownFrom >= last.date) return null;
+  // Days before the first record only repeat it: part of the month would be made up.
+  if (!first || !last || first === last || series.knownFrom > first.date) return null;
   return {
     values: points.map((p) => p.balanceCents),
     changePct: seriesChange(points, TREND_DAYS)?.pct ?? null,
@@ -70,8 +70,8 @@ export function accountGroups(input: {
   institutions: readonly InstitutionGroup[];
   lines: readonly NetWorthLine[];
   series: ReadonlyMap<number, AccountSeries>;
-  /** At the rates the breakdown used, so each group's rows add up to its total. */
-  toHome: (cents: number, currency: string) => number | null;
+  /** The breakdown's own converted balances, so each group's rows add up to its total. */
+  homeCents: ReadonlyMap<number, number | null>;
 }): AccountGroup[] {
   const byLine = new Map<NetWorthLineKey, AccountRow[]>();
   for (const inst of input.institutions) {
@@ -86,7 +86,7 @@ export function accountGroups(input: {
         isManual: a.isManual,
         balanceCents: a.balanceCents,
         currency: a.currency,
-        homeCents: input.toHome(a.balanceCents, a.currency),
+        homeCents: input.homeCents.get(a.id) ?? null,
         trend: trendOf(input.series.get(a.id)),
       });
       byLine.set(lineFor(a), rows);

@@ -104,6 +104,24 @@ describe("homePortfolio", () => {
     expect(homePortfolio(series({ status: "missing_fx", ranges: [] })).historyKnown).toBe(false);
     expect(homePortfolio(series({ status: "partial" })).historyFrom).toBe("2026-12-10");
   });
+
+  it("starts after a gap in the middle of the history", () => {
+    const day = (d: string) => ({ day: d, valueCents: 100, costCents: 100 });
+    const p = homePortfolio(
+      series({
+        status: "partial",
+        ranges: [
+          {
+            range: "ALL",
+            // A holding without a price was held on the 3rd and the 4th.
+            points: ["2026-12-01", "2026-12-02", "2026-12-05", "2026-12-06"].map(day),
+            change: null,
+          },
+        ],
+      }),
+    );
+    expect(p.historyFrom).toBe("2026-12-05");
+  });
 });
 
 describe("accountGroups", () => {
@@ -120,7 +138,6 @@ describe("accountGroups", () => {
     debtMinPaymentCents: null,
     ...over,
   });
-  const toHome = (cents: number, currency: string) => (currency === "EUR" ? cents : null);
   const institution = (accounts: InstitutionGroup["accounts"]) =>
     ({ institutionName: "Bank", institutionLogoUrl: null, accounts }) as InstitutionGroup;
   const series = (id: number, knownFrom: string): [number, AccountSeries] => [
@@ -157,7 +174,7 @@ describe("accountGroups", () => {
         { key: "vehicle", cents: 6, count: 1 },
       ],
       series: new Map(),
-      toHome,
+      homeCents: new Map([1, 2, 3, 4].map((id) => [id, 100])),
     });
     expect(groups.map((g) => [g.key, g.totalCents, g.rows.length, g.hasPortfolio])).toEqual([
       ["spending", 100, 1, false],
@@ -168,17 +185,18 @@ describe("accountGroups", () => {
     ]);
   });
 
-  it("shows a 30-day trend only for accounts with history", () => {
+  it("shows a 30-day trend only for accounts with records that far back", () => {
     const [g] = accountGroups({
-      institutions: [institution([acc(1, {}), acc(2, {}), acc(3, {})])],
+      institutions: [institution([acc(1, {}), acc(2, {}), acc(3, {}), acc(4, {})])],
       lines: [],
-      series: new Map([series(1, "2026-10-01"), series(2, TODAY)]),
-      toHome,
+      series: new Map([series(1, "2026-10-01"), series(2, TODAY), series(4, "2026-12-10")]),
+      homeCents: new Map(),
     });
     const trend = g?.rows[0]?.trend;
     expect(trend?.values.length).toBe(31);
     expect(trend?.changePct).toBeCloseTo(30 / 41);
-    expect([g?.rows[1]?.trend, g?.rows[2]?.trend]).toEqual([null, null]);
+    // Today only, nothing at all, and only since yesterday.
+    expect(g?.rows.slice(1).map((r) => r.trend)).toEqual([null, null, null]);
   });
 
   it("says what a foreign account adds, so the rows add up to the total", () => {
@@ -186,7 +204,10 @@ describe("accountGroups", () => {
       institutions: [institution([acc(1, {}), acc(2, { currency: "USD", balanceCents: 200 })])],
       lines: [{ key: "spending", cents: 280, count: 2 }],
       series: new Map(),
-      toHome: (cents, currency) => (currency === "USD" ? cents * 0.9 : cents),
+      homeCents: new Map([
+        [1, 100],
+        [2, 180],
+      ]),
     });
     expect(g?.rows.map((r) => [r.balanceCents, r.currency, r.homeCents])).toEqual([
       [100, "EUR", 100],
@@ -221,6 +242,20 @@ describe("monthSteps", () => {
     expect(sum(steps)).toBe(300);
   });
 
+  it("still adds up when the categories round to more than the month", () => {
+    const steps = monthSteps({
+      incomeCents: 10,
+      spentCents: 1,
+      categories: [
+        { key: "a", label: "A", spentCents: 1 },
+        { key: "b", label: "B", spentCents: 1 },
+      ],
+      labels,
+    });
+    expect(sum(steps)).toBe(9);
+    expect(steps.map((s) => s.key)).not.toContain("rest");
+  });
+
   it("leaves out the rest when the categories explain everything", () => {
     const steps = monthSteps({ incomeCents: 0, spentCents: 0, categories: [], labels });
     expect(steps.map((s) => s.key)).toEqual(["income", "saved"]);
@@ -238,6 +273,15 @@ describe("paceAgainst", () => {
       diffCents: -20,
     });
     expect(paceAgainst(month([1, 2, 3]), month([5, 9]))?.previousCents).toBe(9);
+  });
+
+  it("compares the final totals of months that are over", () => {
+    expect(paceAgainst(month([10, 100]), month([20, 100, 1_000]), { wholeMonths: true })).toEqual({
+      day: 2,
+      spentCents: 100,
+      previousCents: 1_000,
+      diffCents: -900,
+    });
   });
 
   it("has nothing to say without a comparable month", () => {

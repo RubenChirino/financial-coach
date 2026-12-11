@@ -106,7 +106,7 @@ function Pace({
   money: (cents: number, round?: boolean) => ReactNode;
 }) {
   const t = useTranslations("home.month");
-  const p = paceAgainst(current, previous);
+  const p = paceAgainst(current, previous, { wholeMonths: complete });
   if (!p) return null;
   const amount = () => money(Math.abs(p.diffCents), true);
   const way = p.diffCents === 0 ? "same" : p.diffCents < 0 ? "less" : "more";

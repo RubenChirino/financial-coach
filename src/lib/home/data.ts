@@ -1,7 +1,6 @@
 import "server-only";
 
 import { getAccountSeries } from "@/lib/accounts/account-series";
-import { converter } from "@/lib/accounts/balances";
 import {
   emergencyMonths,
   getDailyCumulativeSpend,
@@ -53,7 +52,7 @@ export async function getHomeData(userId: number, locale: "es" | "en") {
   ]);
 
   const [
-    breakdown,
+    { accountHomeCents, ...breakdown },
     worth,
     institutions,
     accountSeries,
@@ -85,10 +84,6 @@ export async function getHomeData(userId: number, locale: "es" | "en") {
     getDebtPlan(userId),
   ]);
 
-  const toHome = await converter(
-    institutions.flatMap((i) => i.accounts.map((a) => a.currency)),
-    breakdown.currency,
-  );
   const month = months[months.length - 1] as MonthSummary;
   const from = [worth.knownFrom, portfolio.historyFrom].filter((d) => d !== null).sort();
   const emergency = breakdown.lines.find((l) => l.key === "emergency");
@@ -106,7 +101,14 @@ export async function getHomeData(userId: number, locale: "es" | "en") {
             knownFrom: from[from.length - 1] ?? null,
           }),
     approximate: worth.approximate,
-    groups: accountGroups({ institutions, lines: breakdown.lines, series: accountSeries, toHome }),
+    /** Some accounts have no record as far back as the line goes. */
+    backfilled: worth.backfilled,
+    groups: accountGroups({
+      institutions,
+      lines: breakdown.lines,
+      series: accountSeries,
+      homeCents: accountHomeCents,
+    }),
     /** Null without spending history, or when a month left some money out. */
     emergencyMonths:
       emergency && stats.monthsUnconverted === 0

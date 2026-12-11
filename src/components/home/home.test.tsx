@@ -4,9 +4,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { PaceLines } from "@/components/charts/pace-lines";
 import { SensitiveText } from "@/components/money/sensitive-text";
+import type { DebtPlanView } from "@/lib/debts/data";
 import type { NetWorthBreakdown } from "@/lib/networth/breakdown";
 import en from "@/messages/en.json";
 import es from "@/messages/es.json";
+import { DebtCard } from "./debt-card";
 import { MonthCard } from "./month-card";
 import { NetWorthHero } from "./net-worth-hero";
 import { SpendingCard } from "./spending-card";
@@ -102,9 +104,9 @@ describe("SpendingCard", () => {
           day={10}
           daysInMonth={30}
           categories={[
-            { key: "a", name: "Rent", spentCents: 90_000, budgetCents: 100_000 },
-            { key: "b", name: "Fun", spentCents: 15_000, budgetCents: 10_000 },
-            { key: "c", name: "Gifts", spentCents: 5_000, budgetCents: null },
+            { key: "a", name: "Rent", spentCents: 90_000, budgetCents: 100_000, unconverted: [] },
+            { key: "b", name: "Fun", spentCents: 15_000, budgetCents: 10_000, unconverted: [] },
+            { key: "c", name: "Gifts", spentCents: 5_000, budgetCents: null, unconverted: [] },
           ]}
         />,
       ),
@@ -113,6 +115,81 @@ describe("SpendingCard", () => {
     expect(budgets.indexOf("Fun")).toBeLessThan(budgets.indexOf("Rent"));
     expect(budgets).toContain("€50 over budget");
     expect(budgets).not.toContain("Gifts");
+    expect(out).not.toContain("exchange rate");
+  });
+
+  it("says when spending without an exchange rate is missing", () => {
+    const card = (categories: Parameters<typeof SpendingCard>[0]["categories"]) =>
+      text(
+        html(
+          <SpendingCard
+            title="Spending"
+            currency="EUR"
+            intlLocale="en-GB"
+            day={10}
+            daysInMonth={30}
+            categories={categories}
+          />,
+        ),
+      );
+    const partial = card([
+      { key: "a", name: "Rent", spentCents: 1_000, budgetCents: 5_000, unconverted: ["GBP"] },
+      { key: "b", name: "Fun", spentCents: 15_000, budgetCents: 10_000, unconverted: ["USD"] },
+    ]);
+    expect(partial).toContain("Spending in GBP, USD is left out");
+    expect(partial).toContain("At least €50 over budget");
+    expect(partial).toContain("so what's left is unknown".replace("'", "&#x27;"));
+
+    const none = card([
+      { key: "a", name: "Rent", spentCents: 0, budgetCents: null, unconverted: ["GBP"] },
+    ]);
+    expect(none).toContain("No spending could be converted yet");
+    expect(none).not.toContain("No categorized spending yet");
+  });
+});
+
+describe("DebtCard", () => {
+  const view = (over: Partial<DebtPlanView>): DebtPlanView => ({
+    home: "EUR",
+    debts: [],
+    totalCents: 100_000,
+    expensiveCents: 0,
+    unconverted: 0,
+    monthsOfData: 6,
+    monthlySurplusCents: 50_000,
+    suggestion: { cents: 10_000, minimumsCents: 20_000, source: "surplus" },
+    chosenCents: null,
+    plan: {
+      monthlyCents: 10_000,
+      months: 10,
+      totalInterestCents: 0,
+      belowMinimums: false,
+      rateUnknown: false,
+      debts: [],
+      balancePoints: [],
+    },
+    ...over,
+  });
+
+  it("says what its figures leave out", () => {
+    const plan = view({}).plan!;
+    const complete = text(html(<DebtCard view={view({})} intlLocale="en-GB" />));
+    const partial = text(
+      html(
+        <DebtCard
+          view={view({ unconverted: 1, plan: { ...plan, belowMinimums: true, rateUnknown: true } })}
+          intlLocale="en-GB"
+        />,
+      ),
+    );
+    for (const caveat of [
+      "cover the minimum payments",
+      "Some debts have no interest rate",
+      "1 debt is in a currency without an exchange rate",
+    ]) {
+      expect(partial).toContain(caveat);
+      expect(complete).not.toContain(caveat);
+    }
   });
 });
 

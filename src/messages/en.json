@@ -197,7 +197,8 @@
         "unpriced": "Your Investments portfolio isn't counted yet: some holdings have no price.",
         "noPortfolioHistory": "The chart appears once your portfolio's past values can be worked out.",
         "noHistory": "The chart appears after a couple of days of balances.",
-        "approximate": "Some past days are worked out from your transactions."
+        "approximate": "Some past days are worked out from your transactions.",
+        "backfilled": "Accounts without records that far back are drawn at their first known balance."
       }
     },
     "actions": {
@@ -261,7 +262,11 @@
       "total": "Total",
       "budgetsTitle": "Your budgets",
       "ofBudget": "<spent></spent> of <budget></budget>",
-      "over": "<amount></amount> over budget"
+      "over": "<amount></amount> over budget",
+      "overAtLeast": "At least <amount></amount> over budget",
+      "budgetIncomplete": "Spending in {currencies} isn't counted yet, so what's left is unknown.",
+      "unconverted": "Spending in {currencies} is left out: no exchange rate is available yet.",
+      "noneConverted": "No spending could be converted yet"
     },
     "accounts": {
       "title": "Your accounts",

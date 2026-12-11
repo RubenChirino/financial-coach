@@ -197,7 +197,8 @@
         "unpriced": "Tu cartera de inversiones aún no se cuenta: algunas posiciones no tienen precio.",
         "noPortfolioHistory": "El gráfico aparecerá cuando se puedan calcular los valores pasados de tu cartera.",
         "noHistory": "El gráfico aparecerá tras un par de días de saldos.",
-        "approximate": "Algunos días pasados se calculan a partir de tus movimientos."
+        "approximate": "Algunos días pasados se calculan a partir de tus movimientos.",
+        "backfilled": "Las cuentas sin registros tan antiguos se dibujan con su primer saldo conocido."
       }
     },
     "actions": {
@@ -261,7 +262,11 @@
       "total": "Total",
       "budgetsTitle": "Tus presupuestos",
       "ofBudget": "<spent></spent> de <budget></budget>",
-      "over": "<amount></amount> por encima"
+      "over": "<amount></amount> por encima",
+      "overAtLeast": "Al menos <amount></amount> por encima",
+      "budgetIncomplete": "El gasto en {currencies} aún no se cuenta, así que no se sabe cuánto queda.",
+      "unconverted": "El gasto en {currencies} no se incluye: aún no hay tipo de cambio.",
+      "noneConverted": "Aún no se ha podido convertir ningún gasto"
     },
     "accounts": {
       "title": "Tus cuentas",
