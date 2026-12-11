@@ -120,6 +120,7 @@ describe("accountGroups", () => {
     debtMinPaymentCents: null,
     ...over,
   });
+  const toHome = (cents: number, currency: string) => (currency === "EUR" ? cents : null);
   const institution = (accounts: InstitutionGroup["accounts"]) =>
     ({ institutionName: "Bank", institutionLogoUrl: null, accounts }) as InstitutionGroup;
   const series = (id: number, knownFrom: string): [number, AccountSeries] => [
@@ -156,6 +157,7 @@ describe("accountGroups", () => {
         { key: "vehicle", cents: 6, count: 1 },
       ],
       series: new Map(),
+      toHome,
     });
     expect(groups.map((g) => [g.key, g.totalCents, g.rows.length, g.hasPortfolio])).toEqual([
       ["spending", 100, 1, false],
@@ -171,11 +173,26 @@ describe("accountGroups", () => {
       institutions: [institution([acc(1, {}), acc(2, {}), acc(3, {})])],
       lines: [],
       series: new Map([series(1, "2026-10-01"), series(2, TODAY)]),
+      toHome,
     });
     const trend = g?.rows[0]?.trend;
     expect(trend?.values.length).toBe(31);
     expect(trend?.changePct).toBeCloseTo(30 / 41);
     expect([g?.rows[1]?.trend, g?.rows[2]?.trend]).toEqual([null, null]);
+  });
+
+  it("says what a foreign account adds, so the rows add up to the total", () => {
+    const [g] = accountGroups({
+      institutions: [institution([acc(1, {}), acc(2, { currency: "USD", balanceCents: 200 })])],
+      lines: [{ key: "spending", cents: 280, count: 2 }],
+      series: new Map(),
+      toHome: (cents, currency) => (currency === "USD" ? cents * 0.9 : cents),
+    });
+    expect(g?.rows.map((r) => [r.balanceCents, r.currency, r.homeCents])).toEqual([
+      [100, "EUR", 100],
+      [200, "USD", 180],
+    ]);
+    expect(g?.rows.reduce((s, r) => s + (r.homeCents ?? 0), 0)).toBe(g?.totalCents);
   });
 });
 

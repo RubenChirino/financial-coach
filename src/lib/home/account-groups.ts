@@ -33,6 +33,8 @@ export interface AccountRow {
   /** In the account's own currency. */
   balanceCents: number;
   currency: string;
+  /** What it adds to the group's total, in the home currency; null without a rate. */
+  homeCents: number | null;
   /** The last 30 days; null when nothing was recorded over them. */
   trend: { values: number[]; changePct: number | null } | null;
 }
@@ -68,6 +70,8 @@ export function accountGroups(input: {
   institutions: readonly InstitutionGroup[];
   lines: readonly NetWorthLine[];
   series: ReadonlyMap<number, AccountSeries>;
+  /** At the rates the breakdown used, so each group's rows add up to its total. */
+  toHome: (cents: number, currency: string) => number | null;
 }): AccountGroup[] {
   const byLine = new Map<NetWorthLineKey, AccountRow[]>();
   for (const inst of input.institutions) {
@@ -82,6 +86,7 @@ export function accountGroups(input: {
         isManual: a.isManual,
         balanceCents: a.balanceCents,
         currency: a.currency,
+        homeCents: input.toHome(a.balanceCents, a.currency),
         trend: trendOf(input.series.get(a.id)),
       });
       byLine.set(lineFor(a), rows);

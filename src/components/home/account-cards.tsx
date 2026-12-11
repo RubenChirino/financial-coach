@@ -72,7 +72,7 @@ export function AccountCards({
               />
             ) : null}
             {g.rows.map((a) => (
-              <AccountListRow key={a.id} account={a} intlLocale={intlLocale} />
+              <AccountListRow key={a.id} account={a} home={currency} intlLocale={intlLocale} />
             ))}
           </GroupCard>
         ))}
@@ -82,8 +82,17 @@ export function AccountCards({
   );
 }
 
-function AccountListRow({ account: a, intlLocale }: { account: AccountRow; intlLocale: string }) {
+function AccountListRow({
+  account: a,
+  home,
+  intlLocale,
+}: {
+  account: AccountRow;
+  home: string;
+  intlLocale: string;
+}) {
   const t = useTranslations("home.accounts");
+  const foreign = a.currency.toUpperCase() !== home.toUpperCase();
   const where = [
     // The digits first: they tell two accounts at one bank apart even cut short.
     a.ibanLast4 ? `•• ${a.ibanLast4}` : null,
@@ -101,9 +110,27 @@ function AccountListRow({ account: a, intlLocale }: { account: AccountRow; intlL
         />
       }
       title={a.name}
-      subtitle={where}
+      subtitle={
+        foreign && a.homeCents !== null ? (
+          <>
+            <Money cents={a.homeCents} currency={home} intlLocale={intlLocale} prefix="≈ " />
+            {` · ${where}`}
+          </>
+        ) : (
+          where
+        )
+      }
       trend={a.trend ? <Trend values={a.trend.values} /> : null}
-      value={<Money cents={a.balanceCents} currency={a.currency} intlLocale={intlLocale} />}
+      value={
+        // A foreign account shows what its bank shows; the line under it says
+        // what it adds to the total.
+        <Money
+          cents={a.balanceCents}
+          currency={a.currency}
+          intlLocale={intlLocale}
+          convert={!foreign}
+        />
+      }
       valueSub={a.trend ? <Delta ratio={a.trend.changePct} intlLocale={intlLocale} /> : null}
     />
   );
