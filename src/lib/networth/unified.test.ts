@@ -171,7 +171,16 @@ describe("getAccountSeries with amounts in another currency", () => {
     expect((await series())?.mixedCurrency).toBe(false);
     // The day before has no snapshot: the 8th can't be known.
     await tx(acc, "2026-03-09", -1_000, "GBP");
-    expect((await series())?.mixedCurrency).toBe(true);
+    expect(await series()).toMatchObject({ mixedCurrency: true, reliableFrom: "2026-03-09" });
+  });
+
+  it("doesn't vouch for the days before a payment it can't work back", async () => {
+    const acc = await account({ name: "Old", balanceCents: 10_000 });
+    await tx(acc, "2025-06-01", 10_000);
+    await tx(acc, "2026-03-09", -5_000, "GBP");
+    const s = await getUnifiedNetWorthSeries(USER, { days: 4, now: NOW });
+    expect([s.knownFrom, s.coveredFrom]).toEqual(["2026-03-07", "2026-03-09"]);
+    expect(s.backfilled).toBe(false);
   });
 });
 

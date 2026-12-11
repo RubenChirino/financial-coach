@@ -42,14 +42,20 @@ export function InsightVisual({
             table={{
               columns: [t("table.what"), t("table.amount")],
               rows: [
-                { key: "spent", cells: [t("budget.spent"), money(v.spentCents)] },
+                {
+                  key: "spent",
+                  cells: [
+                    t(v.atLeast ? "budget.spentAtLeast" : "budget.spent"),
+                    money(v.spentCents),
+                  ],
+                },
                 { key: "budget", cells: [t("budget.budget"), money(v.budgetCents)] },
                 { key: "pace", cells: [t("budget.pace"), money(v.paceCents)] },
               ],
             }}
           >
             <p className="mb-1.5 flex justify-between gap-3 text-subhead text-ink-2">
-              <span>{t("budget.spent")}</span>
+              <span>{t(v.atLeast ? "budget.spentAtLeast" : "budget.spent")}</span>
               <span className="tnum">
                 {t.rich("budget.of", {
                   spent: () => (

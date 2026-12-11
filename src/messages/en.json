@@ -316,7 +316,8 @@
         "of": "<spent></spent> of <budget></budget>",
         "paceTitle": "Day by day",
         "thisMonth": "This month",
-        "monthBefore": "Month before"
+        "monthBefore": "Month before",
+        "spentAtLeast": "Spent, at least"
       },
       "saved": {
         "title": "Where the month stands",
@@ -540,8 +541,13 @@
     "heatmapMore": "More",
     "merchants": {
       "title": "Top merchants",
-      "count": "{count, plural, one {# purchase} other {# purchases}}"
-    }
+      "count": "{count, plural, one {# purchase} other {# purchases}}",
+      "unconverted": "Amounts in {currencies} are left out: no exchange rate yet."
+    },
+    "searchError": "We couldn’t search. Try again.",
+    "heatmapFull": "You have picked {count} days, the most you can. Take one off to pick another.",
+    "heatmapPartial": "Partial",
+    "heatmapPartialHint": "with amounts that have no exchange rate yet"
   },
   "categories": {
     "title": "Budgets & categories",
@@ -1116,7 +1122,8 @@
     "sources": {
       "manual": "Added by hand",
       "imported": "Imported from a file"
-    }
+    },
+    "syncPartial": "{count, plural, =0 {Some accounts didn’t sync} one {# new transaction, but some accounts failed} other {# new transactions, but some accounts failed}}"
   },
   "goals": {
     "title": "Goals",

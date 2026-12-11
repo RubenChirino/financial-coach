@@ -123,6 +123,7 @@ describe("listTransactions keyset pagination", () => {
     ["search query", () => ({ query: "mercadona" })],
     ["needs review", () => ({ needsReviewOnly: true })],
     ["one account", () => ({ accountId: accountA2 })],
+    ["picked days", () => ({ dates: ["2026-10-02", "2026-10-04"], needsReviewOnly: true })],
     [
       "account + review + query",
       () => ({ accountId: accountA1, needsReviewOnly: true, query: "shop" }),

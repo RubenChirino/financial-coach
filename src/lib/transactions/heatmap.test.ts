@@ -89,9 +89,15 @@ describe("getSpendingHeatmap", () => {
     const { months, currency, unconverted } = await getSpendingHeatmap(USER, 2026);
     const november = months[10];
     expect(currency).toBe("EUR");
-    expect(november?.days[0]).toEqual({ day: 1, spentCents: 90_000, receivedCents: 200_000 });
-    expect(november?.days[1]?.spentCents).toBe(8_000);
-    expect(november?.days[2]?.spentCents).toBe(0);
+    expect(november?.days[0]).toEqual({
+      day: 1,
+      spentCents: 90_000,
+      receivedCents: 200_000,
+      partial: false,
+    });
+    expect(november?.days[1]).toMatchObject({ spentCents: 8_000, partial: true });
+    expect(november?.days[2]).toMatchObject({ spentCents: 0, partial: false });
+    expect([november?.partial, months[0]?.partial]).toEqual([true, false]);
     expect(november?.netCents).toBe(200_000 - 90_000 - 8_000);
     expect(unconverted).toEqual(["JPY"]);
   });

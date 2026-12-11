@@ -85,6 +85,8 @@ export interface InsightView {
    * amounts carry no currency).
    */
   currency: string | null;
+  /** The currency `metrics.rate` converts from, when the rule gives a rate for charges. */
+  rateFrom?: string;
 }
 
 /** How long a dismissal hides its key. */
@@ -100,6 +102,7 @@ interface Hit {
   values?: Record<string, string | number>;
   metrics?: Record<string, number>;
   currency?: string;
+  rateFrom?: string;
 }
 
 interface RuleContext {
@@ -296,6 +299,7 @@ async function ruleRecurringIncrease(ctx: RuleContext): Promise<Hit[]> {
       averageCents: r.averageHomeCents,
       rate: r.rate,
     },
+    rateFrom: r.currency,
     currency: ctx.home,
   }));
 }
@@ -414,6 +418,7 @@ function render(hits: Hit[], locale: RuleContext["locale"]): InsightView[] {
     actionHref: h.href,
     metrics: h.metrics ?? {},
     currency: h.currency ?? null,
+    ...(h.rateFrom ? { rateFrom: h.rateFrom } : {}),
   }));
 }
 

@@ -72,8 +72,9 @@ export interface UnifiedNetWorthSeries {
    */
   backfilled: boolean;
   /**
-   * The first day every account has a record for (or had nothing to add), for
-   * a reader that can't show a backfilled balance. `knownFrom` or later.
+   * The first day every account has a record for (or had nothing to add), with
+   * no payment in another currency after it that couldn't be worked back. For a
+   * reader that can't say a balance is uncertain. `knownFrom` or later.
    */
   coveredFrom: string | null;
 }
@@ -127,15 +128,18 @@ export async function getUnifiedNetWorthSeries(
   const firstDays = [...all.map((s) => s.knownFrom), ...(opts?.portfolio ?? []).map((p) => p.date)];
   const earliest = firstDays.reduce<string | null>((a, b) => (a === null || b < a ? b : a), null);
   const knownFrom = earliest !== null && earliest < from ? from : earliest;
-  const coveredFrom = all
-    .filter((s) => s.points[0]?.balanceCents !== 0)
-    .reduce((day, s) => (day !== null && s.knownFrom > day ? s.knownFrom : day), knownFrom);
+  const latest = (days: readonly string[]) =>
+    days.reduce((a, b) => (a !== null && b > a ? b : a), knownFrom);
+  const recorded = all.filter((s) => s.points[0]?.balanceCents !== 0).map((s) => s.knownFrom);
   return {
     currency: home,
     points: merged.filter((p) => p.date >= from),
     approximate: all.some((s) => s.approximate),
     knownFrom,
-    backfilled: coveredFrom !== knownFrom,
-    coveredFrom,
+    backfilled: latest(recorded) !== knownFrom,
+    coveredFrom: latest([
+      ...recorded,
+      ...all.filter((s) => s.mixedCurrency).map((s) => s.reliableFrom),
+    ]),
   };
 }

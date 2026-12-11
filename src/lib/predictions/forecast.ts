@@ -484,7 +484,8 @@ function recurringInHome(rows: readonly SubscriptionInHome[]) {
 
 /**
  * The recurring charges and deposits that belong to one account: those whose
- * latest transaction was in it (a transfer between accounts is neither).
+ * latest transaction in their currency was in it (a transfer between accounts
+ * is neither).
  * Subscriptions are found across the whole
  * household, so nothing stored says which account pays them.
  */
@@ -499,6 +500,7 @@ async function inAccount(
     .select({
       merchant: transactions.merchantName,
       direction,
+      currency: sql<string>`upper(${transactions.currency})`,
       accountId: transactions.accountId,
       latest: sql<number>`max(${transactions.bookingDate})`,
     })
@@ -511,18 +513,30 @@ async function inAccount(
         ne(transactions.amountCents, 0),
       ),
     )
-    .groupBy(transactions.merchantName, direction, transactions.accountId);
+    .groupBy(
+      transactions.merchantName,
+      direction,
+      sql`upper(${transactions.currency})`,
+      transactions.accountId,
+    );
   const latest = new Map<string, { accountId: number; at: number }>();
   for (const r of rows) {
     const key = seriesKeyFor(r.merchant ?? "", Number(r.direction));
+    if (!key) continue;
     const at = Number(r.latest);
-    if (key && at > (latest.get(key)?.at ?? Number.NEGATIVE_INFINITY)) {
-      latest.set(key, { accountId: r.accountId, at });
+    // Once for its currency, once for a subscription whose currency is unknown.
+    for (const k of [`${key} ${r.currency}`, key]) {
+      if (at > (latest.get(k)?.at ?? Number.NEGATIVE_INFINITY)) {
+        latest.set(k, { accountId: r.accountId, at });
+      }
     }
   }
   return subs.filter((s) => {
     const key = seriesKeyFor(s.merchantName, -s.averageAmountCents);
-    return key !== null && latest.get(key)?.accountId === accountId;
+    if (key === null) return false;
+    const last =
+      (s.currency && latest.get(`${key} ${s.currency.toUpperCase()}`)) || latest.get(key);
+    return last?.accountId === accountId;
   });
 }
 

@@ -316,7 +316,8 @@
         "of": "<spent></spent> de <budget></budget>",
         "paceTitle": "Día a día",
         "thisMonth": "Este mes",
-        "monthBefore": "Mes anterior"
+        "monthBefore": "Mes anterior",
+        "spentAtLeast": "Gastado, como mínimo"
       },
       "saved": {
         "title": "Cómo va el mes",
@@ -540,8 +541,13 @@
     "heatmapMore": "Más",
     "merchants": {
       "title": "Donde más gastas",
-      "count": "{count, plural, one {# compra} other {# compras}}"
-    }
+      "count": "{count, plural, one {# compra} other {# compras}}",
+      "unconverted": "Faltan los importes en {currencies}: aún no hay tipo de cambio."
+    },
+    "searchError": "No pudimos buscar. Inténtalo de nuevo.",
+    "heatmapFull": "Has elegido {count} días, el máximo. Quita alguno para elegir otro.",
+    "heatmapPartial": "Parcial",
+    "heatmapPartialHint": "con importes sin tipo de cambio todavía"
   },
   "categories": {
     "title": "Presupuestos y categorías",
@@ -1116,7 +1122,8 @@
     "sources": {
       "manual": "Añadidas a mano",
       "imported": "Importadas de un archivo"
-    }
+    },
+    "syncPartial": "{count, plural, =0 {Algunas cuentas no se sincronizaron} one {# movimiento nuevo, pero fallaron algunas cuentas} other {# movimientos nuevos, pero fallaron algunas cuentas}}"
   },
   "goals": {
     "title": "Objetivos",
