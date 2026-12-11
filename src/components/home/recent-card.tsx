@@ -24,7 +24,6 @@ export function RecentCard({
   });
   return (
     <GroupCard
-      className="h-full"
       heading="h2"
       title={t("title")}
       trailing={<MoreLink href="/transactions">{t("all")}</MoreLink>}

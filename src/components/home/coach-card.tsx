@@ -11,7 +11,7 @@ export function CoachCard({ headline, body }: { headline: ReactNode; body: React
     <section
       data-hub="coach"
       aria-labelledby="home-coach"
-      className="glass relative isolate flex h-full flex-col justify-between gap-5 overflow-hidden rounded-card p-5 text-ink-1"
+      className="glass relative isolate flex flex-col justify-between gap-5 overflow-hidden rounded-card p-5 text-ink-1"
     >
       <div
         aria-hidden

@@ -36,7 +36,7 @@ export function ListRow({
   className,
 }: ListRowProps) {
   const cls = cn(
-    "flex min-h-14 w-full items-center gap-3 rounded-card px-3 py-2.5 text-left",
+    "@container flex min-h-14 w-full items-center gap-3 rounded-card px-3 py-2.5 text-left",
     (href || onClick) &&
       "transition-colors duration-(--dur-1) hover:bg-glass-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
     className,
@@ -50,7 +50,10 @@ export function ListRow({
           <span className="block truncate text-subhead text-ink-2">{subtitle}</span>
         ) : null}
       </span>
-      {trend ? <span className="w-12 shrink-0 sm:w-16">{trend}</span> : null}
+      {/* In a narrow row the name and the amount matter more than the line. */}
+      {trend ? (
+        <span className="hidden w-12 shrink-0 @min-[19rem]:block @min-[22rem]:w-16">{trend}</span>
+      ) : null}
       {value || valueSub ? (
         <span className="flex shrink-0 flex-col items-end gap-0.5 text-right">
           {value ? (

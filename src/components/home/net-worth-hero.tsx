@@ -35,7 +35,7 @@ export function NetWorthHero({
 }) {
   const t = useTranslations("home.netWorth");
   return (
-    <section aria-labelledby="net-worth" className="space-y-4">
+    <section aria-labelledby="net-worth" className="flex flex-col gap-4">
       <HeroScrubProvider ranges={ranges} currency={breakdown.currency} intlLocale={intlLocale}>
         <div>
           <div className="flex items-center gap-1">
@@ -48,8 +48,11 @@ export function NetWorthHero({
           </div>
           <HeroFigure current={breakdown.totalCents} />
         </div>
-        <HeroChart title={t("title")} className="-mx-4 md:mx-0" />
-        <HeroRangeSelector />
+        {/* Clipped sideways: today's pulsing dot would otherwise widen the page. */}
+        <div className="-mx-4 overflow-x-clip md:mx-0">
+          <HeroChart title={t("title")} />
+        </div>
+        <HeroRangeSelector className="self-start" />
       </HeroScrubProvider>
       {notes.length > 0 ? (
         <ul className="m-0 list-none space-y-1 p-0 text-caption text-ink-3">
@@ -77,7 +80,7 @@ function Breakdown({
     <Money cents={cents} currency={currency} intlLocale={intlLocale} />
   );
   return (
-    <div className="space-y-5">
+    <div className="flex flex-col gap-5">
       <ul className="m-0 list-none space-y-3 p-0">
         {lines.map((l) => (
           <li key={l.key}>

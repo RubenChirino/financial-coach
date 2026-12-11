@@ -15,7 +15,7 @@ export function DebtCard({ view, intlLocale }: { view: DebtPlanView; intlLocale:
     <Money cents={cents} currency={view.home} intlLocale={intlLocale} />
   );
   return (
-    <GlassCard asChild className="flex h-full flex-col gap-4">
+    <GlassCard asChild className="flex flex-col gap-4">
       <section aria-labelledby="home-debts">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">

@@ -26,7 +26,7 @@ export function FlowCard({
   const average = (pick: (m: MonthFlowPoint) => number) =>
     active.length === 0 ? 0 : Math.round(active.reduce((s, m) => s + pick(m), 0) / active.length);
   return (
-    <GlassCard asChild className="flex h-full flex-col gap-4">
+    <GlassCard asChild className="flex flex-col gap-4">
       <section aria-labelledby="home-flow">
         <div>
           <h2 id="home-flow" className="text-headline">

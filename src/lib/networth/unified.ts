@@ -3,7 +3,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts } from "@/db/schema";
-import { getAccountSeries } from "@/lib/accounts/account-series";
+import { type AccountSeries, getAccountSeries } from "@/lib/accounts/account-series";
 import { converter, ensureFxRates, homeCurrencyOf } from "@/lib/accounts/balances";
 import { accountIsVisible } from "@/lib/dashboard/summary";
 import { loadFxTable } from "@/lib/investments/fx";
@@ -65,6 +65,24 @@ export interface UnifiedNetWorthSeries {
   knownFrom: string | null;
 }
 
+/** Every account's balance added up day by day, in the currency `rateOn` converts to. */
+function accountsByDay(
+  series: readonly AccountSeries[],
+  rateOn: (currency: string, date: string) => number | undefined,
+): (DatedValue & { complete: boolean })[] {
+  const byDay = new Map<string, DatedValue & { complete: boolean }>();
+  for (const s of series) {
+    for (const p of s.points) {
+      const rate = rateOn(s.currency, p.date);
+      const day = byDay.get(p.date) ?? { date: p.date, cents: 0, complete: true };
+      if (rate !== undefined) day.cents += Math.round(p.balanceCents * rate);
+      else if (p.balanceCents !== 0) day.complete = false;
+      byDay.set(p.date, day);
+    }
+  }
+  return [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
 /**
  * Net worth for every day of the last `days` days (default 365): each
  * account's daily balance (see `getAccountSeries`) converted at that day's
@@ -86,20 +104,9 @@ export async function getUnifiedNetWorthSeries(
   const fx =
     foreign.length > 0 && firstDay ? await loadFxTable([home, ...foreign], firstDay) : null;
 
-  const byDay = new Map<string, DatedValue & { complete: boolean }>();
-  for (const s of all) {
-    for (const p of s.points) {
-      const rate = s.currency === home ? 1 : fx?.rate(s.currency, home, p.date)?.rate;
-      const day = byDay.get(p.date) ?? { date: p.date, cents: 0, complete: true };
-      if (rate === undefined) {
-        if (p.balanceCents !== 0) day.complete = false;
-      } else {
-        day.cents += Math.round(p.balanceCents * rate);
-      }
-      byDay.set(p.date, day);
-    }
-  }
-  const accountPoints = [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date));
+  const accountPoints = accountsByDay(all, (currency, date) =>
+    currency === home ? 1 : fx?.rate(currency, home, date)?.rate,
+  );
   // The window the accounts cover. A portfolio can go back further, but a day
   // without the accounts would be the portfolio alone, not net worth.
   const from = firstDay ?? opts?.portfolio?.[0]?.date ?? "";

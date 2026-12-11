@@ -44,7 +44,7 @@ export function MonthCard(props: MonthCardProps) {
   const moved = props.incomeCents !== 0 || props.spentCents !== 0;
 
   return (
-    <GlassCard asChild className="flex h-full flex-col gap-5">
+    <GlassCard asChild className="flex flex-col gap-5">
       <section aria-labelledby="home-month">
         <h2 id="home-month" className="text-headline">
           {title}

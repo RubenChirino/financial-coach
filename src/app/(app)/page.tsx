@@ -230,9 +230,12 @@ export default async function HomePage({
         {switcher}
         {hero}
         {insights}
-        <div className="grid gap-4 lg:grid-cols-12">
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-7">{monthCard}</div>
-          <div className="min-w-0 lg:col-span-5">{coach}</div>
+          <div className="flex min-w-0 flex-col gap-4 lg:col-span-5">
+            {coach}
+            <RecentCard rows={data.recent} locale={locale} intlLocale={intlLocale} />
+          </div>
         </div>
         <AccountCards
           groups={data.groups}
@@ -241,7 +244,7 @@ export default async function HomePage({
           currency={currency}
           intlLocale={intlLocale}
         />
-        <div className="grid gap-4 lg:grid-cols-12">
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-5">
             <SpendingCard
               title={
@@ -256,18 +259,15 @@ export default async function HomePage({
               daysInMonth={data.pace.current.daysInMonth}
             />
           </div>
-          <div className="min-w-0 lg:col-span-7">
+          <div className="flex min-w-0 flex-col gap-4 lg:col-span-7">
             <FlowCard
               months={data.flow}
               currency={currency}
               intlLocale={intlLocale}
               unconverted={data.flowUnconverted}
             />
+            {debts}
           </div>
-          <div className={debts ? "min-w-0 lg:col-span-7" : "min-w-0 lg:col-span-12"}>
-            <RecentCard rows={data.recent} locale={locale} intlLocale={intlLocale} />
-          </div>
-          {debts ? <div className="min-w-0 lg:col-span-5">{debts}</div> : null}
         </div>
       </div>
     </>

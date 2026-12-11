@@ -34,7 +34,7 @@ export function AccountCards({
       <h2 id="home-accounts" className="text-headline text-ink-1">
         {t("title")}
       </h2>
-      <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
         {groups.map((g) => (
           <GroupCard
             key={g.key}
@@ -85,8 +85,9 @@ export function AccountCards({
 function AccountListRow({ account: a, intlLocale }: { account: AccountRow; intlLocale: string }) {
   const t = useTranslations("home.accounts");
   const where = [
-    a.isManual ? t("manual") : a.institutionName,
+    // The digits first: they tell two accounts at one bank apart even cut short.
     a.ibanLast4 ? `•• ${a.ibanLast4}` : null,
+    a.isManual ? t("manual") : a.institutionName,
   ]
     .filter(Boolean)
     .join(" · ");

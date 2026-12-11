@@ -57,7 +57,7 @@ export function InsightRow({
   return (
     <section aria-label={title} className="space-y-3">
       <h2 className="text-headline text-ink-1">{title}</h2>
-      <ul className="-mx-4 m-0 flex snap-x list-none gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:px-0 [&::-webkit-scrollbar]:hidden">
+      <ul className="-mx-4 m-0 flex snap-x list-none gap-3 overflow-x-auto px-4 pt-1 pb-8 -mt-1 -mb-8 [scrollbar-width:none] md:mx-0 md:px-0 [&::-webkit-scrollbar]:hidden">
         {shown.map((insight) => {
           const Icon = iconFor(insight);
           return (

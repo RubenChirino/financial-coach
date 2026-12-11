@@ -51,7 +51,7 @@ export function SpendingCard({
     .sort((a, b) => b.spentCents / b.budgetCents - a.spentCents / a.budgetCents)
     .slice(0, MAX_BUDGETS);
   return (
-    <GlassCard asChild className="flex h-full flex-col gap-5">
+    <GlassCard asChild className="flex flex-col gap-5">
       <section aria-labelledby="home-spending">
         <div className="flex items-center justify-between gap-3">
           <h2 id="home-spending" className="min-w-0 truncate text-headline">
