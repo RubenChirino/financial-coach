@@ -6,6 +6,8 @@ vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 
 const {
   accounts,
+  budgets,
+  categories,
   goals,
   institutions,
   investFxRates,
@@ -14,6 +16,7 @@ const {
   transactions,
   users,
 } = await import("@/db/schema");
+const { eq } = await import("drizzle-orm");
 const { getSpendingForecast, isCompleteForecast, summarizeForecast } = await import("./forecast");
 const { buildOpportunities } = await import("@/lib/opportunities/opportunities");
 
@@ -121,8 +124,10 @@ afterEach(() => {
 const labels = {
   subOverlapTitle: "",
   subOverlapBody: "",
-  overspendTitle: "",
-  overspendBody: "",
+  overspendTitle: "{category} {pct}%",
+  overspendTitleAtLeast: "{category} at least {pct}%",
+  overspendBody: "{amount}",
+  overspendBodyAtLeast: "at least {amount}",
   goalProjectionTitle: "{goal} by {date}",
   goalProjectionBodyWithDeadline: "",
   goalProjectionBodyOpenEnded: "{amount}",
@@ -277,6 +282,37 @@ describe("getSpendingForecast", () => {
     const { opportunities, forecastGaps } = await opportunitiesOf();
     expect(forecastGaps).toEqual({ missingRate: false, unknownCurrency: true });
     expect(opportunities.filter((o) => PROJECTIONS.includes(o.kind))).toEqual([]);
+  });
+
+  it("says the overspend is a minimum when some spending has no rate", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    const [pubs] = await fixture.db
+      .insert(categories)
+      .values({ slug: "pubs", nameEs: "Bares", nameEn: "Pubs", icon: "x", color: "#000" })
+      .returning({ id: categories.id });
+    await fixture.db
+      .insert(budgets)
+      .values({ userId: USER, categoryId: pubs!.id, monthlyCents: 10_000 });
+    const spend = async (cents: number, currency: string) => {
+      await add(cents, currency, new Date(Date.UTC(2026, 3, 5, 12)), "Pub");
+      await fixture.db
+        .update(transactions)
+        .set({ categoryId: pubs!.id })
+        .where(eq(transactions.merchantName, "Pub"));
+    };
+    const overspend = async () =>
+      (await opportunitiesOf()).opportunities
+        .filter((o) => o.kind === "category_overspend")
+        .map((o) => [o.title, o.body]);
+
+    await spend(-12_000, "EUR"); // €120 of €100
+    expect(await overspend()).toEqual([["Pubs 20%", "2000"]]);
+    // The forecast ignores the current month, so it can't catch this one.
+    await spend(-10_000, "GBP");
+    expect((await opportunitiesOf()).forecastGaps.missingRate).toBe(false);
+    expect(await overspend()).toEqual([["Pubs at least 20%", "at least 2000"]]);
   });
 
   it("doesn't count a month with nothing convertible as a month without money", async () => {
