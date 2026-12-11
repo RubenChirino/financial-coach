@@ -34,8 +34,10 @@ export interface HeroSeries {
   /**
    * The range's change when it isn't last less first: a portfolio's leaves
    * out the money put in. While scrubbing, a point then shows its date only.
+   * Null means it can't be worked out, so no change is shown at all; leave
+   * it out to use last less first.
    */
-  change?: { cents: number; ratio: number | null };
+  change?: { cents: number; ratio: number | null } | null;
 }
 
 interface HeroScrubState {
@@ -120,29 +122,41 @@ function useDateLabel(intlLocale: string) {
 
 /**
  * The big number and its change for the range. While scrubbing it shows the
- * value on that day, and the change from the range's start to it. Falls back
- * to `current` when no range has data yet.
+ * value on that day, and the change from the range's start to it. At rest it
+ * shows the range's last point, or `current` when no range has data yet; with
+ * `pinCurrent`, always `current` (for a figure today's point can't hold, such
+ * as a portfolio with an unpriced holding).
  */
-export function HeroFigure({ current, className }: { current: number; className?: string }) {
+export function HeroFigure({
+  current,
+  pinCurrent = false,
+  className,
+}: {
+  current: number;
+  pinCurrent?: boolean;
+  className?: string;
+}) {
   const { series, index, range, currency, intlLocale } = useHeroScrub();
   const t = useTranslations("charts");
   const dateLabel = useDateLabel(intlLocale);
   const points = series?.points ?? [];
   const at = index !== null ? points[index] : points[points.length - 1];
-  const value = at?.value ?? current;
-  const base = points[0]?.value;
   const scrubbing = index !== null && at !== undefined;
+  const value = pinCurrent && !scrubbing ? current : (at?.value ?? current);
+  const base = points[0]?.value;
   const given = series?.change;
-  const change = given ? given.cents : base === undefined ? null : value - base;
-  const ratio = given
-    ? given.ratio
+  // `given` set (even to null) means last less first would be wrong.
+  const overridden = given !== undefined;
+  const change = overridden ? (given?.cents ?? null) : base === undefined ? null : value - base;
+  const ratio = overridden
+    ? (given?.ratio ?? null)
     : base === undefined || base === 0
       ? null
       : (value - base) / Math.abs(base);
   return (
     <div className={cn("space-y-1", className)}>
       <HeroAmount cents={value} currency={currency} intlLocale={intlLocale} />
-      {given && scrubbing ? (
+      {overridden && scrubbing ? (
         <p className="text-callout text-ink-3">{dateLabel(at.date)}</p>
       ) : change !== null ? (
         <ChangeLine

@@ -29,4 +29,19 @@ describe("heroRanges", () => {
     // One point draws no line.
     expect(out["1W"]).toBeUndefined();
   });
+
+  it("marks a return it can't work out as null, not as last less first", () => {
+    const out = heroRanges([
+      {
+        range: "3M",
+        // No price at the range's start: a deposit doubled the value.
+        points: [
+          { day: "2026-10-01", valueCents: 10_000, costCents: 10_000 },
+          { day: "2026-12-11", valueCents: 20_000, costCents: 20_000 },
+        ],
+        change: null,
+      },
+    ]);
+    expect(out["3M"]?.change).toBeNull();
+  });
 });

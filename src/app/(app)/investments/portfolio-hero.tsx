@@ -50,8 +50,11 @@ export function PortfolioHero({
   const { totals, dayChange } = portfolio;
   const ranges = useMemo(() => heroRanges(series?.ranges ?? []), [series]);
   const drawn = Object.keys(ranges).length > 0;
-  // Unpriced holdings have no value: their cost stands in, and says so.
-  const figure = totals.valueCents ?? totals.costCents;
+  // An unpriced holding has no value: its cost stands in (and the note says
+  // so), while priced holdings keep their value.
+  const figure =
+    totals.valueCents ??
+    portfolio.holdings.reduce((sum, h) => sum + (h.valueCents ?? h.costCents), 0);
   const note = seriesNote(series, totals.valueCents === null);
 
   const head = (
@@ -84,7 +87,9 @@ export function PortfolioHero({
         >
           <div>
             {head}
-            <HeroFigure current={figure} />
+            {/* Today's point drops out when a holding is unpriced, so the
+                figure at rest is today's, not the last day the chart has. */}
+            <HeroFigure current={figure} pinCurrent />
             {today}
           </div>
           <div className="-mx-4 overflow-x-clip md:mx-0">

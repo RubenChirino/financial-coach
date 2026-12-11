@@ -2421,7 +2421,7 @@
         "chart": "Portfolio value",
         "today": "today",
         "todayPartial": "today, without holdings that have no live quote",
-        "costLine": "Money put in",
+        "costLine": "Cost of what you hold",
         "info": "What's in this value",
         "infoTitle": "What's behind it",
         "unpriced": "Some holdings have no price yet: they count at what they cost.",

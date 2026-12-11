@@ -2421,7 +2421,7 @@
         "chart": "Valor de la cartera",
         "today": "hoy",
         "todayPartial": "hoy, sin las posiciones sin cotización en directo",
-        "costLine": "Dinero invertido",
+        "costLine": "Coste de lo que tienes",
         "info": "Qué hay en este valor",
         "infoTitle": "Lo que hay detrás",
         "unpriced": "Algunas posiciones aún no tienen precio: cuentan por lo que costaron.",
