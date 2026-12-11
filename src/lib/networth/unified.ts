@@ -58,6 +58,11 @@ export interface UnifiedNetWorthSeries {
   points: UnifiedPoint[];
   /** Some account balances were worked out from transactions, not snapshots. */
   approximate: boolean;
+  /**
+   * The first day any account has a snapshot or a transaction, or the
+   * portfolio a value. Points before it only repeat it; null with no data.
+   */
+  knownFrom: string | null;
 }
 
 /**
@@ -95,9 +100,16 @@ export async function getUnifiedNetWorthSeries(
     }
   }
   const accountPoints = [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date));
+  // The window the accounts cover. A portfolio can go back further, but a day
+  // without the accounts would be the portfolio alone, not net worth.
+  const from = firstDay ?? opts?.portfolio?.[0]?.date ?? "";
+  const merged = mergeNetWorth(accountPoints, opts?.portfolio ?? []);
+  const firstDays = [...all.map((s) => s.knownFrom), ...(opts?.portfolio ?? []).map((p) => p.date)];
+  const earliest = firstDays.reduce<string | null>((a, b) => (a === null || b < a ? b : a), null);
   return {
     currency: home,
-    points: mergeNetWorth(accountPoints, opts?.portfolio ?? []),
+    points: merged.filter((p) => p.date >= from),
     approximate: all.some((s) => s.approximate),
+    knownFrom: earliest !== null && earliest < from ? from : earliest,
   };
 }

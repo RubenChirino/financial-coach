@@ -97,6 +97,11 @@ describe("getAccountSeries", () => {
     ]);
     expect(series.get(other)?.points.map((p) => p.balanceCents)).toEqual([500, 500, 500, 500]);
     expect((await getAccountSeries(USER, { days: 4, now: NOW, accountIds: [other] })).size).toBe(1);
+    // Nothing recorded for "Other": only today is known.
+    expect([series.get(main)?.knownFrom, series.get(other)?.knownFrom]).toEqual([
+      "2026-03-08",
+      "2026-03-10",
+    ]);
   });
 });
 
@@ -140,6 +145,7 @@ describe("getUnifiedNetWorthSeries", () => {
     });
     expect(s.currency).toBe("EUR");
     expect(s.approximate).toBe(true);
+    expect(s.knownFrom).toBe("2026-03-09"); // the portfolio's first value
     expect(s.points).toEqual([
       // No rate on or before the 8th: the dollars are left out.
       {
@@ -164,6 +170,22 @@ describe("getUnifiedNetWorthSeries", () => {
         complete: true,
       },
     ]);
+  });
+});
+
+describe("getUnifiedNetWorthSeries with a portfolio older than the accounts' window", () => {
+  it("leaves out the days before the window but keeps the portfolio's last value", async () => {
+    await account({ name: "Euro", balanceCents: 100_000 });
+    const s = await getUnifiedNetWorthSeries(USER, {
+      days: 2,
+      now: NOW,
+      portfolio: [{ date: "2025-01-02", cents: 50_000 }],
+    });
+    expect(s.points.map((p) => [p.date, p.netCents])).toEqual([
+      ["2026-03-09", 150_000],
+      ["2026-03-10", 150_000],
+    ]);
+    expect(s.knownFrom).toBe("2026-03-09");
   });
 });
 

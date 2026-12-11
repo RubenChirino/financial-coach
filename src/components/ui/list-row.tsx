@@ -8,6 +8,8 @@ interface ListRowProps {
   title: ReactNode;
   /** Muted line under the title: "2,27 NVDA · 133,10 $", "Groceries · Today". */
   subtitle?: ReactNode;
+  /** A small <Sparkline> between the text and the value. */
+  trend?: ReactNode;
   /** Right-aligned value, usually a <Money>. */
   value?: ReactNode;
   /** Under the value, usually a <Delta> or a muted note. */
@@ -26,6 +28,7 @@ export function ListRow({
   leading,
   title,
   subtitle,
+  trend,
   value,
   valueSub,
   href,
@@ -47,6 +50,7 @@ export function ListRow({
           <span className="block truncate text-subhead text-ink-2">{subtitle}</span>
         ) : null}
       </span>
+      {trend ? <span className="w-12 shrink-0 sm:w-16">{trend}</span> : null}
       {value || valueSub ? (
         <span className="flex shrink-0 flex-col items-end gap-0.5 text-right">
           {value ? (

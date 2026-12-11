@@ -15,12 +15,12 @@ import { describe, expect, it } from "vitest";
  * `text-gain` / `text-loss`, `glass`, `surface-group`, `rounded-card`…
  */
 const BASELINE: Record<string, number> = {
-  "old text-colour variables (var(--text-…))": 464,
-  "arbitrary colour classes ([color:var(--…)])": 992,
-  "old .coin-card class": 70,
-  "hex colours in components": 112,
-  "arbitrary font sizes (text-[Npx])": 630,
-  "raw Tailwind greens and reds (emerald / rose / red)": 151,
+  "old text-colour variables (var(--text-…))": 443,
+  "arbitrary colour classes ([color:var(--…)])": 951,
+  "old .coin-card class": 62,
+  "hex colours in components": 100,
+  "arbitrary font sizes (text-[Npx])": 585,
+  "raw Tailwind greens and reds (emerald / rose / red)": 141,
 };
 
 const PATTERNS: Record<string, RegExp> = {

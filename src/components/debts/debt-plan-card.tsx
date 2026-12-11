@@ -1,7 +1,6 @@
 "use client";
 
-import { AlertTriangle, ArrowRight, Info, Loader2 } from "lucide-react";
-import Link from "next/link";
+import { AlertTriangle, Info, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useMemo, useState, useTransition } from "react";
@@ -10,14 +9,13 @@ import { useToast } from "@/components/toaster";
 import { setDebtPlanMonthlyAction } from "@/lib/debts/actions";
 import type { DebtPlanView } from "@/lib/debts/data";
 import { EXPENSIVE_DEBT_BPS, type PayoffPlan, simulatePayoff } from "@/lib/debts/payoff";
+import { payoffMonth } from "@/lib/debts/payoff-month";
 
 interface Props {
   view: DebtPlanView;
   intlLocale: string;
   /** Guests see the plan but can't change the amount. */
   readOnly: boolean;
-  /** The dashboard's short version: totals and a link to the full plan. */
-  compact?: boolean;
 }
 
 /** "250", "250,50" → cents; null when empty or not a number. */
@@ -30,20 +28,12 @@ function toCents(raw: string): number | null {
 
 const toInput = (cents: number | null) => (cents === null ? "" : (cents / 100).toFixed(2));
 
-function payoffDate(months: number, intlLocale: string): string {
-  const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() + months);
-  const text = new Intl.DateTimeFormat(intlLocale, { month: "long", year: "numeric" }).format(d);
-  return text.charAt(0).toLocaleUpperCase(intlLocale) + text.slice(1);
-}
-
 /**
  * The debt payoff plan: what is owed, the monthly amount (suggested or the
  * user's own), and when each debt is paid at that amount. The plan is
  * recomputed in the browser as the amount changes; saving stores it.
  */
-export function DebtPlanCard({ view, intlLocale, readOnly, compact = false }: Props) {
+export function DebtPlanCard({ view, intlLocale, readOnly }: Props) {
   const t = useTranslations("debts");
   const router = useRouter();
   const toast = useToast();
@@ -85,15 +75,6 @@ export function DebtPlanCard({ view, intlLocale, readOnly, compact = false }: Pr
           </span>
         </p>
       </div>
-      {compact ? (
-        <Link
-          href="/banks#debt-plan"
-          className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[color:var(--brand-primary)] hover:underline"
-        >
-          {t("seePlan")}
-          <ArrowRight className="h-3.5 w-3.5" />
-        </Link>
-      ) : null}
     </div>
   );
 
@@ -105,16 +86,6 @@ export function DebtPlanCard({ view, intlLocale, readOnly, compact = false }: Pr
     );
 
   const outcome = <Outcome plan={plan} intlLocale={intlLocale} money={money} />;
-
-  if (compact) {
-    return (
-      <section className="coin-card space-y-4 p-5">
-        {header}
-        {outcome}
-        {policy}
-      </section>
-    );
-  }
 
   const changed = draftCents !== null && draftCents !== savedCents;
 
@@ -201,7 +172,7 @@ function Outcome({
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
       <Stat label={t("debtFree")}>
-        <span>{payoffDate(plan.months, intlLocale)}</span>
+        <span>{payoffMonth(plan.months, intlLocale)}</span>
         <span className="block text-[11.5px] font-normal text-[color:var(--text-tertiary)]">
           {t("inMonths", { count: plan.months })}
         </span>

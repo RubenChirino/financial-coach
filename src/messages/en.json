@@ -159,60 +159,144 @@
   "dashboard": {
     "title": "Dashboard",
     "subtitle": "Your finances will appear here once you connect a bank or add an account.",
-    "subtitleGreeting": "Here's your financial picture today.",
-    "noDataTitle": "No data yet",
-    "noDataSubtitle": "Connect your bank, import your transactions or add your accounts by hand to get started.",
-    "connectBank": "Connect bank",
-    "totalBalance": "Total balance",
-    "netWorth": "Total net worth",
-    "vsLastMonth": "vs. last month",
-    "income": "Income",
-    "expenses": "Expenses",
-    "saved": "Saved",
-    "netLabel": "Net",
-    "yourAccounts": "Your accounts",
-    "addAccount": "Add account",
-    "addAccountHint": "Connect bank, card, loan or investments",
-    "monthlyFlow": "Monthly flow",
-    "monthlyFlowSub": "Last 6 months · income vs. expenses",
-    "monthSpend": "{month} spend",
-    "monthSpendSub": "Breakdown by category",
-    "thisMonth": "this month",
-    "topCategories": "Spending by category",
-    "recentActivity": "Recent activity",
-    "viewAll": "View all",
-    "uncategorizedShort": "Uncategorized",
-    "noCategorySpend": "No categorized spending this month yet.",
-    "noActivity": "No recent transactions.",
-    "accountCount": "{count, plural, one {# account} other {# accounts}}",
-    "txCount": "{count, plural, one {# transaction} other {# transactions}}",
-    "needsReview": "{count, plural, one {# to review} other {# to review}}",
-    "subscriptions": "Subscriptions",
-    "subscriptionsCount": "{count, plural, =0 {none detected yet} one {# active} other {# active}}",
-    "briefEyebrow": "AI daily brief",
-    "briefHeadlineSaving": "You're on track to save money this month — nice work.",
-    "briefHeadlineNeutral": "Here's a quick look at your finances today.",
-    "monthUnconverted": "This month's totals leave out amounts in {currencies}: no exchange rate is available yet.",
-    "briefBodyReview": "{count, plural, =1 {There's 1 transaction waiting for review.} other {There are # transactions waiting for review.}}",
-    "briefBodySubs": "You have {count, plural, =1 {1 active subscription} other {# active subscriptions}} costing about {amount}/month.",
-    "briefBodyGeneric": "Ask the coach anything about your budget, spending, or savings goals.",
-    "briefOpen": "Open brief",
-    "briefAsk": "Ask coach",
-    "insight": {
-      "reviewTitle": "Transactions need your attention",
-      "reviewBody": "{count, plural, =1 {1 transaction is unclassified.} other {# transactions are unclassified.}} Assign them to a category to keep your dashboard accurate.",
-      "reviewAction": "Review now",
-      "overBudgetTitle": "Over budget on {category}",
-      "overBudgetBody": "You've exceeded your monthly budget for {category}. Check the detail and adjust if needed.",
-      "overBudgetAction": "See category",
-      "onTrackTitle": "You're on track this month",
-      "onTrackBody": "You've already saved {amount} this month. Ask the coach how to extend this streak.",
-      "onTrackAction": "Ask coach"
+    "subtitleGreeting": "Here's your financial picture today."
+  },
+  "home": {
+    "noData": {
+      "title": "No data yet",
+      "body": "Connect your bank, import your transactions or add your accounts by hand to get started."
     },
-    "insightsTitle": "Insights",
-    "dismissInsight": "Dismiss",
-    "variantDefault": "Overview",
-    "variantFocus": "Focus"
+    "view": {
+      "label": "Home view",
+      "overview": "Overview",
+      "focus": "Focus"
+    },
+    "netWorth": {
+      "title": "Net worth",
+      "info": "What's in your net worth",
+      "sheetTitle": "What's in your net worth",
+      "sheetBody": "Everything you have, less everything you owe, at today's exchange rates.",
+      "assets": "What you have",
+      "debts": "What you owe",
+      "lines": {
+        "spending": "Day-to-day money",
+        "emergency": "Emergency fund",
+        "savings": "Savings",
+        "investmentAccounts": "Investment accounts",
+        "portfolio": "Investments portfolio",
+        "property": "Property",
+        "vehicle": "Vehicles",
+        "other": "Other",
+        "debts": "Debts"
+      },
+      "duplicateTitle": "Some savings may be counted twice",
+      "duplicateBody": "You have an investment account added by hand and a portfolio in Investments. If they are the same money, delete the account so it counts once.",
+      "duplicateAction": "Review your accounts",
+      "notes": {
+        "unconverted": "{count, plural, one {# account is in a currency without an exchange rate and isn't counted.} other {# accounts are in a currency without an exchange rate and aren't counted.}}",
+        "unpriced": "Your Investments portfolio isn't counted yet: some holdings have no price.",
+        "noPortfolioHistory": "The chart appears once your portfolio's past values can be worked out.",
+        "noHistory": "The chart appears after a couple of days of balances.",
+        "approximate": "Some past days are worked out from your transactions."
+      }
+    },
+    "actions": {
+      "addTransaction": "Add transaction",
+      "addAccount": "Add account",
+      "connectBank": "Connect a bank",
+      "addByHand": "Add it by hand",
+      "askCoach": "Ask coach",
+      "more": "More",
+      "importFile": "Import a file",
+      "budgets": "Budgets",
+      "goals": "Goals",
+      "subscriptions": "Subscriptions",
+      "allTransactions": "All transactions"
+    },
+    "insights": {
+      "title": "For you",
+      "dismiss": "Dismiss"
+    },
+    "month": {
+      "title": "This month",
+      "income": "Income",
+      "spent": "Spent",
+      "saved": "Left over",
+      "unconverted": "These totals leave out amounts in {currencies}: no exchange rate is available yet.",
+      "whereItWent": "Where it went",
+      "rest": "Everything else",
+      "pace": "Spending pace",
+      "table": {
+        "step": "Step",
+        "amount": "Amount",
+        "day": "Day",
+        "before": "Month before"
+      },
+      "paceText": {
+        "less": "<amount></amount> less than by this day last month.",
+        "more": "<amount></amount> more than by this day last month.",
+        "same": "The same as by this day last month."
+      },
+      "totalText": {
+        "less": "<amount></amount> less than the month before.",
+        "more": "<amount></amount> more than the month before.",
+        "same": "The same as the month before."
+      }
+    },
+    "flow": {
+      "title": "In and out",
+      "subtitle": "Last 6 months",
+      "month": "Month",
+      "income": "Income",
+      "spent": "Spending",
+      "net": "Net",
+      "summary": "On average <income></income> in and <spent></spent> out a month.",
+      "unconverted": "Amounts in {currencies} are left out: no exchange rate is available yet."
+    },
+    "spending": {
+      "title": "Spending by category",
+      "titleMonth": "{month}: spending by category",
+      "budgets": "Budgets",
+      "empty": "No categorized spending yet",
+      "total": "Total",
+      "budgetsTitle": "Your budgets",
+      "ofBudget": "<spent></spent> of <budget></budget>",
+      "over": "<amount></amount> over budget"
+    },
+    "accounts": {
+      "title": "Your accounts",
+      "count": "{count, plural, one {# account} other {# accounts}}",
+      "groups": {
+        "spending": "Day-to-day",
+        "emergency": "Emergency fund",
+        "savings": "Savings",
+        "investments": "Investments",
+        "property": "Property & other",
+        "debts": "Debts"
+      },
+      "portfolio": "Portfolio",
+      "portfolioSub": "From Investments",
+      "manual": "Added by hand",
+      "trendNote": "Lines and percentages show the last 30 days.",
+      "cushion": "{count, plural, =1 {{months} month of spending covered} other {{months} months of spending covered}}",
+      "cushionHint": "3 to 6 months is the usual advice."
+    },
+    "coach": {
+      "title": "Today's brief",
+      "saving": "You're on track to save <amount></amount> this month. Nice work.",
+      "neutral": "Here's a quick look at your finances today.",
+      "review": "{count, plural, =1 {There's 1 transaction waiting for review.} other {There are # transactions waiting for review.}}",
+      "subscriptions": "You have {count, plural, =1 {1 active subscription} other {# active subscriptions}} costing about <amount></amount> a month.",
+      "generic": "Ask the coach anything about your budget, spending or savings goals.",
+      "open": "Open brief",
+      "ask": "Ask coach"
+    },
+    "recent": {
+      "title": "Recent activity",
+      "all": "View all",
+      "empty": "No recent transactions.",
+      "uncategorized": "Uncategorized"
+    }
   },
   "transactions": {
     "title": "Transactions",

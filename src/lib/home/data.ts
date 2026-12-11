@@ -1,0 +1,126 @@
+import "server-only";
+
+import { getAccountSeries } from "@/lib/accounts/account-series";
+import {
+  emergencyMonths,
+  getDailyCumulativeSpend,
+  getSpendingStats,
+} from "@/lib/accounts/spending";
+import { savedThisMonth } from "@/lib/dashboard/saving";
+import {
+  getMonthSummaries,
+  getNeedsReviewCount,
+  getTopCategoriesThisMonth,
+  listInstitutionGroups,
+  type MonthSummary,
+  toFlow,
+} from "@/lib/dashboard/summary";
+import { getDebtPlan } from "@/lib/debts/data";
+import { getVisibleInsights } from "@/lib/insights/visible";
+import { investEnabled } from "@/lib/investments/config";
+import { getPortfolioValueSeries } from "@/lib/investments/value-series-data";
+import { getNetWorthBreakdown, getUnifiedNetWorthSeries } from "@/lib/networth/unified";
+import { getActiveSubscriptionsTotals } from "@/lib/recurring/list";
+import { latestDataMonthOffset } from "@/lib/transactions/latest-month";
+import { listTransactions } from "@/lib/transactions/list";
+import { accountGroups } from "./account-groups";
+import { netWorthRanges } from "./net-worth-ranges";
+import { homePortfolio, NO_PORTFOLIO } from "./portfolio";
+
+/** As far back as the net-worth line goes (the most `getAccountSeries` gives). */
+const HISTORY_DAYS = 730;
+/** Six bars in the flow chart. */
+const FLOW_MONTHS = 6;
+
+async function loadPortfolio(userId: number) {
+  if (!investEnabled()) return NO_PORTFOLIO;
+  // Every day kept: net worth adds it to the accounts day by day.
+  return homePortfolio(
+    await getPortfolioValueSeries(userId, { maxPoints: Number.POSITIVE_INFINITY }),
+  );
+}
+
+/**
+ * Everything the Home screen shows, in the home currency unless an account
+ * says otherwise. Month figures are for the latest month with transactions,
+ * which is this month unless the data is older (a one-off import).
+ */
+export async function getHomeData(userId: number, locale: "es" | "en") {
+  const [portfolio, offset] = await Promise.all([
+    loadPortfolio(userId),
+    latestDataMonthOffset(userId),
+  ]);
+
+  const [
+    breakdown,
+    worth,
+    institutions,
+    accountSeries,
+    months,
+    categories,
+    current,
+    previous,
+    stats,
+    needsReview,
+    recent,
+    subscriptions,
+    insights,
+    debtPlan,
+  ] = await Promise.all([
+    getNetWorthBreakdown(userId, { portfolioCents: portfolio.valueCents }),
+    getUnifiedNetWorthSeries(userId, { days: HISTORY_DAYS, portfolio: portfolio.history }),
+    listInstitutionGroups(userId),
+    getAccountSeries(userId, { days: 31 }),
+    getMonthSummaries(userId, offset - (FLOW_MONTHS - 1), offset),
+    // More than there are categories: the donut folds the small ones itself.
+    getTopCategoriesThisMonth(userId, 200, offset),
+    getDailyCumulativeSpend(userId, offset),
+    getDailyCumulativeSpend(userId, offset - 1),
+    getSpendingStats(userId),
+    getNeedsReviewCount(userId),
+    listTransactions({ userId, limit: 6 }),
+    getActiveSubscriptionsTotals(userId),
+    getVisibleInsights(userId, locale),
+    getDebtPlan(userId),
+  ]);
+
+  const month = months[months.length - 1] as MonthSummary;
+  const from = [worth.knownFrom, portfolio.historyFrom].filter((d) => d !== null).sort();
+  const emergency = breakdown.lines.find((l) => l.key === "emergency");
+  return {
+    currency: breakdown.currency,
+    isEmpty: institutions.length === 0 && portfolio.valueCents === null && !portfolio.unpriced,
+    breakdown,
+    portfolio,
+    ranges:
+      breakdown.unconverted > 0 || !portfolio.historyKnown
+        ? {}
+        : netWorthRanges({
+            points: worth.points,
+            totalCents: breakdown.totalCents,
+            knownFrom: from[from.length - 1] ?? null,
+          }),
+    approximate: worth.approximate,
+    groups: accountGroups({ institutions, lines: breakdown.lines, series: accountSeries }),
+    /** Null without spending history, or when a month left some money out. */
+    emergencyMonths:
+      emergency && stats.monthsUnconverted === 0
+        ? emergencyMonths(emergency.cents, stats.avgMonthlyExpenseCents)
+        : null,
+    month,
+    isCurrentMonth: offset === 0,
+    /** Null while one of the month's currencies has no rate. */
+    savedCents: savedThisMonth(month),
+    categories,
+    pace: { current, previous },
+    flow: toFlow(months, locale),
+    flowUnconverted: [...new Set(months.flatMap((m) => m.unconverted))].sort(),
+    needsReview,
+    recent: recent.rows,
+    subscriptions,
+    insights,
+    debtPlan,
+  };
+}
+
+export type HomeData = Awaited<ReturnType<typeof getHomeData>>;

@@ -12,6 +12,12 @@ export interface AccountSeries {
   points: BalancePoint[];
   /** True when any point was worked out from transactions. */
   approximate: boolean;
+  /**
+   * The first day in the window with a snapshot or a transaction; today when
+   * there is none. Earlier points only repeat that day's balance, so a chart
+   * that starts before it shows a flat line nobody recorded.
+   */
+  knownFrom: string;
 }
 
 const DAY_MS = 86_400_000;
@@ -91,10 +97,12 @@ export async function getAccountSeries(
   const { snaps, nets, mixed } = byAccountDay(accRows, snapRows, netRows);
 
   for (const a of accRows) {
+    const snapshots = snaps.get(a.id) ?? new Map<string, number>();
+    const dailyNet = nets.get(a.id) ?? new Map<string, number>();
     const points = buildBalanceSeries({
       currentBalanceCents: a.balanceCents,
-      snapshots: snaps.get(a.id) ?? new Map(),
-      dailyNet: nets.get(a.id) ?? new Map(),
+      snapshots,
+      dailyNet,
       from,
       today,
     });
@@ -103,6 +111,7 @@ export async function getAccountSeries(
       currency: a.currency.toUpperCase(),
       points,
       approximate: mixed.has(a.id) || points.some((p) => p.approximate),
+      knownFrom: [...snapshots.keys(), ...dailyNet.keys()].reduce((a, b) => (b < a ? b : a), today),
     });
   }
   return out;

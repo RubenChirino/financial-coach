@@ -13,6 +13,7 @@ export function GroupCard({
   subtitle,
   trailing,
   leading,
+  heading: Title = "span",
   collapsible = false,
   defaultOpen = true,
   children,
@@ -24,6 +25,8 @@ export function GroupCard({
   /** Usually the group's total (a <Money>), right-aligned in the header. */
   trailing?: ReactNode;
   leading?: ReactNode;
+  /** The title's element, to keep the page's heading order. */
+  heading?: "h2" | "h3" | "span";
   collapsible?: boolean;
   defaultOpen?: boolean;
   children: ReactNode;
@@ -34,7 +37,7 @@ export function GroupCard({
     <>
       {leading ? <span className="shrink-0">{leading}</span> : null}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-headline text-ink-1">{title}</span>
+        <Title className="block truncate text-headline text-ink-1">{title}</Title>
         {subtitle ? (
           <span className="block truncate text-subhead text-ink-2">{subtitle}</span>
         ) : null}

@@ -1,0 +1,236 @@
+import { describe, expect, it } from "vitest";
+import type { AccountSeries } from "@/lib/accounts/account-series";
+import { daysBetween } from "@/lib/accounts/series";
+import type { InstitutionGroup } from "@/lib/dashboard/summary";
+import type { PortfolioValueSeries } from "@/lib/investments/value-series-data";
+import { accountGroups } from "./account-groups";
+import { budgetPace, monthSteps, paceAgainst } from "./month";
+import { netWorthRanges } from "./net-worth-ranges";
+import { homePortfolio } from "./portfolio";
+
+const TODAY = "2026-12-11";
+const days = (from: string) =>
+  daysBetween(from, TODAY).map((date, i) => ({ date, netCents: 1_000 + i, complete: true }));
+
+describe("netWorthRanges", () => {
+  it("ends every range at the hero figure and starts it on the range's first day", () => {
+    const r = netWorthRanges({
+      points: days("2025-10-01"),
+      totalCents: 99_999,
+      knownFrom: "2025-10-01",
+      maxPoints: 1_000,
+    });
+    expect(Object.keys(r)).toEqual(["1W", "1M", "3M", "YTD", "1Y", "ALL"]);
+    expect(r["1W"]?.points[0]?.date).toBe("2026-12-04");
+    expect(r["1M"]?.points[0]?.date).toBe("2026-11-11");
+    expect(r.YTD?.points[0]?.date).toBe("2025-12-31");
+    expect(r.ALL?.points[0]?.date).toBe("2025-10-01");
+    for (const s of Object.values(r))
+      expect(s.points.at(-1)).toEqual({ date: TODAY, value: 99_999 });
+  });
+
+  it("offers only ranges the data reaches back to", () => {
+    const r = netWorthRanges({
+      points: days("2025-01-01"),
+      totalCents: 1,
+      knownFrom: "2026-11-20",
+    });
+    expect(Object.keys(r)).toEqual(["1W", "ALL"]);
+    expect(r.ALL?.points[0]?.date).toBe("2026-11-20");
+  });
+
+  it("starts after the last day with a balance left out, and draws nothing when that is today", () => {
+    const points = days("2026-11-01");
+    const gap = points.map((p) => ({ ...p, complete: p.date !== "2026-12-01" }));
+    expect(
+      netWorthRanges({ points: gap, totalCents: 1, knownFrom: "2026-11-01" }).ALL?.points[0]?.date,
+    ).toBe("2026-12-02");
+    const today = points.map((p) => ({ ...p, complete: p.date !== TODAY }));
+    expect(netWorthRanges({ points: today, totalCents: 1, knownFrom: "2026-11-01" })).toEqual({});
+    expect(netWorthRanges({ points, totalCents: 1, knownFrom: TODAY })).toEqual({});
+    expect(netWorthRanges({ points: [], totalCents: 1, knownFrom: null })).toEqual({});
+  });
+
+  it("keeps long histories light", () => {
+    const r = netWorthRanges({
+      points: days("2024-12-12"),
+      totalCents: 1,
+      knownFrom: "2024-12-12",
+    });
+    expect(r.ALL?.points.length).toBe(120);
+  });
+});
+
+describe("homePortfolio", () => {
+  const series = (over: Partial<PortfolioValueSeries>): PortfolioValueSeries => ({
+    homeCurrency: "EUR",
+    status: "ok",
+    valueCents: 300,
+    ranges: [
+      {
+        range: "1M",
+        points: [{ day: "2026-12-11", valueCents: 300, costCents: 250 }],
+        change: { gainCents: 5, pct: 0.02 },
+      },
+      {
+        range: "ALL",
+        points: [
+          { day: "2026-12-10", valueCents: 200, costCents: 200 },
+          { day: "2026-12-11", valueCents: 300, costCents: 250 },
+        ],
+        change: null,
+      },
+    ],
+    ...over,
+  });
+
+  it("counts the value and its history", () => {
+    const p = homePortfolio(series({}));
+    expect(p.valueCents).toBe(300);
+    expect(p.history).toEqual([
+      { date: "2026-12-10", cents: 200 },
+      { date: "2026-12-11", cents: 300 },
+    ]);
+    expect(p.historyKnown).toBe(true);
+    expect(p.month).toEqual({ values: [300], returnPct: 0.02 });
+  });
+
+  it("says when it can't be counted, or its past can't be drawn", () => {
+    expect(homePortfolio(series({ status: "empty", valueCents: 0, ranges: [] })).valueCents).toBe(
+      null,
+    );
+    const unpriced = homePortfolio(series({ status: "partial", valueCents: null }));
+    expect([unpriced.valueCents, unpriced.unpriced]).toEqual([null, true]);
+    expect(homePortfolio(series({ status: "missing_fx", ranges: [] })).historyKnown).toBe(false);
+    expect(homePortfolio(series({ status: "partial" })).historyFrom).toBe("2026-12-10");
+  });
+});
+
+describe("accountGroups", () => {
+  const acc = (id: number, over: Partial<InstitutionGroup["accounts"][number]>) => ({
+    id,
+    name: `A${id}`,
+    ibanLast4: null,
+    balanceCents: 100,
+    currency: "EUR",
+    kind: "bank" as const,
+    isManual: false,
+    purpose: null,
+    debtRateBps: null,
+    debtMinPaymentCents: null,
+    ...over,
+  });
+  const institution = (accounts: InstitutionGroup["accounts"]) =>
+    ({ institutionName: "Bank", institutionLogoUrl: null, accounts }) as InstitutionGroup;
+  const series = (id: number, knownFrom: string): [number, AccountSeries] => [
+    id,
+    {
+      accountId: id,
+      currency: "EUR",
+      approximate: false,
+      knownFrom,
+      points: daysBetween("2026-10-01", TODAY).map((date, i) => ({
+        date,
+        balanceCents: i,
+        approximate: false,
+      })),
+    },
+  ];
+
+  it("groups by what the money is for, with totals from the breakdown", () => {
+    const groups = accountGroups({
+      institutions: [
+        institution([
+          acc(1, {}),
+          acc(2, { purpose: "emergency" }),
+          acc(3, { kind: "vehicle" }),
+          acc(4, { kind: "property" }),
+          acc(5, { kind: "loan", currency: "USD" }),
+        ]),
+      ],
+      lines: [
+        { key: "spending", cents: 100, count: 1 },
+        { key: "emergency", cents: 100, count: 1 },
+        { key: "portfolio", cents: 900, count: 1 },
+        { key: "property", cents: 5, count: 1 },
+        { key: "vehicle", cents: 6, count: 1 },
+      ],
+      series: new Map(),
+    });
+    expect(groups.map((g) => [g.key, g.totalCents, g.rows.length, g.hasPortfolio])).toEqual([
+      ["spending", 100, 1, false],
+      ["emergency", 100, 1, false],
+      ["investments", 900, 0, true],
+      ["property", 11, 2, false],
+      ["debts", null, 1, false], // no rate for the dollar loan
+    ]);
+  });
+
+  it("shows a 30-day trend only for accounts with history", () => {
+    const [g] = accountGroups({
+      institutions: [institution([acc(1, {}), acc(2, {}), acc(3, {})])],
+      lines: [],
+      series: new Map([series(1, "2026-10-01"), series(2, TODAY)]),
+    });
+    const trend = g?.rows[0]?.trend;
+    expect(trend?.values.length).toBe(31);
+    expect(trend?.changePct).toBeCloseTo(30 / 41);
+    expect([g?.rows[1]?.trend, g?.rows[2]?.trend]).toEqual([null, null]);
+  });
+});
+
+describe("monthSteps", () => {
+  const labels = { income: "In", rest: "Rest", saved: "Left" };
+  const sum = (steps: { value: number }[]) => steps.reduce((s, x) => s + x.value, 0);
+
+  it("adds up to income minus spending, uncategorised included", () => {
+    const steps = monthSteps({
+      incomeCents: 1_000,
+      spentCents: 700,
+      categories: [
+        { key: "a", label: "A", spentCents: 100 },
+        { key: "b", label: "B", spentCents: 300 },
+        { key: "c", label: "C", spentCents: 200 },
+      ],
+      labels,
+    });
+    expect(steps.map((s) => [s.key, s.value])).toEqual([
+      ["income", 1_000],
+      ["b", -300],
+      ["c", -200],
+      ["rest", -200],
+      ["saved", 0],
+    ]);
+    expect(sum(steps)).toBe(300);
+  });
+
+  it("leaves out the rest when the categories explain everything", () => {
+    const steps = monthSteps({ incomeCents: 0, spentCents: 0, categories: [], labels });
+    expect(steps.map((s) => s.key)).toEqual(["income", "saved"]);
+  });
+});
+
+describe("paceAgainst", () => {
+  const month = (cumulative: number[], unconverted: string[] = []) => ({ cumulative, unconverted });
+
+  it("compares the same day, or the last one of a shorter month", () => {
+    expect(paceAgainst(month([10, 30]), month([20, 50, 90]))).toEqual({
+      day: 2,
+      spentCents: 30,
+      previousCents: 50,
+      diffCents: -20,
+    });
+    expect(paceAgainst(month([1, 2, 3]), month([5, 9]))?.previousCents).toBe(9);
+  });
+
+  it("has nothing to say without a comparable month", () => {
+    expect(paceAgainst(month([10]), month([0, 0]))).toBe(null);
+    expect(paceAgainst(month([10], ["JPY"]), month([5]))).toBe(null);
+    expect(paceAgainst(month([]), month([5]))).toBe(null);
+  });
+});
+
+it("budgetPace spreads a budget evenly over the month", () => {
+  expect(budgetPace(30_000, 10, 30)).toBe(10_000);
+  expect(budgetPace(30_000, 31, 30)).toBe(30_000);
+});

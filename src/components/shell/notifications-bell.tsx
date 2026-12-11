@@ -4,6 +4,7 @@ import { Bell, CheckCheck, Loader2, RefreshCw, X } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useState, useTransition } from "react";
+import { SensitiveText } from "@/components/money/sensitive-text";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import {
@@ -177,7 +178,9 @@ function NotificationList({
               />
               <div className="min-w-0 flex-1">
                 <p className="text-callout font-semibold text-ink-1">{it.title}</p>
-                <p className="mt-0.5 text-subhead text-ink-2">{it.body}</p>
+                <p className="mt-0.5 text-subhead text-ink-2">
+                  {it.currency === null ? it.body : <SensitiveText>{it.body}</SensitiveText>}
+                </p>
                 {it.actionHref ? (
                   <Link
                     href={it.actionHref}

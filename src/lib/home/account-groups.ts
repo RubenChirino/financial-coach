@@ -1,0 +1,104 @@
+import type { AccountSeries } from "@/lib/accounts/account-series";
+import { seriesChange } from "@/lib/accounts/series";
+import type { InstitutionGroup } from "@/lib/dashboard/summary";
+import { lineFor, type NetWorthLine, type NetWorthLineKey } from "@/lib/networth/breakdown";
+
+export type AccountGroupKey =
+  | "spending"
+  | "emergency"
+  | "savings"
+  | "investments"
+  | "property"
+  | "debts";
+
+/** In the order Home shows them. */
+export const ACCOUNT_GROUPS: readonly { key: AccountGroupKey; lines: NetWorthLineKey[] }[] = [
+  { key: "spending", lines: ["spending"] },
+  { key: "emergency", lines: ["emergency"] },
+  { key: "savings", lines: ["savings"] },
+  { key: "investments", lines: ["investmentAccounts", "portfolio"] },
+  { key: "property", lines: ["property", "vehicle", "other"] },
+  { key: "debts", lines: ["debts"] },
+];
+
+const TREND_DAYS = 30;
+
+export interface AccountRow {
+  id: number;
+  name: string;
+  institutionName: string;
+  institutionLogoUrl: string | null;
+  ibanLast4: string | null;
+  isManual: boolean;
+  /** In the account's own currency. */
+  balanceCents: number;
+  currency: string;
+  /** The last 30 days; null when nothing was recorded over them. */
+  trend: { values: number[]; changePct: number | null } | null;
+}
+
+export interface AccountGroup {
+  key: AccountGroupKey;
+  /** In the home currency; null when none of its accounts could be converted. */
+  totalCents: number | null;
+  rows: AccountRow[];
+  /** The Investments portfolio is part of this group. */
+  hasPortfolio: boolean;
+}
+
+function trendOf(series: AccountSeries | undefined): AccountRow["trend"] {
+  if (!series) return null;
+  const points = series.points.slice(-(TREND_DAYS + 1));
+  const first = points[0];
+  const last = points[points.length - 1];
+  // Only today is known: a flat month would be made up.
+  if (!first || !last || series.knownFrom >= last.date) return null;
+  return {
+    values: points.map((p) => p.balanceCents),
+    changePct: seriesChange(points, TREND_DAYS)?.pct ?? null,
+  };
+}
+
+/**
+ * The accounts as Home's group cards: day-to-day money, emergency fund,
+ * savings, investments, property and other, debts. Group totals come from the
+ * net-worth breakdown, so the cards always add up to the hero figure.
+ */
+export function accountGroups(input: {
+  institutions: readonly InstitutionGroup[];
+  lines: readonly NetWorthLine[];
+  series: ReadonlyMap<number, AccountSeries>;
+}): AccountGroup[] {
+  const byLine = new Map<NetWorthLineKey, AccountRow[]>();
+  for (const inst of input.institutions) {
+    for (const a of inst.accounts) {
+      const rows = byLine.get(lineFor(a)) ?? [];
+      rows.push({
+        id: a.id,
+        name: a.name,
+        institutionName: inst.institutionName,
+        institutionLogoUrl: inst.institutionLogoUrl,
+        ibanLast4: a.ibanLast4,
+        isManual: a.isManual,
+        balanceCents: a.balanceCents,
+        currency: a.currency,
+        trend: trendOf(input.series.get(a.id)),
+      });
+      byLine.set(lineFor(a), rows);
+    }
+  }
+  return ACCOUNT_GROUPS.flatMap(({ key, lines }) => {
+    const rows = lines.flatMap((l) => byLine.get(l) ?? []);
+    const totals = input.lines.filter((l) => lines.includes(l.key));
+    const hasPortfolio = totals.some((l) => l.key === "portfolio");
+    if (rows.length === 0 && !hasPortfolio) return [];
+    return [
+      {
+        key,
+        totalCents: totals.length > 0 ? totals.reduce((s, l) => s + l.cents, 0) : null,
+        rows,
+        hasPortfolio,
+      },
+    ];
+  });
+}

@@ -1,0 +1,130 @@
+import { NextIntlClientProvider } from "next-intl";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { PaceLines } from "@/components/charts/pace-lines";
+import { SensitiveText } from "@/components/money/sensitive-text";
+import type { NetWorthBreakdown } from "@/lib/networth/breakdown";
+import en from "@/messages/en.json";
+import es from "@/messages/es.json";
+import { MonthCard } from "./month-card";
+import { NetWorthHero } from "./net-worth-hero";
+import { SpendingCard } from "./spending-card";
+
+const html = (node: ReactNode, locale: "en" | "es" = "en") =>
+  renderToStaticMarkup(
+    <NextIntlClientProvider
+      locale={locale}
+      messages={locale === "en" ? en : es}
+      timeZone="UTC"
+      onError={(e) => {
+        throw e;
+      }}
+    >
+      {node}
+    </NextIntlClientProvider>,
+  );
+/** Visible text only, with the narrow spaces Intl uses made plain. */
+const text = (out: string) => out.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+const cumulative = (values: number[]) => ({
+  month: "2026-12",
+  currency: "EUR",
+  daysInMonth: 31,
+  cumulative: values,
+  unconverted: [],
+});
+
+const month = (over: Partial<Parameters<typeof MonthCard>[0]>) => (
+  <MonthCard
+    title="This month"
+    currency="EUR"
+    intlLocale="en-GB"
+    incomeCents={200_000}
+    spentCents={80_000}
+    savedCents={120_000}
+    steps={[
+      { key: "income", label: "Income", value: 200_000 },
+      { key: "rest", label: "Everything else", value: -80_000 },
+      { key: "saved", label: "Left over", value: 0, total: true },
+    ]}
+    pace={{ current: cumulative([30_000, 80_000]), previous: cumulative([50_000, 90_000]) }}
+    complete={false}
+    {...over}
+  />
+);
+
+describe("MonthCard", () => {
+  it("shows the month and how spending compares with the same day last month", () => {
+    const out = text(html(month({})));
+    expect(out).toContain("€1,200");
+    expect(out).toContain("€100 less than by this day last month.");
+    expect(text(html(month({ complete: true }), "es"))).toContain("menos que el mes anterior.");
+  });
+
+  it("claims nothing is left over while a currency has no rate", () => {
+    const out = text(html(month({ savedCents: null, steps: [], note: "Leaves out GBP" })));
+    expect(out).toContain("—");
+    expect(out).toContain("Leaves out GBP");
+    expect(out).not.toContain("Where it went");
+  });
+});
+
+describe("NetWorthHero", () => {
+  const breakdown: NetWorthBreakdown = {
+    currency: "EUR",
+    totalCents: 1_234_500,
+    assetsCents: 1_234_500,
+    debtsCents: 0,
+    lines: [],
+    unconverted: 0,
+    possibleDuplicate: false,
+  };
+
+  it("keeps the figure and its notes when there is no line to draw", () => {
+    const out = text(
+      html(<NetWorthHero breakdown={breakdown} ranges={{}} notes={["Soon"]} intlLocale="en-GB" />),
+    );
+    expect(out).toContain("€12,345.00");
+    expect(out).toContain("Soon");
+    expect(out).not.toContain("Past");
+  });
+});
+
+describe("SpendingCard", () => {
+  it("lists the budgets closest to their limit first, and says which are over", () => {
+    const out = text(
+      html(
+        <SpendingCard
+          title="Spending"
+          currency="EUR"
+          intlLocale="en-GB"
+          day={10}
+          daysInMonth={30}
+          categories={[
+            { key: "a", name: "Rent", spentCents: 90_000, budgetCents: 100_000 },
+            { key: "b", name: "Fun", spentCents: 15_000, budgetCents: 10_000 },
+            { key: "c", name: "Gifts", spentCents: 5_000, budgetCents: null },
+          ]}
+        />,
+      ),
+    );
+    const budgets = out.slice(out.indexOf("Your budgets"));
+    expect(budgets.indexOf("Fun")).toBeLessThan(budgets.indexOf("Rent"));
+    expect(budgets).toContain("€50 over budget");
+    expect(budgets).not.toContain("Gifts");
+  });
+});
+
+describe("PaceLines", () => {
+  it("puts the same day at the same place for both months", () => {
+    // Day 2 of 31 in both: x = 1/30 of 1000.
+    const out = html(<PaceLines current={[1, 2]} previous={Array(30).fill(5)} days={31} />);
+    expect(out.match(/L33\.33,/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(out).toContain("left:3.33");
+  });
+});
+
+it("SensitiveText is blurred with the amounts", () => {
+  expect(html(<SensitiveText>You saved €5</SensitiveText>)).toContain('class="sensitive"');
+});
