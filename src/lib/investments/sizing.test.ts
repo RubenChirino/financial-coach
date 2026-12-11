@@ -26,6 +26,22 @@ const inputs = (over: Partial<SizingInputs> = {}): SizingInputs => ({
 });
 
 describe("computeSizing", () => {
+  it("says which estimate rests on an incomplete history until all three are typed", () => {
+    const spending = { monthsUnconverted: 1 };
+    const income = { ...spending, monthlyExpenseOverrideCents: 200_000 };
+    const emergency = { ...income, monthlyIncomeOverrideCents: 300_000 };
+    const estimate = (over: Partial<SizingInputs>) => computeSizing(inputs(over));
+    expect(estimate(spending).incompleteEstimate).toBe("spending");
+    expect(estimate(income).incompleteEstimate).toBe("income");
+    expect(estimate(emergency).incompleteEstimate).toBe("emergency_months");
+    // The history does move the target then.
+    expect(estimate({ ...emergency, incomeCv: 0.9 }).emergencyTargetCents).toBeGreaterThan(
+      estimate(emergency).emergencyTargetCents,
+    );
+    expect(estimate({ ...emergency, emergencyMonthsOverride: 4 }).incompleteEstimate).toBeNull();
+    expect(estimate({}).incompleteEstimate).toBeNull();
+  });
+
   it("invests fixed amounts instead of shares when they're set", () => {
     const s = computeSizing(
       inputs({ deployFixedCents: 500_000, contributionFixedCents: 30_000, maxDeployBps: 1_000 }),
