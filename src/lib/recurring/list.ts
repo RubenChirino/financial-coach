@@ -10,8 +10,9 @@ export interface SubscriptionRow {
   merchantName: string;
   averageAmountCents: number;
   /**
-   * Upper-case code of `averageAmountCents`, as detection stored it. NULL for
-   * a row from before the column, until detection runs again.
+   * Upper-case code of `averageAmountCents`, as detection stored it. NULL when
+   * the unit is unknown: a row from before the column, or one the user kept
+   * whose charges are all gone. Never read it as the home currency.
    */
   currency: string | null;
   frequencyDays: number;
@@ -80,7 +81,8 @@ export interface UpcomingRenewal {
   merchantName: string;
   /** In `currency`, the subscription's own; shown as is, never summed. */
   amountCents: number;
-  currency: string;
+  /** Null when the amount's unit is unknown: the amount can't be shown. */
+  currency: string | null;
   frequencyDays: number;
   nextChargeAt: Date;
   daysUntil: number;
@@ -99,10 +101,7 @@ export async function getUpcomingRenewals(
   opts?: { withinDays?: number },
 ): Promise<UpcomingRenewal[]> {
   const withinDays = Math.max(1, Math.min(opts?.withinDays ?? 35, 95));
-  const [subs, home] = await Promise.all([
-    listRecurringSubscriptions(userId),
-    homeCurrencyOf(userId),
-  ]);
+  const subs = await listRecurringSubscriptions(userId);
   const now = Date.now();
   const out: UpcomingRenewal[] = [];
   for (const s of subs) {
@@ -116,9 +115,7 @@ export async function getUpcomingRenewals(
       id: s.id,
       merchantName: s.merchantName,
       amountCents: s.averageAmountCents,
-      // A row whose currency is still unknown is shown as home, as before;
-      // totals and the advisor leave it out.
-      currency: s.currency ?? home,
+      currency: s.currency,
       frequencyDays: s.frequencyDays,
       nextChargeAt: new Date(next),
       daysUntil,

@@ -502,7 +502,8 @@
     "dueToday": "Hoy",
     "dueTomorrow": "Mañana",
     "dueInDays": "en {days, plural, one {# día} other {# días}}",
-    "monthlyEquivalent": "<amt></amt>/mes"
+    "monthlyEquivalent": "<amt></amt>/mes",
+    "unknownAmount": "Importe desconocido"
   },
   "travels": {
     "title": "Viajes",

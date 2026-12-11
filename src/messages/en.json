@@ -502,7 +502,8 @@
     "dueToday": "Today",
     "dueTomorrow": "Tomorrow",
     "dueInDays": "in {days, plural, one {# day} other {# days}}",
-    "monthlyEquivalent": "<amt></amt>/mo"
+    "monthlyEquivalent": "<amt></amt>/mo",
+    "unknownAmount": "Unknown amount"
   },
   "travels": {
     "title": "Travels",

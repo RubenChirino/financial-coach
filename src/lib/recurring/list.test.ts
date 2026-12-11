@@ -132,6 +132,7 @@ describe("amounts in each subscription's currency", () => {
       amountCents: 1_000,
       currency: "USD",
     });
-    expect(renewals.find((r) => r.merchantName === "Oldrow")?.currency).toBe("EUR");
+    // Still listed, but its amount is never passed off as home currency.
+    expect(renewals.find((r) => r.merchantName === "Oldrow")).toMatchObject({ currency: null });
   });
 });
