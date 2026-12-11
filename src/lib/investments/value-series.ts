@@ -36,7 +36,10 @@ export interface ValuePoint {
 export interface ValueSeriesInput {
   /** The ledger with cents already in the home currency. */
   txns: readonly LedgerTxn[];
-  /** Exchange-local day of a transaction. */
+  /**
+   * Day of a transaction, in one zone per security: a security's
+   * transactions must keep their order across days.
+   */
   dayOf: (t: LedgerTxn) => string;
   /** Split-adjusted closes in home currency per security, ascending. */
   prices: ReadonlyMap<number, readonly SeriesPoint[]>;

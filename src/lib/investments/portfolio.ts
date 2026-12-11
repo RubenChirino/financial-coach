@@ -268,6 +268,16 @@ async function brokerNames(userId: number): Promise<Map<number, string>> {
   return new Map(rows.map((r) => [r.id, r.name]));
 }
 
+/** The exchange-local day of a live quote; null for a stored close or a manual price. */
+function quoteSession(price: PriceInfo | null, tz: string): DayLot["session"] {
+  if (price?.source !== "quote" || price.at === null) return null;
+  const day = localDay(price.at, tz);
+  return {
+    startMs: zonedToUtc(day, "00:00", tz),
+    endMs: zonedToUtc(addDays(day, 1), "00:00", tz),
+  };
+}
+
 interface LotValue {
   valueCents: number | null;
   priceEffect: number | null;
@@ -339,13 +349,12 @@ export async function getPortfolio(userId: number): Promise<PortfolioView> {
       const lotListing = ledger.listings.get(lot.listingId);
       const price = prices.get(lot.listingId) ?? null;
       const v = valueLot(lot, price, lotListing ? fxNow(lotListing.quoteCurrency) : null);
-      const tz = lotListing?.timezone ?? "UTC";
       dayLots.push({
         openedAt: lot.openedAt,
         valueCents: v.valueCents,
         costCents: lot.costCents,
         dayChangePct: price?.dayChangePct ?? null,
-        sessionStartMs: zonedToUtc(localDay(price?.at ?? Date.now(), tz), "00:00", tz),
+        session: quoteSession(price, lotListing?.timezone ?? "UTC"),
       });
       value = value === null || v.valueCents === null ? null : value + v.valueCents;
       priceEffect =

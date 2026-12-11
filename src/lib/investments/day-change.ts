@@ -13,16 +13,25 @@ export interface DayLot {
   costCents: number;
   /** The lot's listing's change since its previous close, when quoted. */
   dayChangePct: number | null;
-  /** Start of the exchange-local day of that quote (not of the wall clock). */
-  sessionStartMs: number;
+  /**
+   * The exchange-local day of that quote (not of the wall clock), as
+   * [start, end). Null when the price is not a live quote (a stored close or
+   * a manual price): there is no session, so no change to report.
+   */
+  session: { startMs: number; endMs: number } | null;
 }
 
-/** Null when a lot has no value, or an older lot has no previous close to compare with. */
+/**
+ * Null when a lot has no value or no live quote, when it was bought after the
+ * quote's session (the quote says nothing about it yet), or when an older lot
+ * has no previous close to compare with.
+ */
 export function holdingDayChange(lots: readonly DayLot[]): number | null {
   let total = 0;
   for (const lot of lots) {
-    if (lot.valueCents === null) return null;
-    if (lot.openedAt >= lot.sessionStartMs) {
+    if (lot.valueCents === null || lot.session === null) return null;
+    if (lot.openedAt >= lot.session.endMs) return null;
+    if (lot.openedAt >= lot.session.startMs) {
       total += lot.valueCents - lot.costCents;
       continue;
     }

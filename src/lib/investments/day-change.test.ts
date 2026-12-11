@@ -7,7 +7,7 @@ const lot = (over: Partial<DayLot>): DayLot => ({
   valueCents: 11_000,
   costCents: 9_000,
   dayChangePct: 0.1,
-  sessionStartMs: START,
+  session: { startMs: START, endMs: START + 86_400_000 },
   ...over,
 });
 
@@ -39,6 +39,18 @@ describe("holdingDayChange", () => {
     // because the session start comes from the quote.
     const friday = lot({ openedAt: START + 3_600_000, valueCents: 11_000, costCents: 10_500 });
     expect(holdingDayChange([friday])).toBe(500);
+  });
+
+  it("is null for a lot bought after the quote's session", () => {
+    // Monday's buy with Friday's quote: the quote predates the lot.
+    const monday = lot({ openedAt: START + 3 * 86_400_000, dayChangePct: null });
+    expect(holdingDayChange([monday])).toBe(null);
+    expect(holdingDayChange([lot({ openedAt: START + 86_400_000 })])).toBe(null);
+  });
+
+  it("is null when the price is not a live quote", () => {
+    const bought = lot({ openedAt: START + 3_600_000, dayChangePct: null });
+    expect(holdingDayChange([{ ...bought, session: null }])).toBe(null);
   });
 
   it("is null without a previous close or a value", () => {
