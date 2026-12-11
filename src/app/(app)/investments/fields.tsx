@@ -91,20 +91,20 @@ export function Notice({
   action?: ReactNode;
 }) {
   const tones = {
-    info: "border-[color:var(--brand-primary-border)] bg-[color:var(--brand-primary-soft)]",
-    warning: "border-[color:var(--warning)]/40 bg-[color:var(--warning-soft)]",
-    error: "border-[color:var(--error-border)] bg-[color:var(--error-soft)]",
+    info: "bg-brand-soft",
+    warning: "bg-warn-soft",
+    error: "bg-loss-soft",
   } as const;
   return (
     <div
       className={cn(
-        "flex flex-col gap-3 rounded-xl border px-4 py-3 text-[13px] sm:flex-row sm:items-center",
+        "flex flex-col gap-3 rounded-card px-4 py-3 text-subhead sm:flex-row sm:items-center",
         tones[tone],
       )}
     >
       <div className="flex min-w-0 flex-1 items-start gap-2.5">
-        {icon ? <span className="mt-0.5 shrink-0 [&_svg]:h-4 [&_svg]:w-4">{icon}</span> : null}
-        <div className="min-w-0 text-[color:var(--text-primary)]">{children}</div>
+        {icon ? <span className="mt-0.5 shrink-0 [&_svg]:size-4">{icon}</span> : null}
+        <div className="min-w-0 text-ink-1">{children}</div>
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
     </div>

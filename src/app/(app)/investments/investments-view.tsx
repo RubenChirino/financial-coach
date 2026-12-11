@@ -1,22 +1,32 @@
 "use client";
 
 import {
+  ArrowRightLeft,
   Building2,
+  Ellipsis,
   HandCoins,
   Info,
+  Link2,
   Loader2,
+  type LucideIcon,
   PenLine,
   Plus,
   Receipt,
+  RefreshCw,
   ShieldAlert,
   SlidersHorizontal,
   TriangleAlert,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Monogram } from "@/components/money/monogram";
 import { useToast } from "@/components/toaster";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
+import { GlassCard } from "@/components/ui/glass-card";
+import { PillTabs, tabId, tabPanelId } from "@/components/ui/pill-tabs";
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { acknowledgeDisclaimerAction, refreshMarketDataAction } from "@/lib/investments/actions";
 import type { AlertView } from "@/lib/investments/alerts";
 import { adviseFees, summarizeBrokers } from "@/lib/investments/broker-summary";
@@ -24,16 +34,18 @@ import type { HistoryView, HoldingView, PortfolioView, TxnRow } from "@/lib/inve
 import type { RecommendationsView } from "@/lib/investments/recommendations";
 import type { RefreshIssue } from "@/lib/investments/refresh";
 import { UNITS_SCALE } from "@/lib/investments/types";
-import { cn } from "@/lib/utils";
+import type { PortfolioValueSeries } from "@/lib/investments/value-series-data";
 import { AdvisorSettingsDialog } from "./advisor-settings-dialog";
 import { AlertsTab } from "./alerts-tab";
 import { AssignBrokerDialog } from "./assign-broker-dialog";
 import { BrokersCard } from "./brokers-card";
 import { BrokersDialog } from "./brokers-dialog";
 import { CashDialog, type DividendPrefill } from "./cash-dialog";
-import { ActionButton, Notice, useErrorText } from "./fields";
+import { Notice, useErrorText } from "./fields";
 import { HistoryTab } from "./history-tab";
+import { HoldingSheet } from "./holding-sheet";
 import { CurrencyExposureCard, TaxCard } from "./money-cards";
+import { PortfolioHero } from "./portfolio-hero";
 import { PortfolioTab } from "./portfolio-tab";
 import { PriceDialog } from "./price-dialog";
 import { RecommendationsTab } from "./recommendations-tab";
@@ -43,6 +55,8 @@ import type { AdvisorExtras, BrokerOption, InstrumentRef, TradeTarget } from "./
 
 interface Props {
   portfolio: PortfolioView;
+  /** The value over time; null when it couldn't be read. */
+  series: PortfolioValueSeries | null;
   history: HistoryView;
   transactions: TxnRow[];
   /** Null when the read model failed; the tab says so instead of breaking the page. */
@@ -60,10 +74,51 @@ interface Props {
   disclaimerAcked: boolean;
   /** Guest sessions can look but not record. */
   readOnly: boolean;
+  /** The guided tour's button, beside the tabs. */
+  tour?: ReactNode;
 }
 
 type Tab = "recommendations" | "portfolio" | "history" | "alerts";
-const TABS: readonly Tab[] = ["recommendations", "portfolio", "history", "alerts"];
+const TABS: readonly Tab[] = ["portfolio", "recommendations", "history", "alerts"];
+
+/** `?tab=` and `?holding=` as the screen shows them, without a server round trip. */
+function writeUrl(change: { tab?: Tab; holding?: string | null }, push = false) {
+  const params = new URLSearchParams(window.location.search);
+  if (change.tab) params.set("tab", change.tab);
+  if (change.holding === null) params.delete("holding");
+  else if (change.holding) params.set("holding", change.holding);
+  const query = params.toString();
+  const url = `${window.location.pathname}${query ? `?${query}` : ""}`;
+  if (push) window.history.pushState(null, "", url);
+  else window.history.replaceState(null, "", url);
+}
+
+const itemClass =
+  "flex min-h-11 w-full items-center gap-3 rounded-control px-3 text-left text-callout font-medium text-ink-1 transition-colors duration-(--dur-1) hover:bg-glass-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand [&_svg]:size-4.5 [&_svg]:shrink-0 [&_svg]:text-ink-2";
+
+/** An item of a quick action's menu; it closes the menu. */
+function MenuItem({
+  Icon,
+  label,
+  onSelect,
+  leading,
+}: {
+  Icon?: LucideIcon;
+  label: string;
+  onSelect: () => void;
+  leading?: ReactNode;
+}) {
+  return (
+    <li>
+      <PopoverClose>
+        <button type="button" onClick={onSelect} className={itemClass}>
+          {leading ?? (Icon ? <Icon aria-hidden /> : null)}
+          <span className="min-w-0 truncate">{label}</span>
+        </button>
+      </PopoverClose>
+    </li>
+  );
+}
 
 type OpenDialog =
   | { kind: "trade"; target: TradeTarget }
@@ -80,6 +135,7 @@ function instrumentOf(h: HoldingView): InstrumentRef {
 
 export function InvestmentsView({
   portfolio,
+  series,
   history,
   transactions,
   recommendations,
@@ -91,6 +147,7 @@ export function InvestmentsView({
   manualMode,
   disclaimerAcked,
   readOnly,
+  tour,
 }: Props) {
   const t = useTranslations("investments.ui");
   const errorText = useErrorText();
@@ -105,6 +162,14 @@ export function InvestmentsView({
   useEffect(() => {
     if (initialTab) setTab(initialTab);
   }, [initialTab]);
+  function chooseTab(next: Tab) {
+    setTab(next);
+    writeUrl({ tab: next });
+  }
+  // The open holding is the URL's, so Back closes it and a link opens it.
+  const holdingKey = useSearchParams().get("holding");
+  const openHolding = (h: HoldingView) => writeUrl({ holding: h.key }, true);
+  const closeHolding = () => writeUrl({ holding: null });
   const openAlerts = alerts?.open.length ?? 0;
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -248,29 +313,152 @@ export function InvestmentsView({
     .map((i) => `${i.symbol}: ${errorText(i.code)}`)
     .join(" · ");
 
+  /** "Refresh prices" in More: the kicker's run, on demand. */
+  function refreshNow() {
+    if (kicker.current.running) return;
+    kicker.current.running = true;
+    setRefreshing(true);
+    void refreshMarketDataAction()
+      .then(
+        (res) => {
+          if (!res.ok) {
+            toast.error({ title: errorText(res.error) });
+            return;
+          }
+          setIssues(res.data.issues);
+          if (res.data.changed) router.refresh();
+        },
+        () => toast.error({ title: errorText("unknown") }),
+      )
+      .finally(() => {
+        kicker.current.running = false;
+        setRefreshing(false);
+      });
+  }
+
+  const canTransfer = activeBrokers.length >= 1 && portfolio.holdings.length > 0;
+  const actions = canWrite ? (
+    <div
+      id="invest-actions"
+      className="flex flex-wrap justify-between gap-2 sm:justify-start sm:gap-4"
+    >
+      <ActionButton
+        primary
+        Icon={Plus}
+        label={t("actions.trade")}
+        onClick={() => openTrade("buy")}
+      />
+      <Popover>
+        <PopoverTrigger asChild>
+          <ActionButton Icon={HandCoins} label={t("actions.cash")} />
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-64 p-2">
+          <ul className="m-0 list-none p-0">
+            {instruments.length > 0 ? (
+              <MenuItem
+                Icon={HandCoins}
+                label={t("actions.dividend")}
+                onSelect={() => setDialog({ kind: "dividend" })}
+              />
+            ) : null}
+            <MenuItem
+              Icon={Receipt}
+              label={t("actions.fee")}
+              onSelect={() => setDialog({ kind: "fee" })}
+            />
+          </ul>
+        </PopoverContent>
+      </Popover>
+      {canTransfer ? (
+        <Popover>
+          <PopoverTrigger asChild>
+            <ActionButton Icon={ArrowRightLeft} label={t("actions.transfer")} />
+          </PopoverTrigger>
+          <PopoverContent align="start" className="max-h-80 w-72 overflow-y-auto p-2">
+            <p className="px-3 pt-1 pb-2 text-caption text-ink-3">{t("actions.transferPick")}</p>
+            <ul className="m-0 list-none p-0">
+              {portfolio.holdings.map((h) => (
+                <MenuItem
+                  key={h.key}
+                  leading={<Monogram name={h.name} code={h.symbol} size="sm" />}
+                  label={h.name}
+                  onSelect={() => setDialog({ kind: "transfer", holding: h })}
+                />
+              ))}
+            </ul>
+          </PopoverContent>
+        </Popover>
+      ) : null}
+      <Popover>
+        <PopoverTrigger asChild>
+          <ActionButton Icon={Ellipsis} label={t("actions.more")} />
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-64 p-2">
+          <ul className="m-0 list-none p-0">
+            <MenuItem
+              Icon={Building2}
+              label={t("actions.brokers")}
+              onSelect={() => setDialog({ kind: "brokers" })}
+            />
+            {instruments.length > 0 ? (
+              <MenuItem
+                Icon={PenLine}
+                label={t("actions.price")}
+                onSelect={() => setDialog({ kind: "price" })}
+              />
+            ) : null}
+            {byBroker.unassigned.length > 0 ? (
+              <MenuItem
+                Icon={Link2}
+                label={t("actions.assign")}
+                onSelect={() => setDialog({ kind: "assign" })}
+              />
+            ) : null}
+            <MenuItem
+              Icon={SlidersHorizontal}
+              label={t("actions.settings")}
+              onSelect={() => setDialog({ kind: "settings" })}
+            />
+            {manualMode || !hasLedger ? null : (
+              <MenuItem Icon={RefreshCw} label={t("actions.refresh")} onSelect={refreshNow} />
+            )}
+          </ul>
+        </PopoverContent>
+      </Popover>
+    </div>
+  ) : null;
+
+  const panel = (key: Tab, children: ReactNode) =>
+    tab === key ? (
+      <div
+        role="tabpanel"
+        id={tabPanelId("invest", key)}
+        aria-labelledby={tabId("invest", key)}
+        className="flex flex-col gap-4"
+      >
+        {children}
+      </div>
+    ) : null;
+
   return (
-    <div className="grid grid-cols-1 gap-4">
+    <div className="flex flex-col gap-4">
       {!disclaimerAcked ? (
-        <section className="coin-card border border-[color:var(--warning)]/40 p-5">
+        <GlassCard className="border-warn/40">
           <div className="flex items-start gap-3">
-            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[color:var(--warning)]" />
-            <div className="min-w-0 flex-1">
-              <h2 className="text-[15px] font-semibold">{t("disclaimer.title")}</h2>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-[color:var(--text-secondary)]">
-                {t("disclaimer.body")}
-              </p>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-[color:var(--text-secondary)]">
-                {t("disclaimer.privacy")}
-              </p>
+            <ShieldAlert aria-hidden className="mt-0.5 size-5 shrink-0 text-warn" />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <h2 className="text-headline text-ink-1">{t("disclaimer.title")}</h2>
+              <p className="text-callout text-ink-2">{t("disclaimer.body")}</p>
+              <p className="text-callout text-ink-2">{t("disclaimer.privacy")}</p>
               {readOnly ? null : (
-                <Button type="button" className="mt-4" onClick={acknowledge} disabled={isPending}>
-                  {isPending ? <Loader2 className="animate-spin" /> : null}
+                <Button type="button" className="mt-3" onClick={acknowledge} disabled={isPending}>
+                  {isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
                   {t("disclaimer.accept")}
                 </Button>
               )}
             </div>
           </div>
-        </section>
+        </GlassCard>
       ) : null}
 
       <StatusNotices
@@ -281,86 +469,52 @@ export function InvestmentsView({
         onPrice={canWrite ? () => setDialog({ kind: "price" }) : undefined}
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="tablist"
-          className="inline-flex rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-card)] p-0.5"
-        >
-          {TABS.map((key) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={tab === key}
-              onClick={() => setTab(key)}
-              className={cn(
-                "rounded-md px-3 py-1.5 text-[13px] font-medium",
-                tab === key
-                  ? "bg-[color:var(--brand-primary-soft)] text-[color:var(--text-primary)]"
-                  : "text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)]",
-              )}
-            >
-              {t(`tabs.${key}`)}
-              {key === "alerts" && openAlerts > 0 ? (
-                <span className="ml-1.5 rounded-full bg-[color:var(--warning-soft)] px-1.5 text-[11px] tabular-nums text-[color:var(--text-primary)]">
-                  {openAlerts}
-                </span>
-              ) : null}
-            </button>
-          ))}
-        </div>
-        {canWrite ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {instruments.length > 0 ? (
+      <div id="invest-tabs" className="flex items-center justify-between gap-3">
+        <PillTabs
+          idBase="invest"
+          label={t("tabs.label")}
+          value={tab}
+          onChange={chooseTab}
+          tabs={TABS.map((key) => ({
+            value: key,
+            label: (
               <>
-                <ActionButton icon={<HandCoins />} onClick={() => setDialog({ kind: "dividend" })}>
-                  {t("actions.dividend")}
-                </ActionButton>
-                <ActionButton icon={<PenLine />} onClick={() => setDialog({ kind: "price" })}>
-                  {t("actions.price")}
-                </ActionButton>
+                {t(`tabs.${key}`)}
+                {key === "alerts" && openAlerts > 0 ? (
+                  <span className="ml-1.5 rounded-full bg-warn-soft px-1.5 text-micro text-ink-1 tnum">
+                    {openAlerts}
+                  </span>
+                ) : null}
               </>
-            ) : null}
-            <ActionButton icon={<Receipt />} onClick={() => setDialog({ kind: "fee" })}>
-              {t("actions.fee")}
-            </ActionButton>
-            <ActionButton icon={<Building2 />} onClick={() => setDialog({ kind: "brokers" })}>
-              {t("actions.brokers")}
-            </ActionButton>
-            <ActionButton
-              icon={<SlidersHorizontal />}
-              onClick={() => setDialog({ kind: "settings" })}
-            >
-              {t("actions.settings")}
-            </ActionButton>
-            <ActionButton primary icon={<Plus />} onClick={() => openTrade("buy")}>
-              {t("actions.buy")}
-            </ActionButton>
-          </div>
-        ) : null}
+            ),
+          }))}
+        />
+        {tour}
       </div>
 
-      {tab === "recommendations" ? (
-        <RecommendationsTab
-          view={recommendations}
-          extras={extras}
+      {panel(
+        "portfolio",
+        <PortfolioTab
+          portfolio={portfolio}
+          recommendations={recommendations}
           intlLocale={intlLocale}
           canWrite={canWrite}
-          onBuy={(target) => setDialog({ kind: "trade", target })}
-        />
-      ) : tab === "portfolio" ? (
-        <>
-          <PortfolioTab
-            portfolio={portfolio}
-            intlLocale={intlLocale}
-            canWrite={canWrite}
-            canTransfer={activeBrokers.length >= 1}
-            onBuy={(h) => openTrade("buy", h)}
-            onSell={(h) => openTrade("sell", h)}
-            onTransfer={(h) => setDialog({ kind: "transfer", holding: h })}
-            onPrice={(h) => setDialog({ kind: "price", instrument: instrumentOf(h) })}
-            onEditLot={editLot}
-            byBroker={
+          onFirstBuy={() => openTrade("buy")}
+          onOpen={openHolding}
+          hero={
+            <PortfolioHero portfolio={portfolio} series={series} intlLocale={intlLocale}>
+              {actions}
+            </PortfolioHero>
+          }
+          aside={
+            <>
+              {extras.exposure ? (
+                <CurrencyExposureCard
+                  exposure={extras.exposure}
+                  home={home}
+                  intlLocale={intlLocale}
+                />
+              ) : null}
               <BrokersCard
                 summary={byBroker}
                 advice={feeAdvice}
@@ -369,13 +523,22 @@ export function InvestmentsView({
                 canWrite={canWrite}
                 onAssign={() => setDialog({ kind: "assign" })}
               />
-            }
-          />
-          {extras.exposure ? (
-            <CurrencyExposureCard exposure={extras.exposure} home={home} intlLocale={intlLocale} />
-          ) : null}
-        </>
-      ) : tab === "alerts" ? (
+            </>
+          }
+        />,
+      )}
+      {panel(
+        "recommendations",
+        <RecommendationsTab
+          view={recommendations}
+          extras={extras}
+          intlLocale={intlLocale}
+          canWrite={canWrite}
+          onBuy={(target) => setDialog({ kind: "trade", target })}
+        />,
+      )}
+      {panel(
+        "alerts",
         <AlertsTab
           alerts={alerts}
           holdings={portfolio.holdings}
@@ -395,9 +558,11 @@ export function InvestmentsView({
             })
           }
           onDividend={(prefill) => setDialog({ kind: "dividend", prefill })}
-          onShowPlan={() => setTab("recommendations")}
-        />
-      ) : (
+          onShowPlan={() => chooseTab("recommendations")}
+        />,
+      )}
+      {panel(
+        "history",
         <>
           <HistoryTab
             history={history}
@@ -407,14 +572,25 @@ export function InvestmentsView({
             onEdit={editRow}
           />
           {extras.tax ? <TaxCard tax={extras.tax} intlLocale={intlLocale} /> : null}
-        </>
+        </>,
       )}
 
-      {disclaimerAcked ? (
-        <p className="text-[11.5px] leading-relaxed text-[color:var(--text-tertiary)]">
-          {t("disclaimer.short")}
-        </p>
-      ) : null}
+      {disclaimerAcked ? <p className="text-caption text-ink-3">{t("disclaimer.short")}</p> : null}
+
+      <HoldingSheet
+        holdingKey={holdingKey}
+        holdings={portfolio.holdings}
+        home={home}
+        intlLocale={intlLocale}
+        canWrite={canWrite}
+        canTransfer={activeBrokers.length >= 1}
+        onClose={closeHolding}
+        onBuy={(h) => openTrade("buy", h)}
+        onSell={(h) => openTrade("sell", h)}
+        onTransfer={(h) => setDialog({ kind: "transfer", holding: h })}
+        onPrice={(h) => setDialog({ kind: "price", instrument: instrumentOf(h) })}
+        onEditLot={editLot}
+      />
 
       <TradeDialog
         target={dialog?.kind === "trade" ? dialog.target : null}
@@ -489,35 +665,34 @@ function StatusNotices({
   return (
     <>
       {manualMode ? (
-        <Notice icon={<Info className="text-[color:var(--brand-primary)]" />}>
-          {t("notices.manualMode")}
-        </Notice>
+        <Notice icon={<Info className="text-brand" />}>{t("notices.manualMode")}</Notice>
       ) : null}
       {refreshing ? (
-        <p className="flex items-center gap-2 text-[12px] text-[color:var(--text-tertiary)]">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        <p className="flex items-center gap-2 text-caption text-ink-3">
+          <Loader2 aria-hidden className="size-3.5 animate-spin" />
           {t("notices.refreshing")}
         </p>
       ) : null}
       {issueText ? (
-        <Notice tone="warning" icon={<TriangleAlert className="text-[color:var(--warning)]" />}>
+        <Notice tone="warning" icon={<TriangleAlert className="text-warn" />}>
           {t("notices.refreshIssues", { details: issueText })}
         </Notice>
       ) : null}
       {portfolio.problems.length > 0 ? (
-        <Notice tone="error" icon={<TriangleAlert className="text-[color:var(--error)]" />}>
+        <Notice tone="error" icon={<TriangleAlert className="text-loss" />}>
           {t("notices.problems", { count: portfolio.problems.length })}
         </Notice>
       ) : null}
       {portfolio.unpricedCount > 0 ? (
         <Notice
           tone="warning"
-          icon={<TriangleAlert className="text-[color:var(--warning)]" />}
+          icon={<TriangleAlert className="text-warn" />}
           action={
             onPrice ? (
-              <ActionButton icon={<PenLine />} onClick={onPrice}>
+              <Button size="sm" variant="glass" onClick={onPrice}>
+                <PenLine aria-hidden />
                 {t("actions.price")}
-              </ActionButton>
+              </Button>
             ) : undefined
           }
         >
@@ -525,7 +700,7 @@ function StatusNotices({
         </Notice>
       ) : null}
       {portfolio.staleFx ? (
-        <Notice tone="warning" icon={<TriangleAlert className="text-[color:var(--warning)]" />}>
+        <Notice tone="warning" icon={<TriangleAlert className="text-warn" />}>
           {t("notices.staleFx", { currency: portfolio.homeCurrency })}
         </Notice>
       ) : null}

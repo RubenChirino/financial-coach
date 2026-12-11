@@ -1,5 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import { TourButton } from "@/components/tour-button";
+import { GlassCard } from "@/components/ui/glass-card";
 import type { InvestSettingsRow } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getLocale } from "@/lib/i18n/locale";
@@ -25,6 +27,8 @@ import { getTaxView } from "@/lib/investments/tax";
 import { getTrackRecord } from "@/lib/investments/track-record-data";
 import { SLEEVES } from "@/lib/investments/types";
 import { ensureUniverse } from "@/lib/investments/universe";
+import { getPortfolioValueSeries } from "@/lib/investments/value-series-data";
+import { getTour } from "@/lib/tours";
 import { InvestmentsView } from "./investments-view";
 import type { AdvisorSettingsView } from "./view-types";
 
@@ -102,13 +106,17 @@ export default async function InvestmentsPage({
     const t = await getTranslations("investments");
     return (
       <div className="mx-auto max-w-3xl">
-        <section className="coin-card p-6">
-          <h2 className="text-[15px] font-semibold">{t("migrate.title")}</h2>
-          <p className="mt-2 text-[13px] text-[color:var(--text-secondary)]">{t("migrate.body")}</p>
-          <pre className="mt-3 rounded-md bg-[color:var(--surface-app)] px-3 py-2 text-[13px]">
-            pnpm db:migrate
-          </pre>
-        </section>
+        <GlassCard asChild>
+          <section aria-labelledby="invest-migrate">
+            <h2 id="invest-migrate" className="text-title text-ink-1">
+              {t("migrate.title")}
+            </h2>
+            <p className="mt-2 text-callout text-ink-2">{t("migrate.body")}</p>
+            <pre className="mt-3 overflow-x-auto rounded-control bg-nest px-3 py-2 text-subhead text-ink-1">
+              pnpm db:migrate
+            </pre>
+          </section>
+        </GlassCard>
       </div>
     );
   }
@@ -134,19 +142,28 @@ export default async function InvestmentsPage({
     console.error("[investments] alerts failed:", err instanceof Error ? err.message : String(err));
     return null;
   });
-  const [memory, track, proposals, exposure, tax] = await Promise.all([
+  const [memory, track, proposals, exposure, tax, series, tour] = await Promise.all([
     soft("memory", loadMemory(userId)),
     soft("track record", getTrackRecord(userId)),
     soft("proposals", listProposals(userId)),
     soft("currency exposure", getCurrencyExposure(portfolio)),
     soft("tax estimate", getTaxView(userId)),
+    soft("value series", getPortfolioValueSeries(userId)),
+    getTour("investments", [
+      {},
+      { element: "#portfolio-value", side: "bottom", align: "start" },
+      { element: "#invest-actions", side: "bottom", align: "start" },
+      { element: "#holdings-title", side: "bottom", align: "start" },
+      { element: "#invest-tabs", side: "bottom" },
+    ]),
   ]);
   const tab = tabParam((await searchParams).tab);
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-6xl">
       <InvestmentsView
         portfolio={portfolio}
+        series={series}
         history={history}
         transactions={transactions}
         recommendations={recommendations}
@@ -164,6 +181,7 @@ export default async function InvestmentsPage({
         intlLocale={locale === "es" ? "es-ES" : "en-GB"}
         manualMode={marketData() === null}
         disclaimerAcked={settings?.disclaimerAckAt != null}
+        tour={<TourButton {...tour} />}
         readOnly={!!session.isGuest}
       />
     </div>

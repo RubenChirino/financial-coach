@@ -1399,10 +1399,11 @@
     },
     "ui": {
       "tabs": {
-        "recommendations": "Recomendaciones",
+        "recommendations": "Ideas",
         "portfolio": "Cartera",
         "history": "Historial",
-        "alerts": "Alertas"
+        "alerts": "Alertas",
+        "label": "Secciones de inversiones"
       },
       "actions": {
         "buy": "Registrar compra",
@@ -1410,7 +1411,14 @@
         "fee": "Comisión",
         "price": "Añadir precio",
         "brokers": "Brókers",
-        "settings": "Ajustes"
+        "settings": "Ajustes",
+        "trade": "Operar",
+        "cash": "Efectivo o dividendo",
+        "transfer": "Traspasar",
+        "transferPick": "¿Qué posición traspasas a otro bróker?",
+        "more": "Más",
+        "assign": "Asignar bróker",
+        "refresh": "Actualizar precios"
       },
       "disclaimer": {
         "title": "Antes de empezar",
@@ -1740,7 +1748,11 @@
         "entryPrice": "Precio de entrada",
         "pnl": "Ganancia/pérdida",
         "noBroker": "Sin bróker",
-        "editLot": "Editar esta compra"
+        "editLot": "Editar esta compra",
+        "holdings": "Posiciones",
+        "mapTitle": "Cómo se reparte",
+        "mapEmpty": "Las posiciones aparecerán aquí cuando tengan precio.",
+        "holding": "Posición"
       },
       "history": {
         "realized": "Ganancia realizada",
@@ -2299,7 +2311,7 @@
         "intro": "Con qué se mueven de verdad tus posiciones, coticen en la divisa que coticen: un fondo mundial comprado en euros es sobre todo dólares.",
         "other": "Otras",
         "method": "Por transparencia del índice, aproximada (pesos revisados en {asOf}); las clases cubiertas cuentan en su divisa de cobertura y las acciones en la de su país.",
-        "guessed": "{amount} se cuenta en su divisa de cotización por falta de datos."
+        "guessed": "<amount></amount> se cuenta en su divisa de cotización por falta de datos."
       },
       "tax": {
         "title": "Estimación fiscal (España, base del ahorro)",
@@ -2374,6 +2386,72 @@
         "cancel": "Cancelar",
         "save": "{count, plural, one {Asignar a # operación} other {Asignar a # operaciones}}",
         "saved": "{count, plural, =0 {Nada que cambiar} one {Bróker asignado a # operación} other {Bróker asignado a # operaciones}}"
+      },
+      "hero": {
+        "title": "Tu cartera",
+        "chart": "Valor de la cartera",
+        "today": "hoy",
+        "todayPartial": "hoy, sin las posiciones sin cotización en directo",
+        "costLine": "Dinero invertido",
+        "info": "Qué hay en este valor",
+        "infoTitle": "Lo que hay detrás",
+        "unpriced": "Algunas posiciones aún no tienen precio: cuentan por lo que costaron.",
+        "noPrices": "Aún no hay precios guardados para dibujar la evolución.",
+        "missingFx": "Un movimiento en otra divisa no tiene tipo de cambio para su día, así que no se dibuja la evolución.",
+        "partial": "Faltan algunos días en los que una posición no tenía precio.",
+        "unavailable": "La evolución no se ha podido leer ahora mismo."
+      },
+      "groups": {
+        "label": "Agrupar posiciones",
+        "broker": "Bróker",
+        "asset": "Tipo",
+        "robo": "Roboasesor",
+        "noBroker": "Sin bróker",
+        "share": "{pct} de la cartera",
+        "unpriced": "Con posiciones sin precio",
+        "kinds": {
+          "funds": "Fondos y ETF",
+          "stocks": "Acciones",
+          "commodities": "Materias primas",
+          "cash": "Liquidez",
+          "other": "Otros",
+          "robo": "Sugerido en Ideas",
+          "self": "Elegido por ti"
+        }
+      },
+      "drift": {
+        "title": "Frente a tu plan",
+        "body": "Cuánto pesa cada parte ahora y cuánto debería pesar según tu perfil.",
+        "sleeve": "Parte",
+        "now": "Ahora",
+        "plan": "Plan",
+        "of": "plan {pct}",
+        "outside": "Fuera del plan"
+      },
+      "holding": {
+        "loading": "Cargando…",
+        "closed": "Esta posición ya está vendida entera. Su resultado está en Historial.",
+        "buy": "Comprar",
+        "sell": "Vender",
+        "transfer": "Traspasar",
+        "price": "Precio",
+        "priceNow": "Precio",
+        "today": "Hoy",
+        "sinceBought": "desde que compraste",
+        "chart": "Precio en {currency}",
+        "noHistory": "Sin historial de precios",
+        "noHistoryBody": "Aparecerá cuando haya cierres guardados de este valor.",
+        "tradeDay": "Día",
+        "tradeType": "Operación",
+        "tradePrice": "Precio",
+        "buys": "Tus compras",
+        "sells": "Tus ventas",
+        "effectsTitle": "Precio y divisa",
+        "effectsBody": "Cuánto de la ganancia en {home} viene del precio y cuánto del tipo de cambio.",
+        "priceEffect": "Por el precio",
+        "fxEffect": "Por el {currency}",
+        "at": "a {price}",
+        "fromIdeas": "sugerida en Ideas"
       }
     }
   },
@@ -2555,6 +2633,28 @@
       "4": {
         "title": "Conviene saberlo",
         "body": "Son ideas para planificar, no asesoramiento financiero, y nunca nombran un producto."
+      }
+    },
+    "investments": {
+      "1": {
+        "title": "Tu cartera",
+        "body": "Lo que tienes invertido, lo que vale hoy y cuánto has ganado de verdad, con comisiones, dividendos y divisas incluidos."
+      },
+      "2": {
+        "title": "El valor y su evolución",
+        "body": "Desliza por el gráfico para ver cualquier día. La línea discontinua es el dinero que has metido; la ⓘ explica de qué se compone el valor."
+      },
+      "3": {
+        "title": "Apuntar operaciones",
+        "body": "Compras y ventas, dividendos y comisiones, traspasos entre brókers, precios a mano y ajustes, en Más."
+      },
+      "4": {
+        "title": "Tus posiciones",
+        "body": "Agrúpalas por bróker, tipo o lo sugerido en Ideas. Toca una para ver su precio con tus compras, sus lotes y qué parte de la ganancia viene de la divisa."
+      },
+      "5": {
+        "title": "Ideas, historial y avisos",
+        "body": "Ideas propone cómo invertir según tu perfil (no es asesoramiento), Historial guarda lo vendido y los impuestos, y Avisos te dice qué revisar."
       }
     }
   }

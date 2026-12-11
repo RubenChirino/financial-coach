@@ -21,7 +21,7 @@ export function PriceReturn({ pct, currency, home, intlLocale, className }: Prop
   if (pct === null || currency === home) return null;
   return (
     <span
-      className={`block tabular-nums text-[color:var(--text-tertiary)] ${className ?? ""}`}
+      className={`block tnum text-ink-3 ${className ?? ""}`}
       title={t("priceReturnHint", { currency, home })}
     >
       {t("inCurrency", { currency })}{" "}
