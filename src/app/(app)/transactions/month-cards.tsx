@@ -5,7 +5,6 @@ import { SpendingPace } from "@/components/money/spending-pace";
 import { GlassCard } from "@/components/ui/glass-card";
 import type { CumulativeSpend, TopMerchant } from "@/lib/accounts/spending";
 import { paceAgainst } from "@/lib/home/month";
-import { transactionsHref } from "@/lib/transactions/filters";
 
 /** The latest month at a glance: its pace against the one before, and where it went. */
 export function MonthCards({
@@ -57,7 +56,7 @@ export function MonthCards({
                 value: m.cents,
                 display: <Money cents={m.cents} currency={currency} intlLocale={intlLocale} />,
                 sub: t("count", { count: m.count }),
-                href: transactionsHref({ q: m.merchant }),
+                // No link: a payee can be a person, whose name would go in the URL.
               }))}
             />
           </section>

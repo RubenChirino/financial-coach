@@ -19,6 +19,12 @@ export interface AccountSeries {
    * before it shows a flat line nobody recorded.
    */
   knownFrom: string;
+  /**
+   * Some earlier points are wrong: a payment in another currency moved the
+   * balance by an amount that can't be worked back, and no snapshot says what
+   * the balance was before it.
+   */
+  mixedCurrency: boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -112,6 +118,10 @@ export async function getAccountSeries(
       accountId: a.id,
       currency: a.currency.toUpperCase(),
       points,
+      mixedCurrency: [...(mixed.get(a.id) ?? [])].some(
+        // Points are worked back through a day from its end to the day before.
+        (day) => day > from && !snapshots.has(utcDay(Date.parse(`${day}T00:00:00Z`) - DAY_MS)),
+      ),
       approximate: mixed.has(a.id) || points.some((p) => p.approximate),
       knownFrom: older.has(a.id)
         ? from
@@ -160,7 +170,7 @@ async function accountsWithOlderRecords(
  * Snapshots and daily transaction sums keyed by account and day. Only amounts
  * in the account's own currency can be added to its balance: a snapshot taken
  * before its currency was edited, or a payment in another currency, is
- * skipped, and `mixed` lists accounts that had such payments.
+ * skipped, and `mixed` gives the days each account had such payments.
  */
 function byAccountDay(
   accRows: readonly { id: number; currency: string }[],
@@ -168,7 +178,7 @@ function byAccountDay(
   netRows: readonly { accountId: number; day: string; currency: string; net: number }[],
 ) {
   const ccyOf = new Map(accRows.map((a) => [a.id, a.currency.toUpperCase()]));
-  const mixed = new Set<number>();
+  const mixed = new Map<number, Set<string>>();
   const snaps = new Map<number, Map<string, number>>();
   for (const r of snapRows) {
     if (r.currency.toUpperCase() !== ccyOf.get(r.accountId)) continue;
@@ -180,7 +190,9 @@ function byAccountDay(
   for (const r of netRows) {
     const net = Number(r.net) || 0;
     if (r.currency.toUpperCase() !== ccyOf.get(r.accountId)) {
-      if (net !== 0) mixed.add(r.accountId);
+      if (net !== 0) {
+        mixed.set(r.accountId, (mixed.get(r.accountId) ?? new Set()).add(String(r.day)));
+      }
       continue;
     }
     const m = nets.get(r.accountId) ?? new Map<string, number>();

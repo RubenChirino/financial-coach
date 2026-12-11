@@ -59,17 +59,19 @@ export function InsightVisual({
             </p>
             <Bullet value={v.spentCents} target={v.budgetCents} pace={v.paceCents} />
           </ChartFrame>
-          <ChartFrame title={t("budget.paceTitle")} showTitle>
-            <PaceLines
-              current={v.current.cumulative}
-              previous={v.previous.cumulative}
-              days={v.current.daysInMonth}
-            />
-            <ul className="m-0 mt-2 flex list-none gap-4 p-0 text-caption text-ink-3">
-              <KeyItem mark={Solid}>{t("budget.thisMonth")}</KeyItem>
-              <KeyItem mark={Dashed}>{t("budget.monthBefore")}</KeyItem>
-            </ul>
-          </ChartFrame>
+          {v.byDay ? (
+            <ChartFrame title={t("budget.paceTitle")} showTitle>
+              <PaceLines
+                current={v.byDay.current.cumulative}
+                previous={v.byDay.previous.cumulative}
+                days={v.byDay.current.daysInMonth}
+              />
+              <ul className="m-0 mt-2 flex list-none gap-4 p-0 text-caption text-ink-3">
+                <KeyItem mark={Solid}>{t("budget.thisMonth")}</KeyItem>
+                <KeyItem mark={Dashed}>{t("budget.monthBefore")}</KeyItem>
+              </ul>
+            </ChartFrame>
+          ) : null}
         </div>
       );
     case "saved": {

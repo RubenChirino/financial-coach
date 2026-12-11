@@ -1,15 +1,16 @@
 import "server-only";
 
-import { and, eq, gte, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { transactions } from "@/db/schema";
 import { homeCurrencyOf, syncedHomeRates } from "@/lib/accounts/balances";
 import { monthRange } from "@/lib/dates";
 import { normalizeMerchant } from "@/lib/merchant";
+import { seriesKeyFor } from "@/lib/recurring/detect";
 import {
   listRecurringSubscriptions,
-  monthlyEquivalentCents,
   type SubscriptionInHome,
+  type SubscriptionRow,
   subscriptionCurrencies,
   subscriptionsInHome,
 } from "@/lib/recurring/list";
@@ -307,10 +308,35 @@ async function getHabitualRows(
   return rows.map((r) => ({ ...r, month: String(r.month), cents: Number(r.cents) || 0 }));
 }
 
+/**
+ * The recurring charges and deposits already counted on their own, so their
+ * transactions aren't counted again as habitual: per direction and merchant,
+ * the currencies of its series, or "any" when a series' currency is unknown.
+ * A merchant's transactions in another currency are not that series.
+ */
+type RecurringKeys = Map<string, Set<string> | "any">;
+
+const recurringKey = (direction: "in" | "out", merchant: string) =>
+  `${direction}:${normalizeMerchant(merchant)}`;
+
+function isRecurring(
+  keys: RecurringKeys,
+  direction: "in" | "out",
+  merchant: string,
+  currency: string,
+): boolean {
+  const currencies = keys.get(recurringKey(direction, merchant));
+  return currencies === "any" || (currencies?.has(currency.toUpperCase()) ?? false);
+}
+
 type PartyMonths = Map<string, { display: string; perMonth: Map<string, Map<string, number>> }>;
 
 /** Rows grouped by party (normalized name) → month → currency → total cents. */
-function groupByParty(rows: readonly HabitualRow[], excludeKeys: Set<string>): PartyMonths {
+function groupByParty(
+  rows: readonly HabitualRow[],
+  direction: "in" | "out",
+  recurring: RecurringKeys,
+): PartyMonths {
   const byParty: PartyMonths = new Map();
   for (const r of rows) {
     // For income, merchant_name is often null (the bank stores the payer in
@@ -318,7 +344,7 @@ function groupByParty(rows: readonly HabitualRow[], excludeKeys: Set<string>): P
     // payroll deposits with no merchant_name.
     const displayRaw = (r.merchant ?? r.rawDescription ?? "").trim();
     const key = displayRaw ? normalizeMerchant(displayRaw) : "";
-    if (!key || excludeKeys.has(key)) continue;
+    if (!key || isRecurring(recurring, direction, displayRaw, r.currency)) continue;
 
     const entry = byParty.get(key) ?? { display: displayRaw, perMonth: new Map() };
     byParty.set(key, entry);
@@ -373,13 +399,14 @@ function monthTotalsInHome(
  */
 function detectHabitualParties(
   rows: readonly HabitualRow[],
-  excludeKeys: Set<string>,
+  direction: "in" | "out",
+  recurring: RecurringKeys,
   rates: Readonly<Record<string, number>>,
   home: string,
 ): { entries: HabitualEntry[]; unconverted: string[] } {
   const unconverted = new Set<string>();
   const detected: HabitualEntry[] = [];
-  for (const { display, perMonth } of groupByParty(rows, excludeKeys).values()) {
+  for (const { display, perMonth } of groupByParty(rows, direction, recurring).values()) {
     const totals = monthTotalsInHome(perMonth, rates, home, unconverted);
     if (totals.length < HABITUAL_MIN_MONTHS) continue;
     const med = median(totals);
@@ -400,8 +427,8 @@ function detectHabitualParties(
 /**
  * Recurring monthly equivalents from the subscriptions table, in the home
  * currency. Convention: averageAmountCents > 0 = outflow, < 0 = inflow. One
- * whose average can't be converted still marks its merchant as recurring (so
- * it isn't counted again as habitual) but adds no amount: its currency goes
+ * whose average can't be converted still marks its series as recurring (so it
+ * isn't counted again as habitual) but adds no amount: its currency goes
  * to `unconverted`, or it is counted in `unknownCurrency` when that is unknown.
  */
 function recurringInHome(rows: readonly SubscriptionInHome[]) {
@@ -409,18 +436,23 @@ function recurringInHome(rows: readonly SubscriptionInHome[]) {
   let inCents = 0;
   const outflows: ForecastInputs["recurringSubscriptions"] = [];
   const inflows: RecurringInflow[] = [];
-  const merchantKeys = new Set<string>();
+  const keys: RecurringKeys = new Map();
   const unconverted = new Set<string>();
   let unknownCurrency = 0;
   for (const s of rows) {
     if (!s.isActive) continue;
-    merchantKeys.add(normalizeMerchant(s.merchantName));
-    if (s.homeAverageCents === null) {
+    const key = recurringKey(s.averageAmountCents < 0 ? "in" : "out", s.merchantName);
+    const known = keys.get(key);
+    if (s.currency === null) keys.set(key, "any");
+    else if (known !== "any") {
+      keys.set(key, (known ?? new Set<string>()).add(s.currency.toUpperCase()));
+    }
+    const monthlyEquiv = s.homeMonthlyCents;
+    if (monthlyEquiv === null) {
       if (s.currency) unconverted.add(s.currency.toUpperCase());
       else unknownCurrency++;
       continue;
     }
-    const monthlyEquiv = monthlyEquivalentCents(s.homeAverageCents, s.frequencyDays);
     if (monthlyEquiv < 0) {
       inCents += -monthlyEquiv;
       inflows.push({
@@ -444,10 +476,52 @@ function recurringInHome(rows: readonly SubscriptionInHome[]) {
     inCents,
     outflows,
     inflows,
-    merchantKeys,
+    keys,
     unconverted: [...unconverted],
     unknownCurrency,
   };
+}
+
+/**
+ * The recurring charges and deposits that belong to one account: those whose
+ * latest transaction was in it. Subscriptions are found across the whole
+ * household, so nothing stored says which account pays them.
+ */
+async function inAccount(
+  userId: number,
+  accountId: number,
+  subs: readonly SubscriptionRow[],
+): Promise<SubscriptionRow[]> {
+  if (subs.length === 0) return [];
+  const direction = sql<number>`case when ${transactions.amountCents} < 0 then -1 else 1 end`;
+  const rows = await db
+    .select({
+      merchant: transactions.merchantName,
+      direction,
+      accountId: transactions.accountId,
+      latest: sql<number>`max(${transactions.bookingDate})`,
+    })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.userId, userId),
+        isNotNull(transactions.merchantName),
+        ne(transactions.amountCents, 0),
+      ),
+    )
+    .groupBy(transactions.merchantName, direction, transactions.accountId);
+  const latest = new Map<string, { accountId: number; at: number }>();
+  for (const r of rows) {
+    const key = seriesKeyFor(r.merchant ?? "", Number(r.direction));
+    const at = Number(r.latest);
+    if (key && at > (latest.get(key)?.at ?? Number.NEGATIVE_INFINITY)) {
+      latest.set(key, { accountId: r.accountId, at });
+    }
+  }
+  return subs.filter((s) => {
+    const key = seriesKeyFor(s.merchantName, -s.averageAmountCents);
+    return key !== null && latest.get(key)?.accountId === accountId;
+  });
 }
 
 /**
@@ -470,13 +544,17 @@ export async function getSpendingForecast(opts: {
   // income/expense averages so the math stays consistent.
   const trailingStart = monthRange(-TRAILING_WINDOW_MONTHS, now).start;
   const trailingEnd = monthRange(0, now).start;
-  const [home, historyRows, subscriptions, habitualOutRows, habitualInRows] = await Promise.all([
+  const [home, historyRows, allSubscriptions, habitualOutRows, habitualInRows] = await Promise.all([
     homeCurrencyOf(userId),
     getMonthlyHistoryRows(userId, now, accountId),
-    listRecurringSubscriptions(userId),
+    listRecurringSubscriptions(userId, { includeIncome: true }),
     getHabitualRows(userId, "out", trailingStart, trailingEnd, accountId),
     getHabitualRows(userId, "in", trailingStart, trailingEnd, accountId),
   ]);
+  const subscriptions =
+    accountId === undefined
+      ? allSubscriptions
+      : await inAccount(userId, accountId, allSubscriptions);
   // One sync and one rate snapshot for every input: subscriptions and
   // transactions are converted at the same rates, so a sync that lands
   // between two reads can't leave them on different ones.
@@ -496,14 +574,10 @@ export async function getSpendingForecast(opts: {
     home,
   );
   const recurring = recurringInHome(subscriptionsInHome(subscriptions, rates, home));
-  const {
-    outCents: recurringMonthlyOutCents,
-    inCents: recurringMonthlyInCents,
-    merchantKeys: recurringMerchantKeys,
-  } = recurring;
+  const { outCents: recurringMonthlyOutCents, inCents: recurringMonthlyInCents, keys } = recurring;
 
-  const habitualOut = detectHabitualParties(habitualOutRows, recurringMerchantKeys, rates, home);
-  const habitualIn = detectHabitualParties(habitualInRows, recurringMerchantKeys, rates, home);
+  const habitualOut = detectHabitualParties(habitualOutRows, "out", keys, rates, home);
+  const habitualIn = detectHabitualParties(habitualInRows, "in", keys, rates, home);
   const unconverted = new Set([
     ...historyUnconverted,
     ...recurring.unconverted,

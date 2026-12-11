@@ -102,6 +102,25 @@ describe("recapSlides", () => {
   });
 });
 
+describe("the recap's pace slide", () => {
+  it("compares whole months, the last days of a longer one included", () => {
+    // Both had spent €100 by the 30th; October spent €50 more on the 31st.
+    const flat = Array<number>(30).fill(10_000);
+    const slides = recapSlides({
+      recap: {
+        ...recap,
+        pace: {
+          current: spend("2026-11", flat),
+          previous: spend("2026-10", [...flat, 15_000]),
+        },
+      },
+      ...props,
+    });
+    const out = text(slides.find((s) => s.key === "pace")?.content);
+    expect(out).toContain("€50 less than the month before");
+  });
+});
+
 describe("InsightVisual", () => {
   const pace = spend("2026-12", [1_000, 3_000]);
   const visuals: Visual[] = [
@@ -110,8 +129,7 @@ describe("InsightVisual", () => {
       spentCents: 30_000,
       budgetCents: 20_000,
       paceCents: 8_000,
-      current: pace,
-      previous: pace,
+      byDay: { current: pace, previous: pace },
     },
     { type: "saved", incomeCents: 100_000, spentCents: 60_000 },
     { type: "goal", ratio: 0.85 },
@@ -143,6 +161,19 @@ describe("InsightVisual", () => {
     expect(out).toContain("99%");
     expect(out).toContain("70%");
   });
+});
+
+it("draws no day-by-day comparison when a month leaves money out", () => {
+  const budget = {
+    type: "budget",
+    spentCents: 30_000,
+    budgetCents: 20_000,
+    paceCents: 8_000,
+    byDay: null,
+  } as const;
+  const out = text(<InsightVisual visual={budget} {...props} />);
+  expect(out).toContain("€300");
+  expect(out).not.toContain("Day by day");
 });
 
 describe("HomeStories", () => {

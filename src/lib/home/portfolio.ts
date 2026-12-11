@@ -1,3 +1,4 @@
+import { utcDay } from "@/lib/accounts/series";
 import { addDays } from "@/lib/investments/exchanges";
 import type { PortfolioValueSeries } from "@/lib/investments/value-series-data";
 import type { DatedValue } from "@/lib/networth/breakdown";
@@ -41,11 +42,18 @@ function unbrokenFrom(days: readonly string[]): string | null {
   return days[i] ?? null;
 }
 
-/** Reads the value series built with every day kept (no downsampling). */
-export function homePortfolio(series: PortfolioValueSeries): HomePortfolio {
+/**
+ * Reads the value series built with every day kept (no downsampling). Its
+ * days are the exchanges' own, and Asia's can already be tomorrow: those are
+ * left out, since the accounts' history ends on today's UTC day.
+ */
+export function homePortfolio(series: PortfolioValueSeries, now: Date = new Date()): HomePortfolio {
   if (series.status === "empty") return NO_PORTFOLIO;
   if (series.valueCents === null) return { ...NO_PORTFOLIO, unpriced: true };
-  const all = series.ranges.find((r) => r.range === "ALL")?.points ?? [];
+  const today = utcDay(now);
+  const all = (series.ranges.find((r) => r.range === "ALL")?.points ?? []).filter(
+    (p) => p.day <= today,
+  );
   const month = series.ranges.find((r) => r.range === "1M");
   return {
     valueCents: series.valueCents,

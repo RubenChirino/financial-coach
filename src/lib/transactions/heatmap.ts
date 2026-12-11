@@ -4,6 +4,7 @@ import { and, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, transactions } from "@/db/schema";
 import { ensureFxRates, homeCurrencyOf, homeRates } from "@/lib/accounts/balances";
+import { type CurrencySums, totalsInHome } from "./totals";
 
 export interface HeatmapDay {
   /** 1-indexed day of the month. */
@@ -96,29 +97,29 @@ export async function getSpendingHeatmap(
     netCents: 0,
   }));
 
+  // Each day's money in and out is added up per currency and converted once,
+  // as the list's totals are, so small payments don't each round on their own.
+  const sums = new Map<string, { month: number; day: number; sums: CurrencySums }>();
   for (const r of rows) {
-    const ccy = r.currency.toUpperCase();
-    const rate = ccy === home.toUpperCase() ? 1 : rates[ccy];
-    if (rate === undefined) {
-      unconverted.add(ccy);
-      continue;
-    }
-    const amount = Math.round(r.amount * rate);
+    const currency = r.currency.toUpperCase();
     const d = new Date(r.ts);
-    const m = d.getUTCMonth();
-    const day = d.getUTCDate();
-    const month = months[m];
-    if (!month) continue;
-    const cell = month.days[day - 1];
-    if (!cell) continue;
-    if (amount < 0) {
-      const out = -amount;
-      cell.spentCents += out;
-      month.totalSpentCents += out;
-    } else {
-      cell.receivedCents += amount;
-      month.totalReceivedCents += amount;
-    }
+    const [month, day] = [d.getUTCMonth(), d.getUTCDate()];
+    const key = `${month}-${day}-${currency}`;
+    const entry = sums.get(key) ?? { month, day, sums: { currency, inCents: 0, outCents: 0 } };
+    sums.set(key, entry);
+    if (r.amount < 0) entry.sums.outCents -= r.amount;
+    else entry.sums.inCents += r.amount;
+  }
+  for (const s of sums.values()) {
+    const totals = totalsInHome([s.sums], rates, home.toUpperCase());
+    for (const c of totals.unconverted) unconverted.add(c);
+    const month = months[s.month];
+    const cell = month?.days[s.day - 1];
+    if (!month || !cell) continue;
+    cell.spentCents += totals.outCents;
+    cell.receivedCents += totals.inCents;
+    month.totalSpentCents += totals.outCents;
+    month.totalReceivedCents += totals.inCents;
   }
 
   for (const m of months) m.netCents = m.totalReceivedCents - m.totalSpentCents;

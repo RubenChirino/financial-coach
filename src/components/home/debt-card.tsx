@@ -50,11 +50,14 @@ export function DebtCard({ view, intlLocale }: { view: DebtPlanView; intlLocale:
         {view.unconverted > 0 ? (
           <Caveat>{t("unconverted", { count: view.unconverted })}</Caveat>
         ) : null}
-        <p className="mt-auto text-subhead text-ink-3">
-          {t(view.expensiveCents > 0 ? "payFirst" : "cheapOnly", {
-            threshold: EXPENSIVE_DEBT_BPS / 100,
-          })}
-        </p>
+        {/* "All your debts are cheap" can't be said while one is left out. */}
+        {view.expensiveCents > 0 || view.unconverted === 0 ? (
+          <p className="mt-auto text-subhead text-ink-3">
+            {t(view.expensiveCents > 0 ? "payFirst" : "cheapOnly", {
+              threshold: EXPENSIVE_DEBT_BPS / 100,
+            })}
+          </p>
+        ) : null}
       </section>
     </GlassCard>
   );

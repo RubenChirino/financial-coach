@@ -1,18 +1,21 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
 const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 
 const { investFxRates, recurringSubscriptions, users } = await import("@/db/schema");
-const { getActiveSubscriptionsTotals, getUpcomingRenewals } = await import("./list");
+const { getActiveSubscriptionsTotals, getUpcomingRenewals, subscriptionsInHome } = await import(
+  "./list"
+);
+type SubscriptionRow = import("./list").SubscriptionRow;
 
 const USER = 1;
 const DAY = 24 * 60 * 60 * 1000;
 
-async function seedUser() {
-  await fixture.db.insert(users).values({ encryptionSalt: "salt" });
-}
+beforeAll(async () => {
+  await fixture.db.insert(users).values({ id: USER, encryptionSalt: "salt" });
+});
 
 async function addSub(opts: {
   merchant: string;
@@ -35,7 +38,6 @@ async function addSub(opts: {
 
 describe("getUpcomingRenewals", () => {
   it("projects the next charge a frequency ahead of last seen", async () => {
-    await seedUser();
     // Monthly, last seen 25 days ago → next charge in ~5 days.
     await addSub({
       merchant: "Netflix",
@@ -79,6 +81,13 @@ describe("amounts in each subscription's currency", () => {
   // 1 EUR = 1.25 USD, so $1 = €0.80; no GBP rate. Home is EUR.
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("rounds the monthly cost once", () => {
+    const row = { averageAmountCents: 100, currency: "USD", frequencyDays: 7, isActive: true };
+    const [s] = subscriptionsInHome([row as SubscriptionRow], { USD: 0.804 }, "EUR");
+    // 80.4 cents a week: 345 a month, not the 343 of a rounded 80.
+    expect([s?.homeAverageCents, s?.homeMonthlyCents]).toEqual([80, 345]);
   });
 
   it("totals convert to the home currency and leave out a currency without a rate", async () => {
@@ -132,6 +141,7 @@ describe("amounts in each subscription's currency", () => {
       amountCents: 1_000,
       currency: "USD",
     });
-    expect(renewals.find((r) => r.merchantName === "Oldrow")?.currency).toBe("EUR");
+    // Not passed off as home currency: nobody knows what it is in.
+    expect(renewals.find((r) => r.merchantName === "Oldrow")?.currency).toBeNull();
   });
 });

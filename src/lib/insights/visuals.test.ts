@@ -1,11 +1,16 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
 const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
+vi.mock("@/lib/accounts/account-series", async (original) => {
+  const real = await original<typeof import("@/lib/accounts/account-series")>();
+  return { ...real, getAccountSeries: vi.fn(real.getAccountSeries) };
+});
 
 const {
   accounts,
+  categories,
   institutions,
   investAlerts,
   recurringSubscriptions,
@@ -14,6 +19,7 @@ const {
   users,
 } = await import("@/db/schema");
 const { getInsightVisuals } = await import("./visuals");
+const { getAccountSeries } = await import("@/lib/accounts/account-series");
 
 const USER = 1;
 const OTHER = 2;
@@ -106,10 +112,63 @@ beforeAll(async () => {
   otherAlertId = rows[1]?.id as number;
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
 describe("getInsightVisuals", () => {
+  it("compares with the month before only when neither month leaves money out", async () => {
+    // Nothing goes online: GBP has no stored rate.
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("offline");
+    });
+    const [cat] = await fixture.db
+      .insert(categories)
+      .values({ slug: "fun", nameEs: "Ocio", nameEn: "Fun", icon: "x", color: "#000" })
+      .returning({ id: categories.id });
+    const categoryId = cat?.id as number;
+    const now = new Date();
+    const spent = (id: string, monthsAgo: number, currency: string) => ({
+      userId: USER,
+      accountId,
+      categoryId,
+      externalId: id,
+      bookingDate: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - monthsAgo, 1)),
+      amountCents: -12_000,
+      currency,
+      rawDescription: id,
+    });
+    const budget = async () => {
+      const over = insight("over", "overspend", {
+        categoryId,
+        spentCents: 12_000,
+        budgetCents: 10_000,
+      });
+      const v = (await getInsightVisuals(USER, [over])).get("over");
+      return v?.type === "budget" ? v : undefined;
+    };
+
+    await fixture.db.insert(transactions).values([spent("f0", 0, "EUR"), spent("f1", 1, "EUR")]);
+    expect((await budget())?.byDay?.previous.cumulative.at(-1)).toBe(12_000);
+    await fixture.db.insert(transactions).values(spent("f2", 1, "GBP"));
+    expect(await budget()).toMatchObject({ spentCents: 12_000, byDay: null });
+    await fixture.client.execute("DELETE FROM transactions WHERE raw_description LIKE 'f%'");
+  });
+
+  it("keeps the other charts when one can't be read", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.mocked(getAccountSeries).mockRejectedValueOnce(new Error("busy"));
+    const v = await getInsightVisuals(USER, [
+      insight("low", "low_balance", { accountId, thresholdCents: 10_000 }),
+      insight("goal", "goal_near", { savedCents: 90, targetCents: 100 }),
+    ]);
+    expect([...v.keys()]).toEqual(["goal"]);
+  });
+
   it("gives each kind its figures", async () => {
     const v = await getInsightVisuals(USER, [
-      insight("sub", "recurring_increase", { subscriptionId, averageCents: 1_000 }),
+      insight("sub", "recurring_increase", { subscriptionId, averageCents: 500, rate: 0.5 }),
       insight("review", "needs_review", { count: 2 }),
       insight("low", "low_balance", { accountId, balanceCents: 5_000, thresholdCents: 10_000 }),
       insight("goal", "goal_near", { savedCents: 90, targetCents: 100 }),
@@ -117,7 +176,7 @@ describe("getInsightVisuals", () => {
     ]);
     const charges = v.get("sub");
     expect(charges?.type === "charges" && charges.charges.map((c) => c.cents)).toEqual([
-      1_002, 1_003, 1_004, 1_005, 1_006, 1_600,
+      501, 502, 502, 503, 503, 800,
     ]);
     expect(v.get("review")).toEqual({ type: "review", pending: 2, total: 8 });
     const balance = v.get("low");

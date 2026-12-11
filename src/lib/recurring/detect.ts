@@ -234,7 +234,7 @@ export async function detectRecurringSubscriptions(
   // again on what is there now, so a stale result never overwrites a newer one.
   for (let attempt = 1; ; attempt++) {
     const [[snapshot], rows] = await db.batch([
-      db.all<{ value: string }>(sql`select ${transactionsSnapshot(userId)} as "value"`),
+      db.all<{ value: string }>(sql`select ${inputsSnapshot(userId)} as "value"`),
       db
         .select({
           merchantName: transactions.merchantName,
@@ -256,7 +256,7 @@ export async function detectRecurringSubscriptions(
     const detected = detectInRows(rows, now);
     if (await reconcile(userId, detected, snapshot?.value ?? "")) return detected;
     if (attempt === MAX_RECONCILE_ATTEMPTS) {
-      throw new Error("recurring detection: transactions kept changing during detection");
+      throw new Error("recurring detection: the data kept changing during detection");
     }
   }
 }
@@ -265,11 +265,14 @@ export async function detectRecurringSubscriptions(
 const MAX_RECONCILE_ATTEMPTS = 3;
 
 /**
- * A fingerprint of the user's transactions that changes on any insert, delete
- * or amount edit: row count, highest id and amount total.
+ * A fingerprint of what detection works from. The user's transactions: it
+ * changes on any insert or delete, and when an amount or a category is edited
+ * (row count, highest id, amount total, each category weighted by its row's
+ * id). And which subscriptions the user paused or resumed, since those are
+ * kept, and rebuilt, instead of deleted.
  */
-function transactionsSnapshot(userId: number) {
-  return sql<string>`(select count(*) || ':' || coalesce(max("id"), 0) || ':' || total("amount_cents") from "transactions" where "user_id" = ${userId})`;
+function inputsSnapshot(userId: number) {
+  return sql<string>`(select count(*) || ':' || coalesce(max("id"), 0) || ':' || total("amount_cents") || ':' || coalesce(sum("id" * coalesce("category_id", 0)), 0) from "transactions" where "user_id" = ${userId}) || ':' || (select coalesce(sum("id"), 0) from "recurring_subscriptions" where "user_id" = ${userId} and "user_status" is not null)`;
 }
 
 interface CandidateRow {
@@ -330,11 +333,12 @@ function detectInRows(rows: readonly CandidateRow[], now: Date): DetectedSubscri
  *  3. rows whose series was not found are deleted, unless the user set a
  *     status on them;
  *  4. a row kept that way whose stored average its series' charges no longer
- *     support gets its average and currency rebuilt (`keptRowRebuilds`).
+ *     support gets its average, currency and last-seen date rebuilt
+ *     (`keptRowRebuilds`).
  *
  * The batch starts with a guard that fails it, writing nothing, when the
- * user's transactions no longer match `snapshot` (they changed since
- * detection read them). Returns false in that case.
+ * user's data no longer matches `snapshot` (it changed since detection read
+ * it). Returns false in that case.
  */
 async function reconcile(
   userId: number,
@@ -349,6 +353,7 @@ async function reconcile(
       merchantName: recurringSubscriptions.merchantName,
       averageAmountCents: recurringSubscriptions.averageAmountCents,
       currency: recurringSubscriptions.currency,
+      lastSeenAt: recurringSubscriptions.lastSeenAt,
       userStatus: recurringSubscriptions.userStatus,
     })
     .from(recurringSubscriptions)
@@ -427,7 +432,7 @@ async function reconcile(
   // SQLite has no RAISE outside triggers: json() of a non-JSON string is the
   // error that aborts the batch, evaluated only when the snapshot differs.
   const guard = db.run(
-    sql`select case when ${transactionsSnapshot(userId)} = ${snapshot} then 1 else json(${STALE}) end`,
+    sql`select case when ${inputsSnapshot(userId)} = ${snapshot} then 1 else json(${STALE}) end`,
   );
   try {
     await db.batch([guard, ...adoptKey, ...upserts, vanished, ...rebuilds]);
@@ -445,16 +450,18 @@ const REBUILD_CHARGES = 3;
 
 /**
  * Updates for a kept row (one the user set a status on, whose series this run
- * didn't find) whose average the remaining charges don't support: an unknown
- * currency, or one none of its charges is in. An import undo deletes charges
- * and keeps the row, so that happens to rows of known currency too.
+ * didn't find) whose average the remaining charges don't support. An import
+ * undo deletes charges and keeps the row, so its average can come from charges
+ * that are gone. That shows as an unknown currency, the charge it was last
+ * seen on missing, or fewer charges in its currency than a series needs.
  *
- * The average and currency are rebuilt together, from the series' charges in
- * the currency of its latest one: the mean of up to `REBUILD_CHARGES` of the
- * newest. The stored average is never relabelled on its own. With no charges
- * left nothing says what the average is in, so its currency becomes unknown
- * and totals leave it out, saying so, until the series is found again. A row
- * with a charge left in its currency is kept as it is.
+ * The average, currency and last-seen date are rebuilt together, from the mean
+ * of up to `REBUILD_CHARGES` of the newest charges in its own currency, or in
+ * the currency of its latest charge when none is left in its own. The stored
+ * average is never relabelled on its own. With no charges left nothing says
+ * what the average is in, so its currency becomes unknown and totals leave it
+ * out, saying so, until the series is found again. Any other row, such as one
+ * that simply stopped being charged, is kept as it is.
  *
  * The read covers all the user's transactions; the batch's guard refuses the
  * write if they changed since detection read them.
@@ -467,6 +474,7 @@ async function keptRowRebuilds(
     merchantName: string;
     averageAmountCents: number;
     currency: string | null;
+    lastSeenAt: Date;
     userStatus: string | null;
   }[],
   detectedKeys: ReadonlySet<string>,
@@ -475,7 +483,7 @@ async function keptRowRebuilds(
     if (r.userStatus === null) return [];
     const key = r.seriesKey ?? seriesKeyFor(r.merchantName, -r.averageAmountCents);
     // A series found again gets its average and currency from the upsert.
-    return key && !detectedKeys.has(key) ? [{ id: r.id, key, stored: r.currency }] : [];
+    return key && !detectedKeys.has(key) ? [{ ...r, key }] : [];
   });
   if (kept.length === 0) return [];
 
@@ -508,26 +516,29 @@ async function keptRowRebuilds(
     chargesByKey.set(key, list);
   }
 
-  return kept.flatMap(({ id, key, stored }) => {
+  return kept.flatMap(({ id, key, currency: stored, lastSeenAt }) => {
     const newestFirst = (chargesByKey.get(key) ?? []).sort((x, y) => y.date - x.date);
     const target = and(
       eq(recurringSubscriptions.userId, userId),
       eq(recurringSubscriptions.id, id),
     );
-    const currency = newestFirst[0]?.currency;
+    const own = newestFirst.filter((c) => c.currency === stored?.toUpperCase());
+    const currency = (own[0] ?? newestFirst[0])?.currency;
     if (!currency) {
       return stored === null
         ? []
         : [db.update(recurringSubscriptions).set({ currency: null }).where(target)];
     }
-    if (stored !== null && newestFirst.some((c) => c.currency === stored.toUpperCase())) return [];
-    const latest = newestFirst
-      .filter((c) => c.currency === currency)
-      .slice(0, REBUILD_CHARGES)
-      .map((c) => c.amountCents);
-    // Stored convention: positive average = money out.
-    const averageAmountCents = Math.round(-mean(latest));
-    return [db.update(recurringSubscriptions).set({ averageAmountCents, currency }).where(target)];
+    const seen = own.some((c) => c.date === lastSeenAt.getTime());
+    if (seen && own.length >= MIN_OCCURRENCES) return [];
+    const latest = newestFirst.filter((c) => c.currency === currency).slice(0, REBUILD_CHARGES);
+    const rebuilt = {
+      // Stored convention: positive average = money out.
+      averageAmountCents: Math.round(-mean(latest.map((c) => c.amountCents))),
+      currency,
+      lastSeenAt: new Date(latest[0]?.date ?? lastSeenAt.getTime()),
+    };
+    return [db.update(recurringSubscriptions).set(rebuilt).where(target)];
   });
 }
 

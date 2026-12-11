@@ -7,7 +7,6 @@ import type { UnifiedPoint } from "@/lib/networth/breakdown";
 import {
   isCompleteTotal,
   listSubscriptionsInHome,
-  monthlyEquivalentCents,
   subscriptionsTotalsOf,
 } from "@/lib/recurring/list";
 import { biggestDay, netWorthOver, recapMonthOffset, topWithBefore } from "./recap";
@@ -48,6 +47,10 @@ export async function getMonthlyRecap(
       spentCents: c.spentCents,
     }));
   const now = list(month.month);
+  // A category with money left out may rank too low, so there is no ranking.
+  const ranked =
+    current.unconverted.length === 0 &&
+    (byMonth.get(month.month) ?? []).every((c) => c.unconverted.length === 0);
   // Comparing with a month that left money out would invent a rise.
   const comparable =
     before && before.txCount > 0 && before.unconverted.length + month.unconverted.length === 0;
@@ -60,10 +63,13 @@ export async function getMonthlyRecap(
     savedCents: savedThisMonth(month),
     unconverted: month.unconverted,
     categories: now,
-    top: topWithBefore(
-      now,
-      comparable ? new Map(list(before.month).map((c) => [c.key, c.spentCents])) : null,
-    ),
+    /** Empty when some spending has no rate. */
+    top: ranked
+      ? topWithBefore(
+          now,
+          comparable ? new Map(list(before.month).map((c) => [c.key, c.spentCents])) : null,
+        )
+      : [],
     pace: { current, previous },
     netWorth: input.worth
       ? netWorthOver(month.month, input.worth.points, input.worth.knownFrom)
@@ -77,12 +83,12 @@ export async function getMonthlyRecap(
             monthlyCents: totals.monthlyTotalCents,
             top: subs.rows
               .flatMap((s) =>
-                s.isActive && s.homeAverageCents !== null
+                s.isActive && s.homeMonthlyCents !== null
                   ? [
                       {
                         key: String(s.id),
                         name: s.merchantName,
-                        cents: monthlyEquivalentCents(s.homeAverageCents, s.frequencyDays),
+                        cents: s.homeMonthlyCents,
                       },
                     ]
                   : [],

@@ -44,7 +44,6 @@ import {
   getActiveSubscriptionsTotals,
   isCompleteTotal,
   listSubscriptionsInHome,
-  monthlyEquivalentCents,
   subscriptionsTotalsOf,
 } from "@/lib/recurring/list";
 import { getTransactionStats } from "@/lib/transactions/list";
@@ -244,12 +243,9 @@ export async function buildDigest(
     (sub) => sub.isActive && now - sub.lastSeenAt.getTime() > 60 * 24 * 60 * 60 * 1000,
   );
   // In the home currency; unknown ("—") when any of them can't be converted.
-  const potentialSavingsCents = stale.some((sub) => sub.homeAverageCents === null)
+  const potentialSavingsCents = stale.some((sub) => sub.homeMonthlyCents === null)
     ? 0
-    : stale.reduce(
-        (sum, sub) => sum + monthlyEquivalentCents(sub.homeAverageCents ?? 0, sub.frequencyDays),
-        0,
-      );
+    : stale.reduce((sum, sub) => sum + (sub.homeMonthlyCents ?? 0), 0);
 
   // Coach confidence — proxy for how much the advisor knows. Scales with
   // total transaction count, since the LLM context tier (3 months window)

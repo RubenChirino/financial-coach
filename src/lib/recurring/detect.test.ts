@@ -12,7 +12,7 @@ const { accounts, categories, institutions, recurringSubscriptions, requisitions
   await import("@/db/schema");
 const { detectRecurringSubscriptions, evaluateMerchant } = await import("./detect");
 const { setSubscriptionActiveAction } = await import("./actions");
-const { eq } = await import("drizzle-orm");
+const { and, eq, lte } = await import("drizzle-orm");
 
 const NOW = new Date("2026-04-15T12:00:00.000Z");
 const USER = 1;
@@ -364,6 +364,68 @@ describe("detectRecurringSubscriptions (DB)", () => {
         { currency: "EUR", averageAmountCents: 800 },
       ]);
     });
+
+    it("sees a category or a pause the user changed in between", async () => {
+      const { accountId } = await seedSkeleton();
+      const [cat] = await fixture.db
+        .insert(categories)
+        .values({ slug: "apps", nameEs: "Apps", nameEn: "Apps", icon: "x", color: "#000" })
+        .returning({ id: categories.id });
+      const charge = (id: string, days: number, amount: number, merchant: string) => ({
+        userId: USER,
+        accountId,
+        externalId: id,
+        bookingDate: daysAgo(days),
+        amountCents: -amount,
+        currency: "EUR",
+        merchantName: merchant,
+        rawDescription: merchant,
+        needsReview: false,
+      });
+      await fixture.db
+        .insert(transactions)
+        .values([
+          ...[90, 60, 30].map((d) => charge(`c${d}`, d, 800, "Cloudbox")),
+          charge("u30", 30, 900, "Undobox"),
+        ]);
+      // Its other charges were undone: detection is about to delete it.
+      await fixture.db.insert(recurringSubscriptions).values({
+        userId: USER,
+        merchantName: "Undobox",
+        seriesKey: "-undobox",
+        averageAmountCents: 2_000,
+        currency: "EUR",
+        frequencyDays: 30,
+        lastSeenAt: daysAgo(2),
+        isActive: true,
+      });
+      const batch = fixture.db.batch.bind(fixture.db);
+      let calls = 0;
+      vi.spyOn(fixture.db, "batch").mockImplementation((async (items: never) => {
+        calls++;
+        if (calls === 2) {
+          await fixture.db
+            .update(recurringSubscriptions)
+            .set({ userStatus: "active" })
+            .where(eq(recurringSubscriptions.merchantName, "Undobox"));
+        }
+        if (calls === 4) {
+          await fixture.db
+            .update(transactions)
+            .set({ categoryId: cat!.id })
+            .where(eq(transactions.merchantName, "Cloudbox"));
+        }
+        return batch(items);
+      }) as typeof fixture.db.batch);
+
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      expect(calls).toBe(6);
+      const rows = await fixture.db.select().from(recurringSubscriptions);
+      expect(rows.map((r) => [r.merchantName, r.averageAmountCents, r.categoryId]).sort()).toEqual([
+        ["Cloudbox", 800, cat!.id],
+        ["Undobox", 900, null],
+      ]);
+    });
   });
 
   describe("identity across runs", () => {
@@ -511,9 +573,46 @@ describe("detectRecurringSubscriptions (DB)", () => {
           .sort(),
       ).toEqual([
         ["Gonebox", 2_000, null, "active"],
-        ["Keepbox", 2_000, "USD", "active"],
+        // The $20 came from charges that are gone: it follows the one left.
+        ["Keepbox", 2_100, "USD", "active"],
         ["Undobox", 1_000, "EUR", "active"],
       ]);
+    });
+
+    it("rebuilds a kept row when an undo removed some of its charges", async () => {
+      await fixture.db
+        .insert(transactions)
+        .values([
+          charge(daysAgo(70), "Undobox", -900),
+          charge(daysAgo(40), "Undobox", -1_000),
+          charge(daysAgo(10), "Undobox", -1_100),
+          ...monthly("Stopbox"),
+        ]);
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      await fixture.db.update(recurringSubscriptions).set({ userStatus: "active", isActive: true });
+      const before = await subs();
+      expect(before.find((r) => r.merchantName === "Undobox")?.averageAmountCents).toBe(1_000);
+
+      // The undo deletes the last two charges: the 9.00 left can't form a series.
+      await fixture.db
+        .delete(transactions)
+        .where(
+          and(eq(transactions.merchantName, "Undobox"), lte(transactions.amountCents, -1_000)),
+        );
+      // A year on, Stopbox is out of detection's window with all its charges.
+      const later = new Date(NOW.getTime() + 365 * 24 * 60 * 60 * 1000);
+      for (const now of [NOW, later, later]) {
+        await detectRecurringSubscriptions({ userId: USER, now });
+        const rows = await subs();
+        const undone = rows.find((r) => r.merchantName === "Undobox");
+        expect([undone?.averageAmountCents, undone?.currency]).toEqual([900, "EUR"]);
+        expect(undone?.lastSeenAt).toEqual(daysAgo(70));
+        const stopped = before.find((r) => r.merchantName === "Stopbox");
+        expect(rows.find((r) => r.merchantName === "Stopbox")).toMatchObject({
+          averageAmountCents: stopped?.averageAmountCents,
+          lastSeenAt: stopped?.lastSeenAt,
+        });
+      }
     });
 
     it("gives rows from before series keys their key, keeping their id", async () => {

@@ -4,6 +4,7 @@ import { daysBetween } from "@/lib/accounts/series";
 import type { InstitutionGroup } from "@/lib/dashboard/summary";
 import type { PortfolioValueSeries } from "@/lib/investments/value-series-data";
 import { accountGroups } from "./account-groups";
+import { flowAverages } from "./flow";
 import { budgetPace, monthSteps, paceAgainst } from "./month";
 import { netWorthRanges } from "./net-worth-ranges";
 import { homePortfolio } from "./portfolio";
@@ -105,6 +106,11 @@ describe("homePortfolio", () => {
     expect(homePortfolio(series({ status: "partial" })).historyFrom).toBe("2026-12-10");
   });
 
+  it("leaves out an exchange's day that hasn't started in UTC", () => {
+    const eve = new Date("2026-12-10T16:00:00Z");
+    expect(homePortfolio(series({}), eve).history).toEqual([{ date: "2026-12-10", cents: 200 }]);
+  });
+
   it("starts after a gap in the middle of the history", () => {
     const day = (d: string) => ({ day: d, valueCents: 100, costCents: 100 });
     const p = homePortfolio(
@@ -146,6 +152,7 @@ describe("accountGroups", () => {
       accountId: id,
       currency: "EUR",
       approximate: false,
+      mixedCurrency: false,
       knownFrom,
       points: daysBetween("2026-10-01", TODAY).map((date, i) => ({
         date,
@@ -176,6 +183,7 @@ describe("accountGroups", () => {
       series: new Map(),
       homeCents: new Map([1, 2, 3, 4].map((id) => [id, 100])),
     });
+    expect(groups.map((g) => g.unconverted)).toEqual([0, 0, 0, 0, 1]);
     expect(groups.map((g) => [g.key, g.totalCents, g.rows.length, g.hasPortfolio])).toEqual([
       ["spending", 100, 1, false],
       ["emergency", 100, 1, false],
@@ -183,6 +191,19 @@ describe("accountGroups", () => {
       ["property", 11, 2, false],
       ["debts", null, 1, false], // no rate for the dollar loan
     ]);
+  });
+
+  it("counts the accounts a group's total leaves out", () => {
+    const [g] = accountGroups({
+      institutions: [institution([acc(1, {}), acc(2, { currency: "GBP" })])],
+      lines: [{ key: "spending", cents: 100, count: 1 }],
+      series: new Map(),
+      homeCents: new Map([
+        [1, 100],
+        [2, null],
+      ]),
+    });
+    expect([g?.totalCents, g?.unconverted]).toEqual([100, 1]);
   });
 
   it("shows a 30-day trend only for accounts with records that far back", () => {
@@ -228,14 +249,15 @@ describe("monthSteps", () => {
       categories: [
         { key: "a", label: "A", spentCents: 100 },
         { key: "b", label: "B", spentCents: 300 },
-        { key: "c", label: "C", spentCents: 200 },
+        // A category's own key can be one the other steps use.
+        { key: "income", label: "C", spentCents: 200 },
       ],
       labels,
     });
     expect(steps.map((s) => [s.key, s.value])).toEqual([
       ["income", 1_000],
-      ["b", -300],
-      ["c", -200],
+      ["category:b", -300],
+      ["category:income", -200],
       ["rest", -200],
       ["saved", 0],
     ]);
@@ -288,6 +310,22 @@ describe("paceAgainst", () => {
     expect(paceAgainst(month([10]), month([0, 0]))).toBe(null);
     expect(paceAgainst(month([10], ["JPY"]), month([5]))).toBe(null);
     expect(paceAgainst(month([]), month([5]))).toBe(null);
+  });
+});
+
+describe("flowAverages", () => {
+  const month = (incomeCents: number, expenseCents: number) => ({ incomeCents, expenseCents });
+
+  it("averages only the months with money moving", () => {
+    expect(flowAverages([month(0, 0), month(100, 0), month(101, 50)])).toEqual({
+      incomeCents: 101, // 100.5
+      expenseCents: 25,
+    });
+  });
+
+  it("has no average without any", () => {
+    expect(flowAverages([])).toBeNull();
+    expect(flowAverages([month(0, 0)])).toBeNull();
   });
 });
 

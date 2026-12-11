@@ -1,8 +1,9 @@
 import "server-only";
 
-import { and, desc, eq, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { budgets, categories, goals, transactions } from "@/db/schema";
+import { homeCurrencyOf, syncedHomeRates } from "@/lib/accounts/balances";
 import {
   getAccountsTotal,
   getMonthSummaries,
@@ -22,6 +23,7 @@ import {
 import { listSubscriptionsInHome, monthlyEquivalentCents } from "@/lib/recurring/list";
 import { type Redacted, redact } from "@/lib/redact";
 import { latestDataMonthOffset } from "@/lib/transactions/latest-month";
+import { type CurrencySums, totalsInHome } from "@/lib/transactions/totals";
 import { type AdvisorDebts, type AdvisorSizing, advisorMoney } from "./money-context";
 
 export interface AdvisorContext {
@@ -107,17 +109,23 @@ export interface AdvisorMonth {
 
 export interface AdvisorMerchant {
   name: Redacted;
+  /** In the home currency. */
   totalSpent: number;
   txCount: number;
   categorySlug: string | null;
+  /** As on the month: currencies left out of `totalSpent`, only when there are some. */
+  unconverted?: string[];
 }
 
 export interface AdvisorBudget {
   slug: string;
   nameEn: string;
   monthlyBudget: number;
+  /** In the home currency, like the budget. */
   spentThisMonth: number;
   pctUsed: number;
+  /** Currencies left out of the two figures above, only when there are some. */
+  unconverted?: string[];
 }
 
 /** Whole units, never cents: exact amounts would identify the user's balances. */
@@ -226,7 +234,12 @@ export async function buildAdvisorContext(opts: {
     subscriptions,
     goals: advisorGoals,
     investorProfile: profile ? summarizeProfileForLlm(profile) : null,
-    forecast: forecast ? summarizeForecast(forecast) : null,
+    // Its amounts carry no currency of their own: left out if the user changed
+    // theirs between the two reads, never labelled with the other one.
+    forecast:
+      forecast?.currency === accountsTotal.currency.toUpperCase()
+        ? summarizeForecast(forecast)
+        : null,
     investments,
   };
 }
@@ -268,7 +281,9 @@ async function selectSubscriptions(userId: number): Promise<AdvisorSubscription[
     return {
       merchant: redact(s.merchantName),
       amountPerCharge: CENTS_TO_UNITS(cents),
-      amountMonthly: CENTS_TO_UNITS(monthlyEquivalentCents(cents, s.frequencyDays)),
+      amountMonthly: CENTS_TO_UNITS(
+        s.homeMonthlyCents ?? monthlyEquivalentCents(cents, s.frequencyDays),
+      ),
       ...(s.homeAverageCents === null ? { currency: s.currency ?? "unknown" } : {}),
       frequencyDays: s.frequencyDays,
       isActive: s.isActive,
@@ -276,6 +291,11 @@ async function selectSubscriptions(userId: number): Promise<AdvisorSubscription[
   });
 }
 
+/**
+ * The merchants with the most spending, summed per currency in SQL and each
+ * sum converted to the home currency: the prompt states every amount in it. A
+ * currency without a rate is left out of the total and listed on the merchant.
+ */
 async function selectTopMerchants(
   userId: number,
   limit: number,
@@ -285,78 +305,128 @@ async function selectTopMerchants(
   const start = monthStartUTC(anchorOffset - 2);
   const end = monthStartUTC(anchorOffset + 1);
 
-  const rows = await db
-    .select({
-      merchant: transactions.merchantName,
-      categorySlug: categories.slug,
-      total: sql<number>`coalesce(sum(case when ${transactions.amountCents} < 0 then -${transactions.amountCents} else 0 end), 0)`,
-      txCount: sql<number>`count(${transactions.id})`,
-    })
-    .from(transactions)
-    .leftJoin(categories, eq(categories.id, transactions.categoryId))
-    .where(
-      and(
-        eq(transactions.userId, userId),
-        gte(transactions.bookingDate, start),
-        lt(transactions.bookingDate, end),
-        isNotNull(transactions.merchantName),
-        lt(transactions.amountCents, 0),
-        isNull(transactions.transferGroupId),
-      ),
-    )
-    .groupBy(transactions.merchantName, categories.slug)
-    .orderBy(
-      desc(
-        sql`coalesce(sum(case when ${transactions.amountCents} < 0 then -${transactions.amountCents} else 0 end), 0)`,
-      ),
-    )
-    .limit(limit);
+  const [home, rows] = await Promise.all([
+    homeCurrencyOf(userId),
+    db
+      .select({
+        merchant: transactions.merchantName,
+        categorySlug: categories.slug,
+        currency: transactions.currency,
+        spent: sql<number>`coalesce(sum(-${transactions.amountCents}), 0)`,
+        txCount: sql<number>`count(${transactions.id})`,
+      })
+      .from(transactions)
+      .leftJoin(categories, eq(categories.id, transactions.categoryId))
+      .where(
+        and(
+          eq(transactions.userId, userId),
+          gte(transactions.bookingDate, start),
+          lt(transactions.bookingDate, end),
+          isNotNull(transactions.merchantName),
+          lt(transactions.amountCents, 0),
+          isNull(transactions.transferGroupId),
+        ),
+      )
+      .groupBy(transactions.merchantName, categories.slug, transactions.currency),
+  ]);
+  const rates = await syncedHomeRates(
+    rows.map((r) => r.currency),
+    home,
+  );
 
-  return rows
-    .map((r) => ({
-      name: redact((r.merchant ?? "").trim()),
-      totalSpent: CENTS_TO_UNITS(Number(r.total) || 0),
-      txCount: Number(r.txCount) || 0,
+  const byMerchant = new Map<
+    string,
+    { merchant: string; categorySlug: string | null; sums: CurrencySums[]; txCount: number }
+  >();
+  for (const r of rows) {
+    const merchant = r.merchant ?? "";
+    const key = JSON.stringify([merchant, r.categorySlug]);
+    const m = byMerchant.get(key) ?? {
+      merchant,
       categorySlug: r.categorySlug ?? null,
+      sums: [],
+      txCount: 0,
+    };
+    m.sums.push({ currency: r.currency, inCents: 0, outCents: Number(r.spent) || 0 });
+    m.txCount += Number(r.txCount) || 0;
+    byMerchant.set(key, m);
+  }
+
+  return [...byMerchant.values()]
+    .map((m) => ({ ...m, totals: totalsInHome(m.sums, rates, home) }))
+    .sort((a, b) => b.totals.outCents - a.totals.outCents)
+    .slice(0, limit)
+    .map(({ merchant, categorySlug, txCount, totals }) => ({
+      name: redact(merchant.trim()),
+      totalSpent: CENTS_TO_UNITS(totals.outCents),
+      txCount,
+      categorySlug,
+      ...(totals.unconverted.length > 0 ? { unconverted: totals.unconverted } : {}),
     }))
-    .filter((m) => m.name && m.totalSpent > 0);
+    .filter((m) => m.name && (m.totalSpent > 0 || m.unconverted));
 }
 
+/** Each budget with its spending in the anchor month, both in the home currency. */
 async function selectBudgets(userId: number, anchorOffset = 0): Promise<AdvisorBudget[]> {
   const monthStart = monthStartUTC(anchorOffset);
   const monthEnd = monthStartUTC(anchorOffset + 1);
 
-  const rows = await db
-    .select({
-      slug: categories.slug,
-      nameEn: categories.nameEn,
-      budget: budgets.monthlyCents,
-      spent: sql<number>`coalesce(sum(case when ${transactions.amountCents} < 0 and ${transactions.bookingDate} >= ${monthStart.getTime()} and ${transactions.bookingDate} < ${monthEnd.getTime()} then -${transactions.amountCents} else 0 end), 0)`,
-    })
-    .from(budgets)
-    .innerJoin(categories, eq(categories.id, budgets.categoryId))
-    .leftJoin(
-      transactions,
-      and(
-        eq(transactions.categoryId, categories.id),
-        eq(transactions.userId, userId),
-        isNull(transactions.transferGroupId),
-      ),
-    )
-    .where(eq(budgets.userId, userId))
-    .groupBy(categories.id);
+  const [home, rows] = await Promise.all([
+    homeCurrencyOf(userId),
+    db
+      .select({
+        categoryId: categories.id,
+        slug: categories.slug,
+        nameEn: categories.nameEn,
+        budgetCents: budgets.monthlyCents,
+        // NULL for a category with no spending in the month.
+        currency: transactions.currency,
+        spent: sql<number>`coalesce(sum(-${transactions.amountCents}), 0)`,
+      })
+      .from(budgets)
+      .innerJoin(categories, eq(categories.id, budgets.categoryId))
+      .leftJoin(
+        transactions,
+        and(
+          eq(transactions.categoryId, categories.id),
+          eq(transactions.userId, userId),
+          gte(transactions.bookingDate, monthStart),
+          lt(transactions.bookingDate, monthEnd),
+          lt(transactions.amountCents, 0),
+          isNull(transactions.transferGroupId),
+        ),
+      )
+      .where(eq(budgets.userId, userId))
+      .groupBy(categories.id, transactions.currency),
+  ]);
+  const rates = await syncedHomeRates(
+    rows.flatMap((r) => (r.currency ? [r.currency] : [])),
+    home,
+  );
 
-  return rows
-    .filter((r) => r.budget != null && r.budget > 0)
-    .map((r) => {
-      const budgetCents = r.budget ?? 0;
-      const spentCents = Number(r.spent) || 0;
-      return {
-        slug: r.slug,
-        nameEn: r.nameEn,
+  // One row per category and currency → one per category.
+  const byCategory = new Map<number, { row: (typeof rows)[number]; sums: CurrencySums[] }>();
+  for (const r of rows) {
+    const c = byCategory.get(r.categoryId) ?? { row: r, sums: [] };
+    if (r.currency) {
+      c.sums.push({ currency: r.currency, inCents: 0, outCents: Number(r.spent) || 0 });
+    }
+    byCategory.set(r.categoryId, c);
+  }
+
+  return [...byCategory.values()].flatMap(({ row, sums }) => {
+    const budgetCents = row.budgetCents ?? 0;
+    if (budgetCents <= 0) return [];
+    const totals = totalsInHome(sums, rates, home);
+    return [
+      {
+        slug: row.slug,
+        nameEn: row.nameEn,
         monthlyBudget: CENTS_TO_UNITS(budgetCents),
-        spentThisMonth: CENTS_TO_UNITS(spentCents),
-        pctUsed: budgetCents > 0 ? Math.round((spentCents / budgetCents) * 100) : 0,
-      };
-    });
+        spentThisMonth: CENTS_TO_UNITS(totals.outCents),
+        pctUsed: Math.round((totals.outCents / budgetCents) * 100),
+        ...(totals.unconverted.length > 0 ? { unconverted: totals.unconverted } : {}),
+      },
+    ];
+  });
 }

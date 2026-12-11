@@ -5,11 +5,7 @@ import { db } from "@/db/client";
 import { goals } from "@/db/schema";
 import { getMonthSummary, getTopCategoriesThisMonth } from "@/lib/dashboard/summary";
 import { getSpendingForecast, isCompleteForecast } from "@/lib/predictions/forecast";
-import {
-  listSubscriptionsInHome,
-  monthlyEquivalentCents,
-  type SubscriptionInHome,
-} from "@/lib/recurring/list";
+import { listSubscriptionsInHome, type SubscriptionInHome } from "@/lib/recurring/list";
 
 /**
  * Opportunities are deterministic, data-grounded suggestions — NOT investment
@@ -53,7 +49,9 @@ export interface OpportunityLabels {
   subOverlapBody: string; // "Cancelling one could save {amount}/mo"
   // Category overspend
   overspendTitle: string; // "{category} is {pct}% over budget"
+  overspendTitleAtLeast: string; // the same when some spending could not be converted
   overspendBody: string; // "Bring it back to budget to save {amount}/mo"
+  overspendBodyAtLeast: string;
   // Goal projection
   goalProjectionTitle: string; // "{goal} on track for {date}"
   goalProjectionBodyWithDeadline: string; // "Need +{amount}/mo to hit your {date} target"
@@ -144,7 +142,7 @@ function detectSubscriptionOverlap(
   // In the home currency: one that can't be converted stays out of the estimate.
   const buckets = new Map<string, SubscriptionInHome[]>();
   for (const s of subs) {
-    if (!s.isActive || s.homeAverageCents === null) continue;
+    if (!s.isActive || s.homeMonthlyCents === null) continue;
     const key = s.categoryId == null ? "uncategorized" : String(s.categoryId);
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key)?.push(s);
@@ -153,9 +151,7 @@ function detectSubscriptionOverlap(
   let best: { category: string; group: SubscriptionInHome[]; minMonthly: number } | null = null;
   for (const [key, group] of buckets) {
     if (group.length < 2 || key === "uncategorized") continue;
-    const monthlies = group.map((s) =>
-      monthlyEquivalentCents(s.homeAverageCents ?? 0, s.frequencyDays),
-    );
+    const monthlies = group.map((s) => s.homeMonthlyCents ?? 0);
     const minMonthly = Math.min(...monthlies);
     if (!best || group.length > best.group.length || minMonthly > best.minMonthly) {
       const categoryName = group[0]?.categoryNameEn ?? group[0]?.categoryNameEs ?? key;
@@ -180,23 +176,28 @@ function detectCategoryOverspend(
   { labels, fmt }: BuildOpts,
 ): Opportunity | null {
   // Largest absolute over-budget overshoot wins. Skip categories with no budget.
-  let best: { name: string; overshoot: number; pct: number } | null = null;
+  // Spending in a currency without a rate isn't in `spentCents`, so with any
+  // left out the overshoot is a minimum, and the card says "at least".
+  let best: { name: string; overshoot: number; pct: number; atLeast: boolean } | null = null;
   for (const c of topCats) {
     if (!c.budgetMonthlyCents || c.budgetMonthlyCents <= 0) continue;
     const overshoot = c.spentCents - c.budgetMonthlyCents;
     if (overshoot <= 0) continue;
     const pct = Math.round((overshoot / c.budgetMonthlyCents) * 100);
     if (!best || overshoot > best.overshoot) {
-      best = { name: c.nameEn, overshoot, pct };
+      best = { name: c.nameEn, overshoot, pct, atLeast: c.unconverted.length > 0 };
     }
   }
   if (!best) return null;
   return {
     kind: "category_overspend",
-    title: labels.overspendTitle
+    title: (best.atLeast ? labels.overspendTitleAtLeast : labels.overspendTitle)
       .replace("{category}", best.name)
       .replace("{pct}", String(best.pct)),
-    body: labels.overspendBody.replace("{amount}", fmt(best.overshoot)),
+    body: (best.atLeast ? labels.overspendBodyAtLeast : labels.overspendBody).replace(
+      "{amount}",
+      fmt(best.overshoot),
+    ),
     monthlyImpactCents: best.overshoot,
     href: "/categories",
   };

@@ -32,7 +32,8 @@ export function monthSteps(input: {
   return [
     { key: "income", label: input.labels.income, value: input.incomeCents },
     ...top.map((c, i) => ({
-      key: c.key,
+      // Apart from the steps' own keys: a category can be called "income" too.
+      key: `category:${c.key}`,
       label: c.label,
       value: (i === 0 ? excess : 0) - c.spentCents,
     })),

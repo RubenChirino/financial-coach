@@ -44,10 +44,22 @@ export function AccountCards({
             subtitle={t("count", { count: g.rows.length + (g.hasPortfolio ? 1 : 0) })}
             trailing={
               g.totalCents === null ? null : (
-                <Money cents={g.totalCents} currency={currency} intlLocale={intlLocale} />
+                <>
+                  <Money cents={g.totalCents} currency={currency} intlLocale={intlLocale} />
+                  {g.unconverted > 0 ? (
+                    <span className="block text-caption font-normal text-ink-3">
+                      {t("partial")}
+                    </span>
+                  ) : null}
+                </>
               )
             }
           >
+            {g.unconverted > 0 ? (
+              <p className="mx-3 mb-2 text-subhead text-ink-3">
+                {t("unconverted", { count: g.unconverted })}
+              </p>
+            ) : null}
             {g.key === "emergency" && emergencyMonths !== null ? (
               <Cushion months={emergencyMonths} intlLocale={intlLocale} />
             ) : null}

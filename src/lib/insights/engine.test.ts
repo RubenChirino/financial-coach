@@ -87,7 +87,12 @@ describe("insights", () => {
       actionHref: "/banks",
     });
     expect(en[0]?.body).toContain("€42");
-    expect(en[0]?.metrics).toEqual({ accountId, balanceCents: 4_200, thresholdCents: 10_000 });
+    expect(en[0]?.metrics).toEqual({
+      accountId,
+      balanceCents: 4_200,
+      thresholdCents: 10_000,
+      rate: 1,
+    });
     expect(en[0]?.currency).toBe("EUR");
     expect(en.find((i) => i.kind === "on_track")).toMatchObject({
       metrics: { savedCents: 250_000, incomeCents: 250_000, expenseCents: 0 },

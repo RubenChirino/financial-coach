@@ -119,6 +119,7 @@ describe("getAccountSeries with records older than the window", () => {
     // Edited's flat line is drawn, and said to be so.
     const worth = await getUnifiedNetWorthSeries(USER, { days: 4, now: NOW });
     expect([worth.knownFrom, worth.backfilled]).toEqual(["2026-03-07", true]);
+    expect(worth.coveredFrom).toBe("2026-03-10");
   });
 
   it("has nothing to warn about when every account reaches back", async () => {
@@ -126,6 +127,7 @@ describe("getAccountSeries with records older than the window", () => {
     await tx(old, "2025-06-01", 10_000);
     const s = await getUnifiedNetWorthSeries(USER, { days: 4, now: NOW });
     expect([s.knownFrom, s.backfilled]).toEqual(["2026-03-07", false]);
+    expect(s.coveredFrom).toBe("2026-03-07");
   });
 });
 
@@ -149,6 +151,24 @@ describe("getAccountSeries with amounts in another currency", () => {
       { date: "2026-03-10", balanceCents: 10_000, approximate: false },
     ]);
     expect(s?.approximate).toBe(true);
+    expect(s?.mixedCurrency).toBe(true);
+  });
+
+  it("trusts the series when a snapshot says the balance before the payment", async () => {
+    const acc = await account({ name: "Abroad", balanceCents: 10_000, currency: "USD" });
+    await fixture.db.insert(balanceHistory).values({
+      userId: USER,
+      accountId: acc,
+      balanceCents: 60_000,
+      currency: "USD",
+      capturedAt: new Date("2026-03-09T20:00:00Z"),
+    });
+    await tx(acc, "2026-03-10", -50_000, "GBP");
+    const series = async () => (await getAccountSeries(USER, { days: 3, now: NOW })).get(acc);
+    expect((await series())?.mixedCurrency).toBe(false);
+    // The day before has no snapshot: the 8th can't be known.
+    await tx(acc, "2026-03-09", -1_000, "GBP");
+    expect((await series())?.mixedCurrency).toBe(true);
   });
 });
 

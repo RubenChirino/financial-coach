@@ -279,6 +279,8 @@
       "portfolioSub": "From Investments",
       "manual": "Added by hand",
       "trendNote": "Lines and percentages show the last 30 days.",
+      "partial": "Incomplete",
+      "unconverted": "{count, plural, one {# account has no exchange rate yet and isn't in this total.} other {# accounts have no exchange rate yet and aren't in this total.}}",
       "cushion": "{count, plural, =1 {{months} month of spending covered} other {{months} months of spending covered}}",
       "cushionHint": "3 to 6 months is the usual advice."
     },
@@ -574,7 +576,8 @@
     "coachTipUnder": "You have {amount} left for {name} this month. Nice pace — keep it up.",
     "coachTipNoBudget": "Set a monthly budget for {name} so the coach can track your pace.",
     "coachTipIncomplete": "Part of your {name} spending this month is in {currencies}, which has no exchange rate yet, so the coach can't tell how much budget is left.",
-    "askCoach": "Ask coach"
+    "askCoach": "Ask coach",
+    "atLeast": "At least"
   },
   "subscriptions": {
     "title": "Subscriptions",
@@ -603,7 +606,8 @@
     "dueToday": "Today",
     "dueTomorrow": "Tomorrow",
     "dueInDays": "in {days, plural, one {# day} other {# days}}",
-    "monthlyEquivalent": "<amt></amt>/mo"
+    "monthlyEquivalent": "<amt></amt>/mo",
+    "currencyUnknown": "Currency unknown"
   },
   "travels": {
     "title": "Travels",
@@ -741,7 +745,10 @@
     "accountSubtitle": "No bank file? Add your accounts with a name and a balance: day-to-day, emergency fund, savings, or a debt you're paying off.",
     "accountAdd": "Add account",
     "accountAddDebt": "Add a debt",
-    "accountGuest": "Guest mode is read-only — sign in to add your own accounts."
+    "accountGuest": "Guest mode is read-only — sign in to add your own accounts.",
+    "historyRefreshFailed": "The transactions were deleted, but your subscriptions couldn't be updated and may still show some of them.",
+    "historyRefreshRetry": "Update subscriptions",
+    "historyRefreshDone": "Subscriptions updated."
   },
   "advisor": {
     "title": "AI Coach",
@@ -1176,7 +1183,9 @@
     "subOverlapTitle": "{n} subscriptions in {category}",
     "subOverlapBody": "Cutting the cheapest one back saves about {amount}/mo.",
     "overspendTitle": "{category} is {pct}% over budget",
+    "overspendTitleAtLeast": "{category} is at least {pct}% over budget",
     "overspendBody": "Bring it back to budget to save about {amount} this month.",
+    "overspendBodyAtLeast": "Bring it back to budget to save at least {amount} this month. Some spending has no exchange rate yet and isn't counted.",
     "goalProjectionTitle": "{goal} on track for {date}",
     "goalProjectionWithDeadline": "You need about {amount}/mo more to hit your {date} target.",
     "goalProjectionOpenEnded": "Saving {amount}/mo at your current pace gets you there.",
@@ -1893,6 +1902,7 @@
           "unconverted": "{count, plural, one {One account} other {# accounts}} in another currency couldn't be converted, so {count, plural, one {it isn't} other {they aren't}} counted.",
           "monthsUnconverted": "{count, plural, one {One month} other {# months}} with amounts in a currency without an exchange rate {count, plural, one {is} other {are}} left out of the spending estimate, so it may be low. Enter your monthly spending under Adjust if it is.",
           "monthsUnconvertedIncome": "{count, plural, one {One month} other {# months}} with amounts in a currency without an exchange rate {count, plural, one {is} other {are}} left out of the income estimate, so it may be off. Enter your monthly income under Adjust if it is.",
+          "monthsUnconvertedEmergency": "{count, plural, one {One month} other {# months}} with amounts in a currency without an exchange rate {count, plural, one {is} other {are}} left out when checking how steady your income is, so the emergency fund may be off. Enter the months you want under Adjust if it is.",
           "debt": "Your debts cost less than 6% a year, so investing can go ahead alongside their payments.",
           "invested": "You already have <amount></amount> invested; the orders cover the whole portfolio, not just the new money.",
           "liquidByPurpose": "Day-to-day <spending></spending> · emergency fund <emergency></emergency> · savings <savings></savings>.",

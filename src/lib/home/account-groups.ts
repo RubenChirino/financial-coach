@@ -35,7 +35,7 @@ export interface AccountRow {
   currency: string;
   /** What it adds to the group's total, in the home currency; null without a rate. */
   homeCents: number | null;
-  /** The last 30 days; null when the records don't go back that far. */
+  /** The last 30 days; null when the records don't go back that far or can't say. */
   trend: { values: number[]; changePct: number | null } | null;
 }
 
@@ -43,13 +43,15 @@ export interface AccountGroup {
   key: AccountGroupKey;
   /** In the home currency; null when none of its accounts could be converted. */
   totalCents: number | null;
+  /** Accounts with no exchange rate, left out of `totalCents`. */
+  unconverted: number;
   rows: AccountRow[];
   /** The Investments portfolio is part of this group. */
   hasPortfolio: boolean;
 }
 
 function trendOf(series: AccountSeries | undefined): AccountRow["trend"] {
-  if (!series) return null;
+  if (!series || series.mixedCurrency) return null;
   const points = series.points.slice(-(TREND_DAYS + 1));
   const first = points[0];
   const last = points[points.length - 1];
@@ -101,6 +103,7 @@ export function accountGroups(input: {
       {
         key,
         totalCents: totals.length > 0 ? totals.reduce((s, l) => s + l.cents, 0) : null,
+        unconverted: rows.filter((r) => r.homeCents === null).length,
         rows,
         hasPortfolio,
       },

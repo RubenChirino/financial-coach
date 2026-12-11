@@ -34,6 +34,13 @@ import { cn } from "@/lib/utils";
 import { ActionButton, Field, FormError, Notice, useErrorText } from "./fields";
 import { fmtPct } from "./format";
 
+/** What to say about months left out, by the first figure they affect. */
+const GAP_NOTICE = {
+  expense: "monthsUnconverted",
+  income: "monthsUnconvertedIncome",
+  emergency: "monthsUnconvertedEmergency",
+} as const;
+
 /** How much to invest now and each month, with the math shown. */
 
 interface CardProps {
@@ -152,13 +159,10 @@ export function SizingCard({
             {t("unconverted", { count: s.unconvertedAccounts })}
           </p>
         ) : null}
-        {/* With both typed, nothing is estimated from the history. */}
-        {s.monthsUnconverted > 0 && !(s.expenseOverridden && s.incomeOverridden) ? (
+        {s.incompleteEstimate ? (
           <p className="flex items-start gap-1.5 text-caption text-ink-3">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            {t(s.expenseOverridden ? "monthsUnconvertedIncome" : "monthsUnconverted", {
-              count: s.monthsUnconverted,
-            })}
+            {t(GAP_NOTICE[s.incompleteEstimate], { count: s.monthsUnconverted })}
           </p>
         ) : null}
         {s.debtNotice ? (
