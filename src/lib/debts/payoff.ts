@@ -73,12 +73,22 @@ export interface PayoffPlan {
   debts: DebtPayoff[];
   /** Total still owed at the end of each month, from month 0; at most 61 points. */
   balancePoints: number[];
+  /** The same months split by debt, for a stacked chart. */
+  owedPoints: OwedPoint[];
 }
 
-function thin(points: number[], max = 61): number[] {
-  if (points.length <= max) return points;
+export interface OwedPoint {
+  /** Months from now. */
+  month: number;
+  /** What is still owed on each debt, in the order of `debts`. */
+  owedCents: number[];
+}
+
+/** At most `max` evenly spaced points, always with the first and the last. */
+function thin<T>(points: readonly T[], max = 61): T[] {
+  if (points.length <= max) return [...points];
   const step = (points.length - 1) / (max - 1);
-  return Array.from({ length: max }, (_, i) => points[Math.round(i * step)] ?? 0);
+  return Array.from({ length: max }, (_, i) => points[Math.round(i * step)] as T);
 }
 
 /** Adds a month of interest to every debt still owed. */
@@ -122,7 +132,9 @@ export function simulatePayoff(debts: readonly Debt[], monthlyCents: number): Pa
   const doneAt = new Map<number, number>();
   const budget = Math.max(0, Math.round(monthlyCents));
   const total = () => [...left.values()].reduce((s, v) => s + v, 0);
+  const owedNow = () => order.map((d) => Math.max(0, left.get(d.id) ?? 0));
   const points = [total()];
+  const owed: OwedPoint[] = [{ month: 0, owedCents: owedNow() }];
   let month = 0;
   let stalled = 0;
 
@@ -137,6 +149,7 @@ export function simulatePayoff(debts: readonly Debt[], monthlyCents: number): Pa
     }
     const now = total();
     points.push(now);
+    owed.push({ month, owedCents: owedNow() });
     // A year without progress means the payment doesn't beat the interest.
     stalled = now >= before ? stalled + 1 : 0;
   }
@@ -154,5 +167,6 @@ export function simulatePayoff(debts: readonly Debt[], monthlyCents: number): Pa
       interestCents: interest.get(d.id) ?? 0,
     })),
     balancePoints: thin(points),
+    owedPoints: thin(owed),
   };
 }
