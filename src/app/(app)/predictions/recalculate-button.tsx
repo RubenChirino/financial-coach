@@ -17,8 +17,8 @@ export function RecalculateButton() {
   const running = status === "running";
 
   return (
-    <Button type="button" variant="outline" onClick={() => void start()} disabled={running}>
-      {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+    <Button type="button" variant="glass" onClick={() => void start()} disabled={running}>
+      {running ? <Loader2 aria-hidden className="animate-spin" /> : <RefreshCw aria-hidden />}
       {running ? t("recalcRunning") : t("recalcButton")}
     </Button>
   );

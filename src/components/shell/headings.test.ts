@@ -48,9 +48,11 @@ describe("headingFor", () => {
       "/travels",
       "/import",
       "/categories",
+      "/predictions",
+      "/opportunities",
     ];
     for (const path of inShell) expect(headingFor(path, true).inShell, path).toBe(true);
-    for (const path of ["/opportunities", "/advisor", "/predictions"]) {
+    for (const path of ["/advisor"]) {
       expect(headingFor(path, true).inShell, path).toBe(false);
     }
   });

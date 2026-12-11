@@ -17,6 +17,10 @@ function place(a: number, b: number, lo: number, hi: number) {
   return { bottom: p(Math.min(a, b)), height: Math.abs(p(b) - p(a)) };
 }
 
+/** Stripes of the colour over a paler one: the same hue, but clearly not a fact. */
+const hatch = (color: string) =>
+  `repeating-linear-gradient(-45deg, ${color} 0 3px, color-mix(in srgb, ${color} 40%, transparent) 3px 6px)`;
+
 /**
  * Columns per category: side by side (`grouped`) or on top of each other
  * (`stacked`). Negative values hang below a zero line, so income above and
@@ -31,6 +35,8 @@ export function Bars({
   height = 160,
   highlight = null,
   target,
+  projectedFrom,
+  ranges,
   labelEvery,
   legend,
   animate = true,
@@ -45,6 +51,10 @@ export function Bars({
   highlight?: number | null;
   /** A dashed line across every bar at this value, e.g. the budget. */
   target?: number;
+  /** From this category on the bars are estimates, drawn hatched. */
+  projectedFrom?: number;
+  /** A likely range around a bar, as `ranges[category][series]`: a whisker. Grouped mode only. */
+  ranges?: readonly (readonly (readonly [number, number] | null)[])[];
   /** Label every nth category; defaults to about a dozen labels. */
   labelEvery?: number;
   /** Defaults to on when there is more than one series. */
@@ -56,7 +66,8 @@ export function Bars({
   const stacked = mode === "stacked" ? stackRows(rows) : null;
   const all = rows.flat();
   const lo = stacked ? stacked.min : Math.min(0, ...all);
-  const hi = Math.max(stacked ? stacked.max : Math.max(0, ...all), target ?? 0);
+  const rangeEnds = ranges?.flat().map((r) => r?.[1] ?? 0) ?? [];
+  const hi = Math.max(stacked ? stacked.max : Math.max(0, ...all), target ?? 0, ...rangeEnds);
   const flat = lo === hi;
   const zero = place(0, 0, lo, flat ? 1 : hi).bottom;
   const every = labelEvery ?? Math.max(1, Math.ceil(categories.length / 12));
@@ -64,7 +75,9 @@ export function Bars({
   const last = categories.length - 1;
   const labelled = (i: number) => i % every === 0 || (i === last && last % every >= every / 2);
 
-  const bar = (key: string, a: number, b: number, tone: Tone) => {
+  const estimated = (i: number) => projectedFrom !== undefined && i >= projectedFrom;
+
+  const bar = (key: string, a: number, b: number, tone: Tone, estimate: boolean) => {
     const { bottom, height: h } = place(a, b, lo, flat ? 1 : hi);
     return (
       <span
@@ -74,7 +87,21 @@ export function Bars({
           b >= a ? "origin-bottom" : "origin-top",
           animate && "animate-grow-y",
         )}
-        style={{ bottom: `${bottom}%`, height: `${h}%`, background: toneVar(tone) }}
+        style={{
+          bottom: `${bottom}%`,
+          height: `${h}%`,
+          background: estimate ? hatch(toneVar(tone)) : toneVar(tone),
+        }}
+      />
+    );
+  };
+  const whisker = ([from, to]: readonly [number, number]) => {
+    const { bottom, height: h } = place(from, to, lo, flat ? 1 : hi);
+    return (
+      <span
+        data-range=""
+        className="absolute inset-x-[20%] border-y-2 border-ink-1 before:absolute before:inset-y-0 before:left-1/2 before:w-0.5 before:-translate-x-1/2 before:bg-ink-1"
+        style={{ bottom: `${bottom}%`, height: `${h}%` }}
       />
     );
   };
@@ -101,15 +128,19 @@ export function Bars({
               <div className="relative h-full w-full max-w-6">
                 {series.map((s, si) => {
                   const [a, b] = stacked.segments[ci]?.[si] ?? [0, 0];
-                  return a === b ? null : bar(s.key, a, b, s.tone);
+                  return a === b ? null : bar(s.key, a, b, s.tone, estimated(ci));
                 })}
               </div>
             ) : (
-              series.map((s, si) => (
-                <div key={s.key} className="relative h-full w-full max-w-5 min-w-0">
-                  {bar(s.key, 0, rows[ci]?.[si] ?? 0, s.tone)}
-                </div>
-              ))
+              series.map((s, si) => {
+                const range = ranges?.[ci]?.[si];
+                return (
+                  <div key={s.key} className="relative h-full w-full max-w-5 min-w-0">
+                    {bar(s.key, 0, rows[ci]?.[si] ?? 0, s.tone, estimated(ci))}
+                    {range ? whisker(range) : null}
+                  </div>
+                );
+              })
             )}
           </div>
         ))}
