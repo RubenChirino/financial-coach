@@ -313,6 +313,18 @@ describe("amounts in another currency", () => {
     vi.unstubAllGlobals();
   });
 
+  it("warn about an empty account also without its exchange rate", async () => {
+    offline();
+    await setUp(30, 0, "JPY");
+    await setUp(31, 500, "JPY");
+    const low = async (userId: number) =>
+      (await computeInsights(userId, "en", MARCH_20)).filter((i) => i.kind === "low_balance");
+    const [empty] = await low(30);
+    expect(empty?.body).toContain("€0");
+    expect(empty?.metrics).not.toHaveProperty("rate");
+    expect(await low(31)).toEqual([]); // ¥5 can't be compared with €100
+  });
+
   it("compare budgets, savings and balances in the home currency", async () => {
     const { budgets, categories } = await import("@/db/schema");
     vi.useFakeTimers({ toFake: ["Date"] });

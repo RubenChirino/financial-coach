@@ -5,6 +5,8 @@ import { BarList } from "@/components/charts/bar-list";
 import { Bars } from "@/components/charts/bars";
 import { ChartFrame } from "@/components/charts/chart-frame";
 import { PaceLines } from "@/components/charts/pace-lines";
+import { paceTable } from "@/components/charts/pace-table";
+import { SeriesSummary } from "@/components/charts/series-summary";
 import { Waterfall } from "@/components/charts/waterfall";
 import { ChangeLine } from "@/components/money/change-line";
 import { Delta } from "@/components/money/delta";
@@ -126,6 +128,8 @@ function PaceSlide(props: SlideProps) {
   const p = paceOf(r);
   if (!p) return null;
   const way = p.diffCents === 0 ? "same" : p.diffCents < 0 ? "less" : "more";
+  const now = capitalize(monthName(r.month, intlLocale), intlLocale);
+  const before = capitalize(monthName(r.pace.previous.month, intlLocale), intlLocale);
   return (
     <Slide
       label={t("pace.label")}
@@ -135,7 +139,15 @@ function PaceSlide(props: SlideProps) {
         before: () => money(p.previousCents),
       })}
     >
-      <ChartFrame title={t("pace.label")}>
+      <ChartFrame
+        title={t("pace.label")}
+        table={paceTable({
+          columns: [t("day.day"), now, before],
+          current: r.pace.current.cumulative,
+          previous: r.pace.previous.cumulative,
+          money,
+        })}
+      >
         <PaceLines
           current={r.pace.current.cumulative}
           previous={r.pace.previous.cumulative}
@@ -143,11 +155,9 @@ function PaceSlide(props: SlideProps) {
           height={160}
         />
         <ul className="m-0 mt-3 flex list-none gap-4 p-0 text-caption text-ink-3">
-          <KeyItem mark={<span className="h-0.5 w-4 rounded-full bg-hub-accent" />}>
-            {capitalize(monthName(r.month, intlLocale), intlLocale)}
-          </KeyItem>
+          <KeyItem mark={<span className="h-0.5 w-4 rounded-full bg-hub-accent" />}>{now}</KeyItem>
           <KeyItem mark={<span className="w-4 border-t-2 border-dashed border-ink-3" />}>
-            {capitalize(monthName(r.pace.previous.month, intlLocale), intlLocale)}
+            {before}
           </KeyItem>
         </ul>
       </ChartFrame>
@@ -176,7 +186,10 @@ function NetWorthSlide(props: SlideProps) {
           intlLocale={intlLocale}
           period={capitalize(monthName(r.month, intlLocale), intlLocale)}
         />
-        <ChartFrame title={t("netWorth.label")}>
+        <ChartFrame
+          title={t("netWorth.label")}
+          summary={<SeriesSummary values={values} currency={currency} intlLocale={intlLocale} />}
+        >
           <AreaLine values={values} height={160} />
         </ChartFrame>
       </div>

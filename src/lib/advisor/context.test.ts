@@ -368,15 +368,24 @@ describe("buildAdvisorContext", () => {
       ]);
       const ctx = await buildAdvisorContext({ userId });
       expect(JSON.stringify(ctx.months)).not.toContain("unconverted");
-      expect(ctx.investmentSizing?.monthsUnconverted).toBe(1);
+      expect(ctx.investmentSizing).toMatchObject({
+        monthsUnconverted: 1,
+        incompleteEstimate: "spending",
+      });
 
       // With spending typed, income is still estimated; with both, the
       // emergency months still follow how steady past income was.
       const typed = { userId, moneyOverridesCurrency: "EUR", monthlyExpenseOverrideCents: 100_000 };
       await fixture.db.insert(investSettings).values(typed);
-      expect((await buildAdvisorContext({ userId })).investmentSizing?.monthsUnconverted).toBe(1);
+      expect((await buildAdvisorContext({ userId })).investmentSizing).toMatchObject({
+        monthsUnconverted: 1,
+        incompleteEstimate: "income",
+      });
       await fixture.db.update(investSettings).set({ monthlyIncomeOverrideCents: 200_000 });
-      expect((await buildAdvisorContext({ userId })).investmentSizing?.monthsUnconverted).toBe(1);
+      expect((await buildAdvisorContext({ userId })).investmentSizing).toMatchObject({
+        monthsUnconverted: 1,
+        incompleteEstimate: "emergency_months",
+      });
       await fixture.db.update(investSettings).set({ emergencyMonthsOverride: 4 });
       expect((await buildAdvisorContext({ userId })).investmentSizing).not.toHaveProperty(
         "monthsUnconverted",

@@ -304,7 +304,8 @@
       "table": {
         "what": "What",
         "amount": "Amount",
-        "date": "Date"
+        "date": "Date",
+        "day": "Day"
       },
       "budget": {
         "title": "Spent against your budget",

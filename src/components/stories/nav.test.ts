@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gestureOf, jump, step } from "./nav";
+import { gestureOf, jump, positionOf, step } from "./nav";
 
 const SLIDES = [3, 1, 1];
 
@@ -19,6 +19,25 @@ describe("step", () => {
   it("jumps whole stories", () => {
     expect(jump(SLIDES, { story: 0, slide: 1 }, 1)).toEqual({ story: 1, slide: 0 });
     expect(jump(SLIDES, { story: 2, slide: 0 }, 1)).toBeNull();
+  });
+});
+
+describe("positionOf", () => {
+  const recap = (slides: number) => ({ key: "recap", slides: Array(slides).fill("slide") });
+
+  it("follows the open story, and stays on a slide that still exists", () => {
+    const goal = { key: "goal", slides: ["slide"] };
+    expect(positionOf([goal, recap(6)], { key: "recap", slide: 5 })).toEqual({
+      story: 1,
+      slide: 5,
+    });
+    expect(positionOf([recap(5)], { key: "recap", slide: 5 })).toEqual({ story: 0, slide: 4 });
+  });
+
+  it("closes when the story is gone or empty", () => {
+    expect(positionOf([recap(1)], { key: "goal", slide: 0 })).toBeNull();
+    expect(positionOf([recap(0)], { key: "recap", slide: 0 })).toBeNull();
+    expect(positionOf([recap(1)], null)).toBeNull();
   });
 });
 

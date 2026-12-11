@@ -119,8 +119,12 @@ export async function getAccountSeries(
       currency: a.currency.toUpperCase(),
       points,
       mixedCurrency: [...(mixed.get(a.id) ?? [])].some(
-        // Points are worked back through a day from its end to the day before.
-        (day) => day > from && !snapshots.has(utcDay(Date.parse(`${day}T00:00:00Z`) - DAY_MS)),
+        // Points are worked back through a day from its end to the day before,
+        // and none lies past today.
+        (day) =>
+          day > from &&
+          day <= today &&
+          !snapshots.has(utcDay(Date.parse(`${day}T00:00:00Z`) - DAY_MS)),
       ),
       approximate: mixed.has(a.id) || points.some((p) => p.approximate),
       knownFrom: older.has(a.id)

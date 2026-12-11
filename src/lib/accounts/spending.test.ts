@@ -123,6 +123,18 @@ describe("getTopMerchants", () => {
     ]);
     expect((await getTopMerchants(USER, { now: NOW, limit: 1 })).merchants).toHaveLength(1);
   });
+
+  it("counts the payments it has no exchange rate for", async () => {
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("offline");
+    });
+    await tx("2026-03-01", -1_000, { merchantName: "Café" });
+    await tx("2026-03-02", -900, { merchantName: "Café", currency: "JPY" });
+    await tx("2026-03-02", -900, { merchantName: "Kiosk", currency: "JPY" });
+    const { merchants } = await getTopMerchants(USER, { now: NOW });
+    expect(merchants).toEqual([{ merchant: "Café", cents: 1_000, count: 2 }]);
+    vi.unstubAllGlobals();
+  });
 });
 
 describe("getMoneyFlow", () => {
