@@ -706,7 +706,15 @@
     "cityError": "Couldn't save it. Try again.",
     "homeGuest": "There are no trips to show in the sample data. Sign in to say where you live and find your own.",
     "noRateShort": "No rate",
-    "tripUnconverted": "Leaves out {currencies}: no exchange rate."
+    "tripUnconverted": "Leaves out {currencies}: no exchange rate.",
+    "mapTitle": "Where you've been",
+    "mapSummary": "{count, plural, one {# country with trips} other {# countries with trips}}",
+    "mapCountry": "Country",
+    "mapTrips": "Trips",
+    "mapDays": "Days",
+    "mapHome": "Your country",
+    "mapFewer": "Fewer trips",
+    "mapMore": "More"
   },
   "import": {
     "aiSpecLabel": "See the detected format",

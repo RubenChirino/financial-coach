@@ -706,7 +706,15 @@
     "cityError": "No se ha podido guardar. Inténtalo de nuevo.",
     "homeGuest": "No hay ningún viaje que mostrar en los datos de ejemplo. Inicia sesión para indicar dónde vives y encontrar los tuyos.",
     "noRateShort": "Sin tipo de cambio",
-    "tripUnconverted": "No incluye {currencies}: falta el tipo de cambio."
+    "tripUnconverted": "No incluye {currencies}: falta el tipo de cambio.",
+    "mapTitle": "Dónde has estado",
+    "mapSummary": "{count, plural, one {# país con viajes} other {# países con viajes}}",
+    "mapCountry": "País",
+    "mapTrips": "Viajes",
+    "mapDays": "Días",
+    "mapHome": "Tu país",
+    "mapFewer": "Menos viajes",
+    "mapMore": "Más"
   },
   "import": {
     "aiSpecLabel": "Ver el formato detectado",
