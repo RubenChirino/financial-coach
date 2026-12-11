@@ -71,6 +71,11 @@ export interface UnifiedNetWorthSeries {
    * otherwise take the whole line away; whoever draws it should say so.
    */
   backfilled: boolean;
+  /**
+   * The first day every account has a record for (or had nothing to add), for
+   * a reader that can't show a backfilled balance. `knownFrom` or later.
+   */
+  coveredFrom: string | null;
 }
 
 /** Every account's balance added up day by day, in the currency `rateOn` converts to. */
@@ -122,13 +127,15 @@ export async function getUnifiedNetWorthSeries(
   const firstDays = [...all.map((s) => s.knownFrom), ...(opts?.portfolio ?? []).map((p) => p.date)];
   const earliest = firstDays.reduce<string | null>((a, b) => (a === null || b < a ? b : a), null);
   const knownFrom = earliest !== null && earliest < from ? from : earliest;
+  const coveredFrom = all
+    .filter((s) => s.points[0]?.balanceCents !== 0)
+    .reduce((day, s) => (day !== null && s.knownFrom > day ? s.knownFrom : day), knownFrom);
   return {
     currency: home,
     points: merged.filter((p) => p.date >= from),
     approximate: all.some((s) => s.approximate),
     knownFrom,
-    backfilled: all.some(
-      (s) => knownFrom !== null && s.knownFrom > knownFrom && s.points[0]?.balanceCents !== 0,
-    ),
+    backfilled: coveredFrom !== knownFrom,
+    coveredFrom,
   };
 }

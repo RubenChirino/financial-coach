@@ -87,8 +87,9 @@ export async function getHomeData(userId: number, locale: "es" | "en") {
   ]);
 
   const month = months[months.length - 1] as MonthSummary;
-  const from = [worth.knownFrom, portfolio.historyFrom].filter((d) => d !== null).sort();
-  const knownFrom = from[from.length - 1] ?? null;
+  const latest = (...days: (string | null)[]) =>
+    days.reduce((a, b) => (a === null || (b !== null && b > a) ? b : a), null);
+  const knownFrom = latest(worth.knownFrom, portfolio.historyFrom);
   /** The line is drawn only when every account and the portfolio are in it. */
   const worthKnown = breakdown.unconverted === 0 && portfolio.historyKnown;
   const [insightVisuals, recap] = await Promise.all([
@@ -97,7 +98,10 @@ export async function getHomeData(userId: number, locale: "es" | "en") {
     getMonthlyRecap(userId, locale, {
       months,
       lastOffset: offset,
-      worth: worthKnown ? { points: worth.points, knownFrom } : null,
+      // Stricter than the hero, which can say that some accounts are backfilled.
+      worth: worthKnown
+        ? { points: worth.points, knownFrom: latest(worth.coveredFrom, portfolio.historyFrom) }
+        : null,
     }).catch((err: unknown) => {
       console.warn("[home] recap skipped:", err instanceof Error ? err.message : String(err));
       return null;
