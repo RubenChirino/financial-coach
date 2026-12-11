@@ -120,10 +120,7 @@ async function sizingFor(
       emergencyFundTarget: units(s.emergencyTargetCents),
       availableToInvestNow: units(s.deployableCents),
       monthlyContribution: units(s.monthlyContributionCents),
-      // With both typed, nothing is estimated from the history.
-      ...(s.monthsUnconverted > 0 && !(s.expenseOverridden && s.incomeOverridden)
-        ? { monthsUnconverted: s.monthsUnconverted }
-        : {}),
+      ...(s.incompleteEstimate ? { monthsUnconverted: s.monthsUnconverted } : {}),
       page: "/investments",
     };
   } catch (err) {
