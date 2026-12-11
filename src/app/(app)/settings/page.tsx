@@ -20,10 +20,9 @@ import { SecurityCard } from "./security-card";
 
 export default async function SettingsPage() {
   if (!(await getCurrentSession())) redirect("/lock");
-  const [t, tTravels, tCommon, user, locale, connections] = await Promise.all([
+  const [t, tTravels, user, locale, connections] = await Promise.all([
     getTranslations("settings"),
     getTranslations("travels"),
-    getTranslations("common"),
     getUser(),
     getLocale(),
     listBankConnectionsAction(),
@@ -71,13 +70,6 @@ export default async function SettingsPage() {
             initialCity={user?.homeCity ?? null}
             initialCountry={user?.homeCountry ?? null}
             countryOptions={countryOptions(locale)}
-            labels={{
-              cityLabel: tTravels("homeCity"),
-              cityPlaceholder: tTravels("homeCityPlaceholder"),
-              countryLabel: tTravels("homeCountry"),
-              save: tCommon("save"),
-              saved: tTravels("saved"),
-            }}
           />
         </CardContent>
       </Card>

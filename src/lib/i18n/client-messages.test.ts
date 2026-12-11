@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import en from "@/messages/en.json";
-import { CLIENT_MESSAGE_PATHS, pickMessages } from "./client-messages";
+import { CLIENT_MESSAGE_PATHS, PAGE_MESSAGE_PATHS, pickMessages } from "./client-messages";
 
 function clientFiles(dir: string): string[] {
   return readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -12,7 +12,7 @@ function clientFiles(dir: string): string[] {
 }
 
 const covered = (ns: string) =>
-  CLIENT_MESSAGE_PATHS.some((p) => ns === p || ns.startsWith(`${p}.`));
+  [...CLIENT_MESSAGE_PATHS, ...PAGE_MESSAGE_PATHS].some((p) => ns === p || ns.startsWith(`${p}.`));
 
 describe("client messages", () => {
   it("covers every namespace a client component asks for", () => {
@@ -24,6 +24,20 @@ describe("client messages", () => {
     }
     expect(used.size).toBeGreaterThan(5);
     expect([...used].filter((ns) => !covered(ns))).toEqual([]);
+  });
+
+  it("has a page that hands over each page namespace, and no component outside it", () => {
+    for (const ns of PAGE_MESSAGE_PATHS) {
+      const page = `src/app/(app)/${ns}/page.tsx`;
+      expect(readFileSync(page, "utf8")).toContain(
+        `<PageMessages messages={{ ${ns}: messages.${ns} }}>`,
+      );
+      const users = clientFiles("src").filter((f) =>
+        readFileSync(f, "utf8").includes(`useTranslations("${ns}")`),
+      );
+      expect(users.length).toBeGreaterThan(0);
+      expect(users.filter((f) => !f.startsWith(`src/app/(app)/${ns}/`))).toEqual([]);
+    }
   });
 
   it("keeps the picked paths and drops the rest", () => {

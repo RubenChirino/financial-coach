@@ -26,6 +26,12 @@ export const CLIENT_MESSAGE_PATHS: readonly string[] = [
   ...HEADING_KEYS,
 ];
 
+/**
+ * Namespaces only one page's client components read. That page hands them
+ * over itself with `<PageMessages>`, so no other page downloads them.
+ */
+export const PAGE_MESSAGE_PATHS: readonly string[] = ["import"];
+
 type Catalog = { [key: string]: string | Catalog };
 
 /** The subset of `messages` at `paths`, nested as in the original. */

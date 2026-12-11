@@ -170,7 +170,7 @@ describe("Timeline", () => {
         ]}
       />,
     );
-    expect(out).toMatch(/left:calc\(12\.\d+% \+ 0\.5rem\)/);
+    expect(out).toMatch(/left:calc\(max\(12\.\d+%, [\d.]+% \+ 0\.75rem\) \+ 0\.5rem\)/);
     expect(out).toMatch(/right:calc\(3\.8\d*% \+ 0\.5rem\)/);
   });
 });

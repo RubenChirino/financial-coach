@@ -2,8 +2,8 @@
 
 import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useLocale, useTranslations } from "next-intl";
-import { type ReactNode, useMemo, useState, useTransition } from "react";
+import { useTranslations } from "next-intl";
+import { type ReactNode, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,7 +24,7 @@ import {
   type ManualAccountRow,
   updateManualAccountAction,
 } from "@/lib/accounts/manual";
-import { ACCOUNT_CURRENCIES } from "@/lib/currency/codes";
+import { useCurrencyOptions } from "@/lib/currency/use-currency-options";
 
 const KINDS: ManualAccountKind[] = ["cash", "loan", "investment", "property", "vehicle", "other"];
 const PURPOSES: AccountPurpose[] = ["spending", "emergency", "savings"];
@@ -67,23 +67,6 @@ function readForm(
       debtMinPaymentCents: minPayment === null ? null : Math.round(minPayment * 100),
     },
   };
-}
-
-/** "USD — US Dollar" for each code, in the UI language. */
-function useCurrencyOptions(): { code: string; label: string }[] {
-  const locale = useLocale();
-  return useMemo(() => {
-    let names: Intl.DisplayNames | null = null;
-    try {
-      names = new Intl.DisplayNames([locale], { type: "currency" });
-    } catch {
-      names = null;
-    }
-    return ACCOUNT_CURRENCIES.map((code) => {
-      const name = names?.of(code);
-      return { code, label: name && name !== code ? `${code} — ${name}` : code };
-    });
-  }, [locale]);
 }
 
 interface Props {

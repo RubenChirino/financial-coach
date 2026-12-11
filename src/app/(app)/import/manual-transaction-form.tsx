@@ -1,161 +1,126 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, Loader2, PlusCircle } from "lucide-react";
+import { Loader2, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useTranslations } from "next-intl";
+import { type ReactNode, useState, useTransition } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Select } from "@/components/ui/select";
+import { useCurrencyOptions } from "@/lib/currency/use-currency-options";
 import type { CategoryOption } from "@/lib/transactions/actions";
+import { cn } from "@/lib/utils";
 import { addManualTransactionAction } from "./manual-transaction-action";
 
-export interface ManualTransactionLabels {
-  sectionTitle: string;
-  sectionSubtitle: string;
-  typeExpense: string;
-  typeIncome: string;
-  dateLabel: string;
-  amountLabel: string;
-  currencyLabel: string;
-  merchantLabel: string;
-  merchantPlaceholder: string;
-  descriptionLabel: string;
-  descriptionPlaceholder: string;
-  categoryLabel: string;
-  categoryNone: string;
-  submitButton: string;
-  submitting: string;
-  successMessage: string;
-  errorInvalidDate: string;
-  errorInvalidAmount: string;
-  errorMissingDescription: string;
-  errorGeneric: string;
-  /** Shown when a read-only guest tries to write — retrying never helps. */
-  guestNudge: string;
-}
+type TransactionType = "expense" | "income";
+type ErrorKey =
+  | "manualErrorInvalidDate"
+  | "manualErrorInvalidAmount"
+  | "manualErrorMissingDescription"
+  | "manualErrorGeneric"
+  | "guestNudge";
 
-interface Props {
-  labels: ManualTransactionLabels;
+const ERRORS: Record<string, ErrorKey> = {
+  invalidDate: "manualErrorInvalidDate",
+  invalidAmount: "manualErrorInvalidAmount",
+  missingDescription: "manualErrorMissingDescription",
+  guestReadOnly: "guestNudge",
+};
+
+/** One transaction typed in by hand. The date stays, to add several from the same day. */
+export function ManualTransactionForm({
+  categories,
+  locale,
+  currency: homeCurrency,
+  today,
+}: {
   categories: CategoryOption[];
   locale: string;
-}
-
-type TransactionType = "expense" | "income";
-
-export function ManualTransactionForm({ labels, categories, locale }: Props) {
+  /** The user's home currency, picked to start with. */
+  currency: string;
+  /** "YYYY-MM-DD" from the server, so both renders agree. */
+  today: string;
+}) {
+  const t = useTranslations("import");
   const router = useRouter();
-  const today = new Date().toISOString().slice(0, 10);
-
+  const currencyOptions = useCurrencyOptions();
   const [type, setType] = useState<TransactionType>("expense");
   const [date, setDate] = useState(today);
   const [amount, setAmount] = useState("");
-  const [currency, setCurrency] = useState("EUR");
+  const [currency, setCurrency] = useState(homeCurrency);
   const [merchant, setMerchant] = useState("");
   const [description, setDescription] = useState("");
   const [categoryId, setCategoryId] = useState<number | null>(null);
-
   const [pending, startTransition] = useTransition();
-  const [success, setSuccess] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [added, setAdded] = useState(false);
+  const [error, setError] = useState<ErrorKey | null>(null);
 
-  function humanizeError(raw: string): string {
-    if (raw === "invalidDate") return labels.errorInvalidDate;
-    if (raw === "invalidAmount") return labels.errorInvalidAmount;
-    if (raw === "missingDescription") return labels.errorMissingDescription;
-    if (raw === "guestReadOnly") return labels.guestNudge;
-    return labels.errorGeneric;
-  }
+  const invalid = (key: ErrorKey) =>
+    error === key ? { "aria-invalid": true, "aria-describedby": "manual-tx-error" } : {};
 
-  function reset() {
-    setDate(today);
-    setAmount("");
-    setMerchant("");
-    setDescription("");
-    setCategoryId(null);
-    setType("expense");
-    setSuccess(false);
-    setError(null);
-  }
-
-  function handleSubmit(e: React.FormEvent) {
+  function submit(e: React.FormEvent) {
     e.preventDefault();
-    setSuccess(false);
-    setError(null);
-
-    const parsed = Number.parseFloat(amount.replace(",", "."));
-    if (!amount || Number.isNaN(parsed) || parsed <= 0) {
-      setError(labels.errorInvalidAmount);
-      return;
-    }
-
-    const amountCents = Math.round(parsed * 100) * (type === "expense" ? -1 : 1);
+    setAdded(false);
+    const value = Number.parseFloat(amount.replace(",", "."));
+    const problem = !date
+      ? "manualErrorInvalidDate"
+      : !(value > 0)
+        ? "manualErrorInvalidAmount"
+        : !description.trim()
+          ? "manualErrorMissingDescription"
+          : null;
+    setError(problem);
+    if (problem) return;
 
     startTransition(async () => {
       const res = await addManualTransactionAction({
         date,
-        amountCents,
+        amountCents: Math.round(value * 100) * (type === "expense" ? -1 : 1),
         currency,
         merchant,
         description,
         categoryId,
-      });
-
+      }).catch(() => ({ ok: false, error: undefined }));
       if (!res.ok) {
-        setError(humanizeError(res.error ?? ""));
+        setError(ERRORS[res.error ?? ""] ?? "manualErrorGeneric");
         return;
       }
-
-      setSuccess(true);
-      router.refresh();
-      // Keep the date so the user can quickly add multiple entries for the same day.
+      setAdded(true);
       setAmount("");
       setMerchant("");
       setDescription("");
       setCategoryId(null);
+      router.refresh();
     });
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      {/* Expense / Income toggle */}
-      <div className="flex rounded-lg border border-[color:var(--border-default)] overflow-hidden text-sm font-medium">
-        {(["expense", "income"] as TransactionType[]).map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => setType(t)}
-            disabled={pending}
-            className={[
-              "flex-1 py-2 transition-colors",
-              type === t
-                ? t === "expense"
-                  ? "bg-red-500/15 text-red-600 dark:text-red-400"
-                  : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                : "text-[color:var(--text-secondary)] hover:bg-[color:var(--brand-primary-soft)]",
-            ].join(" ")}
-          >
-            {t === "expense" ? `− ${labels.typeExpense}` : `+ ${labels.typeIncome}`}
-          </button>
-        ))}
-      </div>
-
-      {/* Row 1: date + amount + currency */}
-      <div className="grid grid-cols-[1fr_1fr_80px] gap-3">
-        <label className="flex flex-col justify-end gap-1">
-          <span className="block text-xs font-medium text-[color:var(--text-secondary)]">
-            {labels.dateLabel}
-          </span>
-          <input
+    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+      <SegmentedControl
+        label={t("manualType")}
+        value={type}
+        onChange={setType}
+        options={[
+          { value: "expense", label: t("manualTypeExpense") },
+          { value: "income", label: t("manualTypeIncome") },
+        ]}
+        className="self-start"
+      />
+      <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-3">
+        <Field id="manual-tx-date" label={t("manualDateLabel")} className="max-sm:col-span-2">
+          <Input
+            id="manual-tx-date"
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            required
-            disabled={pending}
-            className="h-9.5 w-full rounded-md border border-[color:var(--border-default)] bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+            {...invalid("manualErrorInvalidDate")}
           />
-        </label>
-        <label className="flex flex-col justify-end gap-1">
-          <span className="block text-xs font-medium text-[color:var(--text-secondary)]">
-            {labels.amountLabel}
-          </span>
-          <input
+        </Field>
+        <Field id="manual-tx-amount" label={t("manualAmountLabel")}>
+          <Input
+            id="manual-tx-amount"
             type="number"
             inputMode="decimal"
             min="0.01"
@@ -163,117 +128,95 @@ export function ManualTransactionForm({ labels, categories, locale }: Props) {
             placeholder="0.00"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            required
-            disabled={pending}
-            className="h-9.5 w-full rounded-md border border-[color:var(--border-default)] bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+            className="tnum"
+            {...invalid("manualErrorInvalidAmount")}
           />
-        </label>
-        <label className="flex flex-col justify-end gap-1">
-          <span className="block text-xs font-medium text-[color:var(--text-secondary)]">
-            {labels.currencyLabel}
-          </span>
-          <input
-            type="text"
-            maxLength={3}
+        </Field>
+        <Field id="manual-tx-currency" label={t("manualCurrencyLabel")}>
+          <Select
+            id="manual-tx-currency"
             value={currency}
-            onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-            disabled={pending}
-            className="h-9.5 w-full rounded-md border border-[color:var(--border-default)] bg-background px-3 py-2 text-sm uppercase shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
-          />
-        </label>
+            onChange={(e) => setCurrency(e.target.value)}
+          >
+            {currencyOptions.map((o) => (
+              <option key={o.code} value={o.code}>
+                {o.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
       </div>
-
-      {/* Row 2: merchant + description */}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="flex flex-col justify-end gap-1">
-          <span className="block text-xs font-medium text-[color:var(--text-secondary)]">
-            {labels.merchantLabel}
-          </span>
-          <input
-            type="text"
-            placeholder={labels.merchantPlaceholder}
-            value={merchant}
-            onChange={(e) => setMerchant(e.target.value)}
-            disabled={pending}
-            className="h-9.5 w-full rounded-md border border-[color:var(--border-default)] bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
-          />
-        </label>
-        <label className="flex flex-col justify-end gap-1">
-          <span className="block text-xs font-medium text-[color:var(--text-secondary)]">
-            {labels.descriptionLabel} <span className="text-red-500">*</span>
-          </span>
-          <input
-            type="text"
-            placeholder={labels.descriptionPlaceholder}
+      <div className="grid items-end gap-3 sm:grid-cols-2">
+        <Field id="manual-tx-description" label={t("manualDescriptionLabel")}>
+          <Input
+            id="manual-tx-description"
+            placeholder={t("manualDescriptionPlaceholder")}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            required
-            disabled={pending}
-            className="h-9.5 w-full rounded-md border border-[color:var(--border-default)] bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+            {...invalid("manualErrorMissingDescription")}
           />
-        </label>
+        </Field>
+        <Field id="manual-tx-merchant" label={t("manualMerchantLabel")}>
+          <Input
+            id="manual-tx-merchant"
+            placeholder={t("manualMerchantPlaceholder")}
+            value={merchant}
+            onChange={(e) => setMerchant(e.target.value)}
+          />
+        </Field>
       </div>
-
-      {/* Row 3: category */}
-      <label className="flex flex-col justify-end gap-1">
-        <span className="block text-xs font-medium text-[color:var(--text-secondary)]">
-          {labels.categoryLabel}
-        </span>
-        <select
+      <Field id="manual-tx-category" label={t("manualCategoryLabel")}>
+        <Select
+          id="manual-tx-category"
           value={categoryId ?? ""}
           onChange={(e) => setCategoryId(e.target.value ? Number(e.target.value) : null)}
-          disabled={pending}
-          className="h-9.5 w-full rounded-md border border-[color:var(--border-default)] bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
         >
-          <option value="">{labels.categoryNone}</option>
+          <option value="">{t("manualCategoryNone")}</option>
           {categories.map((c) => (
             <option key={c.id} value={c.id}>
               {locale === "es" ? c.nameEs : c.nameEn}
             </option>
           ))}
-        </select>
-      </label>
+        </Select>
+      </Field>
 
-      {/* Feedback */}
-      {error && (
-        <div className="flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          <AlertTriangle className="h-4 w-4 shrink-0" />
-          {error}
-        </div>
-      )}
-      {success && (
-        <div className="flex items-center gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          {labels.successMessage}
-        </div>
-      )}
-
-      {/* Actions */}
-      <div className="flex items-center justify-between gap-3">
-        {success && (
-          <button
-            type="button"
-            onClick={reset}
-            className="text-xs text-[color:var(--text-tertiary)] underline-offset-2 hover:underline"
-          >
-            + {labels.submitButton}
-          </button>
-        )}
-        <div className="ml-auto">
-          <button
-            type="submit"
-            disabled={pending || !date || !amount || !description}
-            className="flex items-center gap-2 rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-sm font-medium text-brand-ink transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-50"
-          >
-            {pending ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <PlusCircle className="h-4 w-4" />
-            )}
-            {pending ? labels.submitting : labels.submitButton}
-          </button>
-        </div>
+      {error ? (
+        <p
+          id="manual-tx-error"
+          role="alert"
+          className="m-0 rounded-control bg-loss-soft px-3.5 py-2.5 text-subhead text-ink-1"
+        >
+          {t(error)}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" disabled={pending}>
+          {pending ? <Loader2 aria-hidden className="animate-spin" /> : <Plus aria-hidden />}
+          {pending ? t("manualSubmitting") : t("manualSubmit")}
+        </Button>
+        <p role="status" className="m-0 text-subhead text-gain empty:hidden">
+          {added ? t("manualSuccess") : null}
+        </p>
       </div>
     </form>
+  );
+}
+
+function Field({
+  id,
+  label,
+  className,
+  children,
+}: {
+  id: string;
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={cn("min-w-0 space-y-1.5", className)}>
+      <Label htmlFor={id}>{label}</Label>
+      {children}
+    </div>
   );
 }

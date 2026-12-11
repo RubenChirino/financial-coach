@@ -37,6 +37,7 @@ export async function addManualTransactionAction(input: {
   if (!Number.isInteger(input.amountCents) || input.amountCents === 0) {
     return { ok: false, error: "invalidAmount" };
   }
+  if (!/^[A-Za-z]{3}$/.test(input.currency)) return { ok: false, error: "invalidCurrency" };
   if (!input.description.trim()) {
     return { ok: false, error: "missingDescription" };
   }

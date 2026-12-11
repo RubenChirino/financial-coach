@@ -15,6 +15,8 @@ export interface TimelineItem {
   end: string;
   tone: Tone;
   href?: string;
+  /** False for a link that only changes this page: it stays where it is. */
+  scroll?: boolean;
 }
 
 /** Months between ticks, tried in order until the labels have room. */
@@ -45,11 +47,13 @@ function monthTicks(t0: number, end: number, intlLocale: string) {
 
 function Item({
   href,
+  scroll,
   className,
   style,
   children,
 }: {
   href?: string;
+  scroll?: boolean;
   className: string;
   style: CSSProperties;
   children: ReactNode;
@@ -57,6 +61,7 @@ function Item({
   return href ? (
     <Link
       href={href}
+      scroll={scroll}
       className={cn(className, "focus-visible:outline-2 focus-visible:outline-ink-1")}
       style={style}
     >
@@ -89,13 +94,18 @@ function TimelineRow({
   const place = right <= 70 ? "after" : left >= 30 ? "before" : "inside";
   const labelStyle: CSSProperties =
     place === "after"
-      ? { left: `calc(${right}% + 0.5rem)`, maxWidth: `calc(${100 - right}% - 0.5rem)` }
+      ? {
+          // Past the bar, which is at least 0.75rem wide.
+          left: `calc(max(${right}%, ${left}% + 0.75rem) + 0.5rem)`,
+          maxWidth: `calc(${100 - right}% - 0.5rem)`,
+        }
       : place === "before"
         ? { right: `calc(${100 - left}% + 0.5rem)`, maxWidth: `calc(${left}% - 0.5rem)` }
         : { left: `calc(${left}% + 0.5rem)`, maxWidth: `calc(${width}% - 1rem)` };
   return (
     <Item
       href={item.href}
+      scroll={item.scroll}
       className={cn("absolute inset-x-0 h-6", item.href && "hover:[&>span:last-child]:underline")}
       style={{ top }}
     >
@@ -166,7 +176,7 @@ export function Timeline({
   }));
 
   return (
-    <div className={cn("w-full", className)}>
+    <div className={cn("@container w-full", className)}>
       <div className="relative" style={{ height: `${laneCount * 2}rem` }}>
         {ticks.map((t) => (
           <span
@@ -187,6 +197,7 @@ export function Timeline({
             <Item
               key={item.key}
               href={item.href}
+              scroll={item.scroll}
               className="absolute flex h-6 items-center overflow-hidden rounded-full px-2 text-caption font-semibold whitespace-nowrap text-abyss hover:brightness-110"
               style={{
                 top,
@@ -209,11 +220,15 @@ export function Timeline({
       </div>
       <div className="relative mt-1.5 h-4">
         {/* A label this close to the edge would hang off it; its line is enough. */}
-        {ticks.map((t) =>
+        {ticks.map((t, i) =>
           t.left > 93 ? null : (
             <span
               key={t.key}
-              className="absolute top-0 pl-1 text-caption text-ink-3"
+              className={cn(
+                "absolute top-0 pl-1 text-caption text-ink-3",
+                // Many months on a phone: every other one, or they run together.
+                ticks.length > 6 && i % 2 === 1 && "@max-[28rem]:hidden",
+              )}
               style={{ left: `${t.left}%` }}
             >
               {t.label}

@@ -71,7 +71,7 @@ export function DebtPlanCard({ view, intlLocale, readOnly }: Props) {
     <section
       id="debt-plan"
       aria-labelledby="debt-plan-title"
-      className="surface-group scroll-mt-20 space-y-6 p-5 text-ink-1"
+      className="surface-group flex scroll-mt-20 flex-col gap-6 p-5 text-ink-1"
     >
       <header>
         <h2 id="debt-plan-title" className="text-headline">
