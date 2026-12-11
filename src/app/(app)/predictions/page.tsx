@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { getCurrentSession } from "@/lib/auth/session";
 import { listAccountsWithInstitutions } from "@/lib/dashboard/summary";
 import { getLocale } from "@/lib/i18n/locale";
-import { getSpendingForecast } from "@/lib/predictions/forecast";
+import { getSpendingForecast, type SpendingForecast } from "@/lib/predictions/forecast";
 import { RecalculateButton } from "./recalculate-button";
 
 export const dynamic = "force-dynamic";
@@ -222,6 +222,7 @@ export default async function PredictionsPage({
             · {t("basedOnMonths", { months: forecast.inputs.trailingMonths })}
           </span>
         </div>
+        <IncompleteNotes forecast={forecast} t={t} />
       </section>
 
       {/* Per-month projections */}
@@ -537,5 +538,29 @@ function InputRow({
       <dt className="text-[color:var(--text-tertiary)]">{label}</dt>
       <dd className={`tabular-nums font-medium ${valueColor}`}>{amount}</dd>
     </div>
+  );
+}
+
+/** An incomplete forecast says so: amounts without an exchange rate are left out. */
+function IncompleteNotes({
+  forecast,
+  t,
+}: {
+  forecast: Pick<SpendingForecast, "unconverted" | "unknownCurrencySubscriptions">;
+  t: Awaited<ReturnType<typeof getTranslations<"predictions">>>;
+}) {
+  return (
+    <>
+      {forecast.unconverted.length > 0 ? (
+        <p className="mt-2 text-caption text-warn">
+          {t("unconverted", { currencies: forecast.unconverted.join(", ") })}
+        </p>
+      ) : null}
+      {forecast.unknownCurrencySubscriptions > 0 ? (
+        <p className="mt-2 text-caption text-warn">
+          {t("unknownCurrency", { count: forecast.unknownCurrencySubscriptions })}
+        </p>
+      ) : null}
+    </>
   );
 }

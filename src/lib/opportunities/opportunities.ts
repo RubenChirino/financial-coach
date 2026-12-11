@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { goals } from "@/db/schema";
 import { getMonthSummary, getTopCategoriesThisMonth } from "@/lib/dashboard/summary";
-import { getSpendingForecast } from "@/lib/predictions/forecast";
+import { getSpendingForecast, isCompleteForecast } from "@/lib/predictions/forecast";
 import {
   listSubscriptionsInHome,
   monthlyEquivalentCents,
@@ -23,7 +23,10 @@ import {
  *   4. Cumulative-savings reframe  — what 3-month projected savings could fund.
  *   5. Emergency-fund gap          — months-of-expenses vs. industry rule-of-thumb.
  *
- * Each generator returns null when its data is too thin to be honest.
+ * Each generator returns null when its data is too thin to be honest. That
+ * includes a forecast that leaves out amounts in a currency without an
+ * exchange rate: the runway, goal and emergency-fund generators are skipped
+ * then, and `forecastIncomplete` tells the page why they're missing.
  */
 
 export type OpportunityKind =
@@ -75,11 +78,20 @@ interface BuildOpts {
   fmtMonth: (date: Date) => string;
 }
 
+export interface OpportunitiesResult {
+  opportunities: Opportunity[];
+  /**
+   * True when the forecast leaves amounts out (no exchange rate for their
+   * currency yet), so the generators built on it were skipped.
+   */
+  forecastIncomplete: boolean;
+}
+
 /**
  * Pull all the pieces and assemble the opportunity list. Single entry point
  * the page calls; pure async, no side effects.
  */
-export async function buildOpportunities(opts: BuildOpts): Promise<Opportunity[]> {
+export async function buildOpportunities(opts: BuildOpts): Promise<OpportunitiesResult> {
   const { userId } = opts;
   const [forecast, monthSummary, topCats, subs, allGoals] = await Promise.all([
     getSpendingForecast({ userId, horizonMonths: 3 }),
@@ -97,18 +109,23 @@ export async function buildOpportunities(opts: BuildOpts): Promise<Opportunity[]
   const overspend = detectCategoryOverspend(topCats, opts);
   if (overspend) out.push(overspend);
 
-  const runway = describeSavingsRunway(forecast, monthSummary, opts);
-  if (runway) out.push(runway);
+  // An incomplete forecast would understate (or overstate) the runway, the
+  // saving rate and the expense base; better no projection than a wrong one.
+  const forecastIncomplete = !isCompleteForecast(forecast);
+  if (!forecastIncomplete) {
+    const runway = describeSavingsRunway(forecast, monthSummary, opts);
+    if (runway) out.push(runway);
 
-  for (const g of allGoals) {
-    const goalOpp = projectGoal(g, forecast, opts);
-    if (goalOpp) out.push(goalOpp);
+    for (const g of allGoals) {
+      const goalOpp = projectGoal(g, forecast, opts);
+      if (goalOpp) out.push(goalOpp);
+    }
+
+    const gap = detectEmergencyGap(forecast, monthSummary, opts);
+    if (gap) out.push(gap);
   }
 
-  const gap = detectEmergencyGap(forecast, monthSummary, opts);
-  if (gap) out.push(gap);
-
-  return out;
+  return { opportunities: out, forecastIncomplete };
 }
 
 function detectSubscriptionOverlap(
