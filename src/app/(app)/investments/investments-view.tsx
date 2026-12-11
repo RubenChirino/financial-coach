@@ -168,8 +168,22 @@ export function InvestmentsView({
   }
   // The open holding is the URL's, so Back closes it and a link opens it.
   const holdingKey = useSearchParams().get("holding");
-  const openHolding = (h: HoldingView) => writeUrl({ holding: h.key }, true);
-  const closeHolding = () => writeUrl({ holding: null });
+  // Whether this page pushed the open holding's entry: closing then goes
+  // back over it, so Back afterwards leaves the page as expected.
+  const pushed = useRef(false);
+  useEffect(() => {
+    if (holdingKey === null) pushed.current = false;
+  }, [holdingKey]);
+  function openHolding(h: HoldingView) {
+    writeUrl({ holding: h.key }, !pushed.current);
+    pushed.current = true;
+  }
+  function closeHolding() {
+    if (pushed.current) {
+      pushed.current = false;
+      window.history.back();
+    } else writeUrl({ holding: null });
+  }
   const openAlerts = alerts?.open.length ?? 0;
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [refreshing, setRefreshing] = useState(false);
