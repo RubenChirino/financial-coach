@@ -1,6 +1,7 @@
 import { useTranslations } from "next-intl";
 import { ChartFrame } from "@/components/charts/chart-frame";
 import { PaceLines } from "@/components/charts/pace-lines";
+import { paceTable } from "@/components/charts/pace-table";
 import { Money } from "@/components/money/money";
 import type { CumulativeSpend } from "@/lib/accounts/spending";
 import { paceAgainst } from "@/lib/home/month";
@@ -33,27 +34,17 @@ export function SpendingPace({
   const amount = () => money(Math.abs(p.diffCents), true);
   const way = p.diffCents === 0 ? "same" : p.diffCents < 0 ? "less" : "more";
   const sentence = t.rich(`${complete ? "total" : "pace"}Text.${way}`, { amount });
-  const longest = Math.max(current.cumulative.length, previous.cumulative.length);
   return (
     <ChartFrame
       title={t("pace")}
       showTitle
       summary={sentence}
-      table={{
+      table={paceTable({
         columns: [t("table.day"), nowLabel, t("table.before")],
-        rows: Array.from({ length: longest }, (_, i) => {
-          const now = current.cumulative[i];
-          const before = previous.cumulative[i];
-          return {
-            key: String(i + 1),
-            cells: [
-              i + 1,
-              now === undefined ? "" : money(now),
-              before === undefined ? "" : money(before),
-            ],
-          };
-        }),
-      }}
+        current: current.cumulative,
+        previous: previous.cumulative,
+        money,
+      })}
     >
       <p className="mb-2 text-subhead text-ink-2">{sentence}</p>
       <PaceLines

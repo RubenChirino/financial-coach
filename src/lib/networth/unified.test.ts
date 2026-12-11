@@ -166,6 +166,9 @@ describe("getAccountSeries with amounts in another currency", () => {
     await tx(acc, "2026-03-10", -50_000, "GBP");
     const series = async () => (await getAccountSeries(USER, { days: 3, now: NOW })).get(acc);
     expect((await series())?.mixedCurrency).toBe(false);
+    // Booked ahead: no point is worked back through it.
+    await tx(acc, "2026-03-13", -1_000, "GBP");
+    expect((await series())?.mixedCurrency).toBe(false);
     // The day before has no snapshot: the 8th can't be known.
     await tx(acc, "2026-03-09", -1_000, "GBP");
     expect((await series())?.mixedCurrency).toBe(true);

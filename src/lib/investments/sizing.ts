@@ -105,6 +105,9 @@ export interface SizingInputs {
   contributionFixedCents: number | null;
 }
 
+/** What the history still decides, the one to type first leading. */
+export type HistoryEstimate = "spending" | "income" | "emergency_months";
+
 export interface Sizing {
   guard: SizingGuard | null;
   /** Only cheap debts: investing can go ahead, keeping their payments. */
@@ -114,14 +117,15 @@ export interface Sizing {
   byPurpose: Record<AccountPurpose, number>;
   unconvertedAccounts: number;
   monthsOfData: number;
-  /** Months left out of the history the estimates come from. */
+  /** Months left out of the history, as in `SizingInputs`. */
   monthsUnconverted: number;
   /**
-   * The first figure still taken from a history that leaves months out:
-   * spending, income, or the emergency months, which depend on how steady the
-   * income is. Null when the history is complete or all three are typed.
+   * With months left out, the first estimate that rests on the rest of the
+   * history; whoever shows these figures says so. Null when no month is left
+   * out or all three are typed: the emergency months depend on how steady
+   * income was, even with both amounts typed.
    */
-  incompleteEstimate: "expense" | "income" | "emergency" | null;
+  incompleteEstimate: HistoryEstimate | null;
   avgMonthlyExpenseCents: number;
   /** The spending above is the one the user typed. */
   expenseOverridden: boolean;
@@ -224,6 +228,16 @@ function monthlySurplus(input: SizingInputs, expense: number): number | null {
   return Math.round(input.avgMonthlyIncomeCents) - expense;
 }
 
+function incompleteEstimate(
+  input: SizingInputs,
+  emergencyOverridden: boolean,
+): HistoryEstimate | null {
+  if (input.monthsUnconverted === 0) return null;
+  if (overrideOf(input.monthlyExpenseOverrideCents) === null) return "spending";
+  if (overrideOf(input.monthlyIncomeOverrideCents) === null) return "income";
+  return emergencyOverridden ? null : "emergency_months";
+}
+
 export function computeSizing(input: SizingInputs): Sizing {
   const em = emergencyMonths(input);
   const typedExpense = overrideOf(input.monthlyExpenseOverrideCents);
@@ -259,15 +273,6 @@ export function computeSizing(input: SizingInputs): Sizing {
         : Math.floor((monthlyRoom * contributionBps) / BPS);
   }
 
-  const incomeOverridden = overrideOf(input.monthlyIncomeOverrideCents) !== null;
-  const estimated =
-    typedExpense === null
-      ? "expense"
-      : !incomeOverridden
-        ? "income"
-        : em.overridden
-          ? null
-          : "emergency";
   return {
     guard,
     debtNotice: input.debts.count > 0 && input.debts.expensiveCents === 0,
@@ -277,10 +282,10 @@ export function computeSizing(input: SizingInputs): Sizing {
     unconvertedAccounts: input.unconvertedAccounts,
     monthsOfData: input.monthsOfData,
     monthsUnconverted: input.monthsUnconverted,
-    incompleteEstimate: input.monthsUnconverted > 0 ? estimated : null,
+    incompleteEstimate: incompleteEstimate(input, em.overridden),
     avgMonthlyExpenseCents: expense,
     expenseOverridden: typedExpense !== null,
-    incomeOverridden,
+    incomeOverridden: overrideOf(input.monthlyIncomeOverrideCents) !== null,
     incomeVolatile: input.incomeCv !== null && input.incomeCv > VOLATILE_INCOME_CV,
     emergencyMonths: em.months,
     emergencyReasons: em.reasons,

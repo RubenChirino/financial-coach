@@ -351,6 +351,19 @@ describe("getSpendingForecast", () => {
         needsReview: false,
       });
     }
+    // A later transfer between accounts doesn't move Cloudbox.
+    await fixture.db.insert(transactions).values({
+      userId: USER,
+      accountId: other!.id,
+      externalId: "other-transfer",
+      bookingDate: new Date(Date.UTC(2026, 3, 10, 12)),
+      amountCents: -999,
+      currency: "EUR",
+      merchantName: "Cloudbox",
+      rawDescription: "Cloudbox",
+      transferGroupId: "own-accounts",
+      needsReview: false,
+    });
     const of = async (id?: number) => {
       const f = await getSpendingForecast({ userId: USER, accountId: id });
       return [

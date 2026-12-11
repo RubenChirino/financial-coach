@@ -484,7 +484,8 @@ function recurringInHome(rows: readonly SubscriptionInHome[]) {
 
 /**
  * The recurring charges and deposits that belong to one account: those whose
- * latest transaction was in it. Subscriptions are found across the whole
+ * latest transaction was in it (a transfer between accounts is neither).
+ * Subscriptions are found across the whole
  * household, so nothing stored says which account pays them.
  */
 async function inAccount(
@@ -506,6 +507,7 @@ async function inAccount(
       and(
         eq(transactions.userId, userId),
         isNotNull(transactions.merchantName),
+        isNull(transactions.transferGroupId),
         ne(transactions.amountCents, 0),
       ),
     )
