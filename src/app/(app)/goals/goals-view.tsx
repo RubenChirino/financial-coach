@@ -19,7 +19,10 @@ import { GoalForm } from "./goal-form";
 
 /** What the user usually has left each month, from the last six. */
 export interface UsualSaving {
-  cents: number;
+  /** Null when no month could be used. */
+  cents: number | null;
+  /** Months it comes from, of the last six. */
+  monthsUsed: number;
   /** Months left out for lack of an exchange rate. */
   monthsMissing: number;
 }
@@ -124,11 +127,13 @@ function Summary({
 }) {
   const t = useTranslations("goals");
   const totals = goalTotals(goals, now);
+  // Cents when there are any, so 100.01 and 100.00 don't both read 100.
   const money = (cents: number) => (
-    <Money cents={cents} currency={currency} intlLocale={intlLocale} round />
+    <Money cents={cents} currency={currency} intlLocale={intlLocale} round={cents % 100 === 0} />
   );
   const needed = totals.monthlyCents;
-  const enough = usual !== null && needed !== null && usual.cents >= needed;
+  const left = usual?.cents ?? null;
+  const enough = left !== null && needed !== null && left >= needed;
   return (
     <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
       <section aria-labelledby="goals-saved" className="flex flex-col justify-center gap-4 py-2">
@@ -152,18 +157,27 @@ function Summary({
               {t("paceTitle")}
             </h2>
             <p className="mt-1 text-callout text-ink-2">
-              {usual === null
-                ? t.rich("paceUnknown", { needed: () => money(needed) })
+              {left === null
+                ? t.rich(
+                    usual === null
+                      ? "paceUnavailable"
+                      : usual.monthsMissing > 0
+                        ? "paceNoRate"
+                        : "paceUnknown",
+                    { needed: () => money(needed) },
+                  )
                 : t.rich(enough ? "paceEnough" : "paceShort", {
                     needed: () => money(needed),
-                    short: () => money(needed - usual.cents),
+                    short: () => money(needed - left),
                   })}
             </p>
-            {usual === null ? null : (
+            {left === null || usual === null ? (
+              <p className="mt-2 text-caption text-ink-3">{t("paceEven")}</p>
+            ) : (
               <>
                 <div aria-hidden className="mt-3">
                   <Bullet
-                    value={Math.max(0, usual.cents)}
+                    value={Math.max(0, left)}
                     target={needed}
                     tone={enough ? "gain" : "warn"}
                   />
@@ -171,7 +185,7 @@ function Summary({
                 <dl className="m-0 mt-2 flex flex-wrap justify-between gap-x-6 gap-y-1 text-subhead text-ink-2">
                   <div className="flex gap-1.5">
                     <dt>{t("paceUsual")}</dt>
-                    <dd className="m-0 font-semibold text-ink-1">{money(usual.cents)}</dd>
+                    <dd className="m-0 font-semibold text-ink-1">{money(left)}</dd>
                   </div>
                   <div className="flex gap-1.5">
                     <dt>{t("paceNeeded")}</dt>
@@ -179,7 +193,7 @@ function Summary({
                   </div>
                 </dl>
                 <p className="mt-2 text-caption text-ink-3">
-                  {t("paceBasis")}
+                  {t("paceBasis", { count: usual.monthsUsed })} {t("paceEven")}
                   {usual.monthsMissing > 0
                     ? ` ${t("paceMissing", { count: usual.monthsMissing })}`
                     : null}

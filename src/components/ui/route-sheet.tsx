@@ -27,13 +27,23 @@ export function RouteSheet({
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(true);
+  // What had the focus when it opened: a link in the timeline, say. Nothing
+  // after a reload, and then `returnTo` stands in.
+  const [opener] = useState(() =>
+    typeof document === "undefined" || document.activeElement === document.body
+      ? null
+      : (document.activeElement as HTMLElement | null),
+  );
 
   function closed(e: Event) {
     // Still open: the page is being left (Back), so the URL isn't ours to change.
     if (open) return;
-    // After a reload nothing opened it, so go by the selector.
     e.preventDefault();
-    document.querySelector<HTMLElement>(returnTo)?.focus({ preventScroll: true });
+    const target = opener?.isConnected ? opener : document.querySelector<HTMLElement>(returnTo);
+    // Inside a closed group it can't take the focus.
+    const group = target?.closest("details");
+    if (group && !group.open) group.open = true;
+    target?.focus({ preventScroll: true });
     router.replace(closeHref, { scroll: false });
   }
 

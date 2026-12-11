@@ -57,6 +57,7 @@ const recap: MonthlyRecap = {
   subscriptions: {
     count: 2,
     monthlyCents: 2_500,
+    yearlyCents: 31_200,
     top: [{ key: "1", name: "Streamflix", cents: 1_599 }],
   },
 };
@@ -82,6 +83,8 @@ describe("recapSlides", () => {
     expect(out).toContain("€10,500");
     expect(out).toContain("Monday 2 November: €1,000");
     expect(out).toContain("2 subscriptions cost you €25 a month");
+    // By cadence, not twelve times the monthly figure.
+    expect(out).toContain("about €312 a year");
     // The line charts' figures, for whoever can't see them.
     expect(out).toContain("Day November October 1 €500 €500 2 €1,500 €1,200");
     expect(out).toContain("From €10,000.00 to €10,500.00");

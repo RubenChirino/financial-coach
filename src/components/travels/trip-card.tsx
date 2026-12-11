@@ -1,3 +1,4 @@
+import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Bars } from "@/components/charts/bars";
@@ -31,6 +32,9 @@ export function TripCard({
   intlLocale: string;
 }) {
   const t = useTranslations("travels");
+  const partial = stats.unconverted.length > 0;
+  // Every payment in a currency with no rate: zero would be wrong.
+  const unknown = partial && stats.spentCents === 0;
   return (
     <GlassCard asChild interactive padding="sm">
       <Link
@@ -46,13 +50,23 @@ export function TripCard({
             <span className="block truncate text-headline text-ink-1">{title}</span>
             <span className="block text-subhead text-ink-2">{subtitle}</span>
           </span>
-          <Money
-            cents={stats.spentCents}
-            currency={currency}
-            intlLocale={intlLocale}
-            className="shrink-0 text-headline"
-          />
+          {unknown ? (
+            <span className="shrink-0 text-callout text-ink-3">{t("noRateShort")}</span>
+          ) : (
+            <Money
+              cents={stats.spentCents}
+              currency={currency}
+              intlLocale={intlLocale}
+              className="shrink-0 text-headline"
+            />
+          )}
         </span>
+        {partial ? (
+          <span className="flex items-start gap-1.5 text-subhead text-ink-2">
+            <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warn" />
+            {t("tripUnconverted", { currencies: stats.unconverted.join(", ") })}
+          </span>
+        ) : null}
         <span aria-hidden className="mt-auto block">
           <Bars
             categories={stats.daily.map((d) => ({ key: d.day, label: null }))}
@@ -66,16 +80,18 @@ export function TripCard({
             {t("days", { count: stats.days })} · {t("payments", { count: payments })}
           </span>
           <span className="shrink-0">
-            {t.rich("perDayShort", {
-              amt: () => (
-                <Money
-                  cents={Math.round(stats.spentCents / stats.days)}
-                  currency={currency}
-                  intlLocale={intlLocale}
-                  round
-                />
-              ),
-            })}
+            {unknown
+              ? null
+              : t.rich("perDayShort", {
+                  amt: () => (
+                    <Money
+                      cents={Math.round(stats.spentCents / stats.days)}
+                      currency={currency}
+                      intlLocale={intlLocale}
+                      round
+                    />
+                  ),
+                })}
           </span>
         </span>
       </Link>

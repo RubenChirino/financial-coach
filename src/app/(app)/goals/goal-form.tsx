@@ -106,7 +106,13 @@ export function GoalForm({
           <SheetTitle>{goal ? t("editGoal") : t("newGoal")}</SheetTitle>
           <SheetDescription>{t("form.hint")}</SheetDescription>
         </SheetHeader>
-        <form onSubmit={onSubmit} noValidate className="flex flex-1 flex-col gap-4">
+        <form
+          onSubmit={onSubmit}
+          // Edited: what was wrong may be right now, and is checked again on save.
+          onChange={() => setError(null)}
+          noValidate
+          className="flex flex-1 flex-col gap-4"
+        >
           <Field id={`${id}-title`} label={t("form.titleLabel")}>
             <Input
               id={`${id}-title`}

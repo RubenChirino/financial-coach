@@ -328,7 +328,8 @@ function DebtOrder({
   const order = plan
     ? plan.debts
     : payoffOrder(view.debts).map((d) => ({ id: d.id, months: null }));
-  const today = payoffDate(0);
+  // Today, not the first of the month: the days gone aren't part of the plan.
+  const today = new Date().toISOString().slice(0, 10);
   return (
     <div className="space-y-4">
       <div>

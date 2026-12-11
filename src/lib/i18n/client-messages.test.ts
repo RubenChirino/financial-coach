@@ -31,8 +31,8 @@ describe("client messages", () => {
   it("has a page that hands over each page namespace, and no component outside it", () => {
     for (const ns of PAGE_MESSAGE_PATHS) {
       const page = `src/app/(app)/${ns}/page.tsx`;
-      expect(readFileSync(page, "utf8")).toContain(
-        `<PageMessages messages={{ ${ns}: messages.${ns} }}>`,
+      expect(readFileSync(page, "utf8")).toMatch(
+        new RegExp(`<PageMessages\\s+messages=\\{\\{\\s*${ns}:\\s*messages\\.${ns}\\s*\\}\\}\\s*>`),
       );
       const users = clientFiles("src").filter((f) => namespaces(f).some((n) => within(n, ns)));
       expect(users.length).toBeGreaterThan(0);

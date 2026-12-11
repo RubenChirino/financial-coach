@@ -234,7 +234,13 @@ function incompleteEstimate(
 ): HistoryEstimate | null {
   if (input.monthsUnconverted === 0) return null;
   if (overrideOf(input.monthlyExpenseOverrideCents) === null) return "spending";
-  if (overrideOf(input.monthlyIncomeOverrideCents) === null) return "income";
+  // Income from the history only counts once there is enough of it.
+  if (
+    overrideOf(input.monthlyIncomeOverrideCents) === null &&
+    input.monthsOfData >= MIN_MONTHS_OF_DATA
+  ) {
+    return "income";
+  }
   return emergencyOverridden ? null : "emergency_months";
 }
 

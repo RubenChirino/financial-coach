@@ -42,6 +42,22 @@ describe("computeSizing", () => {
     expect(estimate({}).incompleteEstimate).toBeNull();
   });
 
+  it("doesn't blame the income estimate while there is too little history to use one", () => {
+    const short = computeSizing(
+      inputs({ monthsOfData: 2, monthsUnconverted: 1, monthlyExpenseOverrideCents: 200_000 }),
+    );
+    expect(short.incompleteEstimate).toBe("emergency_months");
+    const typed = computeSizing(
+      inputs({
+        monthsOfData: 2,
+        monthsUnconverted: 1,
+        monthlyExpenseOverrideCents: 200_000,
+        emergencyMonthsOverride: 4,
+      }),
+    );
+    expect(typed.incompleteEstimate).toBeNull();
+  });
+
   it("invests fixed amounts instead of shares when they're set", () => {
     const s = computeSizing(
       inputs({ deployFixedCents: 500_000, contributionFixedCents: 30_000, maxDeployBps: 1_000 }),

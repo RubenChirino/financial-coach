@@ -124,7 +124,7 @@ function History({
     <Money cents={cents} currency={currency} intlLocale={intlLocale} />
   );
   const missing = [...new Set(history.flatMap((m) => m.unconverted))].sort();
-  const empty = history.every((m) => m.spentCents === 0);
+  const empty = missing.length === 0 && history.every((m) => m.spentCents === 0);
   return (
     <div>
       <ChartFrame

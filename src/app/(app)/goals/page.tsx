@@ -20,7 +20,11 @@ export default async function GoalsPage() {
     listGoalsAction(),
     getLocale(),
     homeCurrencyOf(session.userId),
-    getSpendingStats(session.userId),
+    // The goals don't need it: without it they show, and the pace says it's unknown.
+    getSpendingStats(session.userId).catch((err: unknown) => {
+      console.warn("goals: savings estimate failed", err instanceof Error ? err.name : "error");
+      return null;
+    }),
   ]);
 
   return (
@@ -30,9 +34,11 @@ export default async function GoalsPage() {
           goals={goals}
           now={new Date()}
           usual={
-            stats.monthsOfData === 0
-              ? null
-              : { cents: stats.monthlySurplusCents, monthsMissing: stats.monthsUnconverted }
+            stats && {
+              cents: stats.monthsOfData === 0 ? null : stats.monthlySurplusCents,
+              monthsUsed: stats.monthsOfData,
+              monthsMissing: stats.monthsUnconverted,
+            }
           }
           currency={currency}
           intlLocale={intlLocaleFor(locale)}

@@ -48,6 +48,8 @@ describe("DebtPlanCard", () => {
     const out = render();
     expect(out).toContain('id="debt-plan"');
     const order = out.slice(out.indexOf("<ol"), out.indexOf("</ol>"));
+    expect(order).toContain("Card");
+    expect(order).toContain("Car<");
     expect(order.indexOf("Card")).toBeLessThan(order.indexOf("Car<"));
     expect(out).toContain(en.debts.timelineLabel);
     expect(out).toContain(en.debts.chartLabel);

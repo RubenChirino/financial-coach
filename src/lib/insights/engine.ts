@@ -15,11 +15,7 @@ import {
 } from "@/db/schema";
 import { homeCurrencyOf, syncedHomeRates } from "@/lib/accounts/balances";
 import { savedThisMonth } from "@/lib/dashboard/saving";
-import {
-  getMonthSummary,
-  getNeedsReviewCount,
-  getTopCategoriesThisMonth,
-} from "@/lib/dashboard/summary";
+import { getMonthSummary, getTopCategoriesThisMonth } from "@/lib/dashboard/summary";
 import { investEnabled } from "@/lib/investments/config";
 import { listRecurringSubscriptions } from "@/lib/recurring/list";
 import { findPriceIncreases, rateInto } from "@/lib/recurring/price-increase";
@@ -132,7 +128,16 @@ export function monthKey(now: Date): string {
 // ─── Rules ────────────────────────────────────────────────────────────────────
 
 async function ruleNeedsReview(ctx: RuleContext): Promise<Hit[]> {
-  const count = await getNeedsReviewCount(ctx.userId);
+  // One read for both, so the chart's share matches the count in the text.
+  const [row] = await db
+    .select({
+      count: sql<number>`coalesce(sum(case when ${transactions.needsReview} then 1 else 0 end), 0)`,
+      total: sql<number>`count(*)`,
+    })
+    .from(transactions)
+    .where(eq(transactions.userId, ctx.userId));
+  const count = Number(row?.count) || 0;
+  const total = Number(row?.total) || 0;
   if (count === 0) return [];
   return [
     {
@@ -141,7 +146,7 @@ async function ruleNeedsReview(ctx: RuleContext): Promise<Hit[]> {
       severity: "warning",
       href: "/transactions?review=1",
       values: { count },
-      metrics: { count },
+      metrics: { count, total },
     },
   ];
 }
@@ -167,7 +172,13 @@ async function ruleOverspend(ctx: RuleContext): Promise<Hit[]> {
           pct: Math.round(((c.spentCents - budget) / budget) * 100),
           atLeast: c.unconverted.length > 0 ? "yes" : "no",
         },
-        metrics: { categoryId: c.categoryId, spentCents: c.spentCents, budgetCents: budget },
+        metrics: {
+          categoryId: c.categoryId,
+          spentCents: c.spentCents,
+          budgetCents: budget,
+          month: Date.parse(`${ctx.month}-01T00:00:00Z`),
+          atLeast: c.unconverted.length > 0 ? 1 : 0,
+        },
         currency: ctx.home,
       };
     });
@@ -297,6 +308,7 @@ async function ruleRecurringIncrease(ctx: RuleContext): Promise<Hit[]> {
       subscriptionId: r.subscriptionId,
       latestCents: r.latestHomeCents,
       averageCents: r.averageHomeCents,
+      latestId: r.latestId,
       rate: r.rate,
     },
     rateFrom: r.currency,
