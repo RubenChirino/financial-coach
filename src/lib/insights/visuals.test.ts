@@ -1,0 +1,138 @@
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { createTestDb } from "@/test/db-fixture";
+
+const fixture = await createTestDb();
+vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
+
+const {
+  accounts,
+  institutions,
+  investAlerts,
+  recurringSubscriptions,
+  requisitions,
+  transactions,
+  users,
+} = await import("@/db/schema");
+const { getInsightVisuals } = await import("./visuals");
+
+const USER = 1;
+const OTHER = 2;
+let accountId = 0;
+let subscriptionId = 0;
+let alertId = 0;
+let otherAlertId = 0;
+
+const insight = (key: string, kind: string, metrics: Record<string, number>) =>
+  ({ key, kind, metrics, currency: "EUR" }) as unknown as Parameters<
+    typeof getInsightVisuals
+  >[1][number];
+
+beforeAll(async () => {
+  const { db } = fixture;
+  await db.insert(users).values([
+    { id: USER, encryptionSalt: "a" },
+    { id: OTHER, encryptionSalt: "b" },
+  ]);
+  const [inst] = await db
+    .insert(institutions)
+    .values({ providerInstitutionId: "I", name: "Bank", country: "ES" })
+    .returning({ id: institutions.id });
+  const [req] = await db
+    .insert(requisitions)
+    .values({
+      userId: USER,
+      institutionId: inst?.id as number,
+      providerRequisitionId: "ENC",
+      status: "linked",
+      reference: "r",
+    })
+    .returning({ id: requisitions.id });
+  const [acc] = await db
+    .insert(accounts)
+    .values({
+      userId: USER,
+      requisitionId: req?.id as number,
+      providerAccountId: "ENC-A",
+      name: "Main",
+      currency: "EUR",
+      balanceCents: 5_000,
+    })
+    .returning({ id: accounts.id });
+  accountId = acc?.id as number;
+  // Eight monthly charges, the last one dearer, under two spellings.
+  const now = Date.now();
+  await db.insert(transactions).values(
+    Array.from({ length: 8 }, (_, i) => ({
+      userId: USER,
+      accountId,
+      externalId: `t${i}`,
+      bookingDate: new Date(now - (8 - i) * 30 * 86_400_000),
+      amountCents: i === 7 ? -1_600 : -1_000 - i,
+      currency: "EUR",
+      merchantName: i % 2 ? "Cloudbox" : "CLOUDBOX",
+      rawDescription: "Cloudbox",
+    })),
+  );
+  const [sub] = await db
+    .insert(recurringSubscriptions)
+    .values({
+      userId: USER,
+      merchantName: "Cloudbox",
+      averageAmountCents: 1_000,
+      currency: "EUR",
+      frequencyDays: 30,
+      lastSeenAt: new Date(now - 30 * 86_400_000),
+      isActive: true,
+    })
+    .returning({ id: recurringSubscriptions.id });
+  subscriptionId = sub?.id as number;
+  const drift = [
+    { code: "drift", group: "equity", currentBps: 7_000, targetBps: 6_000, off: true },
+    { code: "new_money", groups: ["fixed_income"] },
+  ];
+  const alert = (userId: number) => ({
+    userId,
+    origin: "rules" as const,
+    kind: "rebalance" as const,
+    action: "rebalance" as const,
+    triggersJson: JSON.stringify(drift),
+    dedupeKey: "drift:moderate",
+  });
+  const rows = await db
+    .insert(investAlerts)
+    .values([alert(USER), alert(OTHER)])
+    .returning({ id: investAlerts.id });
+  alertId = rows[0]?.id as number;
+  otherAlertId = rows[1]?.id as number;
+});
+
+describe("getInsightVisuals", () => {
+  it("gives each kind its figures", async () => {
+    const v = await getInsightVisuals(USER, [
+      insight("sub", "recurring_increase", { subscriptionId, averageCents: 1_000 }),
+      insight("review", "needs_review", { count: 2 }),
+      insight("low", "low_balance", { accountId, balanceCents: 5_000, thresholdCents: 10_000 }),
+      insight("goal", "goal_near", { savedCents: 90, targetCents: 100 }),
+      insight("drift", "invest_alert", { alertId }),
+    ]);
+    const charges = v.get("sub");
+    expect(charges?.type === "charges" && charges.charges.map((c) => c.cents)).toEqual([
+      1_002, 1_003, 1_004, 1_005, 1_006, 1_600,
+    ]);
+    expect(v.get("review")).toEqual({ type: "review", pending: 2, total: 8 });
+    const balance = v.get("low");
+    expect(balance?.type === "balance" && balance.values.at(-1)).toBe(5_000);
+    expect(v.get("goal")).toEqual({ type: "goal", ratio: 0.9 });
+    const drift = v.get("drift");
+    expect(drift?.type === "drift" && drift.lines.map((l) => l.group)).toEqual(["equity"]);
+  });
+
+  it("draws nothing it doesn't have, or that belongs to someone else", async () => {
+    const v = await getInsightVisuals(USER, [
+      insight("paused", "invest_paused", {}),
+      insight("gone", "recurring_increase", { subscriptionId: 999 }),
+      insight("theirs", "invest_alert", { alertId: otherAlertId }),
+    ]);
+    expect([...v.keys()]).toEqual([]);
+  });
+});

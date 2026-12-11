@@ -213,10 +213,6 @@
       "subscriptions": "Suscripciones",
       "allTransactions": "Todos los movimientos"
     },
-    "insights": {
-      "title": "Para ti",
-      "dismiss": "Descartar"
-    },
     "month": {
       "title": "Este mes",
       "income": "Ingresos",
@@ -296,6 +292,112 @@
       "all": "Ver todo",
       "empty": "No hay movimientos recientes.",
       "uncategorized": "Sin categoría"
+    },
+    "stories": {
+      "table": {
+        "what": "Concepto",
+        "amount": "Importe",
+        "date": "Fecha"
+      },
+      "budget": {
+        "title": "Gasto frente al presupuesto",
+        "spent": "Gastado",
+        "budget": "Presupuesto",
+        "pace": "Ritmo uniforme a día de hoy",
+        "of": "<spent></spent> de <budget></budget>",
+        "paceTitle": "Día a día",
+        "thisMonth": "Este mes",
+        "monthBefore": "Mes anterior"
+      },
+      "saved": {
+        "title": "Cómo va el mes",
+        "income": "Ingresos",
+        "spent": "Gastos",
+        "left": "Te queda"
+      },
+      "goal": {
+        "title": "Parte del objetivo ya ahorrada"
+      },
+      "balance": {
+        "title": "Saldo del último mes",
+        "line": "La línea de puntos son <amount></amount>."
+      },
+      "charges": {
+        "title": "Últimos cargos"
+      },
+      "review": {
+        "title": "Movimientos revisados",
+        "done": "{pct} revisado",
+        "label": "revisado"
+      },
+      "drift": {
+        "title": "Tu cartera frente al plan",
+        "now": "Ahora",
+        "target": "Objetivo",
+        "of": "{now}, objetivo {target}",
+        "groups": {
+          "equity": "Renta variable",
+          "fixed_income": "Renta fija",
+          "real_assets": "Activos reales"
+        }
+      }
+    }
+  },
+  "stories": {
+    "title": "Para ti",
+    "seeAll": "Ver todo",
+    "seeAllDescription": "Todo lo que conviene mirar. Lo que descartes se oculta durante 30 días.",
+    "dismiss": "Descartar",
+    "previous": "Anterior",
+    "next": "Siguiente",
+    "pause": "Pausar",
+    "play": "Reproducir",
+    "close": "Cerrar",
+    "slide": "diapositiva",
+    "position": "{n} de {total}"
+  },
+  "recap": {
+    "title": "Resumen de {month}",
+    "label": "{month}",
+    "saved": {
+      "positive": "Te quedaron <amount></amount>",
+      "negative": "Gastaste <amount></amount> más de lo que ingresaste",
+      "note": "Entraron <income></income> y salieron <spent></spent>.",
+      "chart": "En qué se fue el dinero",
+      "income": "Ingresos",
+      "rest": "El resto",
+      "left": "Te quedó"
+    },
+    "top": {
+      "label": "Categorías principales",
+      "headline": "Lo que más se llevó: {name}",
+      "new": "Nuevo",
+      "note": "Las flechas comparan con el mes anterior."
+    },
+    "pace": {
+      "label": "Frente al mes anterior",
+      "less": "Gastaste <amount></amount> menos que el mes anterior",
+      "more": "Gastaste <amount></amount> más que el mes anterior",
+      "same": "Gastaste lo mismo que el mes anterior",
+      "note": "<now></now> frente a <before></before>."
+    },
+    "netWorth": {
+      "label": "Patrimonio neto",
+      "up": "Tu patrimonio neto subió a <amount></amount>",
+      "down": "Tu patrimonio neto acabó en <amount></amount>",
+      "same": "Tu patrimonio neto siguió en <amount></amount>"
+    },
+    "day": {
+      "label": "El día de más gasto",
+      "headline": "{date}: <amount></amount>",
+      "chart": "Gasto de cada día",
+      "day": "Día",
+      "amount": "Importe"
+    },
+    "subscriptions": {
+      "label": "Tus suscripciones hoy",
+      "headline": "{count, plural, one {# suscripción te cuesta} other {# suscripciones te cuestan}} <amount></amount> al mes",
+      "note": "Son unos <amount></amount> al año."
     }
   },
   "transactions": {

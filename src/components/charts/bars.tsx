@@ -57,6 +57,9 @@ export function Bars({
   const flat = lo === hi;
   const zero = place(0, 0, lo, flat ? 1 : hi).bottom;
   const every = labelEvery ?? Math.max(1, Math.ceil(categories.length / 12));
+  // Every nth, and the last one unless it would run into the one before it.
+  const last = categories.length - 1;
+  const labelled = (i: number) => i % every === 0 || (i === last && last % every >= every / 2);
 
   const bar = (key: string, a: number, b: number, tone: Tone) => {
     const { bottom, height: h } = place(a, b, lo, flat ? 1 : hi);
@@ -113,11 +116,13 @@ export function Bars({
           <span
             key={c.key}
             className={cn(
-              "min-w-0 flex-1 truncate text-center text-caption text-ink-3",
+              "min-w-0 flex-1 text-center text-caption text-ink-3",
+              // With gaps between labels, one may be wider than its bar.
+              every > 1 ? "flex justify-center whitespace-nowrap" : "truncate",
               highlight === ci && "font-semibold text-ink-1",
             )}
           >
-            {ci % every === 0 || ci === categories.length - 1 ? c.label : null}
+            {labelled(ci) ? c.label : null}
           </span>
         ))}
       </div>

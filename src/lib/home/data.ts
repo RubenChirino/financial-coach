@@ -18,9 +18,11 @@ import {
 } from "@/lib/dashboard/summary";
 import { getDebtPlan } from "@/lib/debts/data";
 import { getVisibleInsights } from "@/lib/insights/visible";
+import { getInsightVisuals } from "@/lib/insights/visuals";
 import { investEnabled } from "@/lib/investments/config";
 import { getPortfolioValueSeries } from "@/lib/investments/value-series-data";
 import { getNetWorthBreakdown, getUnifiedNetWorthSeries } from "@/lib/networth/unified";
+import { getMonthlyRecap } from "@/lib/recap/data";
 import { getActiveSubscriptionsTotals } from "@/lib/recurring/list";
 import { latestDataMonthOffset } from "@/lib/transactions/latest-month";
 import { listTransactions } from "@/lib/transactions/list";
@@ -85,26 +87,36 @@ export async function getHomeData(userId: number, locale: "es" | "en") {
     getDebtPlan(userId),
   ]);
 
-  const toHome = await converter(
-    institutions.flatMap((i) => i.accounts.map((a) => a.currency)),
-    breakdown.currency,
-  );
   const month = months[months.length - 1] as MonthSummary;
   const from = [worth.knownFrom, portfolio.historyFrom].filter((d) => d !== null).sort();
+  const knownFrom = from[from.length - 1] ?? null;
+  /** The line is drawn only when every account and the portfolio are in it. */
+  const worthKnown = breakdown.unconverted === 0 && portfolio.historyKnown;
+  const [toHome, insightVisuals, recap] = await Promise.all([
+    converter(
+      institutions.flatMap((i) => i.accounts.map((a) => a.currency)),
+      breakdown.currency,
+    ),
+    getInsightVisuals(userId, insights),
+    getMonthlyRecap(userId, locale, {
+      months,
+      lastOffset: offset,
+      worth: worthKnown ? { points: worth.points, knownFrom } : null,
+    }),
+  ]);
   const emergency = breakdown.lines.find((l) => l.key === "emergency");
   return {
     currency: breakdown.currency,
     isEmpty: institutions.length === 0 && portfolio.valueCents === null && !portfolio.unpriced,
     breakdown,
     portfolio,
-    ranges:
-      breakdown.unconverted > 0 || !portfolio.historyKnown
-        ? {}
-        : netWorthRanges({
-            points: worth.points,
-            totalCents: breakdown.totalCents,
-            knownFrom: from[from.length - 1] ?? null,
-          }),
+    ranges: worthKnown
+      ? netWorthRanges({
+          points: worth.points,
+          totalCents: breakdown.totalCents,
+          knownFrom,
+        })
+      : {},
     approximate: worth.approximate,
     groups: accountGroups({ institutions, lines: breakdown.lines, series: accountSeries, toHome }),
     /** Null without spending history, or when a month left some money out. */
@@ -124,6 +136,8 @@ export async function getHomeData(userId: number, locale: "es" | "en") {
     recent: recent.rows,
     subscriptions,
     insights,
+    insightVisuals,
+    recap,
     debtPlan,
   };
 }

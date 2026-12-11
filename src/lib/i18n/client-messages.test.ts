@@ -34,7 +34,9 @@ describe("client messages", () => {
     expect(picked.dashboard.subtitleGreeting).toBe(en.dashboard.subtitleGreeting);
     expect(Object.keys(picked.dashboard).sort()).toEqual(["subtitle", "subtitleGreeting", "title"]);
     expect(picked.nav.hubs).toEqual(en.nav.hubs);
+    expect(picked.stories).toEqual(en.stories);
     expect(picked).not.toHaveProperty("insights");
+    expect(picked).not.toHaveProperty("recap");
     expect(JSON.stringify(picked).length).toBeLessThan(JSON.stringify(en).length);
   });
 });

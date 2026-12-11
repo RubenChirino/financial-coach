@@ -1,0 +1,97 @@
+import "server-only";
+
+import { getDailyCumulativeSpend } from "@/lib/accounts/spending";
+import { savedThisMonth } from "@/lib/dashboard/saving";
+import { getTopCategoriesByMonth, type MonthSummary } from "@/lib/dashboard/summary";
+import type { UnifiedPoint } from "@/lib/networth/breakdown";
+import {
+  isCompleteTotal,
+  listSubscriptionsInHome,
+  monthlyEquivalentCents,
+  subscriptionsTotalsOf,
+} from "@/lib/recurring/list";
+import { biggestDay, netWorthOver, recapMonthOffset, topWithBefore } from "./recap";
+
+/**
+ * The monthly recap: the latest finished month with transactions, in the home
+ * currency. It is built from what Home already read (`months`, oldest first,
+ * the last one at `lastOffset`; the net-worth line), plus that month's
+ * categories and daily spending. Null when no month has finished yet. A part
+ * that can't be computed in full is null and its slide is left out.
+ */
+export async function getMonthlyRecap(
+  userId: number,
+  locale: "es" | "en",
+  input: {
+    months: readonly MonthSummary[];
+    lastOffset: number;
+    /** Null when the line can't be trusted (a balance or the portfolio is missing). */
+    worth: { points: readonly UnifiedPoint[]; knownFrom: string | null } | null;
+  },
+) {
+  const offset = recapMonthOffset(input.months, input.lastOffset);
+  if (offset === null) return null;
+  const at = input.months.length - 1 - (input.lastOffset - offset);
+  const month = input.months[at] as MonthSummary;
+  const before = input.months[at - 1];
+
+  const [byMonth, current, previous, subs] = await Promise.all([
+    getTopCategoriesByMonth(userId, offset - 1, offset, 200),
+    getDailyCumulativeSpend(userId, offset),
+    getDailyCumulativeSpend(userId, offset - 1),
+    listSubscriptionsInHome(userId),
+  ]);
+  const list = (label: string) =>
+    (byMonth.get(label) ?? []).map((c) => ({
+      key: c.slug,
+      name: locale === "es" ? c.nameEs : c.nameEn,
+      spentCents: c.spentCents,
+    }));
+  const now = list(month.month);
+  // Comparing with a month that left money out would invent a rise.
+  const comparable =
+    before && before.txCount > 0 && before.unconverted.length + month.unconverted.length === 0;
+  const totals = subscriptionsTotalsOf(subs.rows);
+  return {
+    month: month.month,
+    incomeCents: month.incomeCents,
+    spentCents: Math.abs(month.expenseCents),
+    /** Null while one of the month's currencies has no rate. */
+    savedCents: savedThisMonth(month),
+    unconverted: month.unconverted,
+    categories: now,
+    top: topWithBefore(
+      now,
+      comparable ? new Map(list(before.month).map((c) => [c.key, c.spentCents])) : null,
+    ),
+    pace: { current, previous },
+    netWorth: input.worth
+      ? netWorthOver(month.month, input.worth.points, input.worth.knownFrom)
+      : null,
+    biggestDay: biggestDay(current),
+    /** As they are today, not back then: null when some have no known cost. */
+    subscriptions:
+      totals.activeCount > 0 && isCompleteTotal(totals)
+        ? {
+            count: totals.activeCount,
+            monthlyCents: totals.monthlyTotalCents,
+            top: subs.rows
+              .flatMap((s) =>
+                s.isActive && s.homeAverageCents !== null
+                  ? [
+                      {
+                        key: String(s.id),
+                        name: s.merchantName,
+                        cents: monthlyEquivalentCents(s.homeAverageCents, s.frequencyDays),
+                      },
+                    ]
+                  : [],
+              )
+              .sort((a, b) => b.cents - a.cents)
+              .slice(0, 4),
+          }
+        : null,
+  };
+}
+
+export type MonthlyRecap = NonNullable<Awaited<ReturnType<typeof getMonthlyRecap>>>;

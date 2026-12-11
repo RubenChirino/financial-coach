@@ -7,7 +7,6 @@ import { CoachCard } from "@/components/home/coach-card";
 import { DebtCard } from "@/components/home/debt-card";
 import { FlowCard } from "@/components/home/flow-card";
 import { HomeActions } from "@/components/home/home-actions";
-import { InsightRow } from "@/components/home/insight-row";
 import { MonthCard } from "@/components/home/month-card";
 import { NetWorthHero } from "@/components/home/net-worth-hero";
 import { RecentCard } from "@/components/home/recent-card";
@@ -15,9 +14,11 @@ import { SpendingCard } from "@/components/home/spending-card";
 import { ViewSwitcher } from "@/components/home/view-switcher";
 import { Money } from "@/components/money/money";
 import { NoDataState } from "@/components/no-data-state";
+import { HomeStories } from "@/components/stories/home-stories";
 import { getCurrentSession } from "@/lib/auth/session";
 import { userExists } from "@/lib/auth/user";
 import { env } from "@/lib/env";
+import { monthLabel } from "@/lib/format/month";
 import { getHomeData, type HomeData } from "@/lib/home/data";
 import { monthSteps } from "@/lib/home/month";
 import { intlLocaleFor } from "@/lib/i18n/intl";
@@ -116,14 +117,7 @@ export default async function HomePage({
   const { currency, month } = data;
   const isGuest = !!session.isGuest;
   const spentCents = Math.abs(month.expenseCents);
-  const monthName = (() => {
-    const text = new Intl.DateTimeFormat(intlLocale, {
-      month: "long",
-      year: "numeric",
-      timeZone: "UTC",
-    }).format(new Date(`${month.month}-01T00:00:00Z`));
-    return text.charAt(0).toLocaleUpperCase(intlLocale) + text.slice(1);
-  })();
+  const monthName = monthLabel(month.month, intlLocale);
   const categories = data.categories.map((c) => ({
     key: c.slug,
     name: locale === "es" ? c.nameEs : c.nameEn,
@@ -157,11 +151,13 @@ export default async function HomePage({
       />
     </NetWorthHero>
   );
-  const insights = (
-    <InsightRow
+  const stories = (
+    <HomeStories
       insights={data.insights}
-      title={t("insights.title")}
-      dismissLabel={t("insights.dismiss")}
+      visuals={data.insightVisuals}
+      recap={data.recap}
+      currency={currency}
+      intlLocale={intlLocale}
     />
   );
   const monthCard = (
@@ -217,7 +213,7 @@ export default async function HomePage({
           {hero}
           {monthCard}
           {debts}
-          {insights}
+          {stories}
         </div>
       </>
     );
@@ -229,7 +225,7 @@ export default async function HomePage({
       <div className="mx-auto max-w-6xl space-y-6">
         {switcher}
         {hero}
-        {insights}
+        {stories}
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-7">{monthCard}</div>
           <div className="flex min-w-0 flex-col gap-4 lg:col-span-5">
