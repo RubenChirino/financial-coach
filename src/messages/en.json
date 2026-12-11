@@ -316,7 +316,8 @@
         "of": "<spent></spent> of <budget></budget>",
         "paceTitle": "Day by day",
         "thisMonth": "This month",
-        "monthBefore": "Month before"
+        "monthBefore": "Month before",
+        "spentAtLeast": "Spent, at least"
       },
       "saved": {
         "title": "Where the month stands",
@@ -540,8 +541,13 @@
     "heatmapMore": "More",
     "merchants": {
       "title": "Top merchants",
-      "count": "{count, plural, one {# purchase} other {# purchases}}"
-    }
+      "count": "{count, plural, one {# purchase} other {# purchases}}",
+      "unconverted": "Amounts in {currencies} are left out: no exchange rate yet."
+    },
+    "searchError": "We couldn’t search. Try again.",
+    "heatmapFull": "You have picked {count} days, the most you can. Take one off to pick another.",
+    "heatmapPartial": "Partial",
+    "heatmapPartialHint": "with amounts that have no exchange rate yet"
   },
   "categories": {
     "title": "Budgets",
@@ -746,7 +752,7 @@
     "manualDescriptionLabel": "Description",
     "manualDescriptionPlaceholder": "What was it for?",
     "manualErrorGeneric": "Something went wrong. Please try again.",
-    "manualErrorInvalidAmount": "Enter an amount above zero.",
+    "manualErrorInvalidAmount": "Enter an amount above zero, with two decimals at most.",
     "manualErrorInvalidDate": "Enter a valid date.",
     "manualErrorMissingDescription": "Say what it was for.",
     "manualMerchantLabel": "Merchant (optional)",
@@ -810,7 +816,9 @@
     "manualType": "Type",
     "historyDeleteNamed": "Delete the import {name}",
     "historyResetAllHint": "Also your import list. Your accounts stay.",
-    "headerMissing": "Missing columns: {columns}."
+    "headerMissing": "Missing columns: {columns}.",
+    "uploadGuest": "Sign in to import a file: guest mode is read-only.",
+    "historyDeleteRunning": "“{name}” is still importing. This takes it off the list and deletes any transactions it has added so far. It can't be undone."
   },
   "advisor": {
     "title": "AI Coach",
@@ -1171,7 +1179,8 @@
     "sources": {
       "manual": "Added by hand",
       "imported": "Imported from a file"
-    }
+    },
+    "syncPartial": "{count, plural, =0 {Some accounts didn’t sync} one {# new transaction, but some accounts failed} other {# new transactions, but some accounts failed}}"
   },
   "goals": {
     "title": "Goals",

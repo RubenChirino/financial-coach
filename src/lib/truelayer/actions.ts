@@ -232,16 +232,25 @@ export async function finalizeTrueLayerLinkAction(
  * "truelayer" provider rows.
  */
 export async function syncAllTrueLayerAccountsAction(): Promise<
-  TLActionResult<{ inserted: number; skipped: number; accounts: number; ruleMatched: number }>
+  TLActionResult<{
+    inserted: number;
+    skipped: number;
+    accounts: number;
+    failed: number;
+    ruleMatched: number;
+  }>
 > {
   try {
     const session = await requireSession();
     const client = await requireClient(session.userId, session.encryptionKey);
-    const { inserted, skipped, accounts, ruleMatched } = await syncTrueLayerAccounts(client, {
-      userId: session.userId,
-      encryptionKey: session.encryptionKey,
-    });
-    return { ok: true, data: { inserted, skipped, accounts, ruleMatched } };
+    const { inserted, skipped, accounts, failed, ruleMatched } = await syncTrueLayerAccounts(
+      client,
+      {
+        userId: session.userId,
+        encryptionKey: session.encryptionKey,
+      },
+    );
+    return { ok: true, data: { inserted, skipped, accounts, failed, ruleMatched } };
   } catch (err) {
     return { ok: false, error: humanizeError(err) };
   }

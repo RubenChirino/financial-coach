@@ -19,8 +19,6 @@ import {
 import type { Goal } from "@/db/schema";
 import { type CreateGoalInput, createGoalAction, updateGoalAction } from "@/lib/goals/actions";
 import { parseCents, toInputNumber } from "@/lib/investments/input";
-import { usePrivacy } from "@/lib/privacy/use-privacy";
-import { cn } from "@/lib/utils";
 
 const EMOJIS = ["🎯", "🏠", "✈️", "🚗", "💍", "📚", "🎓", "🏖️", "💰", "🎸", "🐶", "🌱"];
 
@@ -67,7 +65,6 @@ export function GoalForm({
   const [open, setOpen] = useState(true);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<FieldError | "failed" | null>(null);
-  const [hidden] = usePrivacy();
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -101,7 +98,6 @@ export function GoalForm({
     cents ? toInputNumber(cents / 100, 2, intlLocale) : "";
   const invalid = (field: FieldError) =>
     error === field ? { "aria-invalid": true, "aria-describedby": `${id}-error` } : {};
-  const blurred = cn("tnum", hidden && "not-focus:not-placeholder-shown:blur-sm");
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -154,7 +150,7 @@ export function GoalForm({
                 autoComplete="off"
                 defaultValue={amount(goal?.targetCents)}
                 placeholder="0"
-                className={blurred}
+                className="sensitive-input tnum"
                 {...invalid("invalidTarget")}
               />
             </Field>
@@ -166,7 +162,7 @@ export function GoalForm({
                 autoComplete="off"
                 defaultValue={amount(goal?.savedCents)}
                 placeholder="0"
-                className={blurred}
+                className="sensitive-input tnum"
                 {...invalid("invalidSaved")}
               />
             </Field>

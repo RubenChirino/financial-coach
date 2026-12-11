@@ -20,7 +20,12 @@ import { levelOf, quantileThresholds } from "@/lib/charts/bins";
 import { useConvertedFmt } from "@/lib/currency/store";
 import { capitalize } from "@/lib/format/month";
 import { usePrivacy } from "@/lib/privacy/use-privacy";
-import { type TransactionQuery, toggleDate, transactionsHref } from "@/lib/transactions/filters";
+import {
+  MAX_DATES,
+  type TransactionQuery,
+  toggleDate,
+  transactionsHref,
+} from "@/lib/transactions/filters";
 import type { SpendingHeatmap as HeatmapData, HeatmapMonth } from "@/lib/transactions/heatmap";
 import { cn } from "@/lib/utils";
 
@@ -84,10 +89,15 @@ export function SpendingHeatmap({
         scroll: false,
       });
     });
+  // The picked days go with their year: on another one they couldn't be seen
+  // or taken off, and would still narrow the list.
   const goYear = (year: number) =>
-    startYear(() =>
-      router.replace(transactionsHref({ ...query, heatmapYear: year }), { scroll: false }),
-    );
+    startYear(() => {
+      setSelected([]);
+      router.replace(transactionsHref({ ...query, heatmapYear: year, dates: [] }), {
+        scroll: false,
+      });
+    });
 
   return (
     <details open={openAtStart} className="group surface-group text-ink-1">
@@ -160,6 +170,9 @@ export function SpendingHeatmap({
           intlLocale={intlLocale}
           onToggle={(day) => go(toggleDate(selected, day))}
         />
+        <p role="status" className="mt-3 text-caption text-ink-3 empty:hidden">
+          {selected.length >= MAX_DATES ? t("heatmapFull", { count: MAX_DATES }) : null}
+        </p>
         {data.unconverted.length > 0 ? (
           <p className="mt-3 text-caption text-ink-3">
             {t("totalsUnconverted", { currencies: data.unconverted.join(", ") })}
@@ -169,6 +182,9 @@ export function SpendingHeatmap({
     </details>
   );
 }
+
+/** The grid's own padding, kept beside the month it opens on. */
+const GRID_INSET = 4;
 
 function Months({
   data,
@@ -205,7 +221,7 @@ function Months({
     if (!el || !details) return;
     const show = () => {
       const card = el.children[month - 1] as HTMLElement | undefined;
-      if (details.open && card) el.scrollLeft = card.offsetLeft - el.offsetLeft;
+      if (details.open && card) el.scrollLeft = card.offsetLeft - GRID_INSET;
     };
     show();
     details.addEventListener("toggle", show);
@@ -283,7 +299,11 @@ function MonthGrid({
     <section aria-label={`${name} ${year}`}>
       <div className="mb-2 flex h-6 items-center justify-between gap-2">
         <h3 className="text-callout font-semibold">{name}</h3>
-        {m.netCents !== 0 ? (
+        {m.partial ? (
+          <Badge size="sm" title={t("heatmapPartialHint")}>
+            {t("heatmapPartial")}
+          </Badge>
+        ) : m.netCents !== 0 ? (
           <Badge tone={m.netCents > 0 ? "gain" : "loss"} size="sm">
             {t(m.netCents > 0 ? "heatmapSaved" : "heatmapOverspent")}
             <Money cents={Math.abs(m.netCents)} currency={currency} intlLocale={intlLocale} round />
@@ -316,6 +336,7 @@ function MonthGrid({
           const moved = [
             d.spentCents > 0 && t("heatmapSpent", { amount: amount(d.spentCents) }),
             d.receivedCents > 0 && t("heatmapReceived", { amount: amount(d.receivedCents) }),
+            d.partial && t("heatmapPartialHint"),
           ].filter(Boolean);
           const label = `${date}: ${moved.length > 0 ? moved.join(", ") : t("heatmapNoActivity")}`;
           const on = selected.includes(day);
@@ -334,6 +355,7 @@ function MonthGrid({
                 cell,
                 "cursor-pointer font-semibold transition-[scale] duration-(--dur-1) hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand",
                 heatmapCellClass(level),
+                d.partial && "underline decoration-dotted underline-offset-2",
                 level <= -3 ? "text-abyss" : "text-ink-2",
                 day === today && !on && "ring-1 ring-brand",
                 on && "ring-2 ring-ink-1",

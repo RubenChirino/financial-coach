@@ -250,6 +250,8 @@ export async function detectRecurringSubscriptions(
             eq(transactions.userId, userId),
             gte(transactions.bookingDate, since),
             isNotNull(transactions.merchantName),
+            // Money moved between the user's own accounts: no one is paid.
+            isNull(transactions.transferGroupId),
           ),
         ),
     ]);
@@ -266,13 +268,13 @@ const MAX_RECONCILE_ATTEMPTS = 3;
 
 /**
  * A fingerprint of what detection works from. The user's transactions: it
- * changes on any insert or delete, and when an amount or a category is edited
- * (row count, highest id, amount total, each category weighted by its row's
- * id). And which subscriptions the user paused or resumed, since those are
+ * changes on any insert or delete, when an amount or a category is edited, and
+ * when one is marked as a transfer or no longer is (row count, highest id,
+ * amount total, each category weighted by its row's id, the ids of transfers). And which subscriptions the user paused or resumed, since those are
  * kept, and rebuilt, instead of deleted.
  */
 function inputsSnapshot(userId: number) {
-  return sql<string>`(select count(*) || ':' || coalesce(max("id"), 0) || ':' || total("amount_cents") || ':' || coalesce(sum("id" * coalesce("category_id", 0)), 0) from "transactions" where "user_id" = ${userId}) || ':' || (select coalesce(sum("id"), 0) from "recurring_subscriptions" where "user_id" = ${userId} and "user_status" is not null)`;
+  return sql<string>`(select count(*) || ':' || coalesce(max("id"), 0) || ':' || total("amount_cents") || ':' || coalesce(sum("id" * coalesce("category_id", 0)), 0) || ':' || coalesce(sum(case when "transfer_group_id" is not null then "id" end), 0) from "transactions" where "user_id" = ${userId}) || ':' || (select coalesce(sum("id"), 0) from "recurring_subscriptions" where "user_id" = ${userId} and "user_status" is not null)`;
 }
 
 interface CandidateRow {
@@ -499,6 +501,7 @@ async function keptRowRebuilds(
       and(
         eq(transactions.userId, userId),
         isNotNull(transactions.merchantName),
+        isNull(transactions.transferGroupId),
         sql`${transactions.amountCents} <> 0`,
       ),
     );

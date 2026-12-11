@@ -25,6 +25,8 @@ export interface AccountSeries {
    * the balance was before it.
    */
   mixedCurrency: boolean;
+  /** From this day on no point is wrong in that way; `knownFrom` or later. */
+  reliableFrom: string;
 }
 
 const DAY_MS = 86_400_000;
@@ -114,22 +116,25 @@ export async function getAccountSeries(
       from,
       today,
     });
+    const unknowable = [...(mixed.get(a.id) ?? [])].filter(
+      // Points are worked back through a day from its end to the day before,
+      // and none lies past today.
+      (day) =>
+        day > from &&
+        day <= today &&
+        !snapshots.has(utcDay(Date.parse(`${day}T00:00:00Z`) - DAY_MS)),
+    );
+    const knownFrom = older.has(a.id)
+      ? from
+      : [...snapshots.keys(), ...dailyNet.keys()].reduce((a, b) => (b < a ? b : a), today);
     out.set(a.id, {
       accountId: a.id,
       currency: a.currency.toUpperCase(),
       points,
-      mixedCurrency: [...(mixed.get(a.id) ?? [])].some(
-        // Points are worked back through a day from its end to the day before,
-        // and none lies past today.
-        (day) =>
-          day > from &&
-          day <= today &&
-          !snapshots.has(utcDay(Date.parse(`${day}T00:00:00Z`) - DAY_MS)),
-      ),
+      mixedCurrency: unknowable.length > 0,
       approximate: mixed.has(a.id) || points.some((p) => p.approximate),
-      knownFrom: older.has(a.id)
-        ? from
-        : [...snapshots.keys(), ...dailyNet.keys()].reduce((a, b) => (b < a ? b : a), today),
+      knownFrom,
+      reliableFrom: unknowable.reduce((a, b) => (b > a ? b : a), knownFrom),
     });
   }
   return out;

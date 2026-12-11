@@ -16,11 +16,17 @@ export interface TransactionQuery {
 
 /** Most days one listing can be narrowed to. */
 export const MAX_DATES = 31;
+/** Longest search term, on every page of a listing. */
+export const MAX_SEARCH = 200;
 
 type Param = string | string[] | undefined;
 const first = (v: Param): string => (Array.isArray(v) ? v[0] : v) ?? "";
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** "YYYY-MM-DD", and a day that exists: not February 30. */
+export function isCalendarDay(text: string): boolean {
+  const ms = /^\d{4}-\d{2}-\d{2}$/.test(text) ? Date.parse(`${text}T00:00:00Z`) : Number.NaN;
+  return !Number.isNaN(ms) && new Date(ms).toISOString().startsWith(text);
+}
 
 /** Reads the page's search params, ignoring whatever isn't valid. */
 export function parseTransactionQuery(sp: Readonly<Record<string, Param>>): TransactionQuery {
@@ -29,10 +35,10 @@ export function parseTransactionQuery(sp: Readonly<Record<string, Param>>): Tran
   const dates = first(sp.dates)
     .split(",")
     .map((d) => d.trim())
-    .filter((d) => DATE_RE.test(d));
+    .filter(isCalendarDay);
   return {
     review: first(sp.review) === "1",
-    q: first(sp.q).trim(),
+    q: first(sp.q).trim().slice(0, MAX_SEARCH),
     accountId: accountId > 0 ? accountId : undefined,
     dates: [...new Set(dates)].sort().slice(0, MAX_DATES),
     heatmapYear: year >= 1900 && year <= 2100 ? year : undefined,

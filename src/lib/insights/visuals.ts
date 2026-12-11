@@ -22,6 +22,8 @@ export type InsightVisual =
       budgetCents: number;
       /** Where spending would be by today at an even pace. */
       paceCents: number;
+      /** Some of this month's spending has no exchange rate, so it is a minimum. */
+      atLeast: boolean;
       /**
        * Day by day against the month before; null while either month leaves
        * money out, which would make that line too low.
@@ -51,6 +53,7 @@ async function budgetVisual(userId: number, m: InsightView["metrics"]): Promise<
     spentCents: m.spentCents ?? 0,
     budgetCents,
     paceCents: budgetPace(budgetCents, current.cumulative.length, current.daysInMonth),
+    atLeast: current.unconverted.length > 0,
     byDay: complete ? { current, previous } : null,
   };
 }
@@ -75,18 +78,25 @@ async function balanceVisual(
   return { type: "balance", values, thresholdCents: m.thresholdCents ?? 0 };
 }
 
-/** The subscription's last charges, oldest first, in the currency it is billed in now. */
+/** What every price-rise chart needs, read once however many there are. */
+type Recurring = () => Promise<
+  [Awaited<ReturnType<typeof listRecurringSubscriptions>>, Map<string, Set<string>>]
+>;
+
+/**
+ * The subscription's last charges, oldest first, in the currency the insight
+ * compared them in; null when it is billed in another one by now.
+ */
 async function chargesVisual(
   userId: number,
-  m: InsightView["metrics"],
+  i: InsightView,
+  recurring: Recurring,
 ): Promise<InsightVisual | null> {
-  const [subs, series] = await Promise.all([
-    listRecurringSubscriptions(userId),
-    outflowSeriesNames(userId),
-  ]);
+  const m = i.metrics;
+  const [subs, series] = await recurring();
   const sub = subs.find((s) => s.id === m.subscriptionId);
   const names = sub && series.get(seriesKeyFor(sub.merchantName, -1) ?? "");
-  if (!sub?.currency || !names) return null;
+  if (!sub?.currency || !names || sub.currency !== i.rateFrom) return null;
   const rows = await db
     .select({ date: transactions.bookingDate, cents: transactions.amountCents })
     .from(transactions)
@@ -140,7 +150,11 @@ async function driftVisual(
   return lines.length > 0 ? { type: "drift", lines } : null;
 }
 
-function visualFor(userId: number, i: InsightView): Promise<InsightVisual | null> | InsightVisual {
+function visualFor(
+  userId: number,
+  i: InsightView,
+  recurring: Recurring,
+): Promise<InsightVisual | null> | InsightVisual {
   const m = i.metrics;
   switch (i.kind) {
     case "overspend":
@@ -156,7 +170,7 @@ function visualFor(userId: number, i: InsightView): Promise<InsightVisual | null
     case "low_balance":
       return balanceVisual(userId, m);
     case "recurring_increase":
-      return chargesVisual(userId, m);
+      return chargesVisual(userId, i, recurring);
     case "needs_review":
       return reviewVisual(userId, m);
     case "invest_alert":
@@ -176,10 +190,15 @@ export async function getInsightVisuals(
   userId: number,
   insights: readonly InsightView[],
 ): Promise<Map<string, InsightVisual>> {
+  let shared: ReturnType<Recurring> | null = null;
+  const recurring: Recurring = () => {
+    shared ??= Promise.all([listRecurringSubscriptions(userId), outflowSeriesNames(userId)]);
+    return shared;
+  };
   const all = await Promise.all(
     insights.map(async (i) => {
       try {
-        return [i.key, await visualFor(userId, i)] as const;
+        return [i.key, await visualFor(userId, i, recurring)] as const;
       } catch (err) {
         // Not the message: a failed query's carries its values, merchant names too.
         console.warn(

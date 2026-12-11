@@ -74,10 +74,10 @@ export default async function ImportPage() {
             <StepCard
               id="import-upload-card"
               title={t("uploadTitle")}
-              body={t("uploadBody")}
+              body={t(isGuest ? "uploadGuest" : "uploadBody")}
               action={<TourButton {...tour} />}
             >
-              <ImportForm />
+              {isGuest ? null : <ImportForm />}
             </StepCard>
             <StepCard
               id="import-manual-card"

@@ -154,6 +154,7 @@ describe("accountGroups", () => {
       approximate: false,
       mixedCurrency: false,
       knownFrom,
+      reliableFrom: knownFrom,
       points: daysBetween("2026-10-01", TODAY).map((date, i) => ({
         date,
         balanceCents: i,
@@ -174,11 +175,11 @@ describe("accountGroups", () => {
         ]),
       ],
       lines: [
-        { key: "spending", cents: 100, count: 1 },
-        { key: "emergency", cents: 100, count: 1 },
-        { key: "portfolio", cents: 900, count: 1 },
-        { key: "property", cents: 5, count: 1 },
-        { key: "vehicle", cents: 6, count: 1 },
+        { key: "spending", cents: 100, heldCents: 100, count: 1 },
+        { key: "emergency", cents: 100, heldCents: 100, count: 1 },
+        { key: "portfolio", cents: 900, heldCents: 900, count: 1 },
+        { key: "property", cents: 5, heldCents: 5, count: 1 },
+        { key: "vehicle", cents: 6, heldCents: 6, count: 1 },
       ],
       series: new Map(),
       homeCents: new Map([1, 2, 3, 4].map((id) => [id, 100])),
@@ -196,7 +197,7 @@ describe("accountGroups", () => {
   it("counts the accounts a group's total leaves out", () => {
     const [g] = accountGroups({
       institutions: [institution([acc(1, {}), acc(2, { currency: "GBP" })])],
-      lines: [{ key: "spending", cents: 100, count: 1 }],
+      lines: [{ key: "spending", cents: 100, heldCents: 100, count: 1 }],
       series: new Map(),
       homeCents: new Map([
         [1, 100],
@@ -223,7 +224,7 @@ describe("accountGroups", () => {
   it("says what a foreign account adds, so the rows add up to the total", () => {
     const [g] = accountGroups({
       institutions: [institution([acc(1, {}), acc(2, { currency: "USD", balanceCents: 200 })])],
-      lines: [{ key: "spending", cents: 280, count: 2 }],
+      lines: [{ key: "spending", cents: 280, heldCents: 280, count: 2 }],
       series: new Map(),
       homeCents: new Map([
         [1, 100],

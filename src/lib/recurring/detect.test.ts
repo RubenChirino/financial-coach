@@ -309,6 +309,23 @@ describe("detectRecurringSubscriptions (DB)", () => {
       expect(rows[0]!.lastSeenAt.getTime()).toBe(daysAgo(2).getTime());
     });
 
+    it("leaves out money moved between the user's own accounts", async () => {
+      const transfer = (days: number) => ({
+        ...charge(days, -100_000, "EUR", "Savings"),
+        transferGroupId: `t-${days}`,
+      });
+      await fixture.db.insert(transactions).values([90, 60, 30, 2].map(transfer));
+      expect(await detectRecurringSubscriptions({ userId: USER, now: NOW })).toEqual([]);
+      // Marked as "not a transfer": it counts, and a row found then goes away
+      // once it is one again.
+      await fixture.db.update(transactions).set({ transferGroupId: null });
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      expect((await subs()).map((s) => s.averageAmountCents)).toEqual([-100_000]);
+      await fixture.db.update(transactions).set({ transferGroupId: "t" });
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      expect(await subs()).toEqual([]);
+    });
+
     it("keeps the previous currency's series until the new one has enough charges", async () => {
       await fixture.db
         .insert(transactions)
@@ -577,6 +594,26 @@ describe("detectRecurringSubscriptions (DB)", () => {
         ["Keepbox", 2_100, "USD", "active"],
         ["Undobox", 1_000, "EUR", "active"],
       ]);
+    });
+
+    it("never rebuilds a kept row from a transfer", async () => {
+      await fixture.db.insert(recurringSubscriptions).values({
+        userId: USER,
+        merchantName: "Undobox",
+        seriesKey: "-undobox",
+        averageAmountCents: 1_000,
+        currency: "EUR",
+        frequencyDays: 30,
+        lastSeenAt: daysAgo(30),
+        isActive: true,
+        userStatus: "active",
+      });
+      await fixture.db
+        .insert(transactions)
+        .values({ ...charge(daysAgo(10), "Undobox", -50_000), transferGroupId: "t" });
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      // No charge is left to say what the average is in.
+      expect((await subs())[0]).toMatchObject({ averageAmountCents: 1_000, currency: null });
     });
 
     it("rebuilds a kept row when an undo removed some of its charges", async () => {

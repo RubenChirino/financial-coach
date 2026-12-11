@@ -29,6 +29,8 @@ export function RouteSheet({
   const [open, setOpen] = useState(true);
 
   function closed(e: Event) {
+    // Still open: the page is being left (Back), so the URL isn't ours to change.
+    if (open) return;
     // After a reload nothing opened it, so go by the selector.
     e.preventDefault();
     document.querySelector<HTMLElement>(returnTo)?.focus({ preventScroll: true });

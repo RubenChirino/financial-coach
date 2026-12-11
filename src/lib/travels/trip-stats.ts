@@ -64,6 +64,33 @@ export function tripStats(
   return { spentCents, unconverted: [...unconverted].sort(), spentByCurrency, days, daily };
 }
 
+export interface TripTotals {
+  spentCents: number;
+  /** Days on any trip. One spent on two (a stop on the way) counts once. */
+  daysAway: number;
+  perDayCents: number;
+  /** Currencies some trip left out, in alphabetical order. */
+  unconverted: string[];
+}
+
+/** Every trip together. */
+export function tripTotals(
+  trips: readonly { trip: TripDates; stats: Pick<TripStats, "spentCents" | "unconverted"> }[],
+): TripTotals {
+  const away = new Set<number>();
+  for (const { trip } of trips) {
+    const first = Date.parse(isoDay(trip.startDate.getTime())) / DAY_MS;
+    for (let i = 0; i < tripDays(trip); i++) away.add(first + i);
+  }
+  const spentCents = trips.reduce((s, { stats }) => s + stats.spentCents, 0);
+  return {
+    spentCents,
+    daysAway: away.size,
+    perDayCents: away.size > 0 ? Math.round(spentCents / away.size) : 0,
+    unconverted: [...new Set(trips.flatMap(({ stats }) => stats.unconverted))].sort(),
+  };
+}
+
 export interface PlaceSpend {
   key: string;
   countryCode: string;

@@ -23,7 +23,6 @@ import {
 } from "@/lib/debts/payoff";
 import { payoffDate, payoffMonth } from "@/lib/debts/payoff-month";
 import { formatRate } from "@/lib/format/percent";
-import { usePrivacy } from "@/lib/privacy/use-privacy";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -155,7 +154,6 @@ function AmountForm({
   const router = useRouter();
   const toast = useToast();
   const [pending, start] = useTransition();
-  const [hidden] = usePrivacy();
 
   function save(cents: number | null) {
     start(async () => {
@@ -190,8 +188,7 @@ function AmountForm({
           onChange={(e) => onDraft(e.target.value)}
           disabled={readOnly || pending}
           aria-describedby="debt-monthly-note"
-          // Hidden with the other amounts, until it is being typed in.
-          className={cn("w-40 tnum", hidden && "not-focus:not-placeholder-shown:blur-sm")}
+          className="sensitive-input tnum w-40"
         />
         {readOnly ? null : (
           <>

@@ -7,7 +7,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { setCategoryBudgetAction } from "@/lib/categories/actions";
 import { parseCents, toInputNumber } from "@/lib/investments/input";
-import { usePrivacy } from "@/lib/privacy/use-privacy";
 import { cn } from "@/lib/utils";
 
 /**
@@ -33,7 +32,6 @@ export function BudgetInput({
   const stored = useRef(budgetCents || null);
   const [state, setState] = useState<"idle" | "saved" | "invalid" | "failed">("idle");
   const [pending, startTransition] = useTransition();
-  const [hidden] = usePrivacy();
 
   useEffect(() => {
     if (state !== "saved") return;
@@ -79,7 +77,7 @@ export function BudgetInput({
           autoComplete="off"
           aria-invalid={error || undefined}
           aria-describedby={`${id}-hint`}
-          className={cn("pr-10 tnum", hidden && "not-focus:not-placeholder-shown:blur-sm")}
+          className="sensitive-input pr-10 tnum"
         />
         <span aria-hidden className="absolute inset-y-0 right-3.5 flex items-center">
           {pending ? <Loader2 className="size-4 animate-spin text-ink-3" /> : null}

@@ -373,11 +373,12 @@ export async function refreshDerivedData(
     }
   };
 
+  // Transfers first: recurring detection leaves them out.
+  out.transfers = (await step("transfers", () => detectTransfers({ userId }))) ?? 0;
   if (opts.newRows || opts.source === "cron") {
     const detected = await step("recurring", () => detectRecurringSubscriptions({ userId }));
     out.recurring = detected ? detected.length : null;
   }
-  out.transfers = (await step("transfers", () => detectTransfers({ userId }))) ?? 0;
   out.snapshots = (await step("snapshot", () => snapshotBalances(userId))) ?? 0;
   return out;
 }

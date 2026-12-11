@@ -11,6 +11,8 @@ export interface HeatmapDay {
   day: number;
   spentCents: number;
   receivedCents: number;
+  /** Some of the day's money has no exchange rate, so it isn't in the amounts. */
+  partial: boolean;
 }
 
 export interface HeatmapMonth {
@@ -22,6 +24,8 @@ export interface HeatmapMonth {
   totalReceivedCents: number;
   /** received − spent. Positive = saved, negative = overspent. */
   netCents: number;
+  /** Some day of it is partial, so the net can even have the wrong sign. */
+  partial: boolean;
 }
 
 export interface SpendingHeatmap {
@@ -91,10 +95,12 @@ export async function getSpendingHeatmap(
       day: d + 1,
       spentCents: 0,
       receivedCents: 0,
+      partial: false,
     })),
     totalSpentCents: 0,
     totalReceivedCents: 0,
     netCents: 0,
+    partial: false,
   }));
 
   // Each day's money in and out is added up per currency and converted once,
@@ -116,6 +122,10 @@ export async function getSpendingHeatmap(
     const month = months[s.month];
     const cell = month?.days[s.day - 1];
     if (!month || !cell) continue;
+    if (totals.unconverted.length > 0) {
+      cell.partial = true;
+      month.partial = true;
+    }
     cell.spentCents += totals.outCents;
     cell.receivedCents += totals.inCents;
     month.totalSpentCents += totals.outCents;
