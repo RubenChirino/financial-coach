@@ -305,7 +305,8 @@
       "table": {
         "what": "What",
         "amount": "Amount",
-        "date": "Date"
+        "date": "Date",
+        "day": "Day"
       },
       "budget": {
         "title": "Spent against your budget",
@@ -1971,7 +1972,7 @@
           "unconverted": "{count, plural, one {One account} other {# accounts}} in another currency couldn't be converted, so {count, plural, one {it isn't} other {they aren't}} counted.",
           "monthsUnconverted": "{count, plural, one {One month} other {# months}} with amounts in a currency without an exchange rate {count, plural, one {is} other {are}} left out of the spending estimate, so it may be low. Enter your monthly spending under Adjust if it is.",
           "monthsUnconvertedIncome": "{count, plural, one {One month} other {# months}} with amounts in a currency without an exchange rate {count, plural, one {is} other {are}} left out of the income estimate, so it may be off. Enter your monthly income under Adjust if it is.",
-          "monthsUnconvertedEmergency": "{count, plural, one {One month} other {# months}} with amounts in a currency without an exchange rate {count, plural, one {is} other {are}} left out when checking how steady your income is, so the emergency fund may be off. Enter the months you want under Adjust if it is.",
+          "monthsUnconvertedEmergency": "{count, plural, one {One month} other {# months}} with amounts in a currency without an exchange rate {count, plural, one {is} other {are}} left out when checking how steady your income is, so the emergency fund may need more or fewer months. If so, set the months under Adjust.",
           "debt": "Your debts cost less than 6% a year, so investing can go ahead alongside their payments.",
           "invested": "You already have <amount></amount> invested; the orders cover the whole portfolio, not just the new money.",
           "liquidByPurpose": "Day-to-day <spending></spending> · emergency fund <emergency></emergency> · savings <savings></savings>.",

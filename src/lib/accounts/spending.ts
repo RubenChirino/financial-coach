@@ -202,15 +202,18 @@ export async function getTopMerchants(
   }));
   const { home, convert } = await toHome(userId, sums);
   const by = new Map<string, TopMerchant>();
+  const payments = new Map<string, number>();
   for (const r of sums) {
+    // Every payment counts, also one whose amount has no exchange rate yet.
+    payments.set(r.merchant, (payments.get(r.merchant) ?? 0) + r.count);
     const cents = convert(r.cents, r.currency);
     if (cents === null) continue;
     const m = by.get(r.merchant) ?? { merchant: r.merchant, cents: 0, count: 0 };
     m.cents += cents;
-    m.count += r.count;
     by.set(r.merchant, m);
   }
   const merchants = [...by.values()]
+    .map((m) => ({ ...m, count: payments.get(m.merchant) ?? 0 }))
     .sort((a, b) => b.cents - a.cents)
     .slice(0, Math.max(1, Math.min(opts?.limit ?? 5, 25)));
   return { currency: home, merchants };

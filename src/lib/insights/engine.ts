@@ -225,8 +225,9 @@ async function ruleLowBalance(ctx: RuleContext): Promise<Hit[]> {
   const hits: Hit[] = [];
   for (const a of rows) {
     const rate = rateInto(ctx.home, a.currency, rates);
-    if (rate === undefined) continue;
-    const balance = Math.round(a.balanceCents * rate);
+    // Zero is zero at any rate; another balance can't be compared without one.
+    if (rate === undefined && a.balanceCents !== 0) continue;
+    const balance = Math.round(a.balanceCents * (rate ?? 0));
     if (balance >= LOW_BALANCE_CENTS) continue;
     hits.push({
       key: `low_balance:${a.id}`,
@@ -234,7 +235,13 @@ async function ruleLowBalance(ctx: RuleContext): Promise<Hit[]> {
       severity: "warning",
       href: "/banks",
       values: { name: a.name, balance: money(balance, ctx) },
-      metrics: { accountId: a.id, balanceCents: balance, thresholdCents: LOW_BALANCE_CENTS, rate },
+      metrics: {
+        accountId: a.id,
+        balanceCents: balance,
+        thresholdCents: LOW_BALANCE_CENTS,
+        // Absent without one, and then its chart is left out.
+        ...(rate === undefined ? {} : { rate }),
+      },
       currency: ctx.home,
     });
   }

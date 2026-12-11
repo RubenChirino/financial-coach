@@ -5,6 +5,19 @@ export interface StoryPosition {
 }
 
 /**
+ * Where the open slide is now. A refresh can remove the story (null: the
+ * viewer closes) or some of its slides (the last one left is shown).
+ */
+export function positionOf(
+  stories: readonly { key: string; slides: readonly unknown[] }[],
+  open: { key: string; slide: number } | null,
+): StoryPosition | null {
+  const story = stories.findIndex((s) => s.key === open?.key);
+  const last = (stories[story]?.slides.length ?? 0) - 1;
+  return open && last >= 0 ? { story, slide: Math.min(open.slide, last) } : null;
+}
+
+/**
  * The position one slide forward or back. Going past a story's last slide
  * opens the next story; past the last story is null (close). Going back from
  * a first slide opens the previous story from its start, and the very first

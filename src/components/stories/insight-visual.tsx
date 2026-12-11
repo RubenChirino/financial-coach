@@ -4,7 +4,9 @@ import { Bullet } from "@/components/charts/bullet";
 import { ChartFrame } from "@/components/charts/chart-frame";
 import { LiquidGauge } from "@/components/charts/liquid-gauge";
 import { PaceLines } from "@/components/charts/pace-lines";
+import { paceTable } from "@/components/charts/pace-table";
 import { ProgressRing } from "@/components/charts/progress-ring";
+import { SeriesSummary } from "@/components/charts/series-summary";
 import { Sparkline } from "@/components/charts/sparkline";
 import { Waterfall } from "@/components/charts/waterfall";
 import { Money } from "@/components/money/money";
@@ -60,7 +62,16 @@ export function InsightVisual({
             <Bullet value={v.spentCents} target={v.budgetCents} pace={v.paceCents} />
           </ChartFrame>
           {v.byDay ? (
-            <ChartFrame title={t("budget.paceTitle")} showTitle>
+            <ChartFrame
+              title={t("budget.paceTitle")}
+              showTitle
+              table={paceTable({
+                columns: [t("table.day"), t("budget.thisMonth"), t("budget.monthBefore")],
+                current: v.byDay.current.cumulative,
+                previous: v.byDay.previous.cumulative,
+                money,
+              })}
+            >
               <PaceLines
                 current={v.byDay.current.cumulative}
                 previous={v.byDay.previous.cumulative}
@@ -102,7 +113,12 @@ export function InsightVisual({
       return (
         <ChartFrame
           title={t("balance.title")}
-          summary={t.rich("balance.line", { amount: () => money(v.thresholdCents) })}
+          summary={
+            <>
+              <SeriesSummary values={v.values} currency={currency} intlLocale={intlLocale} />{" "}
+              {t.rich("balance.line", { amount: () => money(v.thresholdCents) })}
+            </>
+          }
         >
           <Sparkline values={v.values} threshold={v.thresholdCents} height={140} tone="warn" />
           <p className="mt-2 text-caption text-ink-3">

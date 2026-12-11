@@ -55,18 +55,23 @@ async function budgetVisual(userId: number, m: InsightView["metrics"]): Promise<
   };
 }
 
-/** The last month of the account's balance, scaled to the home currency. */
+/**
+ * The last month of the account's balance, scaled to the home currency; null
+ * without a rate, or when a payment in another currency makes it unknowable.
+ */
 async function balanceVisual(
   userId: number,
   m: InsightView["metrics"],
 ): Promise<InsightVisual | null> {
+  const { rate } = m;
+  if (rate === undefined) return null;
   const id = m.accountId ?? 0;
   const series = (await getAccountSeries(userId, { days: 31, accountIds: [id] })).get(id);
-  if (!series) return null;
+  if (!series || series.mixedCurrency) return null;
   const known = series.points.filter((p) => p.date >= series.knownFrom);
   if (known.length < 2) return null;
   // At the rate the insight's text was written with.
-  const values = known.map((p) => Math.round(p.balanceCents * (m.rate ?? 1)));
+  const values = known.map((p) => Math.round(p.balanceCents * rate));
   return { type: "balance", values, thresholdCents: m.thresholdCents ?? 0 };
 }
 
@@ -176,9 +181,10 @@ export async function getInsightVisuals(
       try {
         return [i.key, await visualFor(userId, i)] as const;
       } catch (err) {
+        // Not the message: a failed query's carries its values, merchant names too.
         console.warn(
           `[insights] ${i.kind} chart skipped:`,
-          err instanceof Error ? err.message : String(err),
+          err instanceof Error ? err.name : "error",
         );
         return [i.key, null] as const;
       }
