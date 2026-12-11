@@ -281,7 +281,9 @@ async function selectSubscriptions(userId: number): Promise<AdvisorSubscription[
     return {
       merchant: redact(s.merchantName),
       amountPerCharge: CENTS_TO_UNITS(cents),
-      amountMonthly: CENTS_TO_UNITS(monthlyEquivalentCents(cents, s.frequencyDays)),
+      amountMonthly: CENTS_TO_UNITS(
+        s.homeMonthlyCents ?? monthlyEquivalentCents(cents, s.frequencyDays),
+      ),
       ...(s.homeAverageCents === null ? { currency: s.currency ?? "unknown" } : {}),
       frequencyDays: s.frequencyDays,
       isActive: s.isActive,

@@ -7,7 +7,6 @@ import type { UnifiedPoint } from "@/lib/networth/breakdown";
 import {
   isCompleteTotal,
   listSubscriptionsInHome,
-  monthlyEquivalentCents,
   subscriptionsTotalsOf,
 } from "@/lib/recurring/list";
 import { biggestDay, netWorthOver, recapMonthOffset, topWithBefore } from "./recap";
@@ -84,12 +83,12 @@ export async function getMonthlyRecap(
             monthlyCents: totals.monthlyTotalCents,
             top: subs.rows
               .flatMap((s) =>
-                s.isActive && s.homeAverageCents !== null
+                s.isActive && s.homeMonthlyCents !== null
                   ? [
                       {
                         key: String(s.id),
                         name: s.merchantName,
-                        cents: monthlyEquivalentCents(s.homeAverageCents, s.frequencyDays),
+                        cents: s.homeMonthlyCents,
                       },
                     ]
                   : [],

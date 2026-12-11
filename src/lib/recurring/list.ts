@@ -140,6 +140,11 @@ export interface SubscriptionInHome extends SubscriptionRow {
    * before the currency column (whose unit is unknown).
    */
   homeAverageCents: number | null;
+  /**
+   * What it costs a month in the home currency, rounded once from the stored
+   * average; null whenever `homeAverageCents` is.
+   */
+  homeMonthlyCents: number | null;
 }
 
 /**
@@ -179,6 +184,10 @@ export function subscriptionsInHome(
     return {
       ...s,
       homeAverageCents: rate === undefined ? null : Math.round(s.averageAmountCents * rate),
+      homeMonthlyCents:
+        rate === undefined
+          ? null
+          : monthlyEquivalentCents(s.averageAmountCents * rate, s.frequencyDays),
     };
   });
 }
@@ -218,8 +227,8 @@ export function subscriptionsTotalsOf(rows: readonly SubscriptionInHome[]): Subs
   const unconverted = new Set<string>();
   let unknownCurrency = 0;
   for (const r of active) {
-    if (r.homeAverageCents !== null) {
-      total += monthlyEquivalentCents(r.homeAverageCents, r.frequencyDays);
+    if (r.homeMonthlyCents !== null) {
+      total += r.homeMonthlyCents;
     } else if (r.currency) unconverted.add(r.currency.toUpperCase());
     else unknownCurrency++;
   }

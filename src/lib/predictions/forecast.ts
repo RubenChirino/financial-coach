@@ -9,7 +9,6 @@ import { normalizeMerchant } from "@/lib/merchant";
 import { seriesKeyFor } from "@/lib/recurring/detect";
 import {
   listRecurringSubscriptions,
-  monthlyEquivalentCents,
   type SubscriptionInHome,
   type SubscriptionRow,
   subscriptionCurrencies,
@@ -448,12 +447,12 @@ function recurringInHome(rows: readonly SubscriptionInHome[]) {
     else if (known !== "any") {
       keys.set(key, (known ?? new Set<string>()).add(s.currency.toUpperCase()));
     }
-    if (s.homeAverageCents === null) {
+    const monthlyEquiv = s.homeMonthlyCents;
+    if (monthlyEquiv === null) {
       if (s.currency) unconverted.add(s.currency.toUpperCase());
       else unknownCurrency++;
       continue;
     }
-    const monthlyEquiv = monthlyEquivalentCents(s.homeAverageCents, s.frequencyDays);
     if (monthlyEquiv < 0) {
       inCents += -monthlyEquiv;
       inflows.push({

@@ -168,7 +168,7 @@ describe("getInsightVisuals", () => {
 
   it("gives each kind its figures", async () => {
     const v = await getInsightVisuals(USER, [
-      insight("sub", "recurring_increase", { subscriptionId, averageCents: 1_000 }),
+      insight("sub", "recurring_increase", { subscriptionId, averageCents: 500, rate: 0.5 }),
       insight("review", "needs_review", { count: 2 }),
       insight("low", "low_balance", { accountId, balanceCents: 5_000, thresholdCents: 10_000 }),
       insight("goal", "goal_near", { savedCents: 90, targetCents: 100 }),
@@ -176,7 +176,7 @@ describe("getInsightVisuals", () => {
     ]);
     const charges = v.get("sub");
     expect(charges?.type === "charges" && charges.charges.map((c) => c.cents)).toEqual([
-      1_002, 1_003, 1_004, 1_005, 1_006, 1_600,
+      501, 502, 502, 503, 503, 800,
     ]);
     expect(v.get("review")).toEqual({ type: "review", pending: 2, total: 8 });
     const balance = v.get("low");

@@ -4,7 +4,6 @@ import { and, count, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { investAlerts, transactions } from "@/db/schema";
 import { getAccountSeries } from "@/lib/accounts/account-series";
-import { converter, homeCurrencyOf } from "@/lib/accounts/balances";
 import { type CumulativeSpend, getDailyCumulativeSpend } from "@/lib/accounts/spending";
 import { budgetPace } from "@/lib/home/month";
 import type { AlertFact } from "@/lib/investments/alerts";
@@ -65,10 +64,9 @@ async function balanceVisual(
   if (!series) return null;
   const known = series.points.filter((p) => p.date >= series.knownFrom);
   if (known.length < 2) return null;
-  const convert = await converter([series.currency], await homeCurrencyOf(userId));
-  const values = known.map((p) => convert(p.balanceCents, series.currency));
-  if (values.some((v) => v === null)) return null;
-  return { type: "balance", values: values as number[], thresholdCents: m.thresholdCents ?? 0 };
+  // At the rate the insight's text was written with.
+  const values = known.map((p) => Math.round(p.balanceCents * (m.rate ?? 1)));
+  return { type: "balance", values, thresholdCents: m.thresholdCents ?? 0 };
 }
 
 /** The subscription's last charges, oldest first, in the currency it is billed in now. */
@@ -97,11 +95,11 @@ async function chargesVisual(
     )
     .orderBy(desc(transactions.bookingDate), desc(transactions.id))
     .limit(CHARGES);
-  const convert = await converter([sub.currency], await homeCurrencyOf(userId));
-  const charges = rows.reverse().flatMap((r) => {
-    const cents = convert(Math.abs(r.cents), sub.currency as string);
-    return cents === null ? [] : [{ date: r.date.toISOString().slice(0, 10), cents }];
-  });
+  const charges = rows.reverse().map((r) => ({
+    date: r.date.toISOString().slice(0, 10),
+    // At the rate the insight's text was written with.
+    cents: Math.round(Math.abs(r.cents) * (m.rate ?? 1)),
+  }));
   return charges.length < 2
     ? null
     : { type: "charges", charges, averageCents: m.averageCents ?? 0 };
