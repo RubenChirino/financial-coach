@@ -147,7 +147,11 @@ export function AdvisorChat(props: Props) {
   );
 
   const chat = useChat({
-    id: String(conversationId ?? "new"),
+    // From the page, not from `conversationId`: that changes when the first
+    // reply names the new conversation, and a new id would reset the hook
+    // mid-stream. The page remounts this component when it moves to another
+    // conversation (see its `key`).
+    id: String(props.activeConversationId ?? "new"),
     transport,
     // v5 renamed `initialMessages` to `messages` and moved message text into a
     // typed `parts` array.
@@ -164,8 +168,10 @@ export function AdvisorChat(props: Props) {
       if (code === "cloudConsentRequired") return;
       setErrorMsg(code === "guestReadOnly" ? props.labels.errorGuest : props.labels.errorRequest);
     },
-    onFinish() {
-      router.refresh();
+    onFinish({ isError }) {
+      // A refresh can remount this chat on its new conversation, which would
+      // wipe the error message; a retry still reaches the same conversation.
+      if (!isError) router.refresh();
     },
   });
 
@@ -345,7 +351,7 @@ export function AdvisorChat(props: Props) {
         ) : null}
 
         <Link
-          href="/advisor?tab=chat"
+          href="/advisor?tab=chat&c=new"
           className="mt-5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[color:var(--border-default)] px-3 py-2 text-[12.5px] font-medium text-[color:var(--text-primary)] hover:bg-[color:var(--surface-app)]"
         >
           <MessageCirclePlus className="h-3.5 w-3.5" />
