@@ -225,27 +225,29 @@ export function HistoryTab({ history, transactions, intlLocale, canWrite, onEdit
             <h3 id="dividends-title" className="text-headline text-ink-1">
               {t("dividendsTitle")}
             </h3>
-            <ChartFrame
-              title={t("dividendsTitle")}
-              table={{
-                columns: [t("month"), t("netPaid"), t("withheld")],
-                rows: dividendMonths.map((m) => ({
-                  key: m.key,
-                  cells: [monthLabel(m.key), money(m.values[0]), money(m.values[1])],
-                })),
-              }}
-            >
-              <Bars
-                className="mt-4"
-                mode="stacked"
-                categories={dividendMonths.map((m) => ({ key: m.key, label: monthLabel(m.key) }))}
-                series={[
-                  { key: "net", label: t("netPaid"), tone: "hub" },
-                  { key: "withheld", label: t("withheld"), tone: "warn" },
-                ]}
-                values={dividendMonths.map((m) => m.values)}
-              />
-            </ChartFrame>
+            {dividendMonths.length < 2 ? null : (
+              <ChartFrame
+                title={t("dividendsTitle")}
+                table={{
+                  columns: [t("month"), t("netPaid"), t("withheldLabel")],
+                  rows: dividendMonths.map((m) => ({
+                    key: m.key,
+                    cells: [monthLabel(m.key), money(m.values[0]), money(m.values[1])],
+                  })),
+                }}
+              >
+                <Bars
+                  className="mt-4"
+                  mode="stacked"
+                  categories={dividendMonths.map((m) => ({ key: m.key, label: monthLabel(m.key) }))}
+                  series={[
+                    { key: "net", label: t("netPaid"), tone: "hub" },
+                    { key: "withheld", label: t("withheldLabel"), tone: "warn" },
+                  ]}
+                  values={dividendMonths.map((m) => m.values)}
+                />
+              </ChartFrame>
+            )}
             <ul className="m-0 mt-4 list-none divide-y divide-stroke p-0">
               {history.dividends.map((d) => (
                 <li key={d.txnId} className="flex items-center gap-3 py-2.5">

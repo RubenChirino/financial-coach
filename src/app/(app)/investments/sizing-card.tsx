@@ -115,7 +115,7 @@ export function SizingCard({
         </div>
       ) : null}
 
-      {s.liquidCents > 0 && s.availableCents >= 0 && s.deployableCents >= 0 ? (
+      {s.liquidCents > 0 ? (
         // The rows below say the same in words and numbers.
         <div aria-hidden className="mt-4">
           <Waterfall
@@ -127,12 +127,25 @@ export function SizingCard({
               ...(s.goalsReserveCents > 0
                 ? [{ key: "goals", label: t("steps.goals"), value: -s.goalsReserveCents }]
                 : []),
-              {
-                key: "kept",
-                label: t("steps.kept"),
-                value: s.deployableCents - s.availableCents,
-              },
-              { key: "deployable", label: t("steps.deployable"), value: 0, total: true },
+              // Short of the reserves: end on how far below zero that is.
+              ...(s.availableCents < 0
+                ? [
+                    {
+                      key: "available",
+                      label: t("steps.available"),
+                      value: 0,
+                      total: true,
+                      tone: "loss" as const,
+                    },
+                  ]
+                : [
+                    {
+                      key: "kept",
+                      label: t("steps.kept"),
+                      value: s.deployableCents - s.availableCents,
+                    },
+                    { key: "deployable", label: t("steps.deployable"), value: 0, total: true },
+                  ]),
             ]}
           />
         </div>

@@ -1801,7 +1801,8 @@
         "month": "Month",
         "gains": "Gains",
         "losses": "Losses",
-        "netPaid": "Received"
+        "netPaid": "Received",
+        "withheldLabel": "Withheld"
       },
       "recs": {
         "loadError": "The recommendations couldn't be loaded. Reload the page; if it keeps failing, check the server log.",
@@ -2082,7 +2083,8 @@
             "buffer": "Buffer",
             "goals": "Goals",
             "kept": "Kept",
-            "deployable": "To invest"
+            "deployable": "To invest",
+            "available": "Available"
           }
         },
         "sizingDialog": {

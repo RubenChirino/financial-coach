@@ -1801,7 +1801,8 @@
         "month": "Mes",
         "gains": "Ganancias",
         "losses": "Pérdidas",
-        "netPaid": "Cobrado"
+        "netPaid": "Cobrado",
+        "withheldLabel": "Retenido"
       },
       "recs": {
         "loadError": "No se han podido cargar las recomendaciones. Recarga la página; si sigue fallando, revisa el registro del servidor.",
@@ -2082,7 +2083,8 @@
             "buffer": "Margen",
             "goals": "Metas",
             "kept": "Se queda",
-            "deployable": "A invertir"
+            "deployable": "A invertir",
+            "available": "Disponible"
           }
         },
         "sizingDialog": {

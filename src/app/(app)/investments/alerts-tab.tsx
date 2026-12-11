@@ -16,6 +16,7 @@ import { useState, useTransition } from "react";
 import { Bullet } from "@/components/charts/bullet";
 import { useToast } from "@/components/toaster";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { EmptyState } from "@/components/ui/empty-state";
 import { formatAmount } from "@/lib/format";
 import { useDisplayTimeZone } from "@/lib/i18n/use-display-time-zone";
 import { dismissAlertAction, runReviewAction } from "@/lib/investments/alert-actions";
@@ -135,7 +136,7 @@ export function AlertsTab({
       </section>
 
       {alerts.open.length === 0 ? (
-        <p className="glass rounded-card p-5 text-subhead text-ink-2">{t("empty")}</p>
+        <EmptyState className="glass rounded-card" Icon={BellOff} title={t("empty")} compact />
       ) : (
         alerts.open.map((a) => {
           const holding = holdingFor(a.securityId);
@@ -246,7 +247,7 @@ function DividendButton({
   );
 }
 
-function AlertCard({
+export function AlertCard({
   alert: a,
   home,
   intlLocale,
