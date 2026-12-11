@@ -30,17 +30,17 @@ export function recapSlides(props: SlideProps): StorySlide[] {
   const slides: [string, boolean, ReactNode][] = [
     ["saved", r.savedCents !== null, <SavedSlide key="saved" {...props} />],
     ["top", r.top.length > 0, <TopSlide key="top" {...props} />],
-    [
-      "pace",
-      paceAgainst(r.pace.current, r.pace.previous) !== null,
-      <PaceSlide key="pace" {...props} />,
-    ],
+    ["pace", paceOf(r) !== null, <PaceSlide key="pace" {...props} />],
     ["netWorth", r.netWorth !== null, <NetWorthSlide key="netWorth" {...props} />],
     ["day", r.biggestDay !== null, <DaySlide key="day" {...props} />],
     ["subscriptions", r.subscriptions !== null, <SubscriptionsSlide key="subs" {...props} />],
   ];
   return slides.flatMap(([key, shown, content]) => (shown ? [{ key, content }] : []));
 }
+
+/** Both months are over, so their final totals are compared. */
+const paceOf = (r: MonthlyRecap) =>
+  paceAgainst(r.pace.current, r.pace.previous, { wholeMonths: true });
 
 function useMoney({ currency, intlLocale }: SlideProps) {
   return (cents: number, round = true) => (
@@ -123,7 +123,7 @@ function PaceSlide(props: SlideProps) {
   const { recap: r, intlLocale } = props;
   const t = useTranslations("recap");
   const money = useMoney(props);
-  const p = paceAgainst(r.pace.current, r.pace.previous);
+  const p = paceOf(r);
   if (!p) return null;
   const way = p.diffCents === 0 ? "same" : p.diffCents < 0 ? "less" : "more";
   return (

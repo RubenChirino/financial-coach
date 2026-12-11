@@ -93,13 +93,23 @@ export async function getHomeData(userId: number, locale: "es" | "en") {
   const worthKnown = breakdown.unconverted === 0 && portfolio.historyKnown;
   const [insightVisuals, recap] = await Promise.all([
     getInsightVisuals(userId, insights),
+    // An extra: Home still has its figures to show when it can't be read.
     getMonthlyRecap(userId, locale, {
       months,
       lastOffset: offset,
       worth: worthKnown ? { points: worth.points, knownFrom } : null,
+    }).catch((err: unknown) => {
+      console.warn("[home] recap skipped:", err instanceof Error ? err.message : String(err));
+      return null;
     }),
   ]);
-  const emergency = breakdown.lines.find((l) => l.key === "emergency");
+  const groups = accountGroups({
+    institutions,
+    lines: breakdown.lines,
+    series: accountSeries,
+    homeCents: accountHomeCents,
+  });
+  const emergency = groups.find((g) => g.key === "emergency");
   return {
     currency: breakdown.currency,
     isEmpty: institutions.length === 0 && portfolio.valueCents === null && !portfolio.unpriced,
@@ -115,16 +125,17 @@ export async function getHomeData(userId: number, locale: "es" | "en") {
     approximate: worth.approximate,
     /** Some accounts have no record as far back as the line goes. */
     backfilled: worth.backfilled,
-    groups: accountGroups({
-      institutions,
-      lines: breakdown.lines,
-      series: accountSeries,
-      homeCents: accountHomeCents,
-    }),
-    /** Null without spending history, or when a month left some money out. */
+    groups,
+    /**
+     * Null without spending history, or when a month or part of the fund
+     * itself is left out for lack of an exchange rate.
+     */
     emergencyMonths:
-      emergency && stats.monthsUnconverted === 0
-        ? emergencyMonths(emergency.cents, stats.avgMonthlyExpenseCents)
+      emergency &&
+      emergency.totalCents !== null &&
+      emergency.unconverted === 0 &&
+      stats.monthsUnconverted === 0
+        ? emergencyMonths(emergency.totalCents, stats.avgMonthlyExpenseCents)
         : null,
     month,
     isCurrentMonth: offset === 0,

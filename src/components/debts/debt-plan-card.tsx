@@ -81,9 +81,9 @@ export function DebtPlanCard({ view, intlLocale, readOnly }: Props) {
   const policy =
     view.expensiveCents > 0 ? (
       <Notice tone="warn">{t("payFirst", { threshold: EXPENSIVE_DEBT_BPS / 100 })}</Notice>
-    ) : (
+    ) : view.unconverted === 0 ? (
       <Notice tone="info">{t("cheapOnly", { threshold: EXPENSIVE_DEBT_BPS / 100 })}</Notice>
-    );
+    ) : null; // The debt left out could be an expensive one.
 
   const outcome = <Outcome plan={plan} intlLocale={intlLocale} money={money} />;
 

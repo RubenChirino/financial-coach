@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
 const fixture = await createTestDb();
@@ -10,9 +10,9 @@ const { getActiveSubscriptionsTotals, getUpcomingRenewals } = await import("./li
 const USER = 1;
 const DAY = 24 * 60 * 60 * 1000;
 
-async function seedUser() {
-  await fixture.db.insert(users).values({ encryptionSalt: "salt" });
-}
+beforeAll(async () => {
+  await fixture.db.insert(users).values({ id: USER, encryptionSalt: "salt" });
+});
 
 async function addSub(opts: {
   merchant: string;
@@ -35,7 +35,6 @@ async function addSub(opts: {
 
 describe("getUpcomingRenewals", () => {
   it("projects the next charge a frequency ahead of last seen", async () => {
-    await seedUser();
     // Monthly, last seen 25 days ago → next charge in ~5 days.
     await addSub({
       merchant: "Netflix",
@@ -132,6 +131,7 @@ describe("amounts in each subscription's currency", () => {
       amountCents: 1_000,
       currency: "USD",
     });
-    expect(renewals.find((r) => r.merchantName === "Oldrow")?.currency).toBe("EUR");
+    // Not passed off as home currency: nobody knows what it is in.
+    expect(renewals.find((r) => r.merchantName === "Oldrow")?.currency).toBeNull();
   });
 });

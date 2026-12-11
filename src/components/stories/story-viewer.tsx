@@ -58,6 +58,9 @@ export function StoryViewer({
   );
 }
 
+/** The prefs script keeps this current, also when the OS setting changes. */
+const motionReduced = () => document.documentElement.dataset.motion === "reduce";
+
 /** Beside the card on a wide screen; on a phone, only for the keyboard and screen readers. */
 const NAV = "max-md:not-focus-visible:sr-only max-md:fixed max-md:z-10";
 
@@ -84,8 +87,8 @@ function Player({
   const slide = story?.slides[at.slide];
   if (!story || !slide) return null;
 
-  // The prefs script keeps this current; the viewer only renders after a click.
-  const still = document.documentElement.dataset.motion === "reduce";
+  // Safe to read while rendering: the viewer only renders after a click.
+  const still = motionReduced();
   const waiting = paused || held || over || focused;
   const counts = stories.map((s) => s.slides.length);
   const go = (by: 1 | -1) => onMove(step(counts, at, by));
@@ -139,6 +142,11 @@ function Player({
         content.current?.focus();
       }}
       onKeyDown={onKeyDown}
+      // On the whole panel: Previous and Next are outside the card.
+      onFocus={(e) =>
+        setFocused(e.target !== content.current && e.target.matches(":focus-visible"))
+      }
+      onBlur={() => setFocused(false)}
       // The panel fills the screen, so the dark area around the card is part of it.
       onClick={(e) => e.target === e.currentTarget && onMove(null)}
       className="fixed inset-0 z-50 flex items-center justify-center gap-4 outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
@@ -146,15 +154,10 @@ function Player({
       <IconButton label={t("previous")} onClick={() => go(-1)} className={cn(NAV, "max-md:left-2")}>
         <ChevronLeft aria-hidden />
       </IconButton>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: these only hold the timer while the card is hovered or focused; nothing here is an action. */}
       <div
         data-hub={story.hub}
         onPointerEnter={(e) => e.pointerType === "mouse" && setOver(true)}
         onPointerLeave={() => setOver(false)}
-        onFocus={(e) =>
-          setFocused(e.target !== content.current && e.target.matches(":focus-visible"))
-        }
-        onBlur={() => setFocused(false)}
         className="relative isolate flex h-dvh w-full flex-col overflow-hidden bg-abyss pt-[max(env(safe-area-inset-top),0.75rem)] pb-[max(env(safe-area-inset-bottom),1rem)] text-ink-1 md:h-[min(46rem,calc(100dvh-4rem))] md:w-[26rem] md:rounded-group md:border md:border-stroke md:shadow-float"
       >
         <div aria-hidden className="absolute inset-0 -z-10 bg-tide" />
@@ -174,7 +177,11 @@ function Player({
                         }
                       : undefined
                   }
-                  onAnimationEnd={i === at.slide ? () => go(1) : undefined}
+                  // Turning reduced motion on mid-slide ends the animation at once:
+                  // that isn't the six seconds passing.
+                  onAnimationEnd={
+                    i === at.slide ? () => (motionReduced() ? setPaused(true) : go(1)) : undefined
+                  }
                 />
               )}
             </span>
