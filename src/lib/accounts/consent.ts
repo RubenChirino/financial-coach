@@ -18,3 +18,26 @@ export function knownConsentExpiry(
   if (provider === "gocardless") return null;
   return expiresAt;
 }
+
+/** How long before the end a consent is worth a warning. */
+const SOON_DAYS = 14;
+const DAY_MS = 86_400_000;
+
+export type ConsentNotice =
+  | { state: "expired" }
+  /** Whole days left; 0 is today. */
+  | { state: "soon"; days: number };
+
+/** What to say about a consent that ended or is about to; null when there is nothing to say. */
+export function consentNotice(
+  expiresAt: Date | null,
+  status: string,
+  now: Date = new Date(),
+): ConsentNotice | null {
+  if (status === "expired") return { state: "expired" };
+  if (expiresAt === null) return null;
+  const left = expiresAt.getTime() - now.getTime();
+  if (left <= 0) return { state: "expired" };
+  const days = Math.floor(left / DAY_MS);
+  return days <= SOON_DAYS ? { state: "soon", days } : null;
+}

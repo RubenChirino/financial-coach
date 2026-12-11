@@ -9,7 +9,8 @@ import { budgetPace } from "@/lib/home/month";
 import type { AlertFact } from "@/lib/investments/alerts";
 import { seriesKeyFor } from "@/lib/recurring/detect";
 import { listRecurringSubscriptions } from "@/lib/recurring/list";
-import { type InsightView, outflowSeriesNames } from "./engine";
+import { outflowSeriesNames } from "@/lib/recurring/price-increase";
+import type { InsightView } from "./engine";
 
 type DriftLine = Extract<AlertFact, { code: "drift" }>;
 

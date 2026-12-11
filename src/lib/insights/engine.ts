@@ -21,8 +21,8 @@ import {
   getTopCategoriesThisMonth,
 } from "@/lib/dashboard/summary";
 import { investEnabled } from "@/lib/investments/config";
-import { seriesKeyFor } from "@/lib/recurring/detect";
 import { listRecurringSubscriptions } from "@/lib/recurring/list";
+import { findPriceIncreases, rateInto } from "@/lib/recurring/price-increase";
 import en from "@/messages/en.json";
 import es from "@/messages/es.json";
 
@@ -203,16 +203,6 @@ const LOW_BALANCE_CENTS = 10_000;
  * Linked accounts under the threshold, each balance converted to the home
  * currency first. An account in a currency without a rate is skipped.
  */
-/**
- * Units of `home` per unit of `currency`; undefined without a stored rate. A
- * rule hands it on as `metrics.rate`, so its chart (`getInsightVisuals`)
- * converts at the rate the text used, not at one synced in between.
- */
-function rateInto(home: string, currency: string, rates: Readonly<Record<string, number>>) {
-  const ccy = currency.toUpperCase();
-  return ccy === home ? 1 : rates[ccy];
-}
-
 async function ruleLowBalance(ctx: RuleContext): Promise<Hit[]> {
   const rows = await db
     .select({
@@ -277,159 +267,30 @@ async function ruleGoalNear(ctx: RuleContext): Promise<Hit[]> {
   }));
 }
 
-/**
- * The merchant names (spellings) of each outflow series, keyed by
- * `seriesKeyFor` as detection groups them ("Cloudbox" and "CLOUDBOX" are one
- * series). One row per merchant name from SQL.
- */
-export async function outflowSeriesNames(userId: number): Promise<Map<string, Set<string>>> {
-  const rows = await db
-    .selectDistinct({ merchant: sql<string>`${transactions.merchantName}` })
-    .from(transactions)
-    .where(
-      and(
-        eq(transactions.userId, userId),
-        lt(transactions.amountCents, 0),
-        isNotNull(transactions.merchantName),
-      ),
-    );
-  const series = new Map<string, Set<string>>();
-  for (const r of rows) {
-    const key = seriesKeyFor(r.merchant, -1);
-    if (!key) continue;
-    const names = series.get(key) ?? new Set<string>();
-    names.add(r.merchant);
-    series.set(key, names);
-  }
-  return series;
-}
-
-interface LatestCharge {
-  merchant: string;
-  amountCents: number;
-  /** Upper-cased, read with the amount so the two always match. */
-  currency: string;
-  bookingDate: number;
-  id: number;
-}
-
-/** The latest outflow per merchant name: one window query for all of them. */
-async function latestChargeByName(
-  userId: number,
-  merchants: readonly string[],
-): Promise<Map<string, LatestCharge>> {
-  if (merchants.length === 0) return new Map();
-  const rows = await db.all<LatestCharge>(sql`
-    select "merchant_name" as "merchant", "amount_cents" as "amountCents",
-      "currency", "booking_date" as "bookingDate", "id"
-    from (
-      select "transactions"."merchant_name", "transactions"."amount_cents",
-        upper("transactions"."currency") as "currency",
-        "transactions"."booking_date", "transactions"."id",
-        row_number() over (
-          partition by "transactions"."merchant_name"
-          order by "transactions"."booking_date" desc, "transactions"."id" desc
-        ) as "rn"
-      from "transactions"
-      where "transactions"."user_id" = ${userId}
-        and "transactions"."amount_cents" < 0
-        and "transactions"."transfer_group_id" is null
-        and "transactions"."merchant_name" in (${sql.join(
-          merchants.map((m) => sql`${m}`),
-          sql`, `,
-        )})
-    ) where "rn" = 1`);
-  return new Map(rows.map((r) => [r.merchant, r]));
-}
-
-/** The most recent of a series' charges across its spellings. */
-function latestOf(names: Iterable<string>, byName: Map<string, LatestCharge>) {
-  let latest: LatestCharge | undefined;
-  for (const name of names) {
-    const r = byName.get(name);
-    if (!r) continue;
-    const order = latest
-      ? Number(r.bookingDate) - Number(latest.bookingDate) || r.id - latest.id
-      : 1;
-    if (order > 0) latest = r;
-  }
-  return latest;
-}
-
-/**
- * Subscriptions whose latest charge jumped above their average — the silent
- * price hike. Needs a ≥ 15 % rise and at least 1 unit of the home currency
- * (€1), to ignore rounding noise.
- *
- * A subscription's average is in the currency detection stored with it, so
- * the latest charge is compared with it in that currency (the ratio needs no
- * rate), then both are converted to the home currency to test the minimum
- * rise and to be shown. Skipped: a row from before the currency column (until
- * detection runs again), a latest charge in another currency (the series is
- * switching currency, or the charge came in after detection last ran), and a
- * currency with no stored rate.
- */
+/** Subscriptions whose latest charge jumped above their average (see `findPriceIncreases`). */
 async function ruleRecurringIncrease(ctx: RuleContext): Promise<Hit[]> {
-  const subs = (await listRecurringSubscriptions(ctx.userId)).filter(
-    (s): s is typeof s & { currency: string } =>
-      s.isActive && !!s.merchantName && s.averageAmountCents > 0 && s.currency !== null,
-  );
-  if (subs.length === 0) return [];
-
-  // The latest charge of each subscription's series, across its spellings.
-  const seriesNames = await outflowSeriesNames(ctx.userId);
-  const namesOf = new Map<number, Set<string>>();
-  for (const sub of subs) {
-    // The stored name is a spelling of the series, so it gives the same key.
-    const key = seriesKeyFor(sub.merchantName, -1);
-    const names = key ? seriesNames.get(key) : undefined;
-    if (names) namesOf.set(sub.id, names);
-  }
-  const byName = await latestChargeByName(ctx.userId, [
-    ...new Set([...namesOf.values()].flatMap((names) => [...names])),
-  ]);
-  const latestBy = new Map<number, { cents: number; currency: string }>();
-  for (const sub of subs) {
-    const names = namesOf.get(sub.id);
-    const latest = names ? latestOf(names, byName) : undefined;
-    // The average's unit must be the charge's: never compare across currencies.
-    if (latest && latest.currency === sub.currency) {
-      latestBy.set(sub.id, { cents: Math.abs(Number(latest.amountCents)), currency: sub.currency });
-    }
-  }
-
-  const currencies = [...latestBy.values()].map((l) => l.currency);
-  const rates = await syncedHomeRates(currencies, ctx.home);
-
-  const hits: Hit[] = [];
-  for (const s of subs) {
-    const latest = latestBy.get(s.id);
-    if (!latest) continue;
-    const avg = s.averageAmountCents;
-    // Both in the series' own currency, so the ratio needs no rate.
-    if (latest.cents < avg * 1.15) continue;
-    const rate = rateInto(ctx.home, latest.currency, rates);
-    if (rate === undefined) continue;
-    const latestHome = Math.round(latest.cents * rate);
-    const avgHome = Math.round(avg * rate);
-    if (latestHome - avgHome < 100) continue;
-    hits.push({
-      // The charge in its own currency: a key that doesn't move with the rate.
-      key: `recurring_increase:${s.id}:${latest.cents}`,
-      kind: "recurring_increase",
-      severity: "warning",
-      href: "/subscriptions",
-      values: {
-        merchant: s.merchantName,
-        latest: money(latestHome, ctx, 2),
-        average: money(avgHome, ctx, 2),
-        pct: Math.round(((latest.cents - avg) / avg) * 100),
-      },
-      metrics: { subscriptionId: s.id, latestCents: latestHome, averageCents: avgHome, rate },
-      currency: ctx.home,
-    });
-  }
-  return hits;
+  const subs = await listRecurringSubscriptions(ctx.userId);
+  const rises = await findPriceIncreases(ctx.userId, subs, ctx.home);
+  return rises.map((r) => ({
+    // The charge in its own currency: a key that doesn't move with the rate.
+    key: `recurring_increase:${r.subscriptionId}:${r.latestCents}`,
+    kind: "recurring_increase",
+    severity: "warning",
+    href: "/subscriptions",
+    values: {
+      merchant: r.merchantName,
+      latest: money(r.latestHomeCents, ctx, 2),
+      average: money(r.averageHomeCents, ctx, 2),
+      pct: r.pct,
+    },
+    metrics: {
+      subscriptionId: r.subscriptionId,
+      latestCents: r.latestHomeCents,
+      averageCents: r.averageHomeCents,
+      rate: r.rate,
+    },
+    currency: ctx.home,
+  }));
 }
 
 /** The invest tables are missing: the database predates migration 0034. */

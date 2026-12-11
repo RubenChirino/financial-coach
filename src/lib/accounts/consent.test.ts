@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { knownConsentExpiry } from "./consent";
+import { consentNotice, knownConsentExpiry } from "./consent";
 
 describe("knownConsentExpiry", () => {
   const date = new Date("2027-01-01T00:00:00Z");
@@ -12,5 +12,25 @@ describe("knownConsentExpiry", () => {
   it("is unknown when nothing is stored, or the date is only our estimate", () => {
     expect(knownConsentExpiry("demo", null)).toBeNull();
     expect(knownConsentExpiry("gocardless", date)).toBeNull();
+  });
+});
+
+describe("consentNotice", () => {
+  const now = new Date("2026-12-11T12:00:00Z");
+  const on = (iso: string, status = "linked") => consentNotice(new Date(iso), status, now);
+
+  it("says nothing while the end is far off or unknown", () => {
+    expect(on("2027-02-01T00:00:00Z")).toBeNull();
+    expect(consentNotice(null, "linked", now)).toBeNull();
+  });
+
+  it("warns in the last two weeks, down to the last day", () => {
+    expect(on("2026-12-25T12:00:00Z")).toEqual({ state: "soon", days: 14 });
+    expect(on("2026-12-11T18:00:00Z")).toEqual({ state: "soon", days: 0 });
+  });
+
+  it("reports an ended one, by its date or by the bank's own word", () => {
+    expect(on("2026-12-11T11:00:00Z")).toEqual({ state: "expired" });
+    expect(consentNotice(null, "expired", now)).toEqual({ state: "expired" });
   });
 });

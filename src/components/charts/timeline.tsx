@@ -17,6 +17,32 @@ export interface TimelineItem {
   href?: string;
 }
 
+/** Months between ticks, tried in order until the labels have room. */
+const TICK_STEPS = [1, 2, 3, 6, 12, 24, 60, 120, 240];
+
+/**
+ * Month ticks from the month after `t0` up to `end` (both in ms). A long
+ * range gets fewer, on round months: every quarter, every January. When more
+ * than a year is shown, January reads as its year.
+ */
+function monthTicks(t0: number, end: number, intlLocale: string) {
+  const start = new Date(t0);
+  const first = start.getUTCFullYear() * 12 + start.getUTCMonth() + 1;
+  const months: number[] = [];
+  const ms = (m: number) => Date.UTC(Math.floor(m / 12), m % 12, 1);
+  for (let m = first; ms(m) < end; m++) months.push(m);
+  const on = (step: number) => months.filter((m) => m % step === 0);
+  const step =
+    TICK_STEPS.find((s) => on(s).length <= (s === 1 ? 12 : 8)) ??
+    (TICK_STEPS[TICK_STEPS.length - 1] as number);
+  const fmt = new Intl.DateTimeFormat(intlLocale, { month: "short", timeZone: "UTC" });
+  const asYear = months.length > 12;
+  return on(step).map((m) => ({
+    ms: ms(m),
+    label: asYear && m % 12 === 0 ? String(m / 12) : fmt.format(ms(m)),
+  }));
+}
+
 function Item({
   href,
   className,
@@ -100,7 +126,8 @@ function TimelineRow({
  * item its own row with its name beside the bar, which stays readable when a
  * five-day trip is a sliver of a year. `lanes` packs items into as few rows
  * as overlaps allow, names inside the bars: for many long items. Month ticks
- * come from Intl in `intlLocale`, and `today` gets a marker.
+ * come from Intl in `intlLocale`, thinned out on long ranges, and `today`
+ * gets a marker.
  */
 export function Timeline({
   items,
@@ -132,15 +159,11 @@ export function Timeline({
         .map((item, lane) => ({ item, lane }))
     : assignLanes(visible).lanes;
   const laneCount = Math.max(1, ...placed.map((p) => p.lane + 1));
-  const monthFmt = new Intl.DateTimeFormat(intlLocale, { month: "short", timeZone: "UTC" });
-
-  const ticks: { key: string; left: number; label: string }[] = [];
-  const first = new Date(t0);
-  let m = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 1));
-  while (m.getTime() < t0 + span) {
-    ticks.push({ key: m.toISOString(), left: at(m.getTime()), label: monthFmt.format(m) });
-    m = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 1));
-  }
+  const ticks = monthTicks(t0, t0 + span, intlLocale).map((t) => ({
+    key: t.ms,
+    left: at(t.ms),
+    label: t.label,
+  }));
 
   return (
     <div className={cn("w-full", className)}>
@@ -185,15 +208,18 @@ export function Timeline({
         ) : null}
       </div>
       <div className="relative mt-1.5 h-4">
-        {ticks.map((t) => (
-          <span
-            key={t.key}
-            className="absolute top-0 pl-1 text-caption text-ink-3"
-            style={{ left: `${t.left}%` }}
-          >
-            {t.label}
-          </span>
-        ))}
+        {/* A label this close to the edge would hang off it; its line is enough. */}
+        {ticks.map((t) =>
+          t.left > 93 ? null : (
+            <span
+              key={t.key}
+              className="absolute top-0 pl-1 text-caption text-ink-3"
+              style={{ left: `${t.left}%` }}
+            >
+              {t.label}
+            </span>
+          ),
+        )}
       </div>
     </div>
   );

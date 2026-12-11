@@ -108,7 +108,7 @@ function AccountListRow({
   const where = [
     // The digits first: they tell two accounts at one bank apart even cut short.
     a.ibanLast4 ? `•• ${a.ibanLast4}` : null,
-    a.isManual ? t("manual") : a.institutionName,
+    a.isManual ? t("manual") : a.isImported ? t("imported") : a.institutionName,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -117,7 +117,7 @@ function AccountListRow({
       href={`/transactions?accountId=${a.id}`}
       leading={
         <InstitutionMark
-          name={a.isManual ? a.name : a.institutionName}
+          name={a.isManual || a.isImported ? a.name : a.institutionName}
           logoUrl={a.institutionLogoUrl}
         />
       }

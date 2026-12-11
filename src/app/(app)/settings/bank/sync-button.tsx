@@ -2,14 +2,18 @@
 
 import { CheckCircle2, RefreshCw, XCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useEffect, useState, useTransition } from "react";
-import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Button, type ButtonProps } from "@/components/ui/button";
 import { syncAllAccountsAction } from "@/lib/gocardless/actions";
 import { syncAllTrueLayerAccountsAction } from "@/lib/truelayer/actions";
+import { cn } from "@/lib/utils";
 
-type SyncResult = { ok: true; summary: string } | { ok: false; error: string } | null;
+type SyncResult = { ok: true; inserted: number } | { ok: false } | null;
 
-export function SyncButton({ label }: { label: string }) {
+export function SyncButton({ label, size }: { label: string; size?: ButtonProps["size"] }) {
+  const t = useTranslations("bank");
   const [isPending, startTransition] = useTransition();
   const [result, setResult] = useState<SyncResult>(null);
   const router = useRouter();
@@ -28,22 +32,15 @@ export function SyncButton({ label }: { label: string }) {
       // its own "truelayer" requisition rows, and the GoCardless action only
       // its own. Errors from one shouldn't block the other.
       const [gc, tl] = await Promise.all([
-        syncAllAccountsAction(),
-        syncAllTrueLayerAccountsAction().catch((err) => ({
-          ok: false as const,
-          error: err instanceof Error ? err.message : "truelayer_failed",
-        })),
+        syncAllAccountsAction().catch(() => ({ ok: false as const })),
+        syncAllTrueLayerAccountsAction().catch(() => ({ ok: false as const })),
       ]);
-
-      const inserted =
-        (gc.ok && gc.data ? gc.data.inserted : 0) + (tl.ok && tl.data ? tl.data.inserted : 0);
-      const skipped =
-        (gc.ok && gc.data ? gc.data.skipped : 0) + (tl.ok && tl.data ? tl.data.skipped : 0);
-
       if (!gc.ok && !tl.ok) {
-        setResult({ ok: false, error: gc.error ?? "sync_failed" });
+        setResult({ ok: false });
       } else {
-        setResult({ ok: true, summary: `+${inserted} new · ${skipped} skipped` });
+        const inserted =
+          (gc.ok && gc.data ? gc.data.inserted : 0) + (tl.ok && tl.data ? tl.data.inserted : 0);
+        setResult({ ok: true, inserted });
       }
       router.refresh();
     });
@@ -51,27 +48,19 @@ export function SyncButton({ label }: { label: string }) {
 
   return (
     <div className="flex items-center gap-2">
-      <Button type="button" variant="outline" onClick={onClick} disabled={isPending}>
-        <RefreshCw className={`h-4 w-4 ${isPending ? "animate-spin" : ""}`} />
+      <Button type="button" variant="glass" size={size} onClick={onClick} disabled={isPending}>
+        <RefreshCw aria-hidden className={cn(isPending && "animate-spin")} />
         {label}
       </Button>
-
-      {result ? (
-        <span
-          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium ${
-            result.ok
-              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300"
-              : "bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-300"
-          }`}
-        >
-          {result.ok ? (
-            <CheckCircle2 className="h-3.5 w-3.5" />
-          ) : (
-            <XCircle className="h-3.5 w-3.5" />
-          )}
-          {result.ok ? result.summary : result.error}
-        </span>
-      ) : null}
+      {/* Always there, so a screen reader hears the result when it arrives. */}
+      <span role="status">
+        {result ? (
+          <Badge tone={result.ok ? "gain" : "loss"}>
+            {result.ok ? <CheckCircle2 aria-hidden /> : <XCircle aria-hidden />}
+            {result.ok ? t("syncDone", { count: result.inserted }) : t("syncFailed")}
+          </Badge>
+        ) : null}
+      </span>
     </div>
   );
 }

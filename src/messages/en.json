@@ -282,7 +282,8 @@
       "partial": "Incomplete",
       "unconverted": "{count, plural, one {# account has no exchange rate yet and isn't in this total.} other {# accounts have no exchange rate yet and aren't in this total.}}",
       "cushion": "{count, plural, =1 {{months} month of spending covered} other {{months} months of spending covered}}",
-      "cushionHint": "3 to 6 months is the usual advice."
+      "cushionHint": "3 to 6 months is the usual advice.",
+      "imported": "Imported"
     },
     "coach": {
       "title": "Today's brief",
@@ -594,20 +595,25 @@
     "unknownCurrency": "{count, plural, one {One subscription of unknown currency is} other {# subscriptions of unknown currency are}} left out of this total until detection finds {count, plural, one {it} other {them}} again.",
     "active": "Active",
     "inactive": "Inactive",
-    "pause": "Pause",
-    "resume": "Resume",
     "freqWeekly": "Weekly",
     "freqBiweekly": "Biweekly",
     "freqMonthly": "Monthly",
     "freqQuarterly": "Quarterly",
     "freqYearly": "Yearly",
-    "lastSeen": "last: {date}",
+    "lastSeen": "Last charge: {date}",
     "upcomingTitle": "Upcoming renewals",
     "dueToday": "Today",
     "dueTomorrow": "Tomorrow",
     "dueInDays": "in {days, plural, one {# day} other {# days}}",
     "monthlyEquivalent": "<amt></amt>/mo",
-    "currencyUnknown": "Currency unknown"
+    "currencyUnknown": "Currency unknown",
+    "yearlyTotal": "<amt></amt> a year",
+    "upcomingHint": "Expected charges over the next {days} days",
+    "showAllRenewals": "{count, plural, one {Show # more} other {Show # more}}",
+    "priceUp": "Price up {pct}%",
+    "activeLabel": "Count {name} as active",
+    "activeError": "Couldn't save the change. Try again.",
+    "runError": "Couldn't look for subscriptions. Try again."
   },
   "travels": {
     "title": "Travels",
@@ -941,7 +947,6 @@
     "connectionDeleted": "Bank connection removed",
     "connectionDeleteBody": "{name} will stop syncing. You can reconnect any time from Settings → Bank.",
     "syncAll": "Sync",
-    "syncSuccess": "Sync complete",
     "accounts": "accounts",
     "accountsCount": "{count, plural, one {# account} other {# accounts}}",
     "lastSynced": "Last synced",
@@ -1083,7 +1088,33 @@
       "minPayment": "Min.",
       "purposeAria": "What {name} is for",
       "purposeError": "Couldn't change what this account is for. Try again.",
-      "edit": "Edit account"
+      "edit": "Edit account",
+      "menu": "Options for {name}"
+    },
+    "accountsTitle": "Accounts",
+    "accountsSubtitle": "What you have and what you owe, bank by bank.",
+    "institutions": "By bank",
+    "partial": "Incomplete",
+    "syncedAgo": "Synced {when}",
+    "notSynced": "Not synced yet",
+    "trendNote": "Lines and percentages show the last 30 days.",
+    "syncDone": "{count, plural, =0 {Up to date} one {# new transaction} other {# new transactions}}",
+    "syncFailed": "Couldn't sync",
+    "overview": {
+      "chartTitle": "What you have and what you owe",
+      "kind": "Kind",
+      "amount": "Amount",
+      "assets": "What you have",
+      "debts": "What you owe",
+      "unconverted": "{count, plural, one {# account is in a currency without an exchange rate and isn't in this total.} other {# accounts are in a currency without an exchange rate and aren't in this total.}}"
+    },
+    "consent": {
+      "expired": "Permission expired: reconnect",
+      "soon": "{days, plural, =0 {Permission ends today} one {Permission ends in # day} other {Permission ends in # days}}"
+    },
+    "sources": {
+      "manual": "Added by hand",
+      "imported": "Imported from a file"
     }
   },
   "goals": {
@@ -2294,13 +2325,17 @@
     "belowMinimums": "This amount doesn't cover the minimum payments, so some debts will fall behind.",
     "rateUnknown": "Some debts have no interest rate, so their interest is left out. Add the rate to the account for an accurate plan.",
     "unconverted": "{count, plural, one {# debt is in a currency without an exchange rate and is left out.} other {# debts are in a currency without an exchange rate and are left out.}}",
-    "chartLabel": "Total owed over time",
+    "chartLabel": "What you still owe",
     "order": "Payoff order (highest interest first)",
     "rateMissing": "No rate set",
     "rate": "{rate}% a year",
     "paidIn": "{count, plural, one {paid in # month} other {paid in # months}}",
     "saveError": "Couldn't save the amount. Try again.",
-    "saved": "Payoff plan updated"
+    "saved": "Payoff plan updated",
+    "timelineLabel": "When each debt is paid",
+    "month": "Month",
+    "total": "Total",
+    "today": "Today"
   },
   "charts": {
     "showData": "Show data",

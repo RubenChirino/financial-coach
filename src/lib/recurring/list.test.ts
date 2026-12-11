@@ -53,6 +53,13 @@ describe("getUpcomingRenewals", () => {
     expect(renewals[0]?.daysUntil).toBeLessThanOrEqual(6);
   });
 
+  it("lists every charge inside the window, a cycle apart", async () => {
+    await addSub({ merchant: "Boxy", amountCents: 900, frequencyDays: 30, lastSeenDaysAgo: 25 });
+    const renewals = await getUpcomingRenewals(USER, { withinDays: 95 });
+    const boxy = renewals.find((r) => r.merchantName === "Boxy");
+    expect(boxy?.chargeDays).toEqual([0, 30, 60, 90].map((d) => d + (boxy?.daysUntil ?? 0)));
+  });
+
   it("excludes inactive subscriptions and those outside the window", async () => {
     // Inactive monthly sub.
     await addSub({
@@ -88,6 +95,16 @@ describe("amounts in each subscription's currency", () => {
     const [s] = subscriptionsInHome([row as SubscriptionRow], { USD: 0.804 }, "EUR");
     // 80.4 cents a week: 345 a month, not the 343 of a rounded 80.
     expect([s?.homeAverageCents, s?.homeMonthlyCents]).toEqual([80, 345]);
+  });
+
+  it("counts a year by how often it is charged, not as 12 rounded months", () => {
+    const year = (averageAmountCents: number, frequencyDays: number) => {
+      const row = { averageAmountCents, currency: "EUR", frequencyDays, isActive: true };
+      return subscriptionsInHome([row as SubscriptionRow], {}, "EUR")[0]?.homeYearlyCents;
+    };
+    expect([year(6_000, 365), year(1_000, 30), year(1_000, 90), year(100, 7)]).toEqual([
+      6_000, 12_000, 4_000, 5_200,
+    ]);
   });
 
   it("totals convert to the home currency and leave out a currency without a rate", async () => {
@@ -132,6 +149,7 @@ describe("amounts in each subscription's currency", () => {
     expect(await getActiveSubscriptionsTotals(USER)).toEqual({
       activeCount: 4,
       monthlyTotalCents: 3_800,
+      yearlyTotalCents: 45_600,
       unconverted: ["GBP"],
       unknownCurrency: 1,
     });

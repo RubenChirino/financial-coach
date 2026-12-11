@@ -80,6 +80,15 @@ export function monthlyEquivalentCents(averageAmountCents: number, frequencyDays
   return Math.round(averageAmountCents * perMonth);
 }
 
+/** Charges a year for each cadence detection stores, so "yearly" is exact. */
+const CHARGES_A_YEAR: Readonly<Record<number, number>> = { 7: 52, 14: 26, 30: 12, 90: 4, 365: 1 };
+
+/** What a subscription costs a year, from its average charge. */
+export function yearlyCents(averageAmountCents: number, frequencyDays: number): number {
+  if (frequencyDays <= 0) return 0;
+  return Math.round(averageAmountCents * (CHARGES_A_YEAR[frequencyDays] ?? 365 / frequencyDays));
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface UpcomingRenewal {
@@ -92,6 +101,8 @@ export interface UpcomingRenewal {
   frequencyDays: number;
   nextChargeAt: Date;
   daysUntil: number;
+  /** Every charge expected in the window, as days from now; the first is `daysUntil`. */
+  chargeDays: number[];
   categoryColor: string | null;
   categoryIcon: string | null;
 }
@@ -117,6 +128,8 @@ export async function getUpcomingRenewals(
     while (next < now) next += cycleMs;
     const daysUntil = Math.ceil((next - now) / DAY_MS);
     if (daysUntil > withinDays) continue;
+    const chargeDays: number[] = [];
+    for (let d = daysUntil; d <= withinDays; d += s.frequencyDays) chargeDays.push(d);
     out.push({
       id: s.id,
       merchantName: s.merchantName,
@@ -125,6 +138,7 @@ export async function getUpcomingRenewals(
       frequencyDays: s.frequencyDays,
       nextChargeAt: new Date(next),
       daysUntil,
+      chargeDays,
       categoryColor: s.categoryColor,
       categoryIcon: s.categoryIcon,
     });
@@ -145,6 +159,8 @@ export interface SubscriptionInHome extends SubscriptionRow {
    * average; null whenever `homeAverageCents` is.
    */
   homeMonthlyCents: number | null;
+  /** The same for a year. */
+  homeYearlyCents: number | null;
 }
 
 /**
@@ -188,6 +204,8 @@ export function subscriptionsInHome(
         rate === undefined
           ? null
           : monthlyEquivalentCents(s.averageAmountCents * rate, s.frequencyDays),
+      homeYearlyCents:
+        rate === undefined ? null : yearlyCents(s.averageAmountCents * rate, s.frequencyDays),
     };
   });
 }
@@ -196,6 +214,8 @@ export interface SubscriptionsTotals {
   activeCount: number;
   /** In the home currency: the sum of what could be converted. */
   monthlyTotalCents: number;
+  /** The same subscriptions over a year. */
+  yearlyTotalCents: number;
   /** Currencies with no stored rate, whose subscriptions are left out of the total. */
   unconverted: string[];
   /**
@@ -224,17 +244,20 @@ export async function getActiveSubscriptionsTotals(userId: number): Promise<Subs
 export function subscriptionsTotalsOf(rows: readonly SubscriptionInHome[]): SubscriptionsTotals {
   const active = rows.filter((r) => r.isActive);
   let total = 0;
+  let yearly = 0;
   const unconverted = new Set<string>();
   let unknownCurrency = 0;
   for (const r of active) {
     if (r.homeMonthlyCents !== null) {
       total += r.homeMonthlyCents;
+      yearly += r.homeYearlyCents ?? 0;
     } else if (r.currency) unconverted.add(r.currency.toUpperCase());
     else unknownCurrency++;
   }
   return {
     activeCount: active.length,
     monthlyTotalCents: total,
+    yearlyTotalCents: yearly,
     unconverted: [...unconverted].sort(),
     unknownCurrency,
   };
