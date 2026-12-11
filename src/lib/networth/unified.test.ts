@@ -105,6 +105,30 @@ describe("getAccountSeries", () => {
   });
 });
 
+describe("getAccountSeries with records older than the window", () => {
+  it("knows the balance from the window's first day", async () => {
+    const old = await account({ name: "Old", balanceCents: 10_000 });
+    const edited = await account({ name: "Edited", balanceCents: 500 });
+    await tx(old, "2025-06-01", 10_000);
+    await tx(edited, "2025-06-01", 10_000, "USD"); // says nothing about a euro balance
+    const series = await getAccountSeries(USER, { days: 4, now: NOW });
+    expect([series.get(old)?.knownFrom, series.get(edited)?.knownFrom]).toEqual([
+      "2026-03-07",
+      "2026-03-10",
+    ]);
+    // Edited's flat line is drawn, and said to be so.
+    const worth = await getUnifiedNetWorthSeries(USER, { days: 4, now: NOW });
+    expect([worth.knownFrom, worth.backfilled]).toEqual(["2026-03-07", true]);
+  });
+
+  it("has nothing to warn about when every account reaches back", async () => {
+    const old = await account({ name: "Old", balanceCents: 10_000 });
+    await tx(old, "2025-06-01", 10_000);
+    const s = await getUnifiedNetWorthSeries(USER, { days: 4, now: NOW });
+    expect([s.knownFrom, s.backfilled]).toEqual(["2026-03-07", false]);
+  });
+});
+
 describe("getAccountSeries with amounts in another currency", () => {
   it("skips snapshots and payments not in the account's currency", async () => {
     // Edited from EUR to USD: its EUR snapshot no longer applies.
@@ -146,6 +170,7 @@ describe("getUnifiedNetWorthSeries", () => {
     expect(s.currency).toBe("EUR");
     expect(s.approximate).toBe(true);
     expect(s.knownFrom).toBe("2026-03-09"); // the portfolio's first value
+    expect(s.backfilled).toBe(true); // neither account has a record that day
     expect(s.points).toEqual([
       // No rate on or before the 8th: the dollars are left out.
       {
@@ -206,6 +231,9 @@ describe("getNetWorthBreakdown", () => {
       ["debts", -150_000],
     ]);
     expect(b.totalCents).toBe(1_160_000);
+    expect([...b.accountHomeCents.values()].reduce<number>((s, c) => s + (c ?? 0), 0)).toBe(
+      1_160_000 - 410_000,
+    );
     expect(b.possibleDuplicate).toBe(true);
   });
 });

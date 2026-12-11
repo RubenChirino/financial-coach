@@ -21,16 +21,18 @@ import {
  * currency at the latest stored rate. The caller passes the portfolio's
  * current value (`getPortfolio(...).totals.valueCents`), or null when
  * Investments is off, so a page that already loaded the portfolio does not
- * load it twice.
+ * load it twice. `accountHomeCents` has each account's part of it, at the same
+ * rates (null without one).
  */
 export async function getNetWorthBreakdown(
   userId: number,
   opts: { portfolioCents: number | null },
-): Promise<NetWorthBreakdown> {
+): Promise<NetWorthBreakdown & { accountHomeCents: Map<number, number | null> }> {
   const [home, rows] = await Promise.all([
     homeCurrencyOf(userId),
     db
       .select({
+        id: accounts.id,
         kind: accounts.kind,
         purpose: accounts.purpose,
         balanceCents: accounts.balanceCents,
@@ -42,15 +44,15 @@ export async function getNetWorthBreakdown(
   const currencies = rows.map((r) => r.currency);
   await ensureFxRates(currencies, home);
   const convert = await converter(currencies, home);
-  return buildNetWorthBreakdown({
-    currency: home,
-    accounts: rows.map((r) => ({
-      kind: r.kind,
-      purpose: r.purpose,
-      homeCents: convert(r.balanceCents, r.currency),
-    })),
-    portfolioCents: opts.portfolioCents,
-  });
+  const inHome = rows.map((r) => ({ ...r, homeCents: convert(r.balanceCents, r.currency) }));
+  return {
+    ...buildNetWorthBreakdown({
+      currency: home,
+      accounts: inHome.map(({ kind, purpose, homeCents }) => ({ kind, purpose, homeCents })),
+      portfolioCents: opts.portfolioCents,
+    }),
+    accountHomeCents: new Map(inHome.map((r) => [r.id, r.homeCents])),
+  };
 }
 
 export interface UnifiedNetWorthSeries {
@@ -63,6 +65,12 @@ export interface UnifiedNetWorthSeries {
    * portfolio a value. Points before it only repeat it; null with no data.
    */
   knownFrom: string | null;
+  /**
+   * Some account has no record as far back as `knownFrom`, so it is drawn at
+   * its first known balance until it has one. One account added today would
+   * otherwise take the whole line away; whoever draws it should say so.
+   */
+  backfilled: boolean;
 }
 
 /** Every account's balance added up day by day, in the currency `rateOn` converts to. */
@@ -113,10 +121,14 @@ export async function getUnifiedNetWorthSeries(
   const merged = mergeNetWorth(accountPoints, opts?.portfolio ?? []);
   const firstDays = [...all.map((s) => s.knownFrom), ...(opts?.portfolio ?? []).map((p) => p.date)];
   const earliest = firstDays.reduce<string | null>((a, b) => (a === null || b < a ? b : a), null);
+  const knownFrom = earliest !== null && earliest < from ? from : earliest;
   return {
     currency: home,
     points: merged.filter((p) => p.date >= from),
     approximate: all.some((s) => s.approximate),
-    knownFrom: earliest !== null && earliest < from ? from : earliest,
+    knownFrom,
+    backfilled: all.some(
+      (s) => knownFrom !== null && s.knownFrom > knownFrom && s.points[0]?.balanceCents !== 0,
+    ),
   };
 }

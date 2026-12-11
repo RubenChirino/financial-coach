@@ -56,7 +56,10 @@ export function StoriesRow({
     if (at) move(at.story + 1 < shown.length ? { story: at.story + 1, slide: 0 } : null);
     setDismissed((prev) => new Set(prev).add(key));
     start(async () => {
-      const { ok } = await dismissInsightAction(key);
+      const ok = await dismissInsightAction(key).then(
+        (r) => r.ok,
+        () => false,
+      );
       // Not saved: put it back rather than hide it until the next visit.
       if (!ok) {
         setDismissed((prev) => new Set([...prev].filter((k) => k !== key)));

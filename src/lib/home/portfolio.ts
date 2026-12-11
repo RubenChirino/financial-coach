@@ -1,3 +1,4 @@
+import { addDays } from "@/lib/investments/exchanges";
 import type { PortfolioValueSeries } from "@/lib/investments/value-series-data";
 import type { DatedValue } from "@/lib/networth/breakdown";
 
@@ -12,7 +13,7 @@ export interface HomePortfolio {
    * a net-worth line without them would jump by the whole portfolio today.
    */
   historyKnown: boolean;
-  /** Net worth's line may only start here: before it, some holding had no price. */
+  /** Net worth's line may only start here: on some earlier day a holding had no price. */
   historyFrom: string | null;
   /** There are holdings, but not every one has a price, so none is counted. */
   unpriced: boolean;
@@ -29,6 +30,17 @@ export const NO_PORTFOLIO: HomePortfolio = {
   month: { values: [], returnPct: null },
 };
 
+/**
+ * The first day of the run of consecutive days that ends at the last one.
+ * A day is missing when some holding had no price, which can also happen in
+ * the middle of the history.
+ */
+function unbrokenFrom(days: readonly string[]): string | null {
+  let i = days.length - 1;
+  while (i > 0 && addDays(days[i - 1] as string, 1) === days[i]) i--;
+  return days[i] ?? null;
+}
+
 /** Reads the value series built with every day kept (no downsampling). */
 export function homePortfolio(series: PortfolioValueSeries): HomePortfolio {
   if (series.status === "empty") return NO_PORTFOLIO;
@@ -39,7 +51,7 @@ export function homePortfolio(series: PortfolioValueSeries): HomePortfolio {
     valueCents: series.valueCents,
     history: all.map((p) => ({ date: p.day, cents: p.valueCents })),
     historyKnown: all.length > 1 || series.status === "ok",
-    historyFrom: series.status === "partial" ? (all[0]?.day ?? null) : null,
+    historyFrom: series.status === "partial" ? unbrokenFrom(all.map((p) => p.day)) : null,
     unpriced: false,
     month: {
       values: (month?.points ?? []).map((p) => p.valueCents),

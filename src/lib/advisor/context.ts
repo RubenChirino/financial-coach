@@ -120,7 +120,8 @@ export interface AdvisorBudget {
   pctUsed: number;
 }
 
-const CENTS_TO_UNITS = (n: number) => Math.round(n) / 100;
+/** Whole units, never cents: exact amounts would identify the user's balances. */
+const CENTS_TO_UNITS = (cents: number) => Math.round(cents / 100);
 
 /** First day (UTC) of the month `offset` months from the current month. */
 function monthStartUTC(offset: number): Date {
@@ -348,14 +349,14 @@ async function selectBudgets(userId: number, anchorOffset = 0): Promise<AdvisorB
   return rows
     .filter((r) => r.budget != null && r.budget > 0)
     .map((r) => {
-      const budget = CENTS_TO_UNITS(r.budget ?? 0);
-      const spent = CENTS_TO_UNITS(Number(r.spent) || 0);
+      const budgetCents = r.budget ?? 0;
+      const spentCents = Number(r.spent) || 0;
       return {
         slug: r.slug,
         nameEn: r.nameEn,
-        monthlyBudget: budget,
-        spentThisMonth: spent,
-        pctUsed: budget > 0 ? Math.round((spent / budget) * 100) : 0,
+        monthlyBudget: CENTS_TO_UNITS(budgetCents),
+        spentThisMonth: CENTS_TO_UNITS(spentCents),
+        pctUsed: budgetCents > 0 ? Math.round((spentCents / budgetCents) * 100) : 0,
       };
     });
 }

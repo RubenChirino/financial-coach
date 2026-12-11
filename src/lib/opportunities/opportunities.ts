@@ -26,7 +26,7 @@ import {
  * Each generator returns null when its data is too thin to be honest. That
  * includes a forecast that leaves out amounts in a currency without an
  * exchange rate: the runway, goal and emergency-fund generators are skipped
- * then, and `forecastIncomplete` tells the page why they're missing.
+ * then, and `forecastGaps` tells the page why they're missing.
  */
 
 export type OpportunityKind =
@@ -81,10 +81,12 @@ interface BuildOpts {
 export interface OpportunitiesResult {
   opportunities: Opportunity[];
   /**
-   * True when the forecast leaves amounts out (no exchange rate for their
-   * currency yet), so the generators built on it were skipped.
+   * What the forecast leaves out. With either one set it is incomplete, and
+   * the generators built on it were skipped. The way out differs: a missing
+   * exchange rate arrives by itself; a recurring charge of unknown currency
+   * needs detection to find it again.
    */
-  forecastIncomplete: boolean;
+  forecastGaps: { missingRate: boolean; unknownCurrency: boolean };
 }
 
 /**
@@ -111,8 +113,7 @@ export async function buildOpportunities(opts: BuildOpts): Promise<Opportunities
 
   // An incomplete forecast would understate (or overstate) the runway, the
   // saving rate and the expense base; better no projection than a wrong one.
-  const forecastIncomplete = !isCompleteForecast(forecast);
-  if (!forecastIncomplete) {
+  if (isCompleteForecast(forecast)) {
     const runway = describeSavingsRunway(forecast, monthSummary, opts);
     if (runway) out.push(runway);
 
@@ -125,7 +126,13 @@ export async function buildOpportunities(opts: BuildOpts): Promise<Opportunities
     if (gap) out.push(gap);
   }
 
-  return { opportunities: out, forecastIncomplete };
+  return {
+    opportunities: out,
+    forecastGaps: {
+      missingRate: forecast.unconverted.length > 0,
+      unknownCurrency: forecast.unknownCurrencySubscriptions > 0,
+    },
+  };
 }
 
 function detectSubscriptionOverlap(

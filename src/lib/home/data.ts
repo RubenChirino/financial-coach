@@ -1,7 +1,6 @@
 import "server-only";
 
 import { getAccountSeries } from "@/lib/accounts/account-series";
-import { converter } from "@/lib/accounts/balances";
 import {
   emergencyMonths,
   getDailyCumulativeSpend,
@@ -55,7 +54,7 @@ export async function getHomeData(userId: number, locale: "es" | "en") {
   ]);
 
   const [
-    breakdown,
+    { accountHomeCents, ...breakdown },
     worth,
     institutions,
     accountSeries,
@@ -92,11 +91,7 @@ export async function getHomeData(userId: number, locale: "es" | "en") {
   const knownFrom = from[from.length - 1] ?? null;
   /** The line is drawn only when every account and the portfolio are in it. */
   const worthKnown = breakdown.unconverted === 0 && portfolio.historyKnown;
-  const [toHome, insightVisuals, recap] = await Promise.all([
-    converter(
-      institutions.flatMap((i) => i.accounts.map((a) => a.currency)),
-      breakdown.currency,
-    ),
+  const [insightVisuals, recap] = await Promise.all([
     getInsightVisuals(userId, insights),
     getMonthlyRecap(userId, locale, {
       months,
@@ -118,7 +113,14 @@ export async function getHomeData(userId: number, locale: "es" | "en") {
         })
       : {},
     approximate: worth.approximate,
-    groups: accountGroups({ institutions, lines: breakdown.lines, series: accountSeries, toHome }),
+    /** Some accounts have no record as far back as the line goes. */
+    backfilled: worth.backfilled,
+    groups: accountGroups({
+      institutions,
+      lines: breakdown.lines,
+      series: accountSeries,
+      homeCents: accountHomeCents,
+    }),
     /** Null without spending history, or when a month left some money out. */
     emergencyMonths:
       emergency && stats.monthsUnconverted === 0

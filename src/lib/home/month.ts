@@ -11,7 +11,8 @@ export interface MonthStep {
  * The mini waterfall: income in, the biggest categories out, everything else
  * out, and what is left. The steps always add up to income minus spending:
  * what the categories don't explain (uncategorised spending included) is the
- * "rest".
+ * "rest". Each figure is rounded to a cent on its own, so the categories can
+ * add up to a cent or two more than the month; the biggest one gives it back.
  */
 export function monthSteps(input: {
   incomeCents: number;
@@ -25,10 +26,16 @@ export function monthSteps(input: {
     .filter((c) => c.spentCents > 0)
     .sort((a, b) => b.spentCents - a.spentCents)
     .slice(0, input.top ?? 2);
-  const rest = input.spentCents - top.reduce((s, c) => s + c.spentCents, 0);
+  const unexplained = input.spentCents - top.reduce((s, c) => s + c.spentCents, 0);
+  const rest = Math.max(0, unexplained);
+  const excess = Math.max(0, -unexplained);
   return [
     { key: "income", label: input.labels.income, value: input.incomeCents },
-    ...top.map((c) => ({ key: c.key, label: c.label, value: -c.spentCents })),
+    ...top.map((c, i) => ({
+      key: c.key,
+      label: c.label,
+      value: (i === 0 ? excess : 0) - c.spentCents,
+    })),
     ...(rest > 0 ? [{ key: "rest", label: input.labels.rest, value: -rest }] : []),
     { key: "saved", label: input.labels.saved, value: 0, total: true },
   ];
@@ -36,17 +43,22 @@ export function monthSteps(input: {
 
 /**
  * Spending so far against the same day of the month before (its last day
- * when that month was shorter). Null when either month has money that could
+ * when that month was shorter). With `wholeMonths`, for a month that is over,
+ * both final totals instead. Null when either month has money that could
  * not be converted, or there is nothing to compare.
  */
 export function paceAgainst(
   current: Pick<CumulativeSpend, "cumulative" | "unconverted">,
   previous: Pick<CumulativeSpend, "cumulative" | "unconverted">,
+  { wholeMonths = false }: { wholeMonths?: boolean } = {},
 ): { day: number; spentCents: number; previousCents: number; diffCents: number } | null {
   if (current.unconverted.length > 0 || previous.unconverted.length > 0) return null;
   const day = current.cumulative.length;
   const spentCents = current.cumulative[day - 1];
-  const previousCents = previous.cumulative[Math.min(day, previous.cumulative.length) - 1];
+  const previousDay = wholeMonths
+    ? previous.cumulative.length
+    : Math.min(day, previous.cumulative.length);
+  const previousCents = previous.cumulative[previousDay - 1];
   if (spentCents === undefined || previousCents === undefined) return null;
   // A month with no spending at all has no data, not a perfect record.
   if ((previous.cumulative[previous.cumulative.length - 1] ?? 0) === 0) return null;
