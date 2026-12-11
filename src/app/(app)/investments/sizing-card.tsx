@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ChangeEvent, type ReactNode, useState, useTransition } from "react";
-import { ConvertedAmount } from "@/components/converted-amount";
+import { Waterfall } from "@/components/charts/waterfall";
+import { Money } from "@/components/money/money";
 import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import {
@@ -62,7 +63,7 @@ export function SizingCard({
 }: CardProps) {
   const t = useTranslations("investments.ui.recs.sizing");
   const money = (cents: number, minus = false) => (
-    <ConvertedAmount
+    <Money
       cents={minus ? -cents : cents}
       currency={home}
       intlLocale={intlLocale}
@@ -91,11 +92,11 @@ export function SizingCard({
         })
       : undefined;
   return (
-    <section className="coin-card p-4">
+    <section className="glass rounded-card p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="text-[13px] font-semibold">{t("title")}</h3>
-          <p className="mt-0.5 text-[12px] leading-snug text-[color:var(--text-tertiary)]">
+          <h3 className="text-subhead font-semibold">{t("title")}</h3>
+          <p className="mt-0.5 text-caption leading-snug text-ink-3">
             <BasisText sizing={s} money={money} />
           </p>
         </div>
@@ -108,13 +109,36 @@ export function SizingCard({
 
       {s.guard ? (
         <div className="mt-3">
-          <Notice tone="warning" icon={<TriangleAlert className="text-[color:var(--warning)]" />}>
+          <Notice tone="warning" icon={<TriangleAlert className="text-warn" />}>
             <GuardText sizing={s} money={money} />
           </Notice>
         </div>
       ) : null}
 
-      <dl className="mt-3 grid gap-1.5 text-[13px]">
+      {s.liquidCents > 0 && s.availableCents >= 0 && s.deployableCents >= 0 ? (
+        // The rows below say the same in words and numbers.
+        <div aria-hidden className="mt-4">
+          <Waterfall
+            height={120}
+            steps={[
+              { key: "liquid", label: t("steps.liquid"), value: s.liquidCents },
+              { key: "emergency", label: t("steps.emergency"), value: -s.emergencyReserveCents },
+              { key: "buffer", label: t("steps.buffer"), value: -s.bufferCents },
+              ...(s.goalsReserveCents > 0
+                ? [{ key: "goals", label: t("steps.goals"), value: -s.goalsReserveCents }]
+                : []),
+              {
+                key: "kept",
+                label: t("steps.kept"),
+                value: s.deployableCents - s.availableCents,
+              },
+              { key: "deployable", label: t("steps.deployable"), value: 0, total: true },
+            ]}
+          />
+        </div>
+      ) : null}
+
+      <dl className="mt-3 grid gap-1.5 text-subhead">
         <Row label={t("liquid")} hint={liquidHint}>
           {money(s.liquidCents)}
         </Row>
@@ -142,7 +166,7 @@ export function SizingCard({
         </Row>
       </dl>
 
-      <div className="mt-3 border-t border-[color:var(--border-default)] pt-3">
+      <div className="mt-3 border-t border-stroke pt-3">
         <Row
           label={t("monthly")}
           hint={<MonthlyHint sizing={s} money={money} intlLocale={intlLocale} />}
@@ -172,7 +196,7 @@ export function SizingCard({
           </p>
         ) : null}
         {holdingsValueCents > 0 ? (
-          <p className="text-[12px] text-[color:var(--text-tertiary)]">
+          <p className="text-caption text-ink-3">
             {t.rich("invested", { amount: () => money(holdingsValueCents) })}
           </p>
         ) : null}
@@ -269,20 +293,14 @@ function Row({
     <div
       className={cn(
         "flex items-start justify-between gap-3",
-        highlight && "rounded-lg bg-[color:var(--brand-primary-soft)] px-2 py-1.5",
+        highlight && "rounded-lg bg-brand-soft px-2 py-1.5",
       )}
     >
       <dt className="min-w-0">
-        <span className={cn(strong ? "font-semibold" : "text-[color:var(--text-secondary)]")}>
-          {label}
-        </span>
-        {hint ? (
-          <span className="block text-[12px] leading-snug text-[color:var(--text-tertiary)]">
-            {hint}
-          </span>
-        ) : null}
+        <span className={cn(strong ? "font-semibold" : "text-ink-2")}>{label}</span>
+        {hint ? <span className="block text-caption leading-snug text-ink-3">{hint}</span> : null}
       </dt>
-      <dd className={cn("shrink-0 tabular-nums", strong && "font-semibold")}>{children}</dd>
+      <dd className={cn("shrink-0 tnum", strong && "font-semibold")}>{children}</dd>
     </div>
   );
 }
@@ -375,7 +393,7 @@ function ModeSwitch({
   return (
     <fieldset
       aria-label={label}
-      className="m-0 inline-flex min-w-0 p-0 overflow-hidden rounded-md border border-[color:var(--border-default)] text-[11px] leading-none"
+      className="m-0 inline-flex min-w-0 p-0 overflow-hidden rounded-md border border-stroke text-micro leading-none"
     >
       {(["percent", "amount"] as const).map((m) => (
         <button
@@ -384,10 +402,8 @@ function ModeSwitch({
           aria-pressed={mode === m}
           onClick={() => onChange(m)}
           className={cn(
-            "px-1.5 py-1 tabular-nums",
-            mode === m
-              ? "bg-[color:var(--brand-primary-soft)] font-semibold text-[color:var(--text-primary)]"
-              : "text-[color:var(--text-tertiary)] hover:text-[color:var(--text-secondary)]",
+            "px-1.5 py-1 tnum",
+            mode === m ? "bg-brand-soft font-semibold text-ink-1" : "text-ink-3 hover:text-ink-2",
           )}
         >
           {m === "percent" ? "%" : currency}
@@ -469,7 +485,7 @@ function SizingForm({
       placeholder: t("automatic"),
       "aria-invalid": bad || undefined,
       "aria-describedby": bad ? `${id}-error` : undefined,
-      className: bad ? "border-[color:var(--error)]" : undefined,
+      className: bad ? "border-loss" : undefined,
       onChange: (e: ChangeEvent<HTMLInputElement>) => {
         setValues((v) => ({ ...v, [field]: e.target.value }));
         setInvalid((list) => list.filter((f) => f !== field));
@@ -623,16 +639,16 @@ function SizingForm({
             />
           </Field>
         </div>
-        <label className="flex items-start gap-2.5 text-[13px]">
+        <label className="flex items-start gap-2.5 text-subhead">
           <input
             type="checkbox"
-            className="mt-0.5 h-4 w-4 accent-[color:var(--brand-primary)]"
+            className="mt-0.5 h-4 w-4 accent-brand"
             checked={allowSells}
             onChange={(e) => setAllowSells(e.target.checked)}
           />
           <span>
             <span className="font-medium">{t("allowSells")}</span>
-            <span className="block text-[12px] text-[color:var(--text-tertiary)]">
+            <span className="block text-caption text-ink-3">
               {t("allowSellsHint", { months: CONTRIBUTION_MONTHS })}
             </span>
           </span>

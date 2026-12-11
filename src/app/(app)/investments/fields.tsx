@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import type { ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
@@ -48,11 +49,11 @@ export function Field({
       <div className="grid content-start gap-1.5">
         {children}
         {error ? (
-          <p id={`${id}-error`} className="text-[12px] font-medium text-[color:var(--error)]">
+          <p id={`${id}-error`} className="text-caption font-medium text-loss">
             {error}
           </p>
         ) : null}
-        {hint ? <p className="text-[12px] text-[color:var(--text-tertiary)]">{hint}</p> : null}
+        {hint ? <p className="text-caption text-ink-3">{hint}</p> : null}
       </div>
     </div>
   );
@@ -71,7 +72,7 @@ export function FormError({ message }: { message: string | null }) {
   return (
     <p
       role="alert"
-      className="rounded-md border border-[color:var(--error-border)] bg-[color:var(--error-soft)] px-3 py-2 text-[13px] text-[color:var(--error)]"
+      className="rounded-md border border-loss/40 bg-loss-soft px-3 py-2 text-subhead text-loss"
     >
       {message}
     </p>
@@ -128,21 +129,15 @@ export function Tile({
   children: ReactNode;
 }) {
   return (
-    <div className="coin-card min-w-0 px-4 py-3">
-      <div className="text-[11px] font-semibold uppercase leading-snug tracking-[0.08em] text-[color:var(--text-tertiary)]">
-        {label}
-      </div>
-      <div className="mt-1 truncate text-[18px] font-bold tabular-nums">{children}</div>
-      {sub ? (
-        <div className="mt-0.5 text-[12px] leading-snug text-[color:var(--text-tertiary)]">
-          {sub}
-        </div>
-      ) : null}
+    <div className="glass min-w-0 rounded-card px-4 py-3">
+      <div className="text-caption text-ink-3">{label}</div>
+      <div className="mt-1 truncate text-headline font-semibold text-ink-1 tnum">{children}</div>
+      {sub ? <div className="mt-0.5 text-caption text-ink-3">{sub}</div> : null}
     </div>
   );
 }
 
-/** A small outline action button used in toolbars and holding rows. */
+/** A small action button used in toolbars and on cards. */
 export function ActionButton({
   icon,
   onClick,
@@ -157,19 +152,15 @@ export function ActionButton({
   disabled?: boolean;
 }) {
   return (
-    <button
+    <Button
       type="button"
+      size="sm"
+      variant={primary ? "default" : "glass"}
       onClick={onClick}
       disabled={disabled}
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors disabled:opacity-60 [&_svg]:h-4 [&_svg]:w-4",
-        primary
-          ? "bg-[color:var(--brand-primary)] font-semibold text-brand-ink hover:bg-[color:var(--brand-primary)]/90"
-          : "border border-[color:var(--border-default)] bg-[color:var(--surface-card)] text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)]",
-      )}
     >
       {icon}
       {children}
-    </button>
+    </Button>
   );
 }

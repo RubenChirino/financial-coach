@@ -1797,7 +1797,11 @@
         "noInstrument": "Account",
         "snappedFrom": "entered {time}",
         "edit": "Edit",
-        "noBroker": "No broker"
+        "noBroker": "No broker",
+        "month": "Month",
+        "gains": "Gains",
+        "losses": "Losses",
+        "netPaid": "Received"
       },
       "recs": {
         "loadError": "The recommendations couldn't be loaded. Reload the page; if it keeps failing, check the server log.",
@@ -2022,7 +2026,9 @@
           "expected": "Expected return",
           "volatility": "Volatility",
           "perYear": "{value}/yr",
-          "footnote": "Uses cautious long-run assumptions for each part of the mix, not recent returns. Weak and strong cases: 1 in 10 outcomes ends below or above them. It's a range of possibilities, not a forecast or a promise."
+          "footnote": "Uses cautious long-run assumptions for each part of the mix, not recent returns. Weak and strong cases: 1 in 10 outcomes ends below or above them. It's a range of possibilities, not a forecast or a promise.",
+          "today": "Today",
+          "inYears": "In {years} years"
         },
         "sizing": {
           "title": "How much to invest",
@@ -2069,7 +2075,15 @@
           "invested": "You already have <amount></amount> invested; the orders cover the whole portfolio, not just the new money.",
           "liquidByPurpose": "Day-to-day <spending></spending> · emergency fund <emergency></emergency> · savings <savings></savings>.",
           "emergencyHeld": "You've set aside <held></held> as your emergency fund; all of it stays there.",
-          "monthlyHintDebt": "{pct} of what's left of your monthly surplus of <surplus></surplus> after <debt></debt> for your debts."
+          "monthlyHintDebt": "{pct} of what's left of your monthly surplus of <surplus></surplus> after <debt></debt> for your debts.",
+          "steps": {
+            "liquid": "Cash",
+            "emergency": "Emergency",
+            "buffer": "Buffer",
+            "goals": "Goals",
+            "kept": "Kept",
+            "deployable": "To invest"
+          }
         },
         "sizingDialog": {
           "title": "Adjust the amounts",
@@ -2105,7 +2119,8 @@
           "baseline": "Every plan starts from fixed rules: low-cost, diversified UCITS funds. When an AI model is used, code checks that it stays within the tier's limits and that every number shown comes from real data.",
           "traspasos": "In Spain you can move money between investment funds without paying tax until you sell (a traspaso). ETFs don't qualify: selling one to buy another is a taxable sale. An index fund tracking the same index is an alternative if that matters to you.",
           "accumulating": "Accumulating share classes reinvest dividends, so there's no tax on them until you sell."
-        }
+        },
+        "risk": "Risk {level} of {of}"
       },
       "alerts": {
         "loadError": "The alerts couldn't be loaded. Your ledger is fine; try again in a moment.",
@@ -2258,7 +2273,10 @@
           "superseded": "replaced"
         },
         "noBarYet": "no bar yet",
-        "method": "Out of sample: each plan counts only from the trading day after it was made, held at its weights with daily rebalancing; cash earns nothing. Time-weighted, in your currency, with dividends reinvested, before costs and taxes. Past results don't predict future ones."
+        "method": "Out of sample: each plan counts only from the trading day after it was made, held at its weights with daily rebalancing; cash earns nothing. Time-weighted, in your currency, with dividends reinvested, before costs and taxes. Past results don't predict future ones.",
+        "line": "Line",
+        "from": "From",
+        "return": "Return"
       },
       "memory": {
         "title": "What the advisor remembers",

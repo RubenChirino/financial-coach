@@ -150,18 +150,14 @@ export function InvoiceUpload({
         onDrop={onDrop}
         className={cn(
           "flex flex-col gap-3 rounded-xl border border-dashed px-3 py-2.5 sm:flex-row sm:items-center",
-          dragging
-            ? "border-[color:var(--brand-primary)] bg-[color:var(--brand-primary-soft)]"
-            : "border-[color:var(--border-default)]",
+          dragging ? "border-brand bg-brand-soft" : "border-stroke",
         )}
       >
         <div className="flex min-w-0 flex-1 items-start gap-2.5">
-          <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--text-tertiary)]" />
+          <FileText className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" />
           <div className="min-w-0">
-            <div className="text-[13px] font-medium">{dragging ? t("drop") : t("title")}</div>
-            <p className="text-[12px] leading-snug text-[color:var(--text-tertiary)]">
-              {t("hint")}
-            </p>
+            <div className="text-subhead font-medium">{dragging ? t("drop") : t("title")}</div>
+            <p className="text-caption leading-snug text-ink-3">{t("hint")}</p>
           </div>
         </div>
         <Button
@@ -234,7 +230,7 @@ export function AiBadge() {
   return (
     <span
       title={t("aiFilled")}
-      className="inline-flex items-center gap-0.5 rounded-full bg-[color:var(--brand-primary-soft)] px-1.5 py-px text-[10.5px] font-semibold text-[color:var(--brand-primary)]"
+      className="inline-flex items-center gap-0.5 rounded-full bg-brand-soft px-1.5 py-px text-micro font-semibold text-brand"
     >
       <Sparkles className="h-3 w-3" aria-hidden />
       {t("aiBadge")}
@@ -271,13 +267,13 @@ export function InvoiceSummary({
   return (
     <Notice
       tone={warnings.length > 0 || unread ? "warning" : "info"}
-      icon={<Sparkles className="text-[color:var(--brand-primary)]" />}
+      icon={<Sparkles className="text-brand" />}
     >
       <p className="font-medium">{t("filledFrom", { file: fileName })}</p>
-      <p className="text-[12.5px] text-[color:var(--text-secondary)]">{t("check")}</p>
-      {unread ? <p className="mt-1.5 text-[12.5px]">{t("unread", { fields: unread })}</p> : null}
+      <p className="text-subhead text-ink-2">{t("check")}</p>
+      {unread ? <p className="mt-1.5 text-subhead">{t("unread", { fields: unread })}</p> : null}
       {warnings.length > 0 ? (
-        <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-[12.5px]">
+        <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-subhead">
           {warnings.map((w) => (
             <li key={w.code}>{t(`warnings.${w.code}`, w.values ?? {})}</li>
           ))}

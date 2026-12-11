@@ -160,7 +160,7 @@ function CashForm({
       </DialogHeader>
 
       {fromAlert ? (
-        <p className="rounded-md border border-[color:var(--brand-primary-border)] bg-[color:var(--brand-primary-soft)] px-3 py-2 text-[12.5px] text-[color:var(--text-primary)]">
+        <p className="rounded-md border border-brand/40 bg-brand-soft px-3 py-2 text-subhead text-ink-1">
           {t("fromAlert")}
         </p>
       ) : null}
@@ -272,9 +272,9 @@ function CashForm({
         </Field>
 
         {isDividend && netCents !== null && netCents > 0 ? (
-          <p className="text-right text-[13px] text-[color:var(--text-secondary)]">
+          <p className="text-right text-subhead text-ink-2">
             {t("net")}{" "}
-            <span className="font-semibold tabular-nums text-[color:var(--text-primary)]">
+            <span className="font-semibold tnum text-ink-1">
               {formatAmount(netCents, homeCurrency, intlLocale)}
             </span>
           </p>

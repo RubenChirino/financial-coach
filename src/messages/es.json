@@ -1797,7 +1797,11 @@
         "noInstrument": "Cuenta",
         "snappedFrom": "indicada {time}",
         "edit": "Editar",
-        "noBroker": "Sin bróker"
+        "noBroker": "Sin bróker",
+        "month": "Mes",
+        "gains": "Ganancias",
+        "losses": "Pérdidas",
+        "netPaid": "Cobrado"
       },
       "recs": {
         "loadError": "No se han podido cargar las recomendaciones. Recarga la página; si sigue fallando, revisa el registro del servidor.",
@@ -2022,7 +2026,9 @@
           "expected": "Rentabilidad esperada",
           "volatility": "Volatilidad",
           "perYear": "{value}/año",
-          "footnote": "Usa supuestos prudentes a largo plazo para cada parte de la mezcla, no rentabilidades recientes. Caso flojo y caso bueno: 1 de cada 10 resultados queda por debajo o por encima. Es un abanico de posibilidades, no una previsión ni una promesa."
+          "footnote": "Usa supuestos prudentes a largo plazo para cada parte de la mezcla, no rentabilidades recientes. Caso flojo y caso bueno: 1 de cada 10 resultados queda por debajo o por encima. Es un abanico de posibilidades, no una previsión ni una promesa.",
+          "today": "Hoy",
+          "inYears": "En {years} años"
         },
         "sizing": {
           "title": "Cuánto invertir",
@@ -2069,7 +2075,15 @@
           "invested": "Ya tienes <amount></amount> invertidos; las órdenes cubren toda la cartera, no solo el dinero nuevo.",
           "liquidByPurpose": "Día a día <spending></spending> · fondo de emergencia <emergency></emergency> · ahorro <savings></savings>.",
           "emergencyHeld": "Has apartado <held></held> como fondo de emergencia; se queda todo ahí.",
-          "monthlyHintDebt": "{pct} de lo que queda de tu excedente mensual de <surplus></surplus> después de <debt></debt> para tus deudas."
+          "monthlyHintDebt": "{pct} de lo que queda de tu excedente mensual de <surplus></surplus> después de <debt></debt> para tus deudas.",
+          "steps": {
+            "liquid": "Líquido",
+            "emergency": "Colchón",
+            "buffer": "Margen",
+            "goals": "Metas",
+            "kept": "Se queda",
+            "deployable": "A invertir"
+          }
         },
         "sizingDialog": {
           "title": "Ajustar los importes",
@@ -2105,7 +2119,8 @@
           "baseline": "Cada plan parte de reglas fijas: fondos UCITS diversificados y de bajo coste. Cuando se usa un modelo de IA, el código comprueba que no se salga de los límites del nivel y que cada cifra mostrada venga de datos reales.",
           "traspasos": "En España puedes mover dinero entre fondos de inversión sin pagar impuestos hasta que vendas (un traspaso). Los ETF no se benefician: vender uno para comprar otro es una venta que tributa. Un fondo indexado que replique el mismo índice es una alternativa si eso te importa.",
           "accumulating": "Las clases de acumulación reinvierten los dividendos, así que no tributan hasta que vendes."
-        }
+        },
+        "risk": "Riesgo {level} de {of}"
       },
       "alerts": {
         "loadError": "No se pudieron cargar las alertas. Tus operaciones están bien; inténtalo de nuevo en un momento.",
@@ -2258,7 +2273,10 @@
           "superseded": "sustituida"
         },
         "noBarYet": "sin sesión aún",
-        "method": "Fuera de muestra: cada plan cuenta solo desde la sesión siguiente a cuando se hizo, con sus pesos y reequilibrio diario; la liquidez no rinde. Rentabilidad ponderada por tiempo, en tu divisa, con dividendos reinvertidos, antes de costes e impuestos. Los resultados pasados no garantizan los futuros."
+        "method": "Fuera de muestra: cada plan cuenta solo desde la sesión siguiente a cuando se hizo, con sus pesos y reequilibrio diario; la liquidez no rinde. Rentabilidad ponderada por tiempo, en tu divisa, con dividendos reinvertidos, antes de costes e impuestos. Los resultados pasados no garantizan los futuros.",
+        "line": "Línea",
+        "from": "Desde",
+        "return": "Rentabilidad"
       },
       "memory": {
         "title": "Lo que recuerda el asesor",

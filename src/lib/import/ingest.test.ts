@@ -128,7 +128,9 @@ describe("manual entries keep each account in one currency", () => {
       .select({ id: accounts.id, name: accounts.name, currency: accounts.currency })
       .from(accounts)
       .where(eq(accounts.userId, USER));
-    expect(rows.map((r) => [r.name, r.currency]).sort((a, b) => a[0].localeCompare(b[0]))).toEqual([
+    expect(
+      rows.map((r) => [r.name, r.currency] as const).sort((a, b) => a[0].localeCompare(b[0])),
+    ).toEqual([
       ["Imported Transactions", "EUR"],
       ["Imported Transactions · USD", "USD"],
     ]);

@@ -4,8 +4,8 @@ import { Loader2, Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState, useTransition } from "react";
-import { ConvertedAmount } from "@/components/converted-amount";
-import { PrivacyAmount } from "@/components/privacy-amount";
+import { Money } from "@/components/money/money";
+import { SensitiveText } from "@/components/money/sensitive-text";
 import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import {
@@ -137,51 +137,48 @@ function AssignForm({
           />
         </Field>
 
-        <div className="flex items-center justify-between text-[12px] text-[color:var(--text-secondary)]">
+        <div className="flex items-center justify-between text-caption text-ink-2">
           <span>{t("picked", { count: picked.size, total: rows.length })}</span>
           <button
             type="button"
-            className="font-medium text-[color:var(--brand-primary)] hover:underline"
+            className="font-medium text-brand hover:underline"
             onClick={() => setPicked(allPicked ? new Set() : pickable())}
           >
             {allPicked ? t("pickNone") : t("pickAll")}
           </button>
         </div>
 
-        <ul className="max-h-[40dvh] divide-y divide-[color:var(--border-default)] overflow-y-auto rounded-xl border border-[color:var(--border-default)]">
+        <ul className="max-h-[40dvh] divide-y divide-stroke overflow-y-auto rounded-xl border border-stroke">
           {rows.map((r) => {
             const editable = (r.type === "buy" || r.type === "sell") && r.listingId !== null;
             return (
-              <li key={r.id} className="flex items-center gap-3 px-3 py-2 text-[13px]">
+              <li key={r.id} className="flex items-center gap-3 px-3 py-2 text-subhead">
                 <input
                   type="checkbox"
                   aria-label={t("pickRow", { name: r.name ?? tt(r.type) })}
                   checked={picked.has(r.id)}
                   onChange={() => toggle(r.id)}
-                  className="h-4 w-4 shrink-0 accent-[color:var(--brand-primary)]"
+                  className="h-4 w-4 shrink-0 accent-brand"
                 />
                 <div className="min-w-0 flex-1">
                   <div className="truncate">
-                    <span className="mr-1.5 text-[11px] font-semibold uppercase text-[color:var(--text-tertiary)]">
+                    <span className="mr-1.5 text-micro font-semibold uppercase text-ink-3">
                       {tt(r.type)}
                     </span>
                     {r.name ?? t("noInstrument")}
                   </div>
-                  <div
-                    className="text-[12px] text-[color:var(--text-tertiary)]"
-                    suppressHydrationWarning
-                  >
+                  <div className="text-caption text-ink-3" suppressHydrationWarning>
                     {fmtDay(r.executedAt, intlLocale, r.tz)}
                     {r.unitsE8 > 0 ? (
                       <>
                         {" · "}
-                        <PrivacyAmount value={fmtUnits(r.unitsE8, intlLocale)} />
+                        <SensitiveText>{fmtUnits(r.unitsE8, intlLocale)}</SensitiveText>
                       </>
                     ) : null}
                   </div>
                 </div>
-                <span className="shrink-0 tabular-nums">
-                  <ConvertedAmount
+                <span className="shrink-0 tnum">
+                  <Money
                     cents={r.grossCents + (r.type === "fee" ? r.feesCents : 0)}
                     currency={r.currency}
                     intlLocale={intlLocale}
@@ -197,7 +194,7 @@ function AssignForm({
                       onEdit(r);
                     }}
                     aria-label={t("editRow")}
-                    className="shrink-0 rounded-md p-1.5 text-[color:var(--text-tertiary)] hover:bg-[color:var(--brand-primary-soft)] hover:text-[color:var(--text-primary)] disabled:pointer-events-none disabled:opacity-40"
+                    className="shrink-0 rounded-md p-1.5 text-ink-3 hover:bg-brand-soft hover:text-ink-1 disabled:pointer-events-none disabled:opacity-40"
                   >
                     <Pencil className="h-4 w-4" />
                   </button>

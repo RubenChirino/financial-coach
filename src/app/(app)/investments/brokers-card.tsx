@@ -3,8 +3,8 @@
 import { ChevronDown, ChevronRight, Lightbulb, Link2, TriangleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { ConvertedAmount } from "@/components/converted-amount";
-import { PrivacyAmount } from "@/components/privacy-amount";
+import { Money } from "@/components/money/money";
+import { SensitiveText } from "@/components/money/sensitive-text";
 import { FEES_CHECKED } from "@/lib/investments/broker-catalog";
 import type { BrokerGroup, BrokerSummary, FeeAdvice } from "@/lib/investments/broker-summary";
 import { useFeeText } from "./broker-select";
@@ -86,7 +86,7 @@ function BrokerRow({
   const feeText = useFeeText(intlLocale);
   const [open, setOpen] = useState(false);
   const money = (cents: number, signed = false) => (
-    <ConvertedAmount
+    <Money
       cents={cents}
       currency={home}
       intlLocale={intlLocale}
@@ -185,7 +185,7 @@ function BrokerRow({
               <span className="min-w-0">
                 <span className="block truncate">{p.name}</span>
                 <span className="block text-caption text-ink-3">
-                  {p.symbol} · <PrivacyAmount value={fmtUnits(p.unitsE8, intlLocale)} />
+                  {p.symbol} · <SensitiveText>{fmtUnits(p.unitsE8, intlLocale)}</SensitiveText>
                 </span>
               </span>
               <span className="shrink-0 text-right tnum">
@@ -221,9 +221,7 @@ function AdviceRow({ advice: a, intlLocale }: { advice: FeeAdvice; intlLocale: s
   const t = useTranslations("investments.ui.byBroker");
   const feeText = useFeeText(intlLocale);
   // The advice is in EUR (see `adviseFees`), whatever the home currency.
-  const money = (cents: number) => (
-    <ConvertedAmount cents={cents} currency="EUR" intlLocale={intlLocale} />
-  );
+  const money = (cents: number) => <Money cents={cents} currency="EUR" intlLocale={intlLocale} />;
   const paidPct = a.tradedCents > 0 ? fmtPct(a.paidCents / a.tradedCents, intlLocale, false) : null;
   return (
     <div className="rounded-xl border border-brand/40 bg-brand-soft px-3 py-2.5 text-subhead leading-relaxed">
