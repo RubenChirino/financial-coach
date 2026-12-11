@@ -75,6 +75,14 @@ const ctx: AdvisorContext = {
 };
 
 describe("buildSystemPrompt", () => {
+  it("names the snapshot's home currency, euros only for EUR", () => {
+    expect(buildSystemPrompt("en", ctx)).toContain("amounts in euros");
+    const gbp = buildSystemPrompt("en", { ...ctx, currency: "GBP" });
+    expect(gbp).toContain("amounts in GBP");
+    expect(gbp).not.toContain("euro");
+    expect(buildSystemPrompt("es", { ...ctx, currency: "GBP" })).toContain("importes en GBP");
+  });
+
   it("includes the JSON snapshot inline so the model can use it", () => {
     const p = buildSystemPrompt("en", ctx);
     expect(p).toContain("USER_FINANCIAL_SNAPSHOT");
@@ -91,6 +99,17 @@ describe("buildSystemPrompt", () => {
       expect(p).toContain('"guard":"pay_debt_first"');
       expect(p).toContain("investmentSizing");
       expect(p).toContain("debts.expensiveTotal");
+    }
+  });
+
+  it("tells the coach to qualify every figure that can leave something out", () => {
+    for (const lang of ["en", "es"] as const) {
+      const rules = buildSystemPrompt(lang, ctx).split("USER_FINANCIAL_SNAPSHOT (JSON")[0]!;
+      const rule = (marker: string) => rules.split("\n").find((l) => l.includes(`"${marker}"`));
+      for (const block of ["months", "topMerchants", "budgets"]) {
+        expect(rule("unconverted")).toContain(`"${block}"`);
+      }
+      expect(rule("monthsUnconverted")).toContain('"investmentSizing"');
     }
   });
 

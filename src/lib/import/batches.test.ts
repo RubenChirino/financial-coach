@@ -4,7 +4,9 @@ import { createTestDb } from "@/test/db-fixture";
 const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 
-const { accounts, importBatches, transactions, users } = await import("@/db/schema");
+const { accounts, importBatches, recurringSubscriptions, transactions, users } = await import(
+  "@/db/schema"
+);
 const { eq } = await import("drizzle-orm");
 const { ensureImportedAccount } = await import("./ingest");
 const { deleteImportBatch, resetAllTransactions } = await import("./batches");
@@ -57,6 +59,7 @@ const txCount = async (userId: number) =>
   ).length;
 
 beforeEach(async () => {
+  await fixture.client.execute("DELETE FROM recurring_subscriptions");
   await fixture.client.execute("DELETE FROM transactions");
   await fixture.client.execute("DELETE FROM import_batches");
   await fixture.client.execute("DELETE FROM accounts");
@@ -110,6 +113,58 @@ describe("deleteImportBatch", () => {
     }
     expect(await txCount(USER_A)).toBe(1);
     expect(await balanceOf(accountA)).toBe(-300);
+  });
+});
+
+describe("deleteImportBatch and recurring subscriptions", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  let n = 0;
+  const charge = (days: number, cents: number, currency: string, batchId: number | null) => ({
+    userId: USER_A,
+    accountId: accountA,
+    externalId: `sub-${n++}`,
+    bookingDate: new Date(Date.now() - days * DAY),
+    amountCents: -cents,
+    currency,
+    merchantName: "Cloudbox",
+    rawDescription: "Cloudbox",
+    importBatchId: batchId,
+  });
+  const subs = () =>
+    fixture.db
+      .select({
+        currency: recurringSubscriptions.currency,
+        averageAmountCents: recurringSubscriptions.averageAmountCents,
+      })
+      .from(recurringSubscriptions);
+
+  it("undoing the import that brought a second currency restores the first one's average", async () => {
+    const { detectRecurringSubscriptions } = await import("@/lib/recurring/detect");
+    // €8 a month from the bank, then a file of $10 charges for the same series.
+    await fixture.db
+      .insert(transactions)
+      .values([180, 150, 120].map((d) => charge(d, 800, "EUR", null)));
+    const usd = await newBatch(USER_A);
+    await fixture.db
+      .insert(transactions)
+      .values([90, 60, 30].map((d) => charge(d, 1_000, "USD", usd)));
+    await detectRecurringSubscriptions({ userId: USER_A });
+    expect(await subs()).toEqual([{ currency: "USD", averageAmountCents: 1_000 }]);
+
+    expect(await deleteImportBatch(USER_A, usd)).toEqual({ deleted: 3 });
+    expect(await subs()).toEqual([{ currency: "EUR", averageAmountCents: 800 }]);
+  });
+
+  it("a reset removes the subscriptions its rows formed", async () => {
+    const { detectRecurringSubscriptions } = await import("@/lib/recurring/detect");
+    await fixture.db
+      .insert(transactions)
+      .values([90, 60, 30].map((d) => charge(d, 1_000, "USD", null)));
+    await detectRecurringSubscriptions({ userId: USER_A });
+    expect(await subs()).toHaveLength(1);
+
+    await resetAllTransactions(USER_A);
+    expect(await subs()).toEqual([]);
   });
 });
 

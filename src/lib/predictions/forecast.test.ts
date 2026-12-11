@@ -1,0 +1,380 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTestDb } from "@/test/db-fixture";
+
+const fixture = await createTestDb();
+vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
+
+const {
+  accounts,
+  goals,
+  institutions,
+  investFxRates,
+  recurringSubscriptions,
+  requisitions,
+  transactions,
+  users,
+} = await import("@/db/schema");
+const { getSpendingForecast, isCompleteForecast, summarizeForecast } = await import("./forecast");
+const { buildOpportunities } = await import("@/lib/opportunities/opportunities");
+
+// Home is EUR. 1 EUR = 1.25 USD, so $1 = €0.80; no GBP rate is stored.
+const USER = 1;
+const APRIL_15 = new Date("2026-04-15T12:00:00Z");
+
+let accountId = 0;
+let tx = 0;
+
+async function add(
+  cents: number,
+  currency: string,
+  date: Date,
+  merchantName: string,
+): Promise<void> {
+  await fixture.db.insert(transactions).values({
+    userId: USER,
+    accountId,
+    externalId: `tx-${tx++}`,
+    bookingDate: date,
+    amountCents: cents,
+    currency,
+    merchantName,
+    rawDescription: merchantName,
+    needsReview: false,
+  });
+}
+
+function sub(merchantName: string, averageAmountCents: number, currency: string | null) {
+  return {
+    userId: USER,
+    merchantName,
+    seriesKey: `-${merchantName.toLowerCase()}`,
+    averageAmountCents,
+    currency,
+    frequencyDays: 30,
+    lastSeenAt: new Date("2026-03-20T12:00:00Z"),
+  };
+}
+
+beforeAll(async () => {
+  await fixture.db.insert(users).values({ id: USER, encryptionSalt: "s1" });
+  const [inst] = await fixture.db
+    .insert(institutions)
+    .values({ providerInstitutionId: "BANK", name: "Bank", country: "ES" })
+    .returning({ id: institutions.id });
+  const [req] = await fixture.db
+    .insert(requisitions)
+    .values({
+      userId: USER,
+      institutionId: inst!.id,
+      providerRequisitionId: "enc",
+      status: "linked",
+      reference: "ref",
+    })
+    .returning({ id: requisitions.id });
+  const [acc] = await fixture.db
+    .insert(accounts)
+    .values({ userId: USER, requisitionId: req!.id, providerAccountId: "enc", name: "Everyday" })
+    .returning({ id: accounts.id });
+  accountId = acc!.id;
+});
+
+// Every case starts from the same data and rates: one that syncs a rate or
+// adds a charge can't change what another one reads.
+beforeEach(async () => {
+  await fixture.db.delete(transactions);
+  await fixture.db.delete(recurringSubscriptions);
+  await fixture.db.delete(goals);
+  await fixture.db.delete(investFxRates);
+  await fixture.db
+    .insert(investFxRates)
+    .values({ base: "EUR", quote: "USD", day: "2026-04-14", rate: 1.25 });
+
+  // January to March, the same every month, in euros and dollars.
+  for (const month of [0, 1, 2]) {
+    const day = (d: number) => new Date(Date.UTC(2026, month, d, 12));
+    await add(200_000, "EUR", day(1), "Payroll"); // €2,000
+    await add(50_000, "USD", day(5), "Gigco"); // $500 = €400
+    await add(-20_000, "EUR", day(10), "Grocer"); // €200
+    await add(-10_000, "USD", day(12), "Diner"); // $100 = €80
+    await add(-3_000, "EUR", day(15), "Gym"); // €30, recurring
+    await add(-1_000, "USD", day(20), "Cloudbox"); // $10 = €8, recurring
+  }
+  await fixture.db
+    .insert(recurringSubscriptions)
+    .values([sub("Gym", 3_000, "EUR"), sub("Cloudbox", 1_000, "USD")]);
+  await fixture.db.insert(goals).values({ userId: USER, title: "Trip", targetCents: 500_000 });
+});
+
+const offline = () =>
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      throw new Error("offline");
+    }),
+  );
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const labels = {
+  subOverlapTitle: "",
+  subOverlapBody: "",
+  overspendTitle: "",
+  overspendBody: "",
+  goalProjectionTitle: "{goal} by {date}",
+  goalProjectionBodyWithDeadline: "",
+  goalProjectionBodyOpenEnded: "{amount}",
+  goalProjectionStalled: "",
+  savingsRunwayTitle: "{months}",
+  savingsRunwayBody: "{amount}",
+  savingsRunwayDeficit: "{amount}",
+  emergencyTitle: "",
+  emergencyBody: "{three} {six}",
+  noOpportunities: "",
+};
+const opportunitiesOf = () =>
+  buildOpportunities({
+    userId: USER,
+    labels,
+    fmt: (cents) => String(cents),
+    fmtMonth: (d) => d.toISOString().slice(0, 7),
+  });
+
+describe("getSpendingForecast", () => {
+  it("works in the home currency, converting each currency's sums", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+
+    const f = await getSpendingForecast({ userId: USER, horizonMonths: 3 });
+    // Labelled with the home currency, not the largest code among the
+    // transactions (which would read "USD").
+    expect(f.currency).toBe("EUR");
+    expect(f.unconverted).toEqual([]);
+    expect(f.unknownCurrencySubscriptions).toBe(0);
+    expect(isCompleteForecast(f)).toBe(true);
+
+    // €2,000 + €400 in; €200 + €80 + €30 + €8 out. Raw cents would read
+    // 250,000 in and 34,000 out.
+    expect(f.inputs.history).toEqual(
+      ["2026-01", "2026-02", "2026-03"].map((month) => ({
+        month,
+        incomeCents: 240_000,
+        expenseCents: 31_800,
+        netCents: 208_200,
+      })),
+    );
+    expect(f.inputs.avgMonthlyIncomeCents).toBe(240_000);
+    expect(f.inputs.avgMonthlyExpenseCents).toBe(31_800);
+    // Recurring: Gym €30 + Cloudbox $10 = €8.
+    expect(f.inputs.recurringMonthlyOutCents).toBe(3_800);
+    expect(f.inputs.recurringSubscriptions).toEqual([
+      { merchant: "Gym", monthlyEquivCents: 3_000, frequencyDays: 30 },
+      { merchant: "Cloudbox", monthlyEquivCents: 800, frequencyDays: 30 },
+    ]);
+    // Habitual: Grocer €200 + Diner $100 = €80; recurring merchants left out.
+    expect(f.inputs.habitualMerchants.map((h) => [h.merchant, h.monthlyMedianCents])).toEqual([
+      ["Grocer", 20_000],
+      ["Diner", 8_000],
+    ]);
+    expect(f.inputs.habitualIncomes.map((h) => [h.source, h.monthlyMedianCents])).toEqual([
+      ["Payroll", 200_000],
+      ["Gigco", 40_000],
+    ]);
+    expect(f.inputs.variableMonthlyExpenseCents).toBe(0);
+    expect(f.months.map((m) => m.month)).toEqual(["2026-05", "2026-06", "2026-07"]);
+    expect(f.months[0]).toMatchObject({
+      projectedIncomeCents: 240_000,
+      projectedExpenseCents: 31_800,
+      projectedNetCents: 208_200,
+    });
+    expect(f.cumulativeNetCents).toBe(3 * 208_200);
+
+    const summary = summarizeForecast(f);
+    expect(summary.projectedMonthlyNet).toBe(2_082);
+    expect(summary).not.toHaveProperty("unconverted");
+    expect(summary).not.toHaveProperty("unknownCurrencySubscriptions");
+
+    const { opportunities, forecastGaps } = await opportunitiesOf();
+    expect(forecastGaps).toEqual({ missingRate: false, unknownCurrency: false });
+    expect(opportunities.map((o) => o.kind)).toEqual([
+      "savings_runway",
+      "goal_projection",
+      "emergency_gap",
+    ]);
+    expect(opportunities[0]?.body).toBe(String(3 * 208_200));
+    expect(opportunities[2]?.body).toBe(`${3 * 31_800} ${6 * 31_800}`);
+  });
+
+  it("leaves out a currency without a rate, and says the forecast is incomplete", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    // A pound charge in March, a pound subscription and one whose unit is unknown.
+    await add(-5_000, "GBP", new Date(Date.UTC(2026, 2, 25, 12)), "Pub");
+    await fixture.db
+      .insert(recurringSubscriptions)
+      .values([sub("Teabox", 900, "GBP"), sub("Oldrow", 700, null)]);
+
+    const f = await getSpendingForecast({ userId: USER, horizonMonths: 3 });
+    expect(f.currency).toBe("EUR");
+    expect(f.unconverted).toEqual(["GBP"]);
+    expect(f.unknownCurrencySubscriptions).toBe(1);
+    expect(isCompleteForecast(f)).toBe(false);
+    // Nothing is added in mixed units: the figures are what could be converted.
+    expect(f.inputs.history.at(-1)).toEqual({
+      month: "2026-03",
+      incomeCents: 240_000,
+      expenseCents: 31_800,
+      netCents: 208_200,
+    });
+    expect(f.inputs.recurringMonthlyOutCents).toBe(3_800);
+    expect(f.inputs.recurringSubscriptions.map((s) => s.merchant)).toEqual(["Gym", "Cloudbox"]);
+    expect(f.months[0]?.projectedNetCents).toBe(208_200);
+
+    expect(summarizeForecast(f)).toMatchObject({
+      unconverted: ["GBP"],
+      unknownCurrencySubscriptions: 1,
+    });
+
+    // The opportunities built on the forecast are held back, and the page is told why.
+    const { opportunities, forecastGaps } = await opportunitiesOf();
+    expect(forecastGaps).toEqual({ missingRate: true, unknownCurrency: true });
+    expect(
+      opportunities.filter((o) =>
+        ["savings_runway", "goal_projection", "emergency_gap"].includes(o.kind),
+      ),
+    ).toEqual([]);
+  });
+
+  const PROJECTIONS = ["savings_runway", "goal_projection", "emergency_gap"];
+
+  it("holds the projections back when only an exchange rate is missing", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    await add(-5_000, "GBP", new Date(Date.UTC(2026, 2, 25, 12)), "Pub");
+
+    const f = await getSpendingForecast({ userId: USER, horizonMonths: 3 });
+    expect([f.unconverted, f.unknownCurrencySubscriptions]).toEqual([["GBP"], 0]);
+    expect(isCompleteForecast(f)).toBe(false);
+    const { opportunities, forecastGaps } = await opportunitiesOf();
+    expect(forecastGaps).toEqual({ missingRate: true, unknownCurrency: false });
+    expect(opportunities.filter((o) => PROJECTIONS.includes(o.kind))).toEqual([]);
+  });
+
+  it("holds the projections back when only a charge's currency is unknown", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    await fixture.db.insert(recurringSubscriptions).values(sub("Oldrow", 700, null));
+
+    const f = await getSpendingForecast({ userId: USER, horizonMonths: 3 });
+    expect([f.unconverted, f.unknownCurrencySubscriptions]).toEqual([[], 1]);
+    expect(isCompleteForecast(f)).toBe(false);
+    const { opportunities, forecastGaps } = await opportunitiesOf();
+    expect(forecastGaps).toEqual({ missingRate: false, unknownCurrency: true });
+    expect(opportunities.filter((o) => PROJECTIONS.includes(o.kind))).toEqual([]);
+  });
+
+  it("doesn't count a month with nothing convertible as a month without money", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    await fixture.db.delete(transactions);
+    for (const month of [0, 1, 2]) {
+      await add(-8_000, "GBP", new Date(Date.UTC(2026, month, 26, 12)), "Chippy");
+    }
+    // Pounds only: no history to forecast from, rather than three months at zero.
+    const none = await getSpendingForecast({ userId: USER, horizonMonths: 3 });
+    expect(none.inputs.history).toEqual([]);
+    expect(none.inputs.trailingMonths).toBe(0);
+    expect(none.confidence).toBe("low");
+    expect(none.unconverted).toEqual(["GBP"]);
+
+    // Euros in March too: that month counts alone, at what could be converted.
+    await add(-30_000, "EUR", new Date(Date.UTC(2026, 2, 3, 12)), "Grocer");
+    const march = await getSpendingForecast({ userId: USER, horizonMonths: 3 });
+    expect(march.inputs.history.map((m) => [m.month, m.expenseCents])).toEqual([
+      ["2026-03", 30_000],
+    ]);
+    expect(march.inputs.avgMonthlyExpenseCents).toBe(30_000);
+    expect(march.unconverted).toEqual(["GBP"]);
+  });
+
+  it("counts a party's month only when some of it converts", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    // Pounds every month at one merchant: no rate, so no habitual amount for it.
+    for (const month of [0, 1]) {
+      await add(-8_000, "GBP", new Date(Date.UTC(2026, month, 26, 12)), "Chippy");
+    }
+    const f = await getSpendingForecast({ userId: USER, horizonMonths: 3 });
+    expect(f.inputs.habitualMerchants.map((h) => h.merchant)).toEqual(["Grocer", "Diner"]);
+    expect(f.unconverted).toEqual(["GBP"]);
+  });
+
+  it("converts subscriptions and transactions on one rate snapshot, from one sync", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    const SNAP = 2;
+    await fixture.db.insert(users).values({ id: SNAP, encryptionSalt: "s2" });
+    const [inst] = await fixture.db.select({ id: institutions.id }).from(institutions).limit(1);
+    const [req] = await fixture.db
+      .insert(requisitions)
+      .values({
+        userId: SNAP,
+        institutionId: inst!.id,
+        providerRequisitionId: "enc2",
+        status: "linked",
+        reference: "ref2",
+      })
+      .returning({ id: requisitions.id });
+    const [acc] = await fixture.db
+      .insert(accounts)
+      .values({ userId: SNAP, requisitionId: req!.id, providerAccountId: "enc2", name: "Abroad" })
+      .returning({ id: accounts.id });
+    // Pounds in every month, a subscription in francs: neither has a stored rate.
+    for (const month of [0, 1, 2]) {
+      await fixture.db.insert(transactions).values({
+        userId: SNAP,
+        accountId: acc!.id,
+        externalId: `snap-${month}`,
+        bookingDate: new Date(Date.UTC(2026, month, 1, 12)),
+        amountCents: 100_000,
+        currency: "GBP",
+        merchantName: "Salary",
+        rawDescription: "Salary",
+        needsReview: false,
+      });
+    }
+    await fixture.db.insert(recurringSubscriptions).values({
+      ...sub("Swissbox", 1_000, "CHF"),
+      userId: SNAP,
+    });
+    // The ECB answers with both rates: 1 EUR = 0.8 GBP = 2 CHF.
+    const csv = [
+      "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE,TITLE_COMPL",
+      "EXR.D.CHF.EUR.SP00.A,D,CHF,EUR,SP00,A,2026-04-14,2,x",
+      "EXR.D.GBP.EUR.SP00.A,D,GBP,EUR,SP00,A,2026-04-14,0.8,x",
+    ].join("\n");
+    const fetchMock = vi.fn(
+      async (_url: string | URL | Request) =>
+        new Response(csv, { status: 200, headers: { "content-type": "text/csv" } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const f = await getSpendingForecast({ userId: SNAP, horizonMonths: 3 });
+    // One sync asks for every currency the forecast needs, subscriptions' included.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("CHF+GBP");
+    expect(f.unconverted).toEqual([]);
+    expect(isCompleteForecast(f)).toBe(true);
+    // £1,000 = €1,250 a month; 10 francs = €5 a month.
+    expect(f.inputs.avgMonthlyIncomeCents).toBe(125_000);
+    expect(f.inputs.recurringMonthlyOutCents).toBe(500);
+  });
+});

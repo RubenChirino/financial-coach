@@ -11,9 +11,10 @@ import {
   requisitions,
   transactions,
 } from "@/db/schema";
-import { converter, ensureFxRates, homeCurrencyOf } from "@/lib/accounts/balances";
+import { converter, ensureFxRates, homeCurrencyOf, syncedHomeRates } from "@/lib/accounts/balances";
 import { knownConsentExpiry } from "@/lib/accounts/consent";
 import { monthRange } from "@/lib/dates";
+import { type CurrencySums, totalsInHome } from "@/lib/transactions/totals";
 
 export interface MonthSummary {
   month: string;
@@ -21,7 +22,10 @@ export interface MonthSummary {
   expenseCents: number;
   netCents: number;
   txCount: number;
+  /** The user's home currency: every amount above is converted into it. */
   currency: string;
+  /** Currencies left out of the amounts because no exchange rate is stored yet. */
+  unconverted: string[];
 }
 
 export interface CategoryBreakdown {
@@ -31,9 +35,12 @@ export interface CategoryBreakdown {
   nameEn: string;
   icon: string;
   color: string;
+  /** In the user's home currency, like the budget it is compared with. */
   spentCents: number;
   budgetMonthlyCents: number | null;
   txCount: number;
+  /** Currencies left out of `spentCents` because no exchange rate is stored yet. */
+  unconverted: string[];
 }
 
 export interface AccountsTotal {
@@ -49,49 +56,71 @@ export interface AccountsTotal {
  * Income/expense totals per calendar month (UTC), for the months at offsets
  * `from`..`to` (0 = current, -1 = previous), oldest first, zero-filled — in
  * ONE grouped query, however many months. Internal transfers are excluded:
- * they are neither income nor expense.
+ * they are neither income nor expense. Sums are kept per currency and each
+ * converted to the user's home currency at the latest stored rate; a currency
+ * without a rate is left out and listed in `unconverted`.
  */
 export async function getMonthSummaries(
   userId: number,
   from: number,
   to = from,
 ): Promise<MonthSummary[]> {
-  const first = monthRange(from);
-  const last = monthRange(to);
+  // One reference date for the bounds and the labels: the reads below can
+  // cross into the next month.
+  const now = new Date();
+  const first = monthRange(from, now);
+  const last = monthRange(to, now);
   const month = sql<string>`strftime('%Y-%m', ${transactions.bookingDate} / 1000, 'unixepoch')`;
-  const rows = await db
-    .select({
-      month,
-      income: sql<number>`coalesce(sum(case when ${transactions.amountCents} > 0 then ${transactions.amountCents} else 0 end), 0)`,
-      expense: sql<number>`coalesce(sum(case when ${transactions.amountCents} < 0 then ${transactions.amountCents} else 0 end), 0)`,
-      count: sql<number>`count(*)`,
-      currency: sql<string | null>`max(${transactions.currency})`,
-    })
-    .from(transactions)
-    .where(
-      and(
-        eq(transactions.userId, userId),
-        gte(transactions.bookingDate, first.start),
-        lt(transactions.bookingDate, last.end),
-        isNull(transactions.transferGroupId),
-      ),
-    )
-    .groupBy(month);
-  const byMonth = new Map(rows.map((r) => [r.month, r]));
+  const [home, rows] = await Promise.all([
+    homeCurrencyOf(userId),
+    db
+      .select({
+        month,
+        currency: transactions.currency,
+        income: sql<number>`coalesce(sum(case when ${transactions.amountCents} > 0 then ${transactions.amountCents} else 0 end), 0)`,
+        expense: sql<number>`coalesce(sum(case when ${transactions.amountCents} < 0 then -${transactions.amountCents} else 0 end), 0)`,
+        count: sql<number>`count(*)`,
+      })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.userId, userId),
+          gte(transactions.bookingDate, first.start),
+          lt(transactions.bookingDate, last.end),
+          isNull(transactions.transferGroupId),
+        ),
+      )
+      .groupBy(month, transactions.currency),
+  ]);
+  const rates = await syncedHomeRates(
+    rows.map((r) => r.currency),
+    home,
+  );
+  const byMonth = new Map<string, { sums: CurrencySums[]; count: number }>();
+  for (const r of rows) {
+    const m = byMonth.get(r.month) ?? { sums: [], count: 0 };
+    m.sums.push({
+      currency: r.currency,
+      inCents: Number(r.income) || 0,
+      outCents: Number(r.expense) || 0,
+    });
+    m.count += Number(r.count) || 0;
+    byMonth.set(r.month, m);
+  }
 
   const out: MonthSummary[] = [];
   for (let offset = from; offset <= to; offset++) {
-    const { label } = monthRange(offset);
-    const r = byMonth.get(label);
-    const income = Number(r?.income) || 0;
-    const expense = Number(r?.expense) || 0;
+    const { label } = monthRange(offset, now);
+    const m = byMonth.get(label);
+    const totals = totalsInHome(m?.sums ?? [], rates, home);
     out.push({
       month: label,
-      incomeCents: income,
-      expenseCents: expense,
-      netCents: income + expense,
-      txCount: Number(r?.count) || 0,
-      currency: r?.currency ?? "EUR",
+      incomeCents: totals.inCents,
+      expenseCents: 0 - totals.outCents,
+      netCents: totals.netCents,
+      txCount: m?.count ?? 0,
+      currency: totals.currency,
+      unconverted: totals.unconverted,
     });
   }
   return out;
@@ -140,62 +169,105 @@ export async function getMonthSummary(userId: number, offset = 0): Promise<Month
   return summary;
 }
 
+type CategorySpendRow = Omit<CategoryBreakdown, "unconverted"> & { currency: string };
+
+/**
+ * Category spending kept per currency (one row per category and currency) →
+ * one breakdown per category in `home`, highest spending first, at most
+ * `limit`. A currency without a rate is left out and listed in `unconverted`.
+ */
+function topCategories(
+  rows: readonly CategorySpendRow[],
+  rates: Readonly<Record<string, number>>,
+  home: string,
+  limit: number,
+): CategoryBreakdown[] {
+  const byCategory = new Map<
+    number,
+    { row: CategorySpendRow; sums: CurrencySums[]; count: number }
+  >();
+  for (const r of rows) {
+    const c = byCategory.get(r.categoryId) ?? { row: r, sums: [], count: 0 };
+    c.sums.push({ currency: r.currency, inCents: 0, outCents: Number(r.spentCents) || 0 });
+    c.count += Number(r.txCount) || 0;
+    byCategory.set(r.categoryId, c);
+  }
+  const out: CategoryBreakdown[] = [];
+  for (const { row, sums, count } of byCategory.values()) {
+    const totals = totalsInHome(sums, rates, home);
+    out.push({
+      categoryId: row.categoryId,
+      slug: row.slug,
+      nameEs: row.nameEs,
+      nameEn: row.nameEn,
+      icon: row.icon,
+      color: row.color,
+      spentCents: totals.outCents,
+      budgetMonthlyCents: row.budgetMonthlyCents ?? null,
+      txCount: count,
+      unconverted: totals.unconverted,
+    });
+  }
+  return out
+    .sort((a, b) => b.spentCents - a.spentCents || a.categoryId - b.categoryId)
+    .slice(0, limit);
+}
+
+/** Per category and currency: what was spent and in how many transactions. */
+const categorySpendColumns = {
+  categoryId: categories.id,
+  slug: categories.slug,
+  nameEs: categories.nameEs,
+  nameEn: categories.nameEn,
+  icon: categories.icon,
+  color: categories.color,
+  budgetMonthlyCents: budgets.monthlyCents,
+  currency: transactions.currency,
+  spentCents: sql<number>`coalesce(sum(-${transactions.amountCents}), 0)`,
+  txCount: sql<number>`count(${transactions.id})`,
+};
+
+/**
+ * The month's top `limit` spending categories, each in the user's home
+ * currency (expenses only, transfers excluded).
+ */
 export async function getTopCategoriesThisMonth(
   userId: number,
   limit = 6,
   offset = 0,
 ): Promise<CategoryBreakdown[]> {
   const { start, end } = monthRange(offset);
-  const rows = await db
-    .select({
-      categoryId: categories.id,
-      slug: categories.slug,
-      nameEs: categories.nameEs,
-      nameEn: categories.nameEn,
-      icon: categories.icon,
-      color: categories.color,
-      budgetMonthlyCents: budgets.monthlyCents,
-      spentCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} < 0 then -${transactions.amountCents} else 0 end), 0)`,
-      txCount: sql<number>`count(${transactions.id})`,
-    })
-    .from(transactions)
-    .innerJoin(categories, eq(categories.id, transactions.categoryId))
-    .leftJoin(budgets, and(eq(budgets.categoryId, categories.id), eq(budgets.userId, userId)))
-    .where(
-      and(
-        eq(transactions.userId, userId),
-        gte(transactions.bookingDate, start),
-        lt(transactions.bookingDate, end),
-        isNotNull(transactions.categoryId),
-        lt(transactions.amountCents, 0),
-        isNull(transactions.transferGroupId),
-      ),
-    )
-    .groupBy(categories.id)
-    .orderBy(
-      desc(
-        sql`coalesce(sum(case when ${transactions.amountCents} < 0 then -${transactions.amountCents} else 0 end), 0)`,
-      ),
-    )
-    .limit(limit);
-
-  return rows.map((r) => ({
-    categoryId: r.categoryId,
-    slug: r.slug,
-    nameEs: r.nameEs,
-    nameEn: r.nameEn,
-    icon: r.icon,
-    color: r.color,
-    spentCents: Number(r.spentCents) || 0,
-    budgetMonthlyCents: r.budgetMonthlyCents ?? null,
-    txCount: Number(r.txCount) || 0,
-  }));
+  const [home, rows] = await Promise.all([
+    homeCurrencyOf(userId),
+    db
+      .select(categorySpendColumns)
+      .from(transactions)
+      .innerJoin(categories, eq(categories.id, transactions.categoryId))
+      .leftJoin(budgets, and(eq(budgets.categoryId, categories.id), eq(budgets.userId, userId)))
+      .where(
+        and(
+          eq(transactions.userId, userId),
+          gte(transactions.bookingDate, start),
+          lt(transactions.bookingDate, end),
+          isNotNull(transactions.categoryId),
+          lt(transactions.amountCents, 0),
+          isNull(transactions.transferGroupId),
+        ),
+      )
+      .groupBy(categories.id, transactions.currency),
+  ]);
+  const rates = await syncedHomeRates(
+    rows.map((r) => r.currency),
+    home,
+  );
+  return topCategories(rows, rates, home, limit);
 }
 
 /**
  * The top `limit` spending categories of each month at offsets `from`..`to`,
  * keyed by "YYYY-MM" — one grouped query instead of one per month. Same rules
- * as `getTopCategoriesThisMonth` (expenses only, transfers excluded).
+ * as `getTopCategoriesThisMonth` (expenses only, transfers excluded, amounts
+ * in the home currency).
  */
 export async function getTopCategoriesByMonth(
   userId: number,
@@ -203,48 +275,35 @@ export async function getTopCategoriesByMonth(
   to: number,
   limit = 6,
 ): Promise<Map<string, CategoryBreakdown[]>> {
+  const now = new Date();
   const month = sql<string>`strftime('%Y-%m', ${transactions.bookingDate} / 1000, 'unixepoch')`;
-  const spent = sql<number>`coalesce(sum(-${transactions.amountCents}), 0)`;
-  const rows = await db
-    .select({
-      month,
-      categoryId: categories.id,
-      slug: categories.slug,
-      nameEs: categories.nameEs,
-      nameEn: categories.nameEn,
-      icon: categories.icon,
-      color: categories.color,
-      budgetMonthlyCents: budgets.monthlyCents,
-      spentCents: spent,
-      txCount: sql<number>`count(${transactions.id})`,
-    })
-    .from(transactions)
-    .innerJoin(categories, eq(categories.id, transactions.categoryId))
-    .leftJoin(budgets, and(eq(budgets.categoryId, categories.id), eq(budgets.userId, userId)))
-    .where(
-      and(
-        eq(transactions.userId, userId),
-        gte(transactions.bookingDate, monthRange(from).start),
-        lt(transactions.bookingDate, monthRange(to).end),
-        lt(transactions.amountCents, 0),
-        isNull(transactions.transferGroupId),
-      ),
-    )
-    .groupBy(month, categories.id)
-    .orderBy(month, desc(spent), categories.id);
-
+  const [home, rows] = await Promise.all([
+    homeCurrencyOf(userId),
+    db
+      .select({ month, ...categorySpendColumns })
+      .from(transactions)
+      .innerJoin(categories, eq(categories.id, transactions.categoryId))
+      .leftJoin(budgets, and(eq(budgets.categoryId, categories.id), eq(budgets.userId, userId)))
+      .where(
+        and(
+          eq(transactions.userId, userId),
+          gte(transactions.bookingDate, monthRange(from, now).start),
+          lt(transactions.bookingDate, monthRange(to, now).end),
+          lt(transactions.amountCents, 0),
+          isNull(transactions.transferGroupId),
+        ),
+      )
+      .groupBy(month, categories.id, transactions.currency),
+  ]);
+  const rates = await syncedHomeRates(
+    rows.map((r) => r.currency),
+    home,
+  );
+  const byMonth = new Map<string, CategorySpendRow[]>();
+  for (let offset = from; offset <= to; offset++) byMonth.set(monthRange(offset, now).label, []);
+  for (const { month: m, ...r } of rows) byMonth.get(m)?.push(r);
   const out = new Map<string, CategoryBreakdown[]>();
-  for (let offset = from; offset <= to; offset++) out.set(monthRange(offset).label, []);
-  for (const { month: m, ...r } of rows) {
-    const list = out.get(m);
-    if (!list || list.length >= limit) continue;
-    list.push({
-      ...r,
-      spentCents: Number(r.spentCents) || 0,
-      budgetMonthlyCents: r.budgetMonthlyCents ?? null,
-      txCount: Number(r.txCount) || 0,
-    });
-  }
+  for (const [m, list] of byMonth) out.set(m, topCategories(list, rates, home, limit));
   return out;
 }
 

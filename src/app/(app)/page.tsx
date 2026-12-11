@@ -23,6 +23,7 @@ import { getNetWorthSeries } from "@/lib/accounts/history";
 import { getCurrentSession } from "@/lib/auth/session";
 import { userExists } from "@/lib/auth/user";
 import { netWorthChangeVsLastMonth } from "@/lib/dashboard/net-worth-change";
+import { savedThisMonth } from "@/lib/dashboard/saving";
 import {
   getAccountsTotal,
   getMonthNetInHome,
@@ -38,7 +39,11 @@ import { env } from "@/lib/env";
 import { formatAmount } from "@/lib/format";
 import { getLocale } from "@/lib/i18n/locale";
 import { getVisibleInsights } from "@/lib/insights/visible";
-import { getActiveSubscriptionsTotals } from "@/lib/recurring/list";
+import {
+  getActiveSubscriptionsTotals,
+  isCompleteTotal,
+  type SubscriptionsTotals,
+} from "@/lib/recurring/list";
 import { listTransactions } from "@/lib/transactions/list";
 import { ManualAccountButton } from "./banks/manual-account-button";
 
@@ -77,6 +82,20 @@ function buildNetWorthSpark(
   return points.reverse();
 }
 
+/** A saving above zero, else 0 (also for an unknown one). */
+function positivePart(cents: number | null): number {
+  return Math.max(0, cents ?? 0);
+}
+
+/** Names the currencies this month's totals leave out, if any. */
+function unconvertedNote(
+  month: MonthSummary,
+  t: (key: "monthUnconverted", values: { currencies: string }) => string,
+): string | undefined {
+  if (month.unconverted.length === 0) return undefined;
+  return t("monthUnconverted", { currencies: [...month.unconverted].sort().join(", ") });
+}
+
 /**
  * The pill under net worth: net worth now against the end of last month (not
  * this month's savings against last month's). None while a balance has no
@@ -96,6 +115,14 @@ function netWorthPill(
   if (pct === null) return null;
   const sign = pct >= 0 ? "+" : "";
   return { pctFormatted: `${sign}${pct.toFixed(1)}%`, up: pct >= 0 };
+}
+
+/**
+ * The brief quotes the subscriptions' monthly cost only when it is complete:
+ * one left out (no rate, or a currency still unknown) would read as cheaper.
+ */
+function quotesSubsTotal(totals: SubscriptionsTotals): boolean {
+  return totals.activeCount > 0 && isCompleteTotal(totals);
 }
 
 export default async function DashboardPage({
@@ -180,7 +207,8 @@ export default async function DashboardPage({
 
   // ── Derived data ──────────────────────────────────────────────────────
   const currency = accountsTotal.currency;
-  const savedThisMonthCents = thisMonth.netCents;
+  const savedThisMonthCents = savedThisMonth(thisMonth);
+  const monthNote = unconvertedNote(thisMonth, t);
 
   // Net-worth sparkline (real snapshots when available; see helper).
   const sparkValues = buildNetWorthSpark(
@@ -264,14 +292,14 @@ export default async function DashboardPage({
   });
 
   // Coach brief — deterministic copy derived from available signals.
+  const savingCents = positivePart(savedThisMonthCents);
   const briefHighlight =
-    savedThisMonthCents > 0 ? fmtAmount(savedThisMonthCents, currency, intlLocale, true) : null;
-  const briefHeadline =
-    savedThisMonthCents > 0 ? t("briefHeadlineSaving") : t("briefHeadlineNeutral");
+    savingCents > 0 ? fmtAmount(savingCents, currency, intlLocale, true) : null;
+  const briefHeadline = savingCents > 0 ? t("briefHeadlineSaving") : t("briefHeadlineNeutral");
   const briefBody =
     needsReview > 0
       ? t("briefBodyReview", { count: needsReview })
-      : subsTotals.activeCount > 0
+      : quotesSubsTotal(subsTotals)
         ? t("briefBodySubs", {
             count: subsTotals.activeCount,
             amount: fmtAmount(subsTotals.monthlyTotalCents, currency, intlLocale, true),
@@ -319,6 +347,7 @@ export default async function DashboardPage({
             delta={delta}
             vsLastMonthLabel={t("vsLastMonth")}
             kpis={kpis}
+            note={monthNote}
           />
           {debtCard}
           {activeInsights.length > 0 ? (
@@ -351,6 +380,7 @@ export default async function DashboardPage({
               delta={delta}
               vsLastMonthLabel={t("vsLastMonth")}
               kpis={kpis}
+              note={monthNote}
             />
           </div>
           <div className="col-span-12 lg:col-span-4">

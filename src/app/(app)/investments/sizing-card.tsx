@@ -147,13 +147,22 @@ export function SizingCard({
 
       <div className="mt-3 grid gap-2">
         {s.unconvertedAccounts > 0 ? (
-          <p className="flex items-start gap-1.5 text-[12px] text-[color:var(--text-tertiary)]">
+          <p className="flex items-start gap-1.5 text-caption text-ink-3">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             {t("unconverted", { count: s.unconvertedAccounts })}
           </p>
         ) : null}
+        {/* With both typed, nothing is estimated from the history. */}
+        {s.monthsUnconverted > 0 && !(s.expenseOverridden && s.incomeOverridden) ? (
+          <p className="flex items-start gap-1.5 text-caption text-ink-3">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            {t(s.expenseOverridden ? "monthsUnconvertedIncome" : "monthsUnconverted", {
+              count: s.monthsUnconverted,
+            })}
+          </p>
+        ) : null}
         {s.debtNotice ? (
-          <p className="flex items-start gap-1.5 text-[12px] text-[color:var(--text-tertiary)]">
+          <p className="flex items-start gap-1.5 text-caption text-ink-3">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             {t("debt")}
           </p>

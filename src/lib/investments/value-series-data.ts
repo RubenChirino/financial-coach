@@ -87,8 +87,11 @@ export async function getPortfolioValueSeries(
 
   const points = buildValueSeries({
     txns,
+    // One zone per security, its pricing listing's: with each trade's own, a
+    // sell in New York a minute after a buy in Tokyo would fall a day before it.
     dayOf: (t) => {
-      const listing = t.listingId === null ? undefined : ledger.listings.get(t.listingId);
+      const listingId = pricing.get(t.securityId) ?? t.listingId;
+      const listing = listingId === null ? undefined : ledger.listings.get(listingId);
       return localDay(t.executedAt, listing?.timezone ?? "UTC");
     },
     prices,

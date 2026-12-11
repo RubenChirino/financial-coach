@@ -4,8 +4,12 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { goals } from "@/db/schema";
 import { getMonthSummary, getTopCategoriesThisMonth } from "@/lib/dashboard/summary";
-import { getSpendingForecast } from "@/lib/predictions/forecast";
-import { listRecurringSubscriptions, monthlyEquivalentCents } from "@/lib/recurring/list";
+import { getSpendingForecast, isCompleteForecast } from "@/lib/predictions/forecast";
+import {
+  listSubscriptionsInHome,
+  monthlyEquivalentCents,
+  type SubscriptionInHome,
+} from "@/lib/recurring/list";
 
 /**
  * Opportunities are deterministic, data-grounded suggestions — NOT investment
@@ -19,7 +23,10 @@ import { listRecurringSubscriptions, monthlyEquivalentCents } from "@/lib/recurr
  *   4. Cumulative-savings reframe  — what 3-month projected savings could fund.
  *   5. Emergency-fund gap          — months-of-expenses vs. industry rule-of-thumb.
  *
- * Each generator returns null when its data is too thin to be honest.
+ * Each generator returns null when its data is too thin to be honest. That
+ * includes a forecast that leaves out amounts in a currency without an
+ * exchange rate: the runway, goal and emergency-fund generators are skipped
+ * then, and `forecastGaps` tells the page why they're missing.
  */
 
 export type OpportunityKind =
@@ -71,17 +78,28 @@ interface BuildOpts {
   fmtMonth: (date: Date) => string;
 }
 
+export interface OpportunitiesResult {
+  opportunities: Opportunity[];
+  /**
+   * What the forecast leaves out. With either one set it is incomplete, and
+   * the generators built on it were skipped. The way out differs: a missing
+   * exchange rate arrives by itself; a recurring charge of unknown currency
+   * needs detection to find it again.
+   */
+  forecastGaps: { missingRate: boolean; unknownCurrency: boolean };
+}
+
 /**
  * Pull all the pieces and assemble the opportunity list. Single entry point
  * the page calls; pure async, no side effects.
  */
-export async function buildOpportunities(opts: BuildOpts): Promise<Opportunity[]> {
+export async function buildOpportunities(opts: BuildOpts): Promise<OpportunitiesResult> {
   const { userId } = opts;
   const [forecast, monthSummary, topCats, subs, allGoals] = await Promise.all([
     getSpendingForecast({ userId, horizonMonths: 3 }),
     getMonthSummary(userId, 0),
     getTopCategoriesThisMonth(userId, 20, 0),
-    listRecurringSubscriptions(userId),
+    listSubscriptionsInHome(userId).then((r) => r.rows),
     db.select().from(goals).where(eq(goals.userId, userId)),
   ]);
 
@@ -93,39 +111,50 @@ export async function buildOpportunities(opts: BuildOpts): Promise<Opportunity[]
   const overspend = detectCategoryOverspend(topCats, opts);
   if (overspend) out.push(overspend);
 
-  const runway = describeSavingsRunway(forecast, monthSummary, opts);
-  if (runway) out.push(runway);
+  // An incomplete forecast would understate (or overstate) the runway, the
+  // saving rate and the expense base; better no projection than a wrong one.
+  if (isCompleteForecast(forecast)) {
+    const runway = describeSavingsRunway(forecast, monthSummary, opts);
+    if (runway) out.push(runway);
 
-  for (const g of allGoals) {
-    const goalOpp = projectGoal(g, forecast, opts);
-    if (goalOpp) out.push(goalOpp);
+    for (const g of allGoals) {
+      const goalOpp = projectGoal(g, forecast, opts);
+      if (goalOpp) out.push(goalOpp);
+    }
+
+    const gap = detectEmergencyGap(forecast, monthSummary, opts);
+    if (gap) out.push(gap);
   }
 
-  const gap = detectEmergencyGap(forecast, monthSummary, opts);
-  if (gap) out.push(gap);
-
-  return out;
+  return {
+    opportunities: out,
+    forecastGaps: {
+      missingRate: forecast.unconverted.length > 0,
+      unknownCurrency: forecast.unknownCurrencySubscriptions > 0,
+    },
+  };
 }
 
 function detectSubscriptionOverlap(
-  subs: Awaited<ReturnType<typeof listRecurringSubscriptions>>,
+  subs: readonly SubscriptionInHome[],
   { labels, fmt }: BuildOpts,
 ): Opportunity | null {
   // Group active subscriptions by category. Two or more in the same category
   // is the trigger — likely an overlap (e.g. 3 streaming services).
-  const buckets = new Map<string, typeof subs>();
+  // In the home currency: one that can't be converted stays out of the estimate.
+  const buckets = new Map<string, SubscriptionInHome[]>();
   for (const s of subs) {
-    if (!s.isActive) continue;
+    if (!s.isActive || s.homeAverageCents === null) continue;
     const key = s.categoryId == null ? "uncategorized" : String(s.categoryId);
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key)?.push(s);
   }
 
-  let best: { category: string; group: typeof subs; minMonthly: number } | null = null;
+  let best: { category: string; group: SubscriptionInHome[]; minMonthly: number } | null = null;
   for (const [key, group] of buckets) {
     if (group.length < 2 || key === "uncategorized") continue;
     const monthlies = group.map((s) =>
-      monthlyEquivalentCents(s.averageAmountCents, s.frequencyDays),
+      monthlyEquivalentCents(s.homeAverageCents ?? 0, s.frequencyDays),
     );
     const minMonthly = Math.min(...monthlies);
     if (!best || group.length > best.group.length || minMonthly > best.minMonthly) {

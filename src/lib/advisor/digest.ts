@@ -1,10 +1,12 @@
 import "server-only";
 
+import { savedThisMonth } from "@/lib/dashboard/saving";
 import {
   getAccountsTotal,
   getMonthSummary,
   getNeedsReviewCount,
   getTopCategoriesThisMonth,
+  type MonthSummary,
 } from "@/lib/dashboard/summary";
 
 /**
@@ -40,8 +42,10 @@ function applyCount(template: string, count: number): string {
 
 import {
   getActiveSubscriptionsTotals,
-  listRecurringSubscriptions,
+  isCompleteTotal,
+  listSubscriptionsInHome,
   monthlyEquivalentCents,
+  subscriptionsTotalsOf,
 } from "@/lib/recurring/list";
 import { getTransactionStats } from "@/lib/transactions/list";
 
@@ -89,6 +93,8 @@ export interface DigestPayload {
 export interface DigestStrings {
   headlineSaving: string;
   headlineFlat: string;
+  /** This month's totals leave out a currency with no exchange rate. */
+  headlineIncomplete: string;
   headlineEmpty: string;
   itemReviewTitle: string;
   itemReviewBody: string;
@@ -112,6 +118,20 @@ export interface DigestStrings {
 }
 
 /**
+ * The headline for a month with data: a saving, a neutral note while one of
+ * its currencies has no exchange rate (its totals are incomplete), or flat.
+ */
+function monthHeadline(
+  month: MonthSummary,
+  s: DigestStrings,
+  fmt: (cents: number) => string,
+): string {
+  const saved = savedThisMonth(month);
+  if (saved === null) return s.headlineIncomplete;
+  return saved > 0 ? s.headlineSaving.replace("{amount}", fmt(saved)) : s.headlineFlat;
+}
+
+/**
  * Build a 1-day digest from existing data. Deterministic, pure-derivation —
  * no LLM call. The proper rule-based `insights` engine lands in 7h and will
  * supersede this; until then, this gives the Coach digest tab something
@@ -125,26 +145,23 @@ export async function buildDigest(
   s: DigestStrings,
   fmt: (cents: number) => string,
 ): Promise<DigestPayload> {
-  const [accountsTotal, thisMonth, lastMonth, needsReview, topCats, subsTotals, subs, txStats] =
+  const [accountsTotal, thisMonth, lastMonth, needsReview, topCats, subsInHome, txStats] =
     await Promise.all([
       getAccountsTotal(userId),
       getMonthSummary(userId, 0),
       getMonthSummary(userId, -1),
       getNeedsReviewCount(userId),
       getTopCategoriesThisMonth(userId, 5, 0),
-      getActiveSubscriptionsTotals(userId),
-      listRecurringSubscriptions(userId),
+      listSubscriptionsInHome(userId),
       getTransactionStats(userId),
     ]);
+  const subs = subsInHome.rows;
+  const subsTotals = subscriptionsTotalsOf(subs);
 
   const isEmpty = accountsTotal.accountCount === 0 && thisMonth.txCount === 0;
 
   // ── Headline ─────────────────────────────────────────────────────────
-  const headline = isEmpty
-    ? s.headlineEmpty
-    : thisMonth.netCents > 0
-      ? s.headlineSaving.replace("{amount}", fmt(thisMonth.netCents))
-      : s.headlineFlat;
+  const headline = isEmpty ? s.headlineEmpty : monthHeadline(thisMonth, s, fmt);
 
   // ── Items (max 3) ────────────────────────────────────────────────────
   const items: DigestItem[] = [];
@@ -163,7 +180,12 @@ export async function buildDigest(
   // Subscriptions: highlight if monthly cost is non-trivial OR we just have
   // many of them (>5). The threshold is a deliberately rough proxy for
   // "worth a glance" until 7h's heuristics replace it.
-  if (subsTotals.activeCount >= 3 || subsTotals.monthlyTotalCents >= 3000) {
+  // Only with a complete total: a subscription left out (no rate, or a
+  // currency still unknown) would make the monthly cost read too low.
+  if (
+    isCompleteTotal(subsTotals) &&
+    (subsTotals.activeCount >= 3 || subsTotals.monthlyTotalCents >= 3000)
+  ) {
     items.push({
       key: "subs",
       kind: "suggestion",
@@ -180,8 +202,10 @@ export async function buildDigest(
   // Top category trend: when last-month had spend in the top category and
   // this month is materially higher, surface it. We don't have per-category
   // last-month numbers without an extra query, so use total expense delta.
+  // Both months complete: a currency left out of either would skew the delta.
   const topCat = topCats[0];
-  if (topCat && lastMonth.expenseCents !== 0) {
+  const comparable = thisMonth.unconverted.length === 0 && lastMonth.unconverted.length === 0;
+  if (topCat && comparable && lastMonth.expenseCents !== 0) {
     const thisExp = Math.abs(thisMonth.expenseCents);
     const lastExp = Math.abs(lastMonth.expenseCents);
     if (lastExp > 0 && thisExp > lastExp * 1.15) {
@@ -219,10 +243,13 @@ export async function buildDigest(
   const stale = subs.filter(
     (sub) => sub.isActive && now - sub.lastSeenAt.getTime() > 60 * 24 * 60 * 60 * 1000,
   );
-  const potentialSavingsCents = stale.reduce(
-    (sum, sub) => sum + monthlyEquivalentCents(sub.averageAmountCents, sub.frequencyDays),
-    0,
-  );
+  // In the home currency; unknown ("—") when any of them can't be converted.
+  const potentialSavingsCents = stale.some((sub) => sub.homeAverageCents === null)
+    ? 0
+    : stale.reduce(
+        (sum, sub) => sum + monthlyEquivalentCents(sub.homeAverageCents ?? 0, sub.frequencyDays),
+        0,
+      );
 
   // Coach confidence — proxy for how much the advisor knows. Scales with
   // total transaction count, since the LLM context tier (3 months window)

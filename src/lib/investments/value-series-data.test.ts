@@ -238,6 +238,70 @@ describe("getPortfolioValueSeries", () => {
     );
     expect(await getPortfolioValueSeries(3)).toMatchObject({ status: "missing_fx", ranges: [] });
   });
+
+  it("keeps a buy before its sell across listings whose local days differ", async () => {
+    await fixture.db.insert(users).values({ id: 4, encryptionSalt: "d", currency: "EUR" });
+    const [sec] = await fixture.db
+      .insert(investSecurities)
+      .values({
+        name: "Dual Listed",
+        vehicle: "stock",
+        metadataSource: "seed",
+        sleeve: "satellite",
+      })
+      .returning();
+    const listing = (symbol: string, exchange: string, timezone: string) => ({
+      symbol,
+      securityId: sec!.id,
+      exchange,
+      quoteCurrency: "EUR",
+      timezone,
+      status: "active" as const,
+    });
+    const [tokyo, newYork] = await fixture.db
+      .insert(investListings)
+      .values([
+        listing("DUAL.TSE", "TSE", "Asia/Tokyo"),
+        listing("DUAL.US", "US", "America/New_York"),
+      ])
+      .returning();
+    await upsertBars(
+      tokyo!.id,
+      bars("2026-11-02", 33, () => 20),
+    );
+    const now = Date.parse("2026-12-05T12:00:00Z");
+    const trade = { ...base, price: 20, priceCurrency: "EUR", fxToHome: 1 };
+    // 10 Nov in Tokyo, still 9 Nov in New York when the sell runs a minute later.
+    await ledger.recordTransaction(
+      4,
+      {
+        ...trade,
+        type: "buy",
+        listingId: tokyo!.id,
+        executedAt: new Date("2026-11-10T00:00:00Z"),
+        unitsE8: 10 * U,
+        grossCents: 20_000,
+      },
+      now,
+    );
+    await ledger.recordTransaction(
+      4,
+      {
+        ...trade,
+        type: "sell",
+        listingId: newYork!.id,
+        executedAt: new Date("2026-11-10T00:01:00Z"),
+        unitsE8: 5 * U,
+        grossCents: 10_000,
+        closeReason: "manual",
+      },
+      now,
+    );
+    const series = await getPortfolioValueSeries(4, { maxPoints: 1000 });
+    const all = series.ranges.find((r) => r.range === "ALL")?.points ?? [];
+    expect(all[0]).toEqual({ day: "2026-11-10", valueCents: 10_000, costCents: 10_000 });
+    expect(all.find((p) => p.day === "2026-11-20")?.valueCents).toBe(10_000);
+  });
 });
 
 describe("holding detail", () => {

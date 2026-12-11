@@ -6,6 +6,7 @@ const inputs = (over: Partial<SizingInputs> = {}): SizingInputs => ({
   byPurpose: { spending: 1_000_000, emergency: 500_000, savings: 1_500_000 },
   unconvertedAccounts: 0,
   monthsOfData: 6,
+  monthsUnconverted: 0,
   avgMonthlyExpenseCents: 200_000,
   avgMonthlyIncomeCents: 300_000,
   incomeCv: 0.05,

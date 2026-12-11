@@ -23,6 +23,7 @@ export function CategoryRow({
   noBudgetLabel,
   pct,
   over,
+  leftUnknown = false,
   selected,
   locale: _locale,
   leftLabel,
@@ -40,6 +41,8 @@ export function CategoryRow({
   noBudgetLabel: string;
   pct: number;
   over: boolean;
+  /** Some spending has no exchange rate yet, so what's left is unknown: shows "—". */
+  leftUnknown?: boolean;
   selected: boolean;
   locale: "es" | "en";
   leftLabel: string;
@@ -138,6 +141,8 @@ export function CategoryRow({
                 />{" "}
                 {overSuffix}
               </>
+            ) : leftUnknown ? (
+              "—"
             ) : budgetCents != null ? (
               <ConvertedAmount
                 cents={Math.max(0, budgetCents - spentCents)}

@@ -260,6 +260,112 @@ describe("detectRecurringSubscriptions (DB)", () => {
     expect(out[0]?.merchantName.toLowerCase()).toContain("gymplus");
   });
 
+  describe("currency", () => {
+    let accountId = 0;
+    let n = 0;
+    const charge = (days: number, amount: number, currency: string, merchant = "Cloudbox") => ({
+      userId: USER,
+      accountId,
+      externalId: `ccy-${n++}`,
+      bookingDate: daysAgo(days),
+      amountCents: -amount,
+      currency,
+      merchantName: merchant,
+      rawDescription: merchant,
+      categoryId: null,
+      needsReview: false,
+    });
+    const subs = () => fixture.db.select().from(recurringSubscriptions);
+
+    beforeEach(async () => {
+      ({ accountId } = await seedSkeleton());
+    });
+
+    it("stores the currency of the charges it averaged, upper-cased", async () => {
+      await fixture.db
+        .insert(transactions)
+        .values([90, 60, 30, 2].map((d) => charge(d, 1_000, d === 30 ? "usd" : "USD")));
+      const [out] = await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      expect(out).toMatchObject({ currency: "USD", averageAmountCents: 1_000 });
+      expect((await subs())[0]).toMatchObject({ currency: "USD", averageAmountCents: 1_000 });
+    });
+
+    it("averages only the latest currency once it forms a series on its own", async () => {
+      // €8 charges until the series moved to $10: the average is $10, not a mix.
+      await fixture.db
+        .insert(transactions)
+        .values([
+          ...[210, 180, 150, 120].map((d) => charge(d, 800, "EUR")),
+          ...[90, 60, 30, 2].map((d) => charge(d, 1_000, "USD")),
+        ]);
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      const rows = await subs();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        seriesKey: "-cloudbox",
+        currency: "USD",
+        averageAmountCents: 1_000,
+      });
+      expect(rows[0]!.lastSeenAt.getTime()).toBe(daysAgo(2).getTime());
+    });
+
+    it("keeps the previous currency's series until the new one has enough charges", async () => {
+      await fixture.db
+        .insert(transactions)
+        .values([
+          ...[150, 120, 90, 60].map((d) => charge(d, 800, "EUR")),
+          ...[30, 2].map((d) => charge(d, 1_000, "USD")),
+        ]);
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      const rows = await subs();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ currency: "EUR", averageAmountCents: 800 });
+      expect(rows[0]!.lastSeenAt.getTime()).toBe(daysAgo(60).getTime());
+    });
+  });
+
+  describe("a write that raced another writer", () => {
+    it("is refused and detection runs again on what is there now", async () => {
+      const { accountId } = await seedSkeleton();
+      let k = 0;
+      const charge = (days: number, amount: number, currency: string) => ({
+        userId: USER,
+        accountId,
+        externalId: `race-${k++}`,
+        bookingDate: daysAgo(days),
+        amountCents: -amount,
+        currency,
+        merchantName: "Cloudbox",
+        rawDescription: "Cloudbox",
+        needsReview: false,
+      });
+      await fixture.db
+        .insert(transactions)
+        .values([
+          ...[180, 150, 120].map((d) => charge(d, 800, "EUR")),
+          ...[90, 60, 30].map((d) => charge(d, 1_000, "USD")),
+        ]);
+      // An undo deletes the dollar charges after detection read them but
+      // before its write (the second batch: read, write).
+      const batch = fixture.db.batch.bind(fixture.db);
+      let calls = 0;
+      vi.spyOn(fixture.db, "batch").mockImplementation((async (items: never) => {
+        calls++;
+        if (calls === 2) {
+          await fixture.client.execute("DELETE FROM transactions WHERE currency = 'USD'");
+        }
+        return batch(items);
+      }) as typeof fixture.db.batch);
+
+      const out = await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      expect(calls).toBe(4);
+      expect(out).toMatchObject([{ currency: "EUR", averageAmountCents: 800 }]);
+      expect(await fixture.db.select().from(recurringSubscriptions)).toMatchObject([
+        { currency: "EUR", averageAmountCents: 800 },
+      ]);
+    });
+  });
+
   describe("identity across runs", () => {
     let accountId = 0;
     let n = 0;
@@ -305,6 +411,20 @@ describe("detectRecurringSubscriptions (DB)", () => {
       expect(rows[0]!.lastSeenAt.getTime()).toBe(daysAgo(0).getTime());
     });
 
+    it("a pause for a row detection already removed saves nothing and says so", async () => {
+      await fixture.db.insert(transactions).values(monthly("Netflix"));
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      const [row] = await subs();
+      await fixture.client.execute("DELETE FROM transactions");
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+
+      expect(await setSubscriptionActiveAction(row!.id, false)).toEqual({
+        ok: false,
+        error: "notFound",
+      });
+      expect(await subs()).toEqual([]);
+    });
+
     it("drops a series that is no longer found, unless the user set its status", async () => {
       await fixture.db
         .insert(transactions)
@@ -316,6 +436,84 @@ describe("detectRecurringSubscriptions (DB)", () => {
       await fixture.client.execute("DELETE FROM transactions");
       await detectRecurringSubscriptions({ userId: USER, now: NOW });
       expect((await subs()).map((r) => r.seriesKey)).toEqual(["-spotify"]);
+    });
+
+    it("rebuilds a kept row of unknown currency from its series' latest charges", async () => {
+      const legacy = (merchantName: string) => ({
+        userId: USER,
+        merchantName,
+        averageAmountCents: 1_000,
+        currency: null,
+        frequencyDays: 30,
+        lastSeenAt: daysAgo(30),
+        isActive: true,
+        userStatus: "active" as const,
+      });
+      await fixture.db
+        .insert(recurringSubscriptions)
+        .values([legacy("Cloudbox"), legacy("Undobox"), legacy("Gonebox")]);
+      // Too few charges to be found as a series again, so the rows are only kept.
+      const charged = (merchant: string, days: number, cents: number, currency: string) => ({
+        ...charge(daysAgo(days), merchant, -cents),
+        currency,
+      });
+      await fixture.db.insert(transactions).values([
+        charged("Cloudbox", 300, 1_200, "usd"),
+        charged("CLOUDBOX", 30, 1_400, "USD"),
+        // A refund is another series: it isn't averaged in.
+        { ...charged("Cloudbox", 20, 5_000, "EUR"), amountCents: 5_000 },
+        // Undobox's €10 average came from charges an import undo deleted; only
+        // a newer $20 charge is left. The €10 is never relabelled as dollars:
+        // the average is rebuilt from the charge that names its unit.
+        charged("Undobox", 300, 1_000, "EUR"),
+        charged("Undobox", 30, 2_000, "USD"),
+      ]);
+
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      const rows = await subs();
+      expect(
+        rows.map((r) => [r.merchantName, r.averageAmountCents, r.currency, r.isActive]).sort(),
+      ).toEqual([
+        ["Cloudbox", 1_300, "USD", true],
+        // No charges left: the unit can't be known, so nothing is stored.
+        ["Gonebox", 1_000, null, true],
+        ["Undobox", 2_000, "USD", true],
+      ]);
+    });
+
+    it("rebuilds a kept row of known currency once none of its charges is in it", async () => {
+      const pinned = (merchantName: string) => ({
+        userId: USER,
+        merchantName,
+        seriesKey: `-${merchantName.toLowerCase()}`,
+        averageAmountCents: 2_000,
+        currency: "USD",
+        frequencyDays: 30,
+        lastSeenAt: daysAgo(30),
+        isActive: true,
+        userStatus: "active" as const,
+      });
+      await fixture.db
+        .insert(recurringSubscriptions)
+        .values([pinned("Undobox"), pinned("Keepbox"), pinned("Gonebox")]);
+      // What an import undo left: Undobox lost its dollar charges, Keepbox kept
+      // one of them, and Gonebox has none at all.
+      await fixture.db.insert(transactions).values([
+        { ...charge(daysAgo(30), "Undobox", -1_000), currency: "EUR" },
+        { ...charge(daysAgo(60), "Keepbox", -2_100), currency: "usd" },
+        { ...charge(daysAgo(30), "Keepbox", -900), currency: "EUR" },
+      ]);
+
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      expect(
+        (await subs())
+          .map((r) => [r.merchantName, r.averageAmountCents, r.currency, r.userStatus])
+          .sort(),
+      ).toEqual([
+        ["Gonebox", 2_000, null, "active"],
+        ["Keepbox", 2_000, "USD", "active"],
+        ["Undobox", 1_000, "EUR", "active"],
+      ]);
     });
 
     it("gives rows from before series keys their key, keeping their id", async () => {

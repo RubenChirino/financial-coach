@@ -585,6 +585,12 @@ export const recurringSubscriptions = sqliteTable(
      * deletes a row that has it.
      */
     userStatus: text("user_status", { enum: ["active", "inactive"] }),
+    /**
+     * Upper-case ISO 4217 code of `average_amount_cents`: detection averages
+     * one currency's charges per series (see `detect.ts`) and stores which.
+     * NULL only for rows from before this column, until the next run.
+     */
+    currency: text("currency"),
   },
   (t) => [uniqueIndex("recurring_subscriptions_user_series_uniq").on(t.userId, t.seriesKey)],
 );

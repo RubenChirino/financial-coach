@@ -78,6 +78,8 @@ export interface SizingInputs {
   unconvertedAccounts: number;
   /** Complete months with bank transactions, of the last six. */
   monthsOfData: number;
+  /** Months left out of the estimates because an amount had no exchange rate. */
+  monthsUnconverted: number;
   /** Positive. */
   avgMonthlyExpenseCents: number;
   avgMonthlyIncomeCents: number;
@@ -112,6 +114,8 @@ export interface Sizing {
   byPurpose: Record<AccountPurpose, number>;
   unconvertedAccounts: number;
   monthsOfData: number;
+  /** Months left out of the spending estimate; the card says so. */
+  monthsUnconverted: number;
   avgMonthlyExpenseCents: number;
   /** The spending above is the one the user typed. */
   expenseOverridden: boolean;
@@ -257,6 +261,7 @@ export function computeSizing(input: SizingInputs): Sizing {
     byPurpose: input.byPurpose,
     unconvertedAccounts: input.unconvertedAccounts,
     monthsOfData: input.monthsOfData,
+    monthsUnconverted: input.monthsUnconverted,
     avgMonthlyExpenseCents: expense,
     expenseOverridden: typedExpense !== null,
     incomeOverridden: overrideOf(input.monthlyIncomeOverrideCents) !== null,
