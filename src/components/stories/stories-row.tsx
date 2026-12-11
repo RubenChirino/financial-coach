@@ -91,7 +91,7 @@ export function StoriesRow({
           </Sheet>
         ) : null}
       </div>
-      <ul className="-mx-4 -mt-1 -mb-8 flex snap-x list-none gap-3 overflow-x-auto px-4 pt-1 pb-8 [scrollbar-width:none] md:mx-0 md:px-1 [&::-webkit-scrollbar]:hidden">
+      <ul className="relative -mx-4 -mt-1 -mb-8 flex snap-x list-none gap-3 overflow-x-auto px-4 pt-1 pb-8 [scrollbar-width:none] md:mx-0 md:px-1 [&::-webkit-scrollbar]:hidden">
         {shown.map((s) => (
           <li key={s.key} className="shrink-0 snap-start scroll-ml-4">
             <button

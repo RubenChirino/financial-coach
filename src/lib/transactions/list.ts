@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, type SQL, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, categories, institutions, requisitions, transactions } from "@/db/schema";
 import { ensureFxRates, homeCurrencyOf, homeRates } from "@/lib/accounts/balances";
@@ -157,6 +157,8 @@ export async function listTransactions(
 }
 
 export interface TransactionTotals extends HomeTotals {
+  /** Rows the filters match, transfers included. */
+  count: number;
   /**
    * The rates the totals used, per foreign currency (units of the home
    * currency per unit), so the view converts its quick-filter totals the
@@ -178,15 +180,16 @@ export async function getTransactionTotals(opts: TransactionScope): Promise<Tran
     db
       .select({
         currency: transactions.currency,
-        inCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} > 0 then ${transactions.amountCents} else 0 end), 0)`,
-        outCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} < 0 then -${transactions.amountCents} else 0 end), 0)`,
+        count: sql<number>`count(*)`,
+        inCents: sql<number>`coalesce(sum(case when ${transactions.transferGroupId} is null and ${transactions.amountCents} > 0 then ${transactions.amountCents} else 0 end), 0)`,
+        outCents: sql<number>`coalesce(sum(case when ${transactions.transferGroupId} is null and ${transactions.amountCents} < 0 then -${transactions.amountCents} else 0 end), 0)`,
       })
       .from(transactions)
       // Same joins as the listing, so a row the list can't show isn't counted.
       .innerJoin(accounts, eq(accounts.id, transactions.accountId))
       .innerJoin(requisitions, eq(requisitions.id, accounts.requisitionId))
       .innerJoin(institutions, eq(institutions.id, requisitions.institutionId))
-      .where(and(...transactionConditions(opts), isNull(transactions.transferGroupId)))
+      .where(and(...transactionConditions(opts)))
       .groupBy(transactions.currency),
   ]);
   const currencies = rows.map((r) => r.currency);
@@ -197,7 +200,8 @@ export async function getTransactionTotals(opts: TransactionScope): Promise<Tran
     inCents: Number(r.inCents),
     outCents: Number(r.outCents),
   }));
-  return { ...totalsInHome(sums, rates, home), rates };
+  const count = rows.reduce((n, r) => n + Number(r.count), 0);
+  return { ...totalsInHome(sums, rates, home), rates, count };
 }
 
 export async function getTransactionStats(userId: number) {

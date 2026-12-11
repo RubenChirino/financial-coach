@@ -4,6 +4,7 @@ import { CheckCircle2, Loader2, Sparkles, TriangleAlert, X } from "lucide-react"
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
+import { IconButton } from "@/components/ui/icon-button";
 import {
   type CategorizeStatus,
   categorizedCount,
@@ -11,10 +12,9 @@ import {
 } from "@/lib/categorize/store";
 
 function StatusIcon({ status }: { status: CategorizeStatus }) {
-  if (status === "running")
-    return <Loader2 className="h-5 w-5 animate-spin text-[color:var(--brand-primary)]" />;
-  if (status === "done") return <CheckCircle2 className="h-5 w-5 text-emerald-500" />;
-  return <TriangleAlert className="h-5 w-5 text-amber-500" />;
+  if (status === "running") return <Loader2 className="size-5 animate-spin text-brand" />;
+  if (status === "done") return <CheckCircle2 className="size-5 text-gain" />;
+  return <TriangleAlert className="size-5 text-warn" />;
 }
 
 /** Why some rows were left for later when the LLM step did not run. */
@@ -29,11 +29,7 @@ function SkippedNote() {
       : reason === "unavailable"
         ? "catSkippedUnavailable"
         : "catSkippedRateLimited";
-  return (
-    <span className="mt-1 block text-[color:var(--text-tertiary)]">
-      {t(key, { count: skipped })}
-    </span>
-  );
+  return <span className="mt-1 block text-ink-3">{t(key, { count: skipped })}</span>;
 }
 
 /**
@@ -93,54 +89,49 @@ export function CategorizeProgress() {
 
   return (
     <div className="w-full">
-      <div className="coin-card border border-[color:var(--border-default)] p-4 shadow-lg">
+      <div className="rounded-card border border-stroke bg-sheet p-4 text-ink-1 shadow-float glass-blur">
         <div className="flex items-start gap-3">
           <div className="mt-0.5 shrink-0">
             <StatusIcon status={status} />
           </div>
 
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 text-[13.5px] font-semibold">
-              <Sparkles className="h-3.5 w-3.5 text-[color:var(--brand-primary)]" />
+            <div className="flex items-center gap-1.5 text-callout font-semibold">
+              <Sparkles className="size-4 text-brand" />
               {t(titleKey)}
             </div>
 
             {status === "running" ? (
               <>
-                <p className="mt-1 text-[12px] text-[color:var(--text-tertiary)]">
+                <p className="mt-1 text-subhead text-ink-2">
                   {total > 0 ? t("catProgressCount", { done, total }) : t("catProgressMsg1")}
                 </p>
-                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[color:var(--surface-app)]">
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-glass-2">
                   <div
-                    className="h-full rounded-full bg-[color:var(--brand-primary)] transition-all"
+                    className="h-full rounded-full bg-brand transition-all"
                     style={{ width: `${pct}%` }}
                   />
                 </div>
-                <p className="mt-2 text-[11.5px] leading-snug text-[color:var(--text-tertiary)]">
+                <p className="mt-2 text-caption text-ink-3">
                   {messages[msgIndex % messages.length]}
                 </p>
               </>
             ) : status === "done" ? (
-              <p className="mt-1 text-[12px] text-[color:var(--text-secondary)]">
+              <p className="mt-1 text-subhead text-ink-2">
                 {t("catDoneDetail", { count })}
                 {corrected > 0 ? ` · ${t("catDoneCorrected", { count: corrected })}` : ""}
                 {errors > 0 ? ` · ${t("catDoneErrors", { count: errors })}` : ""}
                 <SkippedNote />
               </p>
             ) : (
-              <p className="mt-1 text-[12px] text-[color:var(--text-secondary)]">{errorText}</p>
+              <p className="mt-1 text-subhead text-ink-2">{errorText}</p>
             )}
           </div>
 
           {status !== "running" ? (
-            <button
-              type="button"
-              onClick={dismiss}
-              aria-label={t("catClose")}
-              className="shrink-0 rounded-md p-1 text-[color:var(--text-tertiary)] hover:bg-[color:var(--bg-hover)]"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
+            <IconButton label={t("catClose")} variant="plain" size="sm" onClick={dismiss}>
+              <X aria-hidden />
+            </IconButton>
           ) : null}
         </div>
       </div>

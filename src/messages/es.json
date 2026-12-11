@@ -404,14 +404,10 @@
     "title": "Movimientos",
     "empty": "No hay movimientos todavía.",
     "emptyHint": "Conecta un banco para importar tus movimientos automáticamente.",
-    "connectBank": "Conectar banco",
-    "date": "Fecha",
-    "merchant": "Concepto",
     "category": "Categoría",
     "account": "Cuenta",
-    "amount": "Importe",
     "uncategorized": "Sin categoría",
-    "needsReviewBadge": "revisar",
+    "needsReviewBadge": "Por revisar",
     "filterAll": "Todos",
     "filterReview": "Por revisar",
     "loadMore": "Cargar más",
@@ -445,7 +441,7 @@
     "moneyIn": "Ingresos",
     "moneyOut": "Gastos",
     "netFlow": "Flujo neto",
-    "totalsLoadedOnly": "Estos totales solo cubren las transacciones cargadas. Carga más para incluir el resto.",
+    "totalsLoadedOnly": "Estos totales solo cubren los movimientos cargados. Carga más para incluir el resto.",
     "totalsUnconverted": "Los importes en {currencies} no se incluyen en estos totales: aún no hay tipo de cambio.",
     "today": "Hoy",
     "yesterday": "Ayer",
@@ -501,39 +497,42 @@
       "colCurrency": "Moneda"
     },
     "searchResultsFor": "Resultados de \"{query}\"",
-    "countLine": "{count, plural, =0 {sin movimientos} one {# movimiento} other {# movimientos}} · {banks, plural, =0 {sin cuentas} one {en # cuenta} other {en # cuentas}}",
+    "countLine": "{count, plural, =0 {Sin movimientos} one {# movimiento} other {# movimientos}} · {accounts, plural, =0 {sin cuentas} one {# cuenta} other {# cuentas}}",
     "heatmapTitle": "Mapa de gastos",
-    "heatmapSubtitle": "El color indica cuánto gastaste cada día. Los meses en verde terminaron con ahorro.",
+    "heatmapSubtitle": "Cuanto más intenso el color, más gastaste ese día. Elige días para ver solo sus movimientos.",
     "heatmapSaved": "Ahorro",
     "heatmapOverspent": "Gasto extra",
-    "heatmapSpentOnDay": "{date}: gastaste {amount}",
-    "heatmapReceivedOnDay": "{date}: recibiste {amount}",
     "heatmapNoActivity": "sin actividad",
-    "heatmapFuture": "Día futuro",
     "heatmapPrevYear": "Año anterior",
     "heatmapNextYear": "Año siguiente",
-    "monthJan": "Enero",
-    "monthFeb": "Febrero",
-    "monthMar": "Marzo",
-    "monthApr": "Abril",
-    "monthMay": "Mayo",
-    "monthJun": "Junio",
-    "monthJul": "Julio",
-    "monthAug": "Agosto",
-    "monthSep": "Septiembre",
-    "monthOct": "Octubre",
-    "monthNov": "Noviembre",
-    "monthDec": "Diciembre",
-    "dayMon": "L",
-    "dayTue": "M",
-    "dayWed": "X",
-    "dayThu": "J",
-    "dayFri": "V",
-    "daySat": "S",
-    "daySun": "D",
-    "heatmapSelectedCount": "{n} días seleccionados",
-    "heatmapClearSelection": "Limpiar",
-    "heatmapDateFilter": "Mostrando transacciones de {n} día(s) seleccionado(s)"
+    "heatmapSelectedCount": "{count, plural, one {# día elegido} other {# días elegidos}}",
+    "add": "Añadir",
+    "listTitle": "Movimientos por día",
+    "bankFilter": "Banco",
+    "reviewFilter": "Qué movimientos",
+    "removeFilter": "Quitar este filtro",
+    "unknownAccount": "Una cuenta",
+    "showAll": "Ver todos los movimientos",
+    "scopeAll": "Todo hasta hoy",
+    "scopeFilter": "Todo lo que cumple estos filtros",
+    "scopeLoaded": "Lo que queda con tu búsqueda",
+    "shownOfLoaded": "{shown} de los {loaded} movimientos cargados hasta ahora.",
+    "searchLoadedOnly": "Coinciden {shown} de los {loaded} cargados. Pulsa Intro para buscar en todos.",
+    "loadError": "No hemos podido cargar más. Inténtalo de nuevo.",
+    "saveError": "No hemos podido guardarlo. Inténtalo de nuevo.",
+    "bankText": "Texto del banco",
+    "transferNote": "Un movimiento entre tus cuentas. No cuenta como ingreso ni como gasto.",
+    "searchCategories": "Buscar categorías",
+    "noCategory": "No hay ninguna categoría con ese nombre.",
+    "ruleOfferBody": "Los movimientos nuevos y pasados de este comercio irán a {category}. Los que pusiste a mano se quedan como están.",
+    "heatmapSpent": "gastaste {amount}",
+    "heatmapReceived": "recibiste {amount}",
+    "heatmapLess": "Menos",
+    "heatmapMore": "Más",
+    "merchants": {
+      "title": "Donde más gastas",
+      "count": "{count, plural, one {# compra} other {# compras}}"
+    }
   },
   "categories": {
     "title": "Presupuestos y categorías",
@@ -2318,5 +2317,22 @@
     "today": "Hoy",
     "target": "Objetivo",
     "pace": "Previsto a hoy"
+  },
+  "tours": {
+    "label": "¿Cómo funciona?",
+    "transactions": {
+      "1": {
+        "title": "Tus movimientos",
+        "body": "Todo lo que entró y salió, día a día. Busca, filtra por banco o categoría, y toca un movimiento para cambiar su categoría."
+      },
+      "2": {
+        "title": "Mapa de gastos",
+        "body": "Un cuadro por día: cuanto más intenso el color, más gastaste. Ábrelo para ver cada mes y si terminó con ahorro."
+      },
+      "3": {
+        "title": "Elige tus días",
+        "body": "En el calendario abierto, toca uno o varios días y la lista de abajo mostrará solo esos. Tócalos otra vez, o quita el filtro sobre la lista, para verlo todo."
+      }
+    }
   }
 }

@@ -1,531 +1,626 @@
 "use client";
 
-import { ArrowDownLeft, ArrowLeftRight, Loader2, SearchX, X } from "lucide-react";
+import { Loader2, Search, SearchX, X } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useMemo, useRef, useState, useTransition } from "react";
-import { CategoryPicker } from "@/app/(app)/transactions/category-picker";
-import { CategoryIcon } from "@/components/category-icon";
-import { PrivacyAmount } from "@/components/privacy-amount";
+import { type ReactNode, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { CategoryTile } from "@/components/money/category-tile";
+import { Money } from "@/components/money/money";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useConvertedFmt } from "@/lib/currency/store";
+import { EmptyState } from "@/components/ui/empty-state";
+import { GlassCard } from "@/components/ui/glass-card";
+import { GroupCard } from "@/components/ui/group-card";
+import { Input } from "@/components/ui/input";
+import { ListRow } from "@/components/ui/list-row";
+import { PillLinks } from "@/components/ui/pill-tabs";
+import { Select } from "@/components/ui/select";
+import { Sheet } from "@/components/ui/sheet";
+import { capitalize } from "@/lib/format/month";
 import { type CategoryOption, loadMoreTransactionsAction } from "@/lib/transactions/actions";
+import { type TransactionQuery, transactionsHref } from "@/lib/transactions/filters";
 import type { TransactionCursor, TransactionRow, TransactionTotals } from "@/lib/transactions/list";
-import { sumsByCurrency, totalsInHome } from "@/lib/transactions/totals";
-import { unlinkTransferAction } from "@/lib/transfers/actions";
+import { type HomeTotals, sumsByCurrency, totalsInHome } from "@/lib/transactions/totals";
 import { cn } from "@/lib/utils";
-
-export interface TxLabels {
-  searchPlaceholder: string;
-  allBanks: string;
-  allCategories: string;
-  clear: string;
-  moneyIn: string;
-  moneyOut: string;
-  netFlow: string;
-  /** Shown under the totals when a quick filter narrows only the loaded rows. */
-  totalsLoadedOnly: string;
-  /** Shown when some currencies have no exchange rate yet; `{currencies}` is replaced. */
-  totalsUnconverted: string;
-  today: string;
-  yesterday: string;
-  uncategorized: string;
-  reviewBadge: string;
-  noMatch: string;
-  filterAll: string;
-  filterReview: string;
-  loadMore: string;
-  loadingMore: string;
-  endOfList: string;
-}
+import { CategorySheet } from "./category-sheet";
 
 export interface TransactionsViewProps {
   rows: TransactionRow[];
   initialNextCursor: TransactionCursor | null;
-  /**
-   * In / out / net over every row the server-side filters match, including
-   * pages not loaded yet.
-   */
+  /** In / out / net over every row the URL's filters match, loaded or not. */
   filterTotals: TransactionTotals;
   categoryOptions: CategoryOption[];
   locale: "es" | "en";
-  /** ISO locale like "es-ES" / "en-US". */
   intlLocale: string;
-  /** Fallback currency when rows are empty. */
-  fallbackCurrency: string;
-  reviewOnly: boolean;
-  /**
-   * The URL's `q`: pre-fills the search input and is the server-side search
-   * the first page was fetched with, so "load more" reuses it.
-   */
-  initialSearch?: string;
-  /** The URL's `accountId` filter, when the listing is scoped to one account. */
-  accountId?: number;
-  labels: TxLabels;
+  query: TransactionQuery;
+  /** The account the URL narrows to, named. */
+  accountLabel?: string;
+  needsReview: number;
+  /** The calendar, between the totals and the list. */
+  heatmap: ReactNode;
+  /** Cards beside the list on wide screens, above it on phones. */
+  aside: ReactNode;
 }
 
-/** Prefix an already-converted absolute amount with an explicit +/− sign. */
-function signed(cents: number, formattedAbs: string): string {
-  if (cents > 0) return `+${formattedAbs}`;
-  if (cents < 0) return `-${formattedAbs}`;
-  return formattedAbs;
-}
+/** Booking days are stored as UTC midnights. */
+const dayKey = (d: Date | string) => new Date(d).toISOString().slice(0, 10);
 
-function rowMatches(r: TransactionRow, bankFilter: string, catFilter: string, q: string): boolean {
-  if (bankFilter !== "all" && r.institutionName !== bankFilter) return false;
-  if (catFilter !== "all") {
-    const id = catFilter === "none" ? null : Number(catFilter);
-    if (r.categoryId !== id) return false;
-  }
-  // Field by field, like the server-side search, so both match the same rows.
-  if (
-    q &&
-    !(r.merchantName ?? "").toLowerCase().includes(q) &&
-    !r.rawDescription.toLowerCase().includes(q)
-  ) {
+function rowMatches(r: TransactionRow, bank: string, category: string, q: string): boolean {
+  if (bank !== "all" && r.institutionName !== bank) return false;
+  if (category !== "all" && r.categoryId !== (category === "none" ? null : Number(category))) {
     return false;
   }
-  return true;
-}
-
-function TransactionRowItem({
-  row,
-  locale,
-  intlLocale,
-  categoryOptions,
-  uncategorizedLabel,
-  reviewLabel,
-  transferLabel,
-  transferRemoveLabel,
-}: {
-  row: TransactionRow;
-  locale: "es" | "en";
-  intlLocale: string;
-  categoryOptions: CategoryOption[];
-  uncategorizedLabel: string;
-  reviewLabel: string;
-  transferLabel: string;
-  transferRemoveLabel: string;
-}) {
-  const categoryName = locale === "es" ? row.categoryNameEs : row.categoryNameEn;
-  const fmt = useConvertedFmt(intlLocale);
-  const isIncome = row.amountCents > 0;
-  const hasCategory = row.categoryIcon && row.categoryColor;
-  const isTransfer = Boolean(row.transferGroupId);
-  const [unlinking, startUnlink] = useTransition();
-  const rowRef = useRef<HTMLDivElement | null>(null);
-  const touchStart = useRef<{ x: number; y: number } | null>(null);
-
-  function onTouchStart(e: React.TouchEvent) {
-    const t = e.touches[0];
-    if (!t) return;
-    touchStart.current = { x: t.clientX, y: t.clientY };
-  }
-  function onTouchEnd(e: React.TouchEvent) {
-    const start = touchStart.current;
-    touchStart.current = null;
-    if (!start) return;
-    const t = e.changedTouches[0];
-    if (!t) return;
-    const dx = t.clientX - start.x;
-    const dy = t.clientY - start.y;
-    if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-      // Swipe → open category picker for this row.
-      const trigger = rowRef.current?.querySelector<HTMLButtonElement>(
-        'button[aria-haspopup="dialog"]',
-      );
-      trigger?.click();
-    }
-  }
-
+  // Field by field, like the server-side search, so both match the same rows.
   return (
-    <div
-      ref={rowRef}
-      onTouchStart={onTouchStart}
-      onTouchEnd={onTouchEnd}
-      className="flex items-center gap-3.5 border-t border-[color:var(--border-default)] px-5 py-3.5 transition-colors hover:bg-[color:var(--brand-primary-soft)] touch-pan-y"
-    >
-      {hasCategory ? (
-        <div
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px]"
-          style={{
-            background: `${row.categoryColor}22`,
-            color: row.categoryColor ?? undefined,
-          }}
-          aria-hidden
-        >
-          <CategoryIcon icon={row.categoryIcon ?? ""} className="h-4 w-4" strokeWidth={2} />
-        </div>
-      ) : (
-        <div
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px]"
-          style={{
-            background: isIncome ? "#DCFCE7" : "var(--surface-app)",
-            color: isIncome ? "#166534" : "var(--text-tertiary)",
-          }}
-          aria-hidden
-        >
-          <ArrowDownLeft className="h-4 w-4" strokeWidth={2.5} />
-        </div>
-      )}
-      <div className="flex-1 min-w-0">
-        <div className="truncate text-[13.5px] font-semibold">
-          {row.merchantName ?? row.rawDescription.slice(0, 48)}
-        </div>
-        <div className="mt-0.5 flex items-center gap-2 text-[11.5px] text-[color:var(--text-tertiary)]">
-          <CategoryPicker
-            txId={row.id}
-            currentCategoryId={row.categoryId}
-            currentSlug={row.categorySlug}
-            currentIcon={row.categoryIcon}
-            currentColor={row.categoryColor}
-            currentName={categoryName}
-            needsReview={row.needsReview}
-            options={categoryOptions}
-            locale={locale}
-            placeholderLabel={uncategorizedLabel}
-            reviewLabel={reviewLabel}
-          />
-          <span className="truncate">{row.institutionName}</span>
-          {row.ibanLast4 ? <span>· …{row.ibanLast4}</span> : null}
-          {isTransfer ? (
-            <span
-              className="inline-flex items-center gap-1 rounded-full bg-[color:var(--brand-primary-soft)] px-1.5 py-0.5 text-[10.5px] font-medium text-[color:var(--brand-primary)]"
-              title={transferLabel}
-            >
-              <ArrowLeftRight className="h-3 w-3" strokeWidth={2} />
-              {transferLabel}
-              <button
-                type="button"
-                onClick={() =>
-                  startUnlink(async () => {
-                    await unlinkTransferAction(row.id);
-                  })
-                }
-                disabled={unlinking}
-                aria-label={transferRemoveLabel}
-                title={transferRemoveLabel}
-                className="ml-0.5 rounded-full p-0.5 hover:bg-[color:var(--brand-primary)]/15 disabled:opacity-50"
-              >
-                <X className="h-2.5 w-2.5" strokeWidth={2.5} />
-              </button>
-            </span>
-          ) : null}
-        </div>
-      </div>
-      <div
-        className={cn("tnum text-[14.5px] font-semibold whitespace-nowrap")}
-        style={{
-          color: isIncome ? "#059669" : "var(--text-primary)",
-        }}
-      >
-        <PrivacyAmount value={`${isIncome ? "+" : ""}${fmt(row.amountCents, row.currency)}`} />
-      </div>
-    </div>
+    !q ||
+    (r.merchantName ?? "").toLowerCase().includes(q) ||
+    r.rawDescription.toLowerCase().includes(q)
   );
 }
 
+/** Rows by booking day, latest first. */
+export function groupByDay(rows: readonly TransactionRow[]) {
+  const by = new Map<string, TransactionRow[]>();
+  for (const r of rows) {
+    const key = dayKey(r.bookingDate);
+    const list = by.get(key);
+    if (list) list.push(r);
+    else by.set(key, [r]);
+  }
+  return [...by.entries()]
+    .sort(([a], [b]) => (a < b ? 1 : -1))
+    .map(([day, dayRows]) => ({ day, rows: dayRows }));
+}
+
 export function TransactionsView(props: TransactionsViewProps) {
+  const { rows, query, filterTotals, locale, intlLocale, aside } = props;
   const t = useTranslations("transactions");
-  const fmt = useConvertedFmt(props.intlLocale);
-  const [search, setSearch] = useState(props.initialSearch ?? "");
-  const [bankFilter, setBankFilter] = useState<string>("all");
-  const [catFilter, setCatFilter] = useState<string>("all");
+  const router = useRouter();
+
+  const [search, setSearch] = useState(query.q);
+  const [bank, setBank] = useState("all");
+  const [category, setCategory] = useState("all");
   const [extraRows, setExtraRows] = useState<TransactionRow[]>([]);
-  const [cursor, setCursor] = useState<TransactionCursor | null>(props.initialNextCursor);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [isLoading, startLoading] = useTransition();
+  const [cursor, setCursor] = useState(props.initialNextCursor);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loading, startLoading] = useTransition();
 
-  const allRows = useMemo(() => [...props.rows, ...extraRows], [props.rows, extraRows]);
+  // New filters in the URL make a new listing: drop the pages of the old one.
+  const listing = transactionsHref({ ...query, heatmapYear: undefined });
+  const [shown, setShown] = useState({ listing, q: query.q });
+  if (shown.listing !== listing) {
+    setShown({ listing, q: query.q });
+    setExtraRows([]);
+    setCursor(props.initialNextCursor);
+    setLoadFailed(false);
+    if (shown.q !== query.q) setSearch(query.q);
+  }
 
-  const banks = useMemo(() => {
-    const set = new Set(allRows.map((r) => r.institutionName));
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [allRows]);
+  const allRows = useMemo(() => [...rows, ...extraRows], [rows, extraRows]);
+  const banks = useMemo(
+    () => [...new Set(allRows.map((r) => r.institutionName))].sort((a, b) => a.localeCompare(b)),
+    [allRows],
+  );
+  const q = search.trim().toLowerCase();
+  const filtered = useMemo(
+    () => allRows.filter((r) => rowMatches(r, bank, category, q)),
+    [allRows, bank, category, q],
+  );
+  const days = useMemo(() => groupByDay(filtered), [filtered]);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return allRows.filter((r) => rowMatches(r, bankFilter, catFilter, q));
-  }, [allRows, search, bankFilter, catFilter]);
+  // The search box and the two lists narrow only the rows loaded so far.
+  // Without them, the server's totals cover the whole listing.
+  const narrowed = bank !== "all" || category !== "all" || q !== query.q.toLowerCase();
+  const partial = narrowed && cursor !== null;
+  const totals: HomeTotals = narrowed
+    ? totalsInHome(sumsByCurrency(filtered), filterTotals.rates, filterTotals.currency)
+    : filterTotals;
+  const urlFilters = query.review || !!query.q || !!query.accountId || query.dates.length > 0;
+
+  const current = useRef(listing);
+  useEffect(() => {
+    current.current = listing;
+  }, [listing]);
 
   function loadMore() {
-    if (!cursor || isLoading) return;
-    setLoadError(null);
+    if (!cursor || loading) return;
+    setLoadFailed(false);
     startLoading(async () => {
       try {
-        // Same server-side filters as the first page (the URL's `q`,
-        // `accountId` and review toggle) — not the live search box, which
-        // filters the loaded rows client-side.
-        const result = await loadMoreTransactionsAction(cursor, {
-          needsReviewOnly: props.reviewOnly || undefined,
-          query: props.initialSearch || undefined,
-          accountId: props.accountId,
+        // The filters of the first page, not the live search box.
+        const next = await loadMoreTransactionsAction(cursor, {
+          needsReviewOnly: query.review || undefined,
+          query: query.q || undefined,
+          accountId: query.accountId,
         });
-        setExtraRows((prev) => {
-          const seen = new Set<number>();
-          for (const r of props.rows) seen.add(r.id);
-          for (const r of prev) seen.add(r.id);
-          return [...prev, ...result.rows.filter((r) => !seen.has(r.id))];
-        });
-        setCursor(result.nextCursor);
+        // The filters changed meanwhile: this page belongs to the old listing.
+        if (current.current !== listing) return;
+        const seen = new Set(allRows.map((r) => r.id));
+        setExtraRows((prev) => [...prev, ...next.rows.filter((r) => !seen.has(r.id))]);
+        setCursor(next.nextCursor);
       } catch {
-        setLoadError("error");
+        setLoadFailed(true);
       }
     });
   }
 
-  // The search box, bank and category pickers narrow only the rows loaded so
-  // far. Without them, the server's totals cover the whole filtered listing.
-  const quickFilterActive =
-    bankFilter !== "all" ||
-    catFilter !== "all" ||
-    search.trim().toLowerCase() !== (props.initialSearch ?? "").trim().toLowerCase();
+  // The open transaction. Kept after closing so the sheet can slide away.
+  const [sheet, setSheet] = useState<{ row: TransactionRow; open: boolean } | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  function open(row: TransactionRow, from: HTMLElement | null) {
+    opener.current = from;
+    setSheet({ row, open: true });
+  }
+  const close = () => setSheet((s) => s && { ...s, open: false });
 
-  const totals = useMemo(() => {
-    const home = props.filterTotals.currency || props.fallbackCurrency;
-    if (!quickFilterActive) return { ...props.filterTotals, currency: home };
-    // The loaded rows the quick filters keep, converted at the same rates as
-    // the server's totals (transfers left out, as there).
-    return totalsInHome(sumsByCurrency(filtered), props.filterTotals.rates, home);
-  }, [quickFilterActive, props.filterTotals, filtered, props.fallbackCurrency]);
-
-  // Quick-filter totals leave out rows that haven't been loaded yet: say so.
-  const totalsArePartial = quickFilterActive && cursor !== null;
-
-  // Group by booking day (local calendar day).
-  const groups = useMemo(() => {
-    const map = new Map<string, TransactionRow[]>();
-    for (const r of filtered) {
-      const d = r.bookingDate instanceof Date ? r.bookingDate : new Date(r.bookingDate);
-      const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
-      const list = map.get(key);
-      if (list) list.push(r);
-      else map.set(key, [r]);
-    }
-    const keys = Array.from(map.keys()).sort().reverse();
-    return keys.map((k) => ({ date: k, rows: map.get(k) ?? [] }));
-  }, [filtered]);
-
-  const fmtGroupDate = (iso: string): string => {
-    const [y, m, d] = iso.split("-").map(Number);
-    const today = new Date();
-    const todayKey = `${today.getUTCFullYear()}-${String(today.getUTCMonth() + 1).padStart(2, "0")}-${String(today.getUTCDate()).padStart(2, "0")}`;
-    if (iso === todayKey) return props.labels.today;
-    const yd = new Date(today);
-    yd.setUTCDate(yd.getUTCDate() - 1);
-    const ydKey = `${yd.getUTCFullYear()}-${String(yd.getUTCMonth() + 1).padStart(2, "0")}-${String(yd.getUTCDate()).padStart(2, "0")}`;
-    if (iso === ydKey) return props.labels.yesterday;
-    const date = new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1));
-    return new Intl.DateTimeFormat(props.intlLocale, {
-      weekday: "long",
-      month: "short",
-      day: "numeric",
-    }).format(date);
-  };
-
-  function clearFilters() {
-    setSearch("");
-    setBankFilter("all");
-    setCatFilter("all");
+  /** The server re-sends only the first page, so later ones are patched here. */
+  function onChanged(id: number, change: Partial<TransactionRow>) {
+    const group =
+      change.transferGroupId === null
+        ? allRows.find((r) => r.id === id)?.transferGroupId
+        : undefined;
+    setExtraRows((prev) =>
+      prev
+        .map((r) =>
+          r.id === id || (group && r.transferGroupId === group) ? { ...r, ...change } : r,
+        )
+        .filter((r) => !query.review || r.needsReview),
+    );
   }
 
-  const anyFilter = search !== "" || bankFilter !== "all" || catFilter !== "all";
+  const list = (
+    <section aria-labelledby="tx-list" className="flex min-w-0 flex-col gap-4">
+      <h2 id="tx-list" ref={heading} tabIndex={-1} className="sr-only">
+        {t("listTitle")}
+      </h2>
+      <Filters
+        {...{ search, setSearch, bank, setBank, category, setCategory, banks, locale }}
+        options={props.categoryOptions}
+        query={query}
+        accountLabel={props.accountLabel}
+        needsReview={props.needsReview}
+        onSearchAll={() => router.push(transactionsHref({ ...query, q: search.trim() }))}
+        onClear={() => {
+          setSearch(query.q);
+          setBank("all");
+          setCategory("all");
+        }}
+        narrowed={narrowed}
+        note={
+          partial
+            ? t(q !== query.q.toLowerCase() ? "searchLoadedOnly" : "shownOfLoaded", {
+                shown: filtered.length,
+                loaded: allRows.length,
+              })
+            : null
+        }
+      />
+      {days.length === 0 ? (
+        <EmptyState
+          Icon={SearchX}
+          title={t("noMatch")}
+          action={
+            urlFilters ? (
+              <Button asChild variant="glass">
+                <Link href="/transactions">{t("showAll")}</Link>
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        days.map((d) => (
+          <Day
+            key={d.day}
+            day={d.day}
+            rows={d.rows}
+            rates={filterTotals.rates}
+            currency={filterTotals.currency}
+            locale={locale}
+            intlLocale={intlLocale}
+            onOpen={open}
+          />
+        ))
+      )}
+      <div className="flex flex-col items-center gap-2 py-2">
+        {cursor ? (
+          <Button variant="glass" onClick={loadMore} disabled={loading}>
+            {loading ? <Loader2 className="animate-spin" aria-hidden /> : null}
+            {loading ? t("loadingMore") : t("loadMore")}
+          </Button>
+        ) : days.length > 0 ? (
+          <p className="text-subhead text-ink-3">{t("endOfList")}</p>
+        ) : null}
+        {loadFailed ? (
+          <p role="alert" className="text-subhead text-loss">
+            {t("loadError")}
+          </p>
+        ) : null}
+      </div>
+    </section>
+  );
 
   return (
-    <div className="space-y-4">
-      {/* Summary strip */}
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="coin-card p-5">
-          <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[color:var(--text-tertiary)]">
-            {props.labels.moneyIn}
+    <>
+      <Totals
+        totals={totals}
+        intlLocale={intlLocale}
+        scope={t(narrowed ? "scopeLoaded" : urlFilters ? "scopeFilter" : "scopeAll")}
+        partial={partial}
+      />
+      {props.heatmap}
+      {aside ? (
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+          <div className="relative -mx-4 flex min-w-0 snap-x gap-3 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-2 md:gap-4 md:overflow-visible md:px-0 lg:sticky lg:top-[calc(var(--chrome-top)+1rem)] lg:col-span-4 lg:col-start-9 lg:row-start-1 lg:flex lg:flex-col [&>*]:min-w-[85%] [&>*]:snap-center md:[&>*]:min-w-0">
+            {aside}
           </div>
-          <div
-            className="tnum mt-1 text-[22px] font-semibold tracking-[-0.015em]"
-            style={{ color: "#059669" }}
-          >
-            <PrivacyAmount value={`+${fmt(totals.inCents, totals.currency)}`} />
-          </div>
+          <div className="min-w-0 lg:col-span-8 lg:row-start-1">{list}</div>
         </div>
-        <div className="coin-card p-5">
-          <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[color:var(--text-tertiary)]">
-            {props.labels.moneyOut}
-          </div>
-          <div className="tnum mt-1 text-[22px] font-semibold tracking-[-0.015em]">
-            <PrivacyAmount value={`-${fmt(totals.outCents, totals.currency)}`} />
-          </div>
-        </div>
-        <div className="coin-card p-5">
-          <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[color:var(--text-tertiary)]">
-            {props.labels.netFlow}
-          </div>
-          <div
-            className="tnum mt-1 text-[22px] font-semibold tracking-[-0.015em]"
-            style={{ color: totals.netCents >= 0 ? "#059669" : "#DC2626" }}
-          >
-            <PrivacyAmount
-              value={signed(totals.netCents, fmt(Math.abs(totals.netCents), totals.currency))}
-            />
-          </div>
-        </div>
-      </div>
-
-      {totalsArePartial && (
-        <p className="-mt-2 text-caption text-ink-3">{props.labels.totalsLoadedOnly}</p>
+      ) : (
+        list
       )}
-      {totals.unconverted.length > 0 && (
-        <p className="-mt-2 text-caption text-ink-3">
-          {props.labels.totalsUnconverted.replace("{currencies}", totals.unconverted.join(", "))}
-        </p>
-      )}
+      <Sheet open={sheet?.open ?? false} onOpenChange={(o) => (o ? null : close())}>
+        {sheet ? (
+          <CategorySheet
+            key={sheet.row.id}
+            row={sheet.row}
+            options={props.categoryOptions}
+            locale={locale}
+            intlLocale={intlLocale}
+            onChanged={onChanged}
+            onClose={close}
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              // A reviewed row may have left the list: go to the list instead.
+              (opener.current?.isConnected ? opener.current : heading.current)?.focus();
+            }}
+          />
+        ) : null}
+      </Sheet>
+    </>
+  );
+}
 
-      {/* Filter bar */}
-      <div className="coin-card p-3.5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex flex-1 min-w-[240px] items-center gap-1.5 rounded-lg bg-[color:var(--surface-app)] px-3 py-2">
-            <SearchX
-              className="h-3.5 w-3.5 text-[color:var(--text-tertiary)] rotate-180"
+/** Money in, out and what's left, with in and out drawn to one scale. */
+function Totals({
+  totals,
+  intlLocale,
+  scope,
+  partial,
+}: {
+  totals: HomeTotals;
+  intlLocale: string;
+  scope: string;
+  partial: boolean;
+}) {
+  const t = useTranslations("transactions");
+  const top = Math.max(totals.inCents, totals.outCents, 1);
+  const figures = [
+    { key: "in", label: t("moneyIn"), cents: totals.inCents, bar: "bg-gain", tone: "text-gain" },
+    { key: "out", label: t("moneyOut"), cents: totals.outCents, bar: "bg-loss", tone: "" },
+    {
+      key: "net",
+      label: t("netFlow"),
+      cents: totals.netCents,
+      bar: null,
+      tone: totals.netCents > 0 ? "text-gain" : totals.netCents < 0 ? "text-loss" : "",
+    },
+  ];
+  return (
+    <GlassCard asChild>
+      <section aria-labelledby="tx-totals">
+        <h2 id="tx-totals" className="text-subhead text-ink-2">
+          {scope}
+        </h2>
+        <dl className="m-0 mt-3 grid grid-cols-3 gap-3 md:gap-6">
+          {figures.map((f) => (
+            <div key={f.key} className="min-w-0">
+              <dt className="truncate text-subhead text-ink-2">{f.label}</dt>
+              <dd className={cn("m-0 truncate text-title font-semibold", f.tone)}>
+                <Money
+                  cents={f.cents}
+                  currency={totals.currency}
+                  intlLocale={intlLocale}
+                  signDisplay={f.key === "net" ? "exceptZero" : "auto"}
+                  round
+                />
+              </dd>
+              {f.bar ? (
+                <div aria-hidden className="mt-2 h-1.5 overflow-hidden rounded-full bg-glass-2">
+                  <div
+                    className={cn("h-full origin-left animate-grow-x rounded-full", f.bar)}
+                    style={{ width: `${(f.cents / top) * 100}%` }}
+                  />
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </dl>
+        {partial ? <p className="mt-3 text-caption text-ink-3">{t("totalsLoadedOnly")}</p> : null}
+        {totals.unconverted.length > 0 ? (
+          <p className="mt-3 text-caption text-ink-3">
+            {t("totalsUnconverted", { currencies: totals.unconverted.join(", ") })}
+          </p>
+        ) : null}
+      </section>
+    </GlassCard>
+  );
+}
+
+function Filters(props: {
+  search: string;
+  setSearch: (v: string) => void;
+  bank: string;
+  setBank: (v: string) => void;
+  category: string;
+  setCategory: (v: string) => void;
+  banks: readonly string[];
+  options: readonly CategoryOption[];
+  locale: "es" | "en";
+  query: TransactionQuery;
+  accountLabel?: string;
+  needsReview: number;
+  onSearchAll: () => void;
+  onClear: () => void;
+  narrowed: boolean;
+  note: string | null;
+}) {
+  const t = useTranslations("transactions");
+  const { query } = props;
+  // What the URL narrows to, each with a link that drops only that filter.
+  const chips = [
+    query.q && {
+      key: "q",
+      label: t("searchResultsFor", { query: query.q }),
+      href: transactionsHref({ ...query, q: "" }),
+    },
+    query.accountId && {
+      key: "account",
+      label: props.accountLabel ?? t("unknownAccount"),
+      href: transactionsHref({ ...query, accountId: undefined }),
+    },
+    query.dates.length > 0 && {
+      key: "dates",
+      label: t("heatmapSelectedCount", { count: query.dates.length }),
+      href: transactionsHref({ ...query, dates: [] }),
+    },
+  ].filter((c) => !!c);
+
+  return (
+    <div className="flex flex-col gap-3">
+      <search>
+        <form
+          className="grid grid-cols-2 gap-2 md:grid-cols-[1fr_11rem_12rem]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            props.onSearchAll();
+          }}
+        >
+          <div className="relative col-span-2 md:col-span-1">
+            <Search
               aria-hidden
+              className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-ink-3"
             />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={props.labels.searchPlaceholder}
-              className="flex-1 bg-transparent text-[13px] outline-none placeholder:text-[color:var(--text-tertiary)]"
+            <Input
+              type="search"
+              enterKeyHint="search"
+              value={props.search}
+              onChange={(e) => props.setSearch(e.target.value)}
+              aria-label={t("searchPlaceholder")}
+              placeholder={t("searchPlaceholder")}
+              className="pl-10"
             />
           </div>
-          <select
-            value={bankFilter}
-            onChange={(e) => setBankFilter(e.target.value)}
-            className="rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-card)] px-3 py-2 text-[13px] text-[color:var(--text-primary)]"
+          <Select
+            aria-label={t("bankFilter")}
+            value={props.bank}
+            onChange={(e) => props.setBank(e.target.value)}
           >
-            <option value="all">{props.labels.allBanks}</option>
-            {banks.map((b) => (
+            <option value="all">{t("allBanks")}</option>
+            {props.banks.map((b) => (
               <option key={b} value={b}>
                 {b}
               </option>
             ))}
-          </select>
-          <select
-            value={catFilter}
-            onChange={(e) => setCatFilter(e.target.value)}
-            className="rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-card)] px-3 py-2 text-[13px] text-[color:var(--text-primary)]"
+          </Select>
+          <Select
+            aria-label={t("category")}
+            value={props.category}
+            onChange={(e) => props.setCategory(e.target.value)}
           >
-            <option value="all">{props.labels.allCategories}</option>
-            <option value="none">{props.labels.uncategorized}</option>
-            {props.categoryOptions.map((o) => (
+            <option value="all">{t("allCategories")}</option>
+            <option value="none">{t("uncategorized")}</option>
+            {props.options.map((o) => (
               <option key={o.id} value={String(o.id)}>
                 {props.locale === "es" ? o.nameEs : o.nameEn}
               </option>
             ))}
-          </select>
-          <div className="ml-auto flex items-center gap-2">
-            <div className="flex overflow-hidden rounded-lg border border-[color:var(--border-default)] text-[12px]">
-              <Link
-                href="/transactions"
-                className={cn(
-                  "px-3 py-1.5",
-                  props.reviewOnly
-                    ? "text-[color:var(--text-secondary)]"
-                    : "bg-[color:var(--brand-primary-soft)] text-[color:var(--brand-primary)] font-medium",
-                )}
-              >
-                {props.labels.filterAll}
-              </Link>
-              <Link
-                href="/transactions?review=1"
-                className={cn(
-                  "border-l border-[color:var(--border-default)] px-3 py-1.5",
-                  props.reviewOnly
-                    ? "bg-[color:var(--brand-primary-soft)] text-[color:var(--brand-primary)] font-medium"
-                    : "text-[color:var(--text-secondary)]",
-                )}
-              >
-                {props.labels.filterReview}
-              </Link>
-            </div>
-            {anyFilter ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={clearFilters}
-                className="h-8 gap-1 px-2 text-[12px]"
-              >
-                <X className="h-3 w-3" /> {props.labels.clear}
-              </Button>
-            ) : null}
-          </div>
-        </div>
-        <div className="mt-2 text-[11.5px] text-[color:var(--text-tertiary)]">
-          {t("countLine", { count: filtered.length, banks: banks.length })}
-        </div>
+          </Select>
+        </form>
+      </search>
+      <div className="flex flex-wrap items-center gap-2">
+        <PillLinks
+          label={t("reviewFilter")}
+          items={[
+            {
+              href: transactionsHref({ ...query, review: false }),
+              label: t("filterAll"),
+              active: !query.review,
+            },
+            {
+              href: transactionsHref({ ...query, review: true }),
+              label: (
+                <>
+                  {t("filterReview")}
+                  {props.needsReview > 0 ? (
+                    <span className="figure opacity-70">{props.needsReview}</span>
+                  ) : null}
+                </>
+              ),
+              active: query.review,
+            },
+          ]}
+        />
+        {chips.map((c) => (
+          <Link
+            key={c.key}
+            href={c.href}
+            scroll={false}
+            className="inline-flex h-9 max-w-full items-center gap-1.5 rounded-full bg-brand-soft px-3.5 text-subhead font-semibold text-brand hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            <span className="truncate">{c.label}</span>
+            <X aria-hidden className="size-3.5 shrink-0" />
+            <span className="sr-only">{t("removeFilter")}</span>
+          </Link>
+        ))}
+        {props.narrowed ? (
+          <Button variant="ghost" size="sm" onClick={props.onClear}>
+            <X aria-hidden />
+            {t("clear")}
+          </Button>
+        ) : null}
       </div>
-
-      {/* Grouped list */}
-      {groups.length === 0 ? (
-        <div className="coin-card p-14 text-center">
-          <SearchX className="mx-auto mb-3 h-7 w-7 text-[color:var(--text-tertiary)]" aria-hidden />
-          <p className="text-[13px] text-[color:var(--text-secondary)]">{props.labels.noMatch}</p>
-        </div>
-      ) : (
-        <div className="coin-card overflow-hidden p-0">
-          {groups.map((g) => {
-            const daySum = g.rows.reduce((acc, r) => acc + r.amountCents, 0);
-            const dayCurrency = g.rows[0]?.currency ?? totals.currency;
-            return (
-              <div key={g.date}>
-                <div className="flex items-center justify-between border-t border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-[color:var(--text-secondary)] first:border-t-0">
-                  <span>{fmtGroupDate(g.date)}</span>
-                  <span className="tnum">
-                    <PrivacyAmount value={signed(daySum, fmt(Math.abs(daySum), dayCurrency))} />
-                  </span>
-                </div>
-                {g.rows.map((r) => (
-                  <TransactionRowItem
-                    key={r.id}
-                    row={r}
-                    locale={props.locale}
-                    intlLocale={props.intlLocale}
-                    categoryOptions={props.categoryOptions}
-                    uncategorizedLabel={props.labels.uncategorized}
-                    reviewLabel={props.labels.reviewBadge}
-                    transferLabel={t("transferBadge")}
-                    transferRemoveLabel={t("transferRemove")}
-                  />
-                ))}
-              </div>
-            );
-          })}
-          {/* Pagination footer */}
-          <div className="border-t border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-5 py-3 text-center">
-            {cursor ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={loadMore}
-                disabled={isLoading}
-                className="gap-1.5"
-              >
-                {isLoading ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> {props.labels.loadingMore}
-                  </>
-                ) : (
-                  props.labels.loadMore
-                )}
-              </Button>
-            ) : (
-              <span className="text-[11.5px] text-[color:var(--text-tertiary)]">
-                {props.labels.endOfList}
-              </span>
-            )}
-            {loadError ? (
-              <p className="mt-1 text-[11px] text-[color:var(--error)]">{loadError}</p>
-            ) : null}
-          </div>
-        </div>
-      )}
+      {props.note ? <p className="text-subhead text-ink-3">{props.note}</p> : null}
     </div>
+  );
+}
+
+function Day({
+  day,
+  rows,
+  rates,
+  currency,
+  locale,
+  intlLocale,
+  onOpen,
+}: {
+  day: string;
+  rows: readonly TransactionRow[];
+  rates: Readonly<Record<string, number>>;
+  currency: string;
+  locale: "es" | "en";
+  intlLocale: string;
+  onOpen: (row: TransactionRow, from: HTMLElement | null) => void;
+}) {
+  const t = useTranslations("transactions");
+  const today = dayKey(new Date());
+  const yesterday = dayKey(new Date(Date.now() - 86_400_000));
+  const date = new Date(`${day}T00:00:00Z`);
+  const thisYear = day.slice(0, 4) === today.slice(0, 4);
+  const title =
+    day === today
+      ? t("today")
+      : day === yesterday
+        ? t("yesterday")
+        : capitalize(
+            new Intl.DateTimeFormat(intlLocale, {
+              weekday: "long",
+              day: "numeric",
+              month: "short",
+              ...(thisYear ? {} : { year: "numeric" }),
+              timeZone: "UTC",
+            }).format(date),
+            intlLocale,
+          );
+  const net = totalsInHome(sumsByCurrency(rows), rates, currency);
+  return (
+    <GroupCard
+      heading="h3"
+      title={title}
+      trailing={
+        // A sum missing a currency would be wrong; a lone transfer sums to nothing.
+        net.unconverted.length === 0 && net.netCents !== 0 ? (
+          <Money
+            cents={net.netCents}
+            currency={net.currency}
+            intlLocale={intlLocale}
+            signDisplay="exceptZero"
+            className="text-callout text-ink-2"
+          />
+        ) : undefined
+      }
+    >
+      <ul className="m-0 list-none p-0">
+        {rows.map((r) => (
+          <TransactionItem
+            key={r.id}
+            row={r}
+            locale={locale}
+            intlLocale={intlLocale}
+            onOpen={onOpen}
+          />
+        ))}
+      </ul>
+    </GroupCard>
+  );
+}
+
+/** A transaction: tap it, or swipe it sideways, to see it and change its category. */
+function TransactionItem({
+  row: r,
+  locale,
+  intlLocale,
+  onOpen,
+}: {
+  row: TransactionRow;
+  locale: "es" | "en";
+  intlLocale: string;
+  onOpen: (row: TransactionRow, from: HTMLElement | null) => void;
+}) {
+  const t = useTranslations("transactions");
+  const item = useRef<HTMLLIElement>(null);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const openRow = () => onOpen(r, item.current?.querySelector("button") ?? null);
+  const name = (locale === "es" ? r.categoryNameEs : r.categoryNameEn) ?? r.categoryNameEs;
+  return (
+    <li
+      ref={item}
+      className="touch-pan-y"
+      onTouchStart={(e) => {
+        const p = e.touches[0];
+        touch.current = p ? { x: p.clientX, y: p.clientY } : null;
+      }}
+      onTouchEnd={(e) => {
+        const from = touch.current;
+        const p = e.changedTouches[0];
+        touch.current = null;
+        if (!from || !p) return;
+        const dx = Math.abs(p.clientX - from.x);
+        if (dx >= 60 && dx > Math.abs(p.clientY - from.y) * 1.5) openRow();
+      }}
+    >
+      <ListRow
+        onClick={openRow}
+        leading={<CategoryTile icon={r.categoryIcon} color={r.categoryColor} />}
+        title={r.merchantName ?? r.rawDescription}
+        subtitle={
+          <>
+            <span className={name ? undefined : "text-warn"}>{name ?? t("uncategorized")}</span>
+            {` · ${r.institutionName}${r.ibanLast4 ? ` ··${r.ibanLast4}` : ""}`}
+          </>
+        }
+        value={
+          <Money
+            cents={r.amountCents}
+            currency={r.currency}
+            intlLocale={intlLocale}
+            signDisplay="exceptZero"
+            className={
+              r.transferGroupId ? "text-ink-2" : r.amountCents > 0 ? "text-gain" : undefined
+            }
+          />
+        }
+        valueSub={
+          r.transferGroupId ? (
+            <Badge size="sm">{t("transferBadge")}</Badge>
+          ) : r.needsReview ? (
+            <Badge tone="warn" size="sm">
+              {t("needsReviewBadge")}
+            </Badge>
+          ) : undefined
+        }
+      />
+    </li>
   );
 }

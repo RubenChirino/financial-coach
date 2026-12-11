@@ -11,13 +11,22 @@ import {
   Landmark,
   List,
   Loader2,
-  X,
+  type LucideIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
 import { useState } from "react";
-import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { type ExportDataResult, exportDataAction } from "@/lib/export/actions";
 import { buildCsv, buildExportPdf, downloadBlob } from "@/lib/export/build-files";
 import { cn } from "@/lib/utils";
@@ -41,23 +50,26 @@ interface Props {
   locale: "es" | "en";
 }
 
-/** Header trigger — owns the open state, renders the wizard when open. */
+/** The header's Export button and the sheet it opens, starting over each time. */
 export function ExportButton(props: Props) {
   const t = useTranslations("transactions");
   const [open, setOpen] = useState(false);
+  const [times, setTimes] = useState(0);
   return (
-    <>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="gap-1.5"
-        onClick={() => setOpen(true)}
-      >
-        <Download className="h-3.5 w-3.5" /> {t("export.button")}
-      </Button>
-      {open ? <ExportDialog {...props} onClose={() => setOpen(false)} /> : null}
-    </>
+    <Sheet
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (o) setTimes((n) => n + 1);
+      }}
+    >
+      <SheetTrigger asChild>
+        <Button variant="glass" size="sm">
+          <Download aria-hidden /> {t("export.button")}
+        </Button>
+      </SheetTrigger>
+      <ExportSteps key={times} {...props} onClose={() => setOpen(false)} />
+    </Sheet>
   );
 }
 
@@ -245,40 +257,37 @@ async function buildAndDownload(opts: {
   downloadBlob(blob, `${filename}.pdf`);
 }
 
-// ─── Step UI pieces ───────────────────────────────────────────────────────────
+// ─── Steps ────────────────────────────────────────────────────────────────────
 
 function OptionCard({
   selected,
   onClick,
-  icon,
+  Icon,
   title,
   hint,
 }: {
   selected: boolean;
   onClick: () => void;
-  icon: ReactNode;
+  Icon?: LucideIcon;
   title: string;
   hint?: string;
 }) {
   return (
     <button
       type="button"
+      aria-pressed={selected}
       onClick={onClick}
       className={cn(
-        "flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-colors",
-        selected
-          ? "border-[color:var(--brand-primary)] bg-[color:var(--brand-primary-soft)]"
-          : "border-[color:var(--border-default)] hover:bg-[color:var(--surface-app)]",
+        "flex min-h-12 w-full items-center gap-3 rounded-card border px-4 py-3 text-left transition-colors duration-(--dur-1) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+        selected ? "border-brand bg-brand-soft" : "border-stroke hover:bg-glass-2",
       )}
     >
-      {icon}
+      {Icon ? <Icon aria-hidden className="size-5 shrink-0 text-brand" /> : null}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] font-medium">{title}</span>
-        {hint ? (
-          <span className="block text-[11.5px] text-[color:var(--text-tertiary)]">{hint}</span>
-        ) : null}
+        <span className="block truncate text-callout font-semibold">{title}</span>
+        {hint ? <span className="block text-subhead text-ink-2">{hint}</span> : null}
       </span>
-      {selected ? <Check className="h-4 w-4 shrink-0 text-[color:var(--brand-primary)]" /> : null}
+      <Check aria-hidden className={cn("size-4 shrink-0 text-brand", !selected && "opacity-0")} />
     </button>
   );
 }
@@ -295,14 +304,13 @@ function StepAccounts({
   onToggleAll: () => void;
 }) {
   const t = useTranslations("transactions");
-  const allSelected = selectedIds.size === accounts.length;
   return (
     <>
-      <p className="text-[12.5px] text-[color:var(--text-secondary)]">{t("export.accountsHint")}</p>
+      <p className="text-callout text-ink-2">{t("export.accountsHint")}</p>
       <OptionCard
-        selected={allSelected}
+        selected={selectedIds.size === accounts.length}
         onClick={onToggleAll}
-        icon={<Landmark className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--brand-primary)]" />}
+        Icon={Landmark}
         title={t("export.accountsAll")}
       />
       {accounts.map((a) => (
@@ -310,7 +318,6 @@ function StepAccounts({
           key={a.id}
           selected={selectedIds.has(a.id)}
           onClick={() => onToggle(a.id)}
-          icon={<span className="w-1" aria-hidden />}
           title={a.label}
         />
       ))}
@@ -325,14 +332,14 @@ function StepKind({ kind, onPick }: { kind: ExportKind; onPick: (k: ExportKind) 
       <OptionCard
         selected={kind === "transactions"}
         onClick={() => onPick("transactions")}
-        icon={<List className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--brand-primary)]" />}
+        Icon={List}
         title={t("export.kindTx")}
         hint={t("export.kindTxHint")}
       />
       <OptionCard
         selected={kind === "heatmap"}
         onClick={() => onPick("heatmap")}
-        icon={<Grid3X3 className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--brand-primary)]" />}
+        Icon={Grid3X3}
         title={t("export.kindHeatmap")}
         hint={t("export.kindHeatmapHint")}
       />
@@ -358,17 +365,18 @@ function StepRange({
   const t = useTranslations("transactions");
   return (
     <>
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-2">
         {RANGE_KEYS.map((key) => (
           <button
             key={key}
             type="button"
+            aria-pressed={rangeKey === key}
             onClick={() => onPick(key)}
             className={cn(
-              "rounded-full border px-3 py-1.5 text-[12px] font-medium transition-colors",
+              "h-9 rounded-full px-4 text-callout font-semibold transition-colors duration-(--dur-1) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
               rangeKey === key
-                ? "border-[color:var(--brand-primary)] bg-[color:var(--brand-primary)] text-brand-ink"
-                : "border-[color:var(--border-default)] text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-app)]",
+                ? "bg-brand text-brand-ink"
+                : "border border-stroke bg-glass-1 text-ink-2 hover:bg-glass-2 hover:text-ink-1",
             )}
           >
             {t(`export.range_${key}`)}
@@ -376,41 +384,31 @@ function StepRange({
         ))}
       </div>
       {rangeKey === "custom" ? (
-        <div className="mt-2 grid grid-cols-2 gap-3">
-          <div className="flex flex-col justify-end">
-            <label
-              htmlFor="export-from"
-              className="mb-1 block text-[12px] font-medium text-[color:var(--text-secondary)]"
-            >
-              {t("export.fromLabel")}
-            </label>
-            <input
+        <div className="grid grid-cols-2 gap-3">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Label htmlFor="export-from">{t("export.fromLabel")}</Label>
+            <Input
               id="export-from"
               type="date"
               value={customFrom}
+              max={customTo || undefined}
               onChange={(e) => onCustomFrom(e.target.value)}
-              className="h-9.5 w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13px] outline-none focus:border-[color:var(--brand-primary)]"
             />
           </div>
-          <div className="flex flex-col justify-end">
-            <label
-              htmlFor="export-to"
-              className="mb-1 block text-[12px] font-medium text-[color:var(--text-secondary)]"
-            >
-              {t("export.toLabel")}
-            </label>
-            <input
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Label htmlFor="export-to">{t("export.toLabel")}</Label>
+            <Input
               id="export-to"
               type="date"
               value={customTo}
+              min={customFrom || undefined}
               onChange={(e) => onCustomTo(e.target.value)}
-              className="h-9.5 w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13px] outline-none focus:border-[color:var(--brand-primary)]"
             />
           </div>
         </div>
       ) : (
-        <p className="flex items-center gap-1.5 text-[11.5px] text-[color:var(--text-tertiary)]">
-          <CalendarRange className="h-3.5 w-3.5" /> {t("export.rangeHint")}
+        <p className="flex items-center gap-1.5 text-subhead text-ink-3">
+          <CalendarRange aria-hidden className="size-4" /> {t("export.rangeHint")}
         </p>
       )}
     </>
@@ -430,16 +428,14 @@ function StepFormat({
       <OptionCard
         selected={format === "csv"}
         onClick={() => onPick("csv")}
-        icon={
-          <FileSpreadsheet className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--brand-primary)]" />
-        }
+        Icon={FileSpreadsheet}
         title={t("export.formatCsv")}
         hint={t("export.formatCsvHint")}
       />
       <OptionCard
         selected={format === "pdf"}
         onClick={() => onPick("pdf")}
-        icon={<FileText className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--brand-primary)]" />}
+        Icon={FileText}
         title={t("export.formatPdf")}
         hint={t("export.formatPdfHint")}
       />
@@ -449,7 +445,7 @@ function StepFormat({
 
 // ─── Wizard ───────────────────────────────────────────────────────────────────
 
-function ExportDialog({
+function ExportSteps({
   accounts,
   currency,
   intlLocale,
@@ -527,7 +523,10 @@ function ExportDialog({
       const cur = res.currency ?? currency;
       const fmt = (cents: number) =>
         new Intl.NumberFormat(intlLocale, { style: "currency", currency: cur }).format(cents / 100);
-      const dateFmt = new Intl.DateTimeFormat(intlLocale, { dateStyle: "medium" });
+      const dateFmt = new Intl.DateTimeFormat(intlLocale, {
+        dateStyle: "medium",
+        timeZone: "UTC",
+      });
       const fromIso = new Date(range.fromMs).toISOString().slice(0, 10);
       const toIso = new Date(range.toMs).toISOString().slice(0, 10);
 
@@ -571,122 +570,79 @@ function ExportDialog({
     }
   }
 
-  const modal = (
-    // biome-ignore lint/a11y/noStaticElementInteractions: decorative scrim; the <dialog> inside carries the semantics and Escape handling, and an interactive role here would wrongly enter the tab order.
-    <div
-      role="presentation"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") onClose();
-      }}
-    >
-      <dialog
-        open
-        aria-modal="true"
-        className="static w-full max-w-md rounded-group border border-stroke bg-sheet text-ink-1 shadow-float p-6"
-        aria-labelledby="export-title"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 id="export-title" className="text-[15px] font-semibold">
-              {t("export.title")}
-            </h2>
-            <p className="mt-0.5 text-[11.5px] text-[color:var(--text-tertiary)]">
-              {t("export.stepOf", { step: stepIdx + 1, total: steps.length })}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md p-1 text-[color:var(--text-tertiary)] hover:bg-[color:var(--surface-app)]"
-            aria-label={t("export.cancel")}
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+  return (
+    <SheetContent>
+      <SheetHeader>
+        <SheetTitle>{t("export.title")}</SheetTitle>
+        <SheetDescription>
+          {t("export.stepOf", { step: stepIdx + 1, total: steps.length })}
+        </SheetDescription>
+      </SheetHeader>
+      <div aria-hidden className="flex gap-1.5">
+        {steps.map((s, i) => (
+          <span
+            key={s}
+            className={cn("h-1 flex-1 rounded-full", i <= stepIdx ? "bg-brand" : "bg-glass-3")}
+          />
+        ))}
+      </div>
 
-        <div className="mt-4 space-y-2.5">
-          {step === "accounts" ? (
-            <StepAccounts
-              accounts={accounts}
-              selectedIds={selectedIds}
-              onToggle={toggleAccount}
-              onToggleAll={() =>
-                setSelectedIds(
-                  selectedIds.size === accounts.length
-                    ? new Set()
-                    : new Set(accounts.map((a) => a.id)),
-                )
-              }
-            />
-          ) : null}
-          {step === "kind" ? <StepKind kind={kind} onPick={setKind} /> : null}
-          {step === "range" ? (
-            <StepRange
-              rangeKey={rangeKey}
-              onPick={setRangeKey}
-              customFrom={customFrom}
-              customTo={customTo}
-              onCustomFrom={setCustomFrom}
-              onCustomTo={setCustomTo}
-            />
-          ) : null}
-          {step === "format" ? <StepFormat format={format} onPick={setFormat} /> : null}
-        </div>
-
-        {error ? (
-          <div className="mt-3 rounded-md border border-rose-300 bg-rose-50 px-3 py-2 text-[12.5px] text-rose-700 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-300">
-            {error}
-          </div>
+      <div className="flex flex-col gap-3">
+        {step === "accounts" ? (
+          <StepAccounts
+            accounts={accounts}
+            selectedIds={selectedIds}
+            onToggle={toggleAccount}
+            onToggleAll={() =>
+              setSelectedIds(
+                selectedIds.size === accounts.length
+                  ? new Set()
+                  : new Set(accounts.map((a) => a.id)),
+              )
+            }
+          />
         ) : null}
+        {step === "kind" ? <StepKind kind={kind} onPick={setKind} /> : null}
+        {step === "range" ? (
+          <StepRange
+            rangeKey={rangeKey}
+            onPick={setRangeKey}
+            customFrom={customFrom}
+            customTo={customTo}
+            onCustomFrom={setCustomFrom}
+            onCustomTo={setCustomTo}
+          />
+        ) : null}
+        {step === "format" ? <StepFormat format={format} onPick={setFormat} /> : null}
+      </div>
 
-        {/* Footer */}
-        <div className="mt-5 flex items-center justify-between gap-2">
-          {stepIdx > 0 ? (
-            <button
-              type="button"
-              onClick={() => goTo(-1)}
-              disabled={exporting}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-2 text-[13px] font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] disabled:opacity-50"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" /> {t("export.back")}
-            </button>
-          ) : (
-            <span />
-          )}
-          {isLast ? (
-            <button
-              type="button"
-              onClick={() => void onExport()}
-              disabled={exporting}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-[13px] font-semibold text-brand-ink hover:bg-[color:var(--brand-primary)]/90 disabled:opacity-50"
-            >
-              {exporting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Download className="h-4 w-4" />
-              )}
-              {exporting ? t("export.exporting") : t("export.exportNow")}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => goTo(1)}
-              disabled={!canContinue}
-              className="rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-[13px] font-semibold text-brand-ink hover:bg-[color:var(--brand-primary)]/90 disabled:opacity-50"
-            >
-              {t("export.continue")}
-            </button>
-          )}
-        </div>
-      </dialog>
-    </div>
+      {error ? (
+        <p role="alert" className="rounded-card bg-loss-soft px-4 py-3 text-callout text-loss">
+          {error}
+        </p>
+      ) : null}
+
+      <SheetFooter>
+        {stepIdx > 0 ? (
+          <Button variant="ghost" onClick={() => goTo(-1)} disabled={exporting}>
+            <ArrowLeft aria-hidden /> {t("export.back")}
+          </Button>
+        ) : null}
+        {isLast ? (
+          <Button onClick={() => void onExport()} disabled={exporting}>
+            {exporting ? (
+              <Loader2 className="animate-spin" aria-hidden />
+            ) : (
+              <Download aria-hidden />
+            )}
+            {exporting ? t("export.exporting") : t("export.exportNow")}
+          </Button>
+        ) : (
+          <Button onClick={() => goTo(1)} disabled={!canContinue}>
+            {t("export.continue")}
+          </Button>
+        )}
+      </SheetFooter>
+    </SheetContent>
   );
-
-  if (typeof document === "undefined") return null;
-  return createPortal(modal, document.body);
 }
