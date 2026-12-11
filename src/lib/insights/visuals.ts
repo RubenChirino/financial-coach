@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, count, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { investAlerts, transactions } from "@/db/schema";
 import { getAccountSeries } from "@/lib/accounts/account-series";
@@ -42,6 +42,9 @@ const CHARGES = 6;
 async function budgetVisual(userId: number, m: InsightView["metrics"]): Promise<InsightVisual> {
   const opts = { categoryId: m.categoryId };
   const now = new Date();
+  // The month the rule read: a month that has ended since is compared with nothing.
+  const same =
+    m.month === undefined || m.month === Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
   const [current, previous] = await Promise.all([
     getDailyCumulativeSpend(userId, 0, now, opts),
     getDailyCumulativeSpend(userId, -1, now, opts),
@@ -52,9 +55,11 @@ async function budgetVisual(userId: number, m: InsightView["metrics"]): Promise<
     type: "budget",
     spentCents: m.spentCents ?? 0,
     budgetCents,
-    paceCents: budgetPace(budgetCents, current.cumulative.length, current.daysInMonth),
-    atLeast: current.unconverted.length > 0,
-    byDay: complete ? { current, previous } : null,
+    paceCents: same
+      ? budgetPace(budgetCents, current.cumulative.length, current.daysInMonth)
+      : budgetCents,
+    atLeast: m.atLeast === undefined ? current.unconverted.length > 0 : m.atLeast === 1,
+    byDay: same && complete ? { current, previous } : null,
   };
 }
 
@@ -75,6 +80,8 @@ async function balanceVisual(
   if (known.length < 2) return null;
   // At the rate the insight's text was written with.
   const values = known.map((p) => Math.round(p.balanceCents * rate));
+  // The balance moved since the warning: its text stands, a chart would contradict it.
+  if (m.balanceCents !== undefined && values[values.length - 1] !== m.balanceCents) return null;
   return { type: "balance", values, thresholdCents: m.thresholdCents ?? 0 };
 }
 
@@ -97,6 +104,17 @@ async function chargesVisual(
   const sub = subs.find((s) => s.id === m.subscriptionId);
   const names = sub && series.get(seriesKeyFor(sub.merchantName, -1) ?? "");
   if (!sub?.currency || !names || sub.currency !== i.rateFrom) return null;
+  // Ends at the charge the warning is about; a newer one would take its place.
+  const latestId = m.latestId;
+  const [latest] =
+    latestId === undefined
+      ? []
+      : await db
+          .select({ date: transactions.bookingDate })
+          .from(transactions)
+          .where(and(eq(transactions.userId, userId), eq(transactions.id, latestId)))
+          .limit(1);
+  if (latestId !== undefined && !latest) return null;
   const rows = await db
     .select({ date: transactions.bookingDate, cents: transactions.amountCents })
     .from(transactions)
@@ -107,6 +125,12 @@ async function chargesVisual(
         isNull(transactions.transferGroupId),
         inArray(transactions.merchantName, [...names]),
         eq(sql`upper(${transactions.currency})`, sub.currency),
+        latest
+          ? or(
+              lt(transactions.bookingDate, latest.date),
+              and(eq(transactions.bookingDate, latest.date), lte(transactions.id, latestId ?? 0)),
+            )
+          : undefined,
       ),
     )
     .orderBy(desc(transactions.bookingDate), desc(transactions.id))
@@ -122,6 +146,8 @@ async function chargesVisual(
 }
 
 async function reviewVisual(userId: number, m: InsightView["metrics"]): Promise<InsightVisual> {
+  // Both counts from the rule's own read, when it gave them.
+  if (m.total !== undefined) return { type: "review", pending: m.count ?? 0, total: m.total };
   const [row] = await db
     .select({ n: count() })
     .from(transactions)

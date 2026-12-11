@@ -69,6 +69,7 @@ export function CategorySheet({
     startSaving(async () => {
       const res = await action().catch(() => ({ ok: false, error: undefined }));
       if (res.ok) return done();
+      if (res.error === "historyFailed") return setError(t("ruleHistoryFailed"));
       setPicked(row.categoryId);
       setError(res.error === "guestReadOnly" ? t("guestNudge") : t("saveError"));
     });
@@ -193,7 +194,11 @@ export function CategorySheet({
             <Button
               disabled={saving}
               onClick={() =>
-                save(() => createRuleFromTransactionAction(row.id, offer.category.id), onClose)
+                save(async () => {
+                  const res = await createRuleFromTransactionAction(row.id, offer.category.id);
+                  // Saved, but the sheet stays to say the past ones didn't change.
+                  return res.ok && res.historyFailed ? { ok: false, error: "historyFailed" } : res;
+                }, onClose)
               }
             >
               {saving ? <Loader2 className="animate-spin" aria-hidden /> : null}

@@ -547,7 +547,8 @@
     "searchError": "No pudimos buscar. Inténtalo de nuevo.",
     "heatmapFull": "Has elegido {count} días, el máximo. Quita alguno para elegir otro.",
     "heatmapPartial": "Parcial",
-    "heatmapPartialHint": "con importes sin tipo de cambio todavía"
+    "heatmapPartialHint": "con importes sin tipo de cambio todavía",
+    "ruleHistoryFailed": "La regla se ha guardado y se aplicará a los nuevos movimientos, pero no se han podido actualizar los anteriores. Vuelve a guardarla para intentarlo otra vez."
   },
   "categories": {
     "title": "Presupuestos",
@@ -701,7 +702,10 @@
     "week": "Semana del",
     "unconverted": "Los pagos en {currencies} no están incluidos: aún no hay tipo de cambio para ellos.",
     "guessEmpty": "La IA no ha podido deducir la ciudad con estos pagos.",
-    "cityError": "No se ha podido guardar. Inténtalo de nuevo."
+    "cityError": "No se ha podido guardar. Inténtalo de nuevo.",
+    "homeGuest": "No hay ningún viaje que mostrar en los datos de ejemplo. Inicia sesión para indicar dónde vives y encontrar los tuyos.",
+    "noRateShort": "Sin tipo de cambio",
+    "tripUnconverted": "No incluye {currencies}: falta el tipo de cambio."
   },
   "import": {
     "aiSpecLabel": "Ver el formato detectado",
@@ -1206,7 +1210,7 @@
     "paceUnknown": "Necesitan <needed></needed> al mes. Cuando haya un mes completo de movimientos, aquí verás si te cuadra.",
     "paceUsual": "Te suele sobrar",
     "paceNeeded": "Necesario",
-    "paceBasis": "Lo que te suele sobrar es el valor central de tus últimos seis meses.",
+    "paceBasis": "{count, plural, =0 {Aún no hay meses que usar.} one {Lo que te suele sobrar sale del único mes con movimientos de los últimos seis.} other {Lo que te suele sobrar es el valor central de los # meses con movimientos de los últimos seis.}}",
     "paceMissing": "{count, plural, one {Falta un mes} other {Faltan # meses}} por no tener tipo de cambio.",
     "savedOf": "<saved></saved> de <target></target>",
     "reachedBody": "Ya lo tienes todo.",
@@ -1236,7 +1240,10 @@
       "invalidTarget": "Escribe un importe mayor que cero, como 1500.",
       "hint": "Di cuánto quieres y, si te apetece, para cuándo.",
       "invalidSaved": "Escribe lo que llevas ahorrado, como 250, o déjalo vacío."
-    }
+    },
+    "paceEven": "Lo necesario es aproximado: reparte lo que falta de cada meta por igual hasta su fecha, como si ahorraras para todas a la vez.",
+    "paceUnavailable": "Necesitan <needed></needed> al mes. Ahora mismo no se puede calcular lo que te suele sobrar.",
+    "paceNoRate": "Necesitan <needed></needed> al mes. Ninguno de tus últimos meses se puede usar: les falta un tipo de cambio."
   },
   "predictions": {
     "title": "Predicciones",

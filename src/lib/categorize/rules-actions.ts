@@ -13,6 +13,8 @@ export interface RuleActionResult {
   error?: string;
   /** Number of existing transactions re-categorised by the new rule. */
   applied?: number;
+  /** The rule was saved, but the past transactions weren't updated. */
+  historyFailed?: boolean;
 }
 
 /**
@@ -53,15 +55,13 @@ export async function createRuleFromTransactionAction(
   await upsertUserRule(session.userId, pattern, categoryId);
 
   // Apply the new rule to history (deterministic; never touches manual picks).
-  const result = await recorrectCategories(session.userId).catch(() => ({
-    corrected: 0,
-    requeued: 0,
-  }));
+  const result = await recorrectCategories(session.userId).catch(() => null);
 
   revalidatePath("/transactions");
   revalidatePath("/categories");
   revalidatePath("/");
-  return { ok: true, applied: result.corrected };
+  // The rule is saved either way; say when the past ones weren't updated.
+  return result ? { ok: true, applied: result.corrected } : { ok: true, historyFailed: true };
 }
 
 export interface UserRule {

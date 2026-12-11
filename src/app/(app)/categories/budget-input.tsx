@@ -29,7 +29,8 @@ export function BudgetInput({
   const [value, setValue] = useState(
     budgetCents ? toInputNumber(budgetCents / 100, 2, intlLocale) : "",
   );
-  const stored = useRef(budgetCents || null);
+  // The last value sent: saves run in order, so the last one sent is what stays.
+  const sent = useRef<number | null | undefined>(budgetCents || null);
   const [state, setState] = useState<"idle" | "saved" | "invalid" | "failed">("idle");
   const [pending, startTransition] = useTransition();
 
@@ -43,13 +44,16 @@ export function BudgetInput({
     const typed = value.trim() === "" ? null : parseCents(value);
     if (typed === undefined) return setState("invalid");
     const cents = typed || null; // a budget of zero is no budget
-    if (cents === stored.current) return setState("idle");
+    if (cents === sent.current) return setState("idle");
+    sent.current = cents;
     startTransition(async () => {
       const ok = await setCategoryBudgetAction(categoryId, cents).then(
         (r) => r.ok,
         () => false,
       );
-      if (ok) stored.current = cents;
+      // An older answer says nothing about what the field holds now.
+      if (sent.current !== cents) return;
+      if (!ok) sent.current = undefined;
       setState(ok ? "saved" : "failed");
     });
   }

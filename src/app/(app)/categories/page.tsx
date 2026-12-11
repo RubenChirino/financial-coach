@@ -122,7 +122,10 @@ export default async function CategoriesPage({
                 title={t("unused")}
                 subtitle={t("categoryCount", { count: groups.unused.length })}
                 collapsible
-                defaultOpen={listed.length === groups.unused.length}
+                defaultOpen={
+                  listed.length === groups.unused.length ||
+                  groups.unused.some((c) => c.id === picked?.id)
+                }
               >
                 {list(groups.unused)}
               </GroupCard>

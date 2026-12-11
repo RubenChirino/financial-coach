@@ -51,15 +51,16 @@ export function homePortfolio(series: PortfolioValueSeries, now: Date = new Date
   if (series.status === "empty") return NO_PORTFOLIO;
   if (series.valueCents === null) return { ...NO_PORTFOLIO, unpriced: true };
   const today = utcDay(now);
-  const all = (series.ranges.find((r) => r.range === "ALL")?.points ?? []).filter(
-    (p) => p.day <= today,
-  );
+  const every = series.ranges.find((r) => r.range === "ALL")?.points ?? [];
+  // Before leaving tomorrow out: a gap just before it still ends what's known.
+  const from = series.status === "partial" ? unbrokenFrom(every.map((p) => p.day)) : null;
+  const all = every.filter((p) => p.day <= today);
   const month = series.ranges.find((r) => r.range === "1M");
   return {
     valueCents: series.valueCents,
     history: all.map((p) => ({ date: p.day, cents: p.valueCents })),
     historyKnown: all.length > 1 || series.status === "ok",
-    historyFrom: series.status === "partial" ? unbrokenFrom(all.map((p) => p.day)) : null,
+    historyFrom: from,
     unpriced: false,
     month: {
       values: (month?.points ?? []).map((p) => p.valueCents),

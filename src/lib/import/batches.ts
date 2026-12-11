@@ -3,7 +3,7 @@ import "server-only";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, importBatches, transactions } from "@/db/schema";
-import { detectRecurringSubscriptions } from "@/lib/recurring/detect";
+import { detectRecurringSubscriptions, seriesKeyFor } from "@/lib/recurring/detect";
 
 /**
  * "running": the import is in progress. "interrupted": it has been running for
@@ -104,12 +104,22 @@ export async function deleteImportBatch(userId: number, batchId: number): Promis
     db
       .delete(transactions)
       .where(and(eq(transactions.userId, userId), eq(transactions.importBatchId, batchId)))
-      .returning({ id: transactions.id }),
+      .returning({
+        merchantName: transactions.merchantName,
+        amountCents: transactions.amountCents,
+      }),
     db
       .delete(importBatches)
       .where(and(eq(importBatches.userId, userId), eq(importBatches.id, batchId))),
   ]);
-  return { deleted: deleted.length, recurringRefreshed: await refreshRecurring(userId) };
+  // The series those rows were charges of: a kept one rebuilds its average.
+  const touched = new Set(
+    deleted.flatMap((r) => {
+      const key = r.merchantName ? seriesKeyFor(r.merchantName, r.amountCents) : null;
+      return key ? [key] : [];
+    }),
+  );
+  return { deleted: deleted.length, recurringRefreshed: await refreshRecurring(userId, touched) };
 }
 
 /**
@@ -141,9 +151,9 @@ export async function resetAllTransactions(userId: number): Promise<DeleteResult
  * false instead of throwing: the delete has already committed, so the caller
  * says only this part is pending and offers to run it again.
  */
-async function refreshRecurring(userId: number): Promise<boolean> {
+async function refreshRecurring(userId: number, rebuild?: ReadonlySet<string>): Promise<boolean> {
   try {
-    await detectRecurringSubscriptions({ userId });
+    await detectRecurringSubscriptions({ userId, rebuild });
     return true;
   } catch (err) {
     console.warn("recurring detection after delete failed (non-fatal)", err);

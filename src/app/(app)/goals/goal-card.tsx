@@ -73,7 +73,7 @@ export function GoalCard({
             <span className="text-subhead font-semibold tnum">
               {/* Rounded down: 99.7 % isn't there yet. */}
               {new Intl.NumberFormat(intlLocale, { style: "percent" }).format(
-                Math.floor(p.ratio * 100) / 100,
+                wholePercent(goal.savedCents, goal.targetCents) / 100,
               )}
             </span>
           </LiquidGauge>
@@ -111,7 +111,10 @@ export function GoalCard({
               : t.rich(p.monthlyCents === null ? "leftToSave" : "needs", {
                   amount: () => (
                     <span className="font-semibold text-ink-1">
-                      {money(p.monthlyCents ?? p.leftCents, true)}
+                      {money(
+                        p.monthlyCents ?? p.leftCents,
+                        (p.monthlyCents ?? p.leftCents) % 100 === 0,
+                      )}
                     </span>
                   ),
                 })}
@@ -179,4 +182,11 @@ function Deadline({
       {date}
     </p>
   );
+}
+
+/** Whole percent saved, rounded down, and under 100 until the goal is reached. */
+export function wholePercent(savedCents: number, targetCents: number): number {
+  if (targetCents <= 0) return savedCents > 0 ? 100 : 0;
+  const pct = Math.max(0, Math.floor((savedCents * 100) / targetCents));
+  return savedCents < targetCents ? Math.min(99, pct) : 100;
 }

@@ -106,6 +106,8 @@ export interface PriceIncrease {
   /** The subscription's own currency, which `latestCents` is in. */
   currency: string;
   latestCents: number;
+  /** The transaction of that charge. */
+  latestId: number;
   latestHomeCents: number;
   averageHomeCents: number;
   /** Units of the home currency per unit of the subscription's. */
@@ -155,14 +157,16 @@ export async function findPriceIncreases(
     // The average's unit must be the charge's: never compare across currencies.
     if (!latest || latest.currency !== sub.currency) return [];
     const latestCents = Math.abs(Number(latest.amountCents));
-    return latestCents < sub.averageAmountCents * MIN_RISE ? [] : [{ sub, latestCents }];
+    return latestCents < sub.averageAmountCents * MIN_RISE
+      ? []
+      : [{ sub, latestCents, latestId: Number(latest.id) }];
   });
 
   const rates = await syncedHomeRates(
     raised.map((r) => r.sub.currency),
     home,
   );
-  return raised.flatMap(({ sub, latestCents }) => {
+  return raised.flatMap(({ sub, latestCents, latestId }) => {
     const rate = rateInto(home, sub.currency, rates);
     if (rate === undefined) return [];
     const average = sub.averageAmountCents;
@@ -175,6 +179,7 @@ export async function findPriceIncreases(
         merchantName: sub.merchantName,
         currency: sub.currency,
         latestCents,
+        latestId,
         latestHomeCents,
         averageHomeCents,
         rate,
