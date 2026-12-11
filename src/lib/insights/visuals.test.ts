@@ -28,8 +28,8 @@ let subscriptionId = 0;
 let alertId = 0;
 let otherAlertId = 0;
 
-const insight = (key: string, kind: string, metrics: Record<string, number>) =>
-  ({ key, kind, metrics, currency: "EUR" }) as unknown as Parameters<
+const insight = (key: string, kind: string, metrics: Record<string, number>, rateFrom = "EUR") =>
+  ({ key, kind, metrics, currency: "EUR", rateFrom }) as unknown as Parameters<
     typeof getInsightVisuals
   >[1][number];
 
@@ -151,8 +151,11 @@ describe("getInsightVisuals", () => {
 
     await fixture.db.insert(transactions).values([spent("f0", 0, "EUR"), spent("f1", 1, "EUR")]);
     expect((await budget())?.byDay?.previous.cumulative.at(-1)).toBe(12_000);
+    expect((await budget())?.atLeast).toBe(false);
     await fixture.db.insert(transactions).values(spent("f2", 1, "GBP"));
-    expect(await budget()).toMatchObject({ spentCents: 12_000, byDay: null });
+    expect(await budget()).toMatchObject({ spentCents: 12_000, byDay: null, atLeast: false });
+    await fixture.db.insert(transactions).values(spent("f3", 0, "GBP"));
+    expect(await budget()).toMatchObject({ spentCents: 12_000, byDay: null, atLeast: true });
     await fixture.client.execute("DELETE FROM transactions WHERE raw_description LIKE 'f%'");
   });
 
@@ -217,6 +220,8 @@ describe("getInsightVisuals", () => {
     const v = await getInsightVisuals(USER, [
       insight("paused", "invest_paused", {}),
       insight("gone", "recurring_increase", { subscriptionId: 999 }),
+      // Billed in euros by now: the rate was for dollars.
+      insight("switched", "recurring_increase", { subscriptionId, rate: 0.8 }, "USD"),
       insight("theirs", "invest_alert", { alertId: otherAlertId }),
     ]);
     expect([...v.keys()]).toEqual([]);

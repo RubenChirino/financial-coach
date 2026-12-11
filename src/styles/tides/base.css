@@ -46,9 +46,11 @@
    * Privacy. The prefs script sets html[data-privacy] before first paint, so
    * every `.sensitive` amount is blurred from the very first frame, even
    * before React hydrates. `.balance-hidden` is the class components add
-   * once they know the state.
+   * once they know the state. `.sensitive-input` is for a field with an
+   * amount in it: hidden too, until it is being typed in.
    */
   html[data-privacy="on"] .sensitive,
+  html[data-privacy="on"] .sensitive-input:not(:focus):not(:placeholder-shown),
   .balance-hidden {
     filter: blur(8px);
     user-select: none;

@@ -7,11 +7,14 @@ import { db } from "@/db/client";
 import { categories, transactions } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth/session";
 import { deriveRulePattern } from "@/lib/categorize/rules";
+import { isCalendarDay, MAX_DATES, MAX_SEARCH } from "@/lib/transactions/filters";
 import {
+  getTransactionTotals,
   listTransactions,
   type TransactionCursor,
   type TransactionFilters,
   type TransactionRow,
+  type TransactionTotals,
 } from "@/lib/transactions/list";
 
 export interface SetTxCategoryResult {
@@ -98,21 +101,46 @@ export interface LoadMoreResult {
   nextCursor: TransactionCursor | null;
 }
 
+const Filters = z
+  .object({
+    accountId: z.number().int().positive().optional(),
+    categoryId: z.number().int().positive().optional(),
+    needsReviewOnly: z.boolean().optional(),
+    query: z.string().max(MAX_SEARCH).optional(),
+    dates: z.array(z.string().refine(isCalendarDay)).max(MAX_DATES).optional(),
+  })
+  .strict()
+  .default({});
+
 const LoadMoreInput = z.object({
   cursor: z.object({
     bookingDate: z.number().int(),
     id: z.number().int().positive(),
   }),
-  filters: z
-    .object({
-      accountId: z.number().int().positive().optional(),
-      categoryId: z.number().int().positive().optional(),
-      needsReviewOnly: z.boolean().optional(),
-      query: z.string().max(200).optional(),
-    })
-    .strict()
-    .default({}),
+  filters: Filters,
 });
+
+export interface SearchResult extends LoadMoreResult {
+  /** Over every row the filters match, as on the page's first load. */
+  totals: TransactionTotals;
+}
+
+/**
+ * The first page and the totals for `filters`, for a term typed in the search
+ * box. An action rather than a link: what people type can be a name or an
+ * account number, which must not end up in a URL. Null when refused.
+ */
+export async function searchTransactionsAction(
+  filters: TransactionFilters,
+): Promise<SearchResult | null> {
+  const session = await getCurrentSession();
+  if (!session) return null;
+  const parsed = Filters.safeParse(filters);
+  if (!parsed.success) return null;
+  const scope = { userId: session.userId, ...parsed.data };
+  const [page, totals] = await Promise.all([listTransactions(scope), getTransactionTotals(scope)]);
+  return { ...page, totals };
+}
 
 /**
  * Load the page after `cursor`. Used by the transactions list "Load more"

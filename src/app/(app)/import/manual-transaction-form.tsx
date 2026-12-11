@@ -9,7 +9,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
+import { TRANSACTION_CURRENCIES } from "@/lib/currency/iso";
 import { useCurrencyOptions } from "@/lib/currency/use-currency-options";
+import { parseCents } from "@/lib/format/parse-cents";
 import type { CategoryOption } from "@/lib/transactions/actions";
 import { cn } from "@/lib/utils";
 import { addManualTransactionAction } from "./manual-transaction-action";
@@ -45,7 +47,7 @@ export function ManualTransactionForm({
 }) {
   const t = useTranslations("import");
   const router = useRouter();
-  const currencyOptions = useCurrencyOptions();
+  const currencyOptions = useCurrencyOptions(TRANSACTION_CURRENCIES);
   const [type, setType] = useState<TransactionType>("expense");
   const [date, setDate] = useState(today);
   const [amount, setAmount] = useState("");
@@ -63,10 +65,10 @@ export function ManualTransactionForm({
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setAdded(false);
-    const value = Number.parseFloat(amount.replace(",", "."));
+    const cents = parseCents(amount) ?? 0;
     const problem = !date
       ? "manualErrorInvalidDate"
-      : !(value > 0)
+      : !(cents > 0)
         ? "manualErrorInvalidAmount"
         : !description.trim()
           ? "manualErrorMissingDescription"
@@ -77,7 +79,7 @@ export function ManualTransactionForm({
     startTransition(async () => {
       const res = await addManualTransactionAction({
         date,
-        amountCents: Math.round(value * 100) * (type === "expense" ? -1 : 1),
+        amountCents: cents * (type === "expense" ? -1 : 1),
         currency,
         merchant,
         description,
@@ -88,10 +90,12 @@ export function ManualTransactionForm({
         return;
       }
       setAdded(true);
-      setAmount("");
-      setMerchant("");
-      setDescription("");
-      setCategoryId(null);
+      // Only what was sent: the next one may already be half typed.
+      const clear = (sent: string) => (now: string) => (now === sent ? "" : now);
+      setAmount(clear(amount));
+      setMerchant(clear(merchant));
+      setDescription(clear(description));
+      setCategoryId((now) => (now === categoryId ? null : now));
       router.refresh();
     });
   }

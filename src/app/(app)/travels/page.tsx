@@ -18,7 +18,6 @@ import { TripSheet } from "@/components/travels/trip-sheet";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { GlassCard } from "@/components/ui/glass-card";
-import { converter, ensureFxRates, homeCurrencyOf } from "@/lib/accounts/balances";
 import { hasFinancialData } from "@/lib/accounts/has-data";
 import { getAdvisorProviderStateAction } from "@/lib/advisor/actions";
 import { getCurrentSession } from "@/lib/auth/session";
@@ -29,7 +28,8 @@ import { getCityLabels } from "@/lib/travels/city";
 import { countryName, countryOptions, flagFromCode } from "@/lib/travels/countries";
 import { listTravels, type Travel } from "@/lib/travels/detect";
 import { inferHomeLocation } from "@/lib/travels/sync";
-import { spendByPlace, type TripStats, timelineRange, tripStats } from "@/lib/travels/trip-stats";
+import { tripsInHome } from "@/lib/travels/totals";
+import { spendByPlace, type TripStats, timelineRange, tripTotals } from "@/lib/travels/trip-stats";
 
 export const dynamic = "force-dynamic";
 
@@ -40,15 +40,6 @@ const MAX_PLACES = 6;
 function placeLabel(trip: Pick<Travel, "countryCode" | "region">, locale: string): string {
   const country = countryName(trip.countryCode, locale);
   return trip.region ? `${trip.region}, ${country}` : country;
-}
-
-/** Every trip with its figures in the home currency. */
-async function withStats(userId: number, travels: Travel[]) {
-  const home = await homeCurrencyOf(userId);
-  const currencies = new Set(travels.flatMap((tr) => tr.transactions.map((tx) => tx.currency)));
-  await ensureFxRates(currencies, home);
-  const toHome = await converter(currencies, home);
-  return { home, trips: travels.map((trip) => ({ trip, stats: tripStats(trip, toHome) })) };
 }
 
 export default async function TravelsPage({
@@ -123,7 +114,7 @@ export default async function TravelsPage({
   }
 
   const [{ home, trips }, labels, providerState] = await Promise.all([
-    withStats(userId, travels),
+    tripsInHome(userId, travels),
     getCityLabels(
       userId,
       travels.map((tr) => tr.tripKey),
@@ -230,9 +221,7 @@ async function Summary({
   children: ReactNode;
 }) {
   const t = await getTranslations("travels");
-  const days = trips.reduce((s, { stats }) => s + stats.days, 0);
-  const total = trips.reduce((s, { stats }) => s + stats.spentCents, 0);
-  const unconverted = [...new Set(trips.flatMap(({ stats }) => stats.unconverted))].sort();
+  const { daysAway, spentCents, perDayCents, unconverted } = tripTotals(trips);
   const places = spendByPlace(trips).length;
   return (
     <section aria-labelledby="trips-total" className="space-y-4">
@@ -240,14 +229,14 @@ async function Summary({
         <h2 id="trips-total" className="text-callout font-medium text-ink-2">
           {t("spentOnTrips")}
         </h2>
-        <HeroAmount cents={total} currency={home} intlLocale={intlLocale} />
+        <HeroAmount cents={spentCents} currency={home} intlLocale={intlLocale} />
         <p className="mt-1 text-callout text-ink-2">
           {t("tripCount", { count: trips.length })} · {t("placeCount", { count: places })} ·{" "}
-          {t("daysAwayCount", { count: days })} ·{" "}
+          {t("daysAwayCount", { count: daysAway })} ·{" "}
           {t.rich("perDayShort", {
             amt: () => (
               <Money
-                cents={Math.round(total / days)}
+                cents={perDayCents}
                 currency={home}
                 intlLocale={intlLocale}
                 round

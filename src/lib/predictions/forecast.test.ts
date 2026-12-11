@@ -351,6 +351,18 @@ describe("getSpendingForecast", () => {
         needsReview: false,
       });
     }
+    // Nor does one later payment to it in another currency.
+    await fixture.db.insert(transactions).values({
+      userId: USER,
+      accountId: other!.id,
+      externalId: "other-pounds",
+      bookingDate: new Date(Date.UTC(2026, 3, 9, 12)),
+      amountCents: -800,
+      currency: "GBP",
+      merchantName: "Cloudbox",
+      rawDescription: "Cloudbox",
+      needsReview: false,
+    });
     // A later transfer between accounts doesn't move Cloudbox.
     await fixture.db.insert(transactions).values({
       userId: USER,

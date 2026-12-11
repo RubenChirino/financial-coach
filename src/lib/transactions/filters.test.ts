@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { MAX_DATES, parseTransactionQuery, toggleDate, transactionsHref } from "./filters";
+import {
+  MAX_DATES,
+  MAX_SEARCH,
+  parseTransactionQuery,
+  toggleDate,
+  transactionsHref,
+} from "./filters";
 
 describe("parseTransactionQuery", () => {
   it("reads every filter", () => {
@@ -25,7 +31,7 @@ describe("parseTransactionQuery", () => {
       parseTransactionQuery({
         review: "yes",
         accountId: "-3",
-        dates: "2026-11-01,nope,2026-11-01,' OR 1=1",
+        dates: "2026-11-01,nope,2026-02-30,2026-13-01,2026-11-01,' OR 1=1",
         heatmapYear: "99999",
       }),
     ).toEqual({
@@ -38,10 +44,13 @@ describe("parseTransactionQuery", () => {
   });
 
   it("takes the first of a repeated parameter and caps the days", () => {
-    const many = Array.from({ length: 40 }, (_, i) => `2026-01-${String(i + 1).padStart(2, "0")}`);
+    const many = Array.from({ length: 40 }, (_, i) =>
+      new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10),
+    );
     const read = parseTransactionQuery({ q: ["a", "b"], dates: many.join(",") });
     expect(read.q).toBe("a");
-    expect(read.dates).toHaveLength(MAX_DATES);
+    expect(read.dates).toEqual(many.slice(0, MAX_DATES));
+    expect(parseTransactionQuery({ q: "x".repeat(MAX_SEARCH + 1) }).q).toHaveLength(MAX_SEARCH);
   });
 });
 

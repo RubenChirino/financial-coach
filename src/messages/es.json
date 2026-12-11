@@ -316,7 +316,8 @@
         "of": "<spent></spent> de <budget></budget>",
         "paceTitle": "Día a día",
         "thisMonth": "Este mes",
-        "monthBefore": "Mes anterior"
+        "monthBefore": "Mes anterior",
+        "spentAtLeast": "Gastado, como mínimo"
       },
       "saved": {
         "title": "Cómo va el mes",
@@ -540,8 +541,13 @@
     "heatmapMore": "Más",
     "merchants": {
       "title": "Donde más gastas",
-      "count": "{count, plural, one {# compra} other {# compras}}"
-    }
+      "count": "{count, plural, one {# compra} other {# compras}}",
+      "unconverted": "Faltan los importes en {currencies}: aún no hay tipo de cambio."
+    },
+    "searchError": "No pudimos buscar. Inténtalo de nuevo.",
+    "heatmapFull": "Has elegido {count} días, el máximo. Quita alguno para elegir otro.",
+    "heatmapPartial": "Parcial",
+    "heatmapPartialHint": "con importes sin tipo de cambio todavía"
   },
   "categories": {
     "title": "Presupuestos",
@@ -746,7 +752,7 @@
     "manualDescriptionLabel": "Descripción",
     "manualDescriptionPlaceholder": "¿Para qué fue?",
     "manualErrorGeneric": "Algo ha ido mal. Inténtalo de nuevo.",
-    "manualErrorInvalidAmount": "Escribe un importe mayor que cero.",
+    "manualErrorInvalidAmount": "Escribe un importe mayor que cero, con dos decimales como mucho.",
     "manualErrorInvalidDate": "Escribe una fecha válida.",
     "manualErrorMissingDescription": "Di para qué fue.",
     "manualMerchantLabel": "Comercio (opcional)",
@@ -810,7 +816,9 @@
     "manualType": "Tipo",
     "historyDeleteNamed": "Eliminar la importación {name}",
     "historyResetAllHint": "También tu lista de importaciones. Tus cuentas se quedan.",
-    "headerMissing": "Faltan estas columnas: {columns}."
+    "headerMissing": "Faltan estas columnas: {columns}.",
+    "uploadGuest": "Inicia sesión para importar un archivo: el modo invitado es de solo lectura.",
+    "historyDeleteRunning": "La importación de «{name}» sigue en marcha. Esto la quita de la lista y elimina los movimientos que ya haya añadido. No se puede deshacer."
   },
   "advisor": {
     "title": "Coach IA",
@@ -1171,7 +1179,8 @@
     "sources": {
       "manual": "Añadidas a mano",
       "imported": "Importadas de un archivo"
-    }
+    },
+    "syncPartial": "{count, plural, =0 {Algunas cuentas no se sincronizaron} one {# movimiento nuevo, pero fallaron algunas cuentas} other {# movimientos nuevos, pero fallaron algunas cuentas}}"
   },
   "goals": {
     "title": "Objetivos",

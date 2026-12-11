@@ -46,6 +46,8 @@ export interface TransactionFilters {
   needsReviewOnly?: boolean;
   /** Search across merchant name and raw description (case-insensitive). */
   query?: string;
+  /** Only these calendar days (YYYY-MM-DD, UTC). */
+  dates?: string[];
 }
 
 /**
@@ -55,8 +57,6 @@ export interface TransactionFilters {
 export interface TransactionScope extends TransactionFilters {
   /** Owner whose transactions to read — every query is scoped to this user. */
   userId: number;
-  /** Only these calendar days (YYYY-MM-DD, UTC). */
-  dates?: string[];
 }
 
 /** Escape LIKE's wildcards (and the escape character itself) with a backslash. */
@@ -97,12 +97,10 @@ export async function listTransactions(
   opts: TransactionScope & {
     cursor?: TransactionCursor | null;
     limit?: number;
-    // When `dates` is non-empty, pagination is disabled: the result set is
-    // small by definition (at most 31 days).
   },
 ): Promise<{ rows: TransactionRow[]; nextCursor: TransactionCursor | null }> {
   const conds = transactionConditions(opts);
-  if (opts?.cursor && !opts?.dates?.length) {
+  if (opts?.cursor) {
     // Strict row comparison: (booking_date, id) < (cursor.date, cursor.id).
     const cursorDate = new Date(opts.cursor.bookingDate);
     conds.push(

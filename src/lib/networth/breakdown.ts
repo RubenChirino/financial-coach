@@ -42,6 +42,8 @@ export interface NetWorthLine {
   key: NetWorthLineKey;
   /** In the home currency; debts are negative. */
   cents: number;
+  /** The part of it that is money held: its overdrawn accounts left out. */
+  heldCents: number;
   /** Accounts on this line (the portfolio counts as one). */
   count: number;
 }
@@ -49,8 +51,9 @@ export interface NetWorthLine {
 export interface NetWorthBreakdown {
   currency: string;
   totalCents: number;
+  /** Every account with money in it. */
   assetsCents: number;
-  /** Zero or negative. */
+  /** Every account below zero, overdrafts too. Zero or negative. */
   debtsCents: number;
   /** Only lines with at least one account, in `NET_WORTH_LINE_ORDER`. */
   lines: NetWorthLine[];
@@ -100,8 +103,9 @@ export function buildNetWorthBreakdown(input: {
   const byKey = new Map<NetWorthLineKey, NetWorthLine>();
   let unconverted = 0;
   const add = (key: NetWorthLineKey, cents: number) => {
-    const line = byKey.get(key) ?? { key, cents: 0, count: 0 };
+    const line = byKey.get(key) ?? { key, cents: 0, heldCents: 0, count: 0 };
     line.cents += cents;
+    line.heldCents += Math.max(0, cents);
     line.count += 1;
     byKey.set(key, line);
   };
@@ -115,18 +119,14 @@ export function buildNetWorthBreakdown(input: {
   if (input.portfolioCents !== null) add("portfolio", input.portfolioCents);
 
   const lines = NET_WORTH_LINE_ORDER.flatMap((k) => byKey.get(k) ?? []);
-  let assetsCents = 0;
-  let debtsCents = 0;
-  for (const l of lines) {
-    if (l.cents < 0) debtsCents += l.cents;
-    else assetsCents += l.cents;
-  }
+  const totalCents = lines.reduce((sum, l) => sum + l.cents, 0);
+  const assetsCents = lines.reduce((sum, l) => sum + l.heldCents, 0);
   const investmentAccounts = byKey.get("investmentAccounts");
   return {
     currency: input.currency,
-    totalCents: assetsCents + debtsCents,
+    totalCents,
     assetsCents,
-    debtsCents,
+    debtsCents: totalCents - assetsCents,
     lines,
     unconverted,
     possibleDuplicate:

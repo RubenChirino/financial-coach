@@ -12,6 +12,7 @@ export function MonthCards({
   complete,
   pace,
   merchants,
+  unconverted,
   currency,
   intlLocale,
 }: {
@@ -20,6 +21,8 @@ export function MonthCards({
   complete: boolean;
   pace: { current: CumulativeSpend; previous: CumulativeSpend };
   merchants: readonly TopMerchant[];
+  /** Currencies with spending the merchants' amounts leave out. */
+  unconverted: readonly string[];
   currency: string;
   intlLocale: string;
 }) {
@@ -59,6 +62,11 @@ export function MonthCards({
                 // No link: a payee can be a person, whose name would go in the URL.
               }))}
             />
+            {unconverted.length > 0 ? (
+              <p className="mt-3 text-caption text-ink-3">
+                {t("unconverted", { currencies: unconverted.join(", ") })}
+              </p>
+            ) : null}
           </section>
         </GlassCard>
       ) : null}

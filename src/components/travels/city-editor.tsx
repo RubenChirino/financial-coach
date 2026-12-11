@@ -2,7 +2,7 @@
 
 import { Loader2, Sparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -35,20 +35,26 @@ export function CityEditor({
   const [saving, startSave] = useTransition();
   const [guessing, startGuess] = useTransition();
   const busy = saving || guessing;
+  // What was typed while an answer was on its way wins over that answer.
+  const edits = useRef(0);
 
   function save(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = city.trim();
     if (!trimmed) return;
+    const edit = edits.current;
     startSave(async () => {
       const res = await setCityAction(tripKey, trimmed).catch(failed);
+      if (edits.current !== edit) return;
       setNote(res.ok ? "saved" : "cityError");
     });
   }
 
   function guess() {
+    const edit = edits.current;
     startGuess(async () => {
       const res = await guessCityAction(tripKey).catch(failed);
+      if (edits.current !== edit) return;
       if (!res.ok) {
         setNote(res.error === "cloudConsentRequired" ? "consentNote" : "cityError");
         return;
@@ -66,6 +72,7 @@ export function CityEditor({
           id="trip-city"
           value={city}
           onChange={(e) => {
+            edits.current++;
             setCity(e.currentTarget.value);
             setNote(null);
           }}

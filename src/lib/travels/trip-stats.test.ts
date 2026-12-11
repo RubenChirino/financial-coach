@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TravelTransaction } from "./detect";
-import { spendByPlace, timelineRange, tripStats } from "./trip-stats";
+import { spendByPlace, timelineRange, tripStats, tripTotals } from "./trip-stats";
 
 const pay = (day: string, amountCents: number, currency = "EUR"): TravelTransaction => ({
   id: 1,
@@ -100,5 +100,30 @@ describe("timelineRange", () => {
       to: "2025-02-28",
       current: false,
     });
+  });
+});
+
+describe("tripTotals", () => {
+  const span = (from: string, to: string, spentCents: number, unconverted: string[] = []) => ({
+    trip: { startDate: new Date(`${from}T09:00:00Z`), endDate: new Date(`${to}T20:00:00Z`) },
+    stats: { spentCents, unconverted },
+  });
+
+  it("counts a day on two trips once", () => {
+    const out = tripTotals([
+      span("2026-03-01", "2026-03-04", 4000, ["XXX"]),
+      span("2026-03-04", "2026-03-05", 2000, ["AAA", "XXX"]),
+      span("2026-05-10", "2026-05-10", 1000),
+    ]);
+    expect(out).toEqual({
+      spentCents: 7000,
+      daysAway: 6,
+      perDayCents: 1167,
+      unconverted: ["AAA", "XXX"],
+    });
+  });
+
+  it("is zero with no trips", () => {
+    expect(tripTotals([])).toEqual({ spentCents: 0, daysAway: 0, perDayCents: 0, unconverted: [] });
   });
 });
