@@ -234,7 +234,7 @@ export async function detectRecurringSubscriptions(
   // again on what is there now, so a stale result never overwrites a newer one.
   for (let attempt = 1; ; attempt++) {
     const [[snapshot], rows] = await db.batch([
-      db.all<{ value: string }>(sql`select ${transactionsSnapshot(userId)} as "value"`),
+      db.all<{ value: string }>(sql`select ${inputsSnapshot(userId)} as "value"`),
       db
         .select({
           merchantName: transactions.merchantName,
@@ -256,7 +256,7 @@ export async function detectRecurringSubscriptions(
     const detected = detectInRows(rows, now);
     if (await reconcile(userId, detected, snapshot?.value ?? "")) return detected;
     if (attempt === MAX_RECONCILE_ATTEMPTS) {
-      throw new Error("recurring detection: transactions kept changing during detection");
+      throw new Error("recurring detection: the data kept changing during detection");
     }
   }
 }
@@ -265,12 +265,14 @@ export async function detectRecurringSubscriptions(
 const MAX_RECONCILE_ATTEMPTS = 3;
 
 /**
- * A fingerprint of the user's transactions that changes on any insert or
- * delete, and when an amount or a category is edited: row count, highest id,
- * amount total, and each row's category weighted by its id.
+ * A fingerprint of what detection works from. The user's transactions: it
+ * changes on any insert or delete, and when an amount or a category is edited
+ * (row count, highest id, amount total, each category weighted by its row's
+ * id). And which subscriptions the user paused or resumed, since those are
+ * kept, and rebuilt, instead of deleted.
  */
-function transactionsSnapshot(userId: number) {
-  return sql<string>`(select count(*) || ':' || coalesce(max("id"), 0) || ':' || total("amount_cents") || ':' || coalesce(sum("id" * coalesce("category_id", 0)), 0) from "transactions" where "user_id" = ${userId})`;
+function inputsSnapshot(userId: number) {
+  return sql<string>`(select count(*) || ':' || coalesce(max("id"), 0) || ':' || total("amount_cents") || ':' || coalesce(sum("id" * coalesce("category_id", 0)), 0) from "transactions" where "user_id" = ${userId}) || ':' || (select coalesce(sum("id"), 0) from "recurring_subscriptions" where "user_id" = ${userId} and "user_status" is not null)`;
 }
 
 interface CandidateRow {
@@ -335,8 +337,8 @@ function detectInRows(rows: readonly CandidateRow[], now: Date): DetectedSubscri
  *     (`keptRowRebuilds`).
  *
  * The batch starts with a guard that fails it, writing nothing, when the
- * user's transactions no longer match `snapshot` (they changed since
- * detection read them). Returns false in that case.
+ * user's data no longer matches `snapshot` (it changed since detection read
+ * it). Returns false in that case.
  */
 async function reconcile(
   userId: number,
@@ -430,7 +432,7 @@ async function reconcile(
   // SQLite has no RAISE outside triggers: json() of a non-JSON string is the
   // error that aborts the batch, evaluated only when the snapshot differs.
   const guard = db.run(
-    sql`select case when ${transactionsSnapshot(userId)} = ${snapshot} then 1 else json(${STALE}) end`,
+    sql`select case when ${inputsSnapshot(userId)} = ${snapshot} then 1 else json(${STALE}) end`,
   );
   try {
     await db.batch([guard, ...adoptKey, ...upserts, vanished, ...rebuilds]);
