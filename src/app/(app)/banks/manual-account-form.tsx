@@ -25,6 +25,8 @@ import {
   updateManualAccountAction,
 } from "@/lib/accounts/manual";
 import { useCurrencyOptions } from "@/lib/currency/use-currency-options";
+import { usePrivacy } from "@/lib/privacy/use-privacy";
+import { cn } from "@/lib/utils";
 
 const KINDS: ManualAccountKind[] = ["cash", "loan", "investment", "property", "vehicle", "other"];
 const PURPOSES: AccountPurpose[] = ["spending", "emergency", "savings"];
@@ -103,6 +105,8 @@ export function ManualAccountForm({
     (account?.currency ?? homeCurrency).toUpperCase(),
   );
   const currencyOptions = useCurrencyOptions();
+  const [hidden] = usePrivacy();
+  const amountClass = cn("tnum", hidden && "not-focus:not-placeholder-shown:blur-sm");
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -184,7 +188,7 @@ export function ManualAccountForm({
                   step="0.01"
                   defaultValue={initialBalance}
                   placeholder="0.00"
-                  className="tnum"
+                  className={amountClass}
                   {...invalid("errorBalance")}
                 />
               </Field>
@@ -253,7 +257,7 @@ export function ManualAccountForm({
                     min="0"
                     defaultValue={initialMin}
                     placeholder="0.00"
-                    className="tnum"
+                    className={amountClass}
                     {...invalid("errorMinPayment")}
                   />
                 </Field>

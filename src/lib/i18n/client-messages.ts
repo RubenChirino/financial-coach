@@ -30,7 +30,7 @@ export const CLIENT_MESSAGE_PATHS: readonly string[] = [
  * Namespaces only one page's client components read. That page hands them
  * over itself with `<PageMessages>`, so no other page downloads them.
  */
-export const PAGE_MESSAGE_PATHS: readonly string[] = ["import"];
+export const PAGE_MESSAGE_PATHS: readonly string[] = ["categories", "goals", "import"];
 
 type Catalog = { [key: string]: string | Catalog };
 

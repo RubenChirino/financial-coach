@@ -15,6 +15,7 @@ const {
   users,
 } = await import("@/db/schema");
 const { listCategoriesWithSpend } = await import("./list");
+const { getCategoryHistory } = await import("./history");
 
 const USER = 1;
 let accountId = 0;
@@ -104,6 +105,23 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("getCategoryHistory", () => {
+  it("gives every month, converted, with the ones it can't convert marked", async () => {
+    const now = new Date("2026-03-20T12:00:00Z");
+    await spend("EUR", 1_000, travelId, new Date("2025-12-31T23:00:00Z")); // before the window
+    await spend("EUR", 2_000, travelId, new Date("2026-01-01T00:00:00Z"));
+    await spend("USD", 1_000, travelId, new Date("2026-01-31T23:00:00Z")); // €8
+    await spend("EUR", 500, travelId, new Date("2026-03-02T12:00:00Z"));
+    await spend("GBP", 900, travelId, new Date("2026-03-03T12:00:00Z"));
+    await spend("EUR", 7_777, groceriesId, new Date("2026-03-03T12:00:00Z"));
+    expect(await getCategoryHistory(USER, travelId, { months: 3, now })).toEqual([
+      { month: "2026-01", spentCents: 2_800, unconverted: [] },
+      { month: "2026-02", spentCents: 0, unconverted: [] },
+      { month: "2026-03", spentCents: 500, unconverted: ["GBP"] },
+    ]);
+  });
 });
 
 describe("listCategoriesWithSpend", () => {

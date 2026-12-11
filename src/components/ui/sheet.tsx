@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import { RememberOpener, useReturnFocus } from "./return-focus";
 
 /**
  * A sheet: the panel forms, details and filters open in. On phones it rises
@@ -31,7 +32,8 @@ export const SheetContent = React.forwardRef<
     side?: keyof typeof SIDES;
     hideClose?: boolean;
   }
->(({ side = "auto", hideClose, className, children, ...props }, ref) => {
+>(({ side = "auto", hideClose, className, children, onCloseAutoFocus, ...props }, ref) => {
+  const focus = useReturnFocus(onCloseAutoFocus);
   const t = useTranslations("common.a11y");
   return (
     <DialogPrimitive.Portal>
@@ -43,8 +45,10 @@ export const SheetContent = React.forwardRef<
           SIDES[side],
           className,
         )}
+        onCloseAutoFocus={focus.onCloseAutoFocus}
         {...props}
       >
+        <RememberOpener opener={focus.opener} />
         {side !== "right" ? (
           <div
             aria-hidden

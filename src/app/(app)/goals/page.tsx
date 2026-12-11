@@ -1,64 +1,44 @@
 import { redirect } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { getMessages } from "next-intl/server";
+import { PageMessages } from "@/components/page-messages";
+import { homeCurrencyOf } from "@/lib/accounts/balances";
+import { getSpendingStats } from "@/lib/accounts/spending";
 import { getCurrentSession } from "@/lib/auth/session";
-import { getUser } from "@/lib/auth/user";
 import { listGoalsAction } from "@/lib/goals/actions";
+import { intlLocaleFor } from "@/lib/i18n/intl";
 import { getLocale } from "@/lib/i18n/locale";
 import { GoalsView } from "./goals-view";
 
 export const dynamic = "force-dynamic";
 
 export default async function GoalsPage() {
-  if (!(await getCurrentSession())) redirect("/lock");
+  const session = await getCurrentSession();
+  if (!session) redirect("/lock");
 
-  const [t, goals, locale, user] = await Promise.all([
-    getTranslations("goals"),
+  const [messages, goals, locale, currency, stats] = await Promise.all([
+    getMessages(),
     listGoalsAction(),
     getLocale(),
-    getUser(),
+    homeCurrencyOf(session.userId),
+    getSpendingStats(session.userId),
   ]);
 
-  const intlLocale = locale === "es" ? "es-ES" : "en-GB";
-  const currency = user?.currency ?? "EUR";
-
   return (
-    <div className="mx-auto max-w-3xl">
-      <GoalsView
-        goals={goals}
-        currency={currency}
-        intlLocale={intlLocale}
-        labels={{
-          empty: t("emptyTitle"),
-          emptyHint: t("emptyBody"),
-          newGoal: t("newGoal"),
-          addFirst: t("addFirst"),
-          edit: t("edit"),
-          delete: t("delete"),
-          deleteConfirm: t("deleteConfirm"),
-          saved: t("saved"),
-          totalGoals: t("totalGoals"),
-          of: t("of"),
-          completed: t("completed"),
-          daysLeft: t("daysLeft"),
-          overdue: t("overdue"),
-          syncProgress: t("syncProgress"),
-          syncDone: t("syncDone"),
-          // form
-          titleLabel: t("form.titleLabel"),
-          emojiLabel: t("form.emojiLabel"),
-          targetLabel: t("form.targetLabel"),
-          savedLabel: t("form.savedLabel"),
-          deadlineLabel: t("form.deadlineLabel"),
-          notesLabel: t("form.notesLabel"),
-          save: t("form.save"),
-          cancel: t("form.cancel"),
-          editGoal: t("editGoal"),
-          titlePlaceholder: t("form.titlePlaceholder"),
-          notesPlaceholder: t("form.notesPlaceholder"),
-          missingTitle: t("form.missingTitle"),
-          invalidTarget: t("form.invalidTarget"),
-        }}
-      />
-    </div>
+    <PageMessages messages={{ goals: messages.goals }}>
+      <div className="mx-auto max-w-6xl">
+        <GoalsView
+          goals={goals}
+          now={new Date()}
+          usual={
+            stats.monthsOfData === 0
+              ? null
+              : { cents: stats.monthlySurplusCents, monthsMissing: stats.monthsUnconverted }
+          }
+          currency={currency}
+          intlLocale={intlLocaleFor(locale)}
+          readOnly={session.isGuest === true}
+        />
+      </div>
+    </PageMessages>
   );
 }

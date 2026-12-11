@@ -1,19 +1,7 @@
-"use client";
+import type { ReactNode } from "react";
+import { RouteSheet } from "@/components/ui/route-sheet";
 
-import { useRouter } from "next/navigation";
-import { type ReactNode, useState } from "react";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-
-/**
- * The trip at `?id=`, in a sheet over the list. Its content is rendered on
- * the server; closing slides it out first, then takes the id off the URL.
- */
+/** The trip at `?id=`, in a sheet over the list. */
 export function TripSheet({
   tripKey,
   title,
@@ -21,47 +9,23 @@ export function TripSheet({
   flag,
   children,
 }: {
+  /** A country code and a day ("PT:20647"), as detection makes them. */
   tripKey: string;
   title: string;
   subtitle: string;
   flag: string;
   children: ReactNode;
 }) {
-  const router = useRouter();
-  const [open, setOpen] = useState(true);
-
-  function closed() {
-    // Back to the card it came from; Radix only knows about its own triggers.
-    document
-      .querySelector<HTMLElement>(`[data-trip="${CSS.escape(tripKey)}"]`)
-      ?.focus({ preventScroll: true });
-    router.replace("/travels", { scroll: false });
-  }
-
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetContent
-        tabIndex={-1}
-        className="focus-visible:outline-none"
-        // Start at the top, not on the first thing that can take focus.
-        onOpenAutoFocus={(e) => {
-          e.preventDefault();
-          (e.currentTarget as HTMLElement).focus();
-        }}
-        onCloseAutoFocus={closed}
-      >
-        <SheetHeader>
-          <div className="flex items-center gap-3">
-            <FlagTile flag={flag} />
-            <div className="min-w-0">
-              <SheetTitle className="truncate">{title}</SheetTitle>
-              <SheetDescription>{subtitle}</SheetDescription>
-            </div>
-          </div>
-        </SheetHeader>
-        {children}
-      </SheetContent>
-    </Sheet>
+    <RouteSheet
+      closeHref="/travels"
+      returnTo={`[data-trip=${JSON.stringify(tripKey)}]`}
+      title={title}
+      description={subtitle}
+      leading={<FlagTile flag={flag} />}
+    >
+      {children}
+    </RouteSheet>
   );
 }
 

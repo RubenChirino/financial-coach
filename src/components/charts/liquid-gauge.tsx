@@ -21,12 +21,15 @@ function wavePath(level: number, amplitude: number): string {
  */
 export function LiquidGauge({
   value,
+  marker,
   size = 128,
   tone = "hub",
   className,
   children,
 }: {
   value: number;
+  /** A dashed line across the vessel at this ratio, e.g. what should be left by today. */
+  marker?: number;
   size?: number;
   tone?: Tone;
   className?: string;
@@ -38,6 +41,7 @@ export function LiquidGauge({
   const level = ratio === 0 ? 100 : 98 - ratio * 96;
   const amplitude = 3 * Math.min(1, ratio * 8, (1 - ratio) * 8);
   const color = toneVar(tone);
+  const mark = marker === undefined ? null : 98 - Math.min(Math.max(marker, 0), 1) * 96;
   return (
     <div className={cn("relative shrink-0", className)} style={{ width: size, height: size }}>
       <svg viewBox="0 0 100 100" className="size-full" aria-hidden="true" focusable="false">
@@ -61,6 +65,19 @@ export function LiquidGauge({
             fillOpacity={0.6}
             className="animate-wave [transform-box:fill-box]"
           />
+          {mark !== null ? (
+            <line
+              data-marker=""
+              x1={0}
+              x2={100}
+              y1={mark}
+              y2={mark}
+              stroke="var(--ink-1)"
+              strokeOpacity={0.7}
+              strokeWidth={1.25}
+              strokeDasharray="3 3"
+            />
+          ) : null}
         </g>
         <circle
           cx={50}

@@ -191,7 +191,7 @@ function AmountForm({
           disabled={readOnly || pending}
           aria-describedby="debt-monthly-note"
           // Hidden with the other amounts, until it is being typed in.
-          className={cn("w-40 tnum", hidden && "not-focus:blur-sm")}
+          className={cn("w-40 tnum", hidden && "not-focus:not-placeholder-shown:blur-sm")}
         />
         {readOnly ? null : (
           <>

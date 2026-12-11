@@ -110,7 +110,7 @@ export const HUBS: readonly Hub[] = [
         label: "nav.budgets",
         title: "categories.title",
         subtitle: "categories.subtitle",
-        heading: "page",
+        heading: "shell",
       },
       {
         href: "/goals",
