@@ -356,6 +356,13 @@ describe("amounts in another currency", () => {
     expect(after.filter((i) => i.kind === "overspend").map((i) => i.key)).toEqual([
       `overspend:${dining!.id}:2026-03`,
     ]);
+
+    // Missing spending in the flagged category itself: the percentage is a floor.
+    await add(-1_000, "GBP", day(8), { categoryId: dining!.id });
+    const partial = await computeInsights(BUDGETS, "en", MARCH_20);
+    expect(partial.filter((i) => i.kind === "overspend").map((i) => i.body)).toEqual([
+      "You've spent at least 8% over your Dining budget this month. Some spending has no exchange rate yet and isn't counted.",
+    ]);
   });
 
   it("compare each subscription in its stored currency and show it in the home one", async () => {

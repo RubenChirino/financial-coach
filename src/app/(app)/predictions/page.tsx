@@ -107,6 +107,8 @@ export default async function PredictionsPage({
             </Button>
           }
         />
+        {/* There may be history, all of it in a currency without a rate. */}
+        <IncompleteNotes forecast={forecast} t={t} />
       </div>
     );
   }

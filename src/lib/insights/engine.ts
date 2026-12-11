@@ -146,7 +146,7 @@ async function ruleNeedsReview(ctx: RuleContext): Promise<Hit[]> {
 /**
  * Spending and budget are both in the home currency. A currency without a
  * rate is left out of the spending, so a category flagged here is over budget
- * even without it.
+ * even without it, and the percentage says "at least".
  */
 async function ruleOverspend(ctx: RuleContext): Promise<Hit[]> {
   const cats = await getTopCategoriesThisMonth(ctx.userId, 12, 0);
@@ -162,6 +162,7 @@ async function ruleOverspend(ctx: RuleContext): Promise<Hit[]> {
         values: {
           name: ctx.locale === "es" ? c.nameEs : c.nameEn,
           pct: Math.round(((c.spentCents - budget) / budget) * 100),
+          atLeast: c.unconverted.length > 0 ? "yes" : "no",
         },
         metrics: { categoryId: c.categoryId, spentCents: c.spentCents, budgetCents: budget },
         currency: ctx.home,
@@ -183,13 +184,14 @@ async function ruleOnTrack(ctx: RuleContext): Promise<Hit[]> {
       kind: "on_track",
       severity: "positive",
       href: "/goals",
-      values: { saved: money(saved, ctx) },
+      // The currency the figures were read in, should the setting change meanwhile.
+      values: { saved: money(saved, { ...ctx, home: month.currency }) },
       metrics: {
         savedCents: saved,
         incomeCents: month.incomeCents,
         expenseCents: Math.abs(month.expenseCents),
       },
-      currency: ctx.home,
+      currency: month.currency,
     },
   ];
 }

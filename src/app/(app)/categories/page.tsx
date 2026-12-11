@@ -11,7 +11,7 @@ import { getCurrentSession } from "@/lib/auth/session";
 import { type BudgetStatus, budgetStatus } from "@/lib/categories/budget-status";
 import type { CategoryWithSpend } from "@/lib/categories/list";
 import { listCategoriesWithSpend } from "@/lib/categories/list";
-import { savedThisMonth } from "@/lib/dashboard/saving";
+import { monthDeltas, savingOf } from "@/lib/categories/month";
 import { getAccountsTotal, getMonthSummary } from "@/lib/dashboard/summary";
 import { formatAmount } from "@/lib/format";
 import { getLocale } from "@/lib/i18n/locale";
@@ -27,15 +27,6 @@ function fmtRound(cents: number, currency: string, intlLocale: string): string {
     currency,
     maximumFractionDigits: 0,
   }).format(cents / 100);
-}
-
-/**
- * Percent change from `prev` → `curr`, rounded. Returns null when `prev` is 0
- * (no base to compare against).
- */
-function deltaPct(prev: number, curr: number): number | null {
-  if (prev === 0) return null;
-  return Math.round(((curr - prev) / prev) * 100);
 }
 
 /** Resolve the selected category from `?id=`, falling back to the first row. */
@@ -72,7 +63,10 @@ function buildCoachTipBody(
   const status = budgetStatus(sel);
   switch (status.kind) {
     case "over":
-      return ctx.t("coachTipOver", { name: selName, amount: fmt(status.overCents) });
+      return ctx.t(status.atLeast ? "coachTipOverAtLeast" : "coachTipOver", {
+        name: selName,
+        amount: fmt(status.overCents),
+      });
     case "unknown":
       return ctx.t("coachTipIncomplete", {
         name: selName,
@@ -127,23 +121,6 @@ function categoryRowProps(
   };
 }
 
-/**
- * Month-over-month changes on the summary cards, only when both months are
- * complete: a currency left out of either one would skew the comparison.
- */
-function monthDeltas(
-  thisMonth: { incomeCents: number; spentCents: number; unconverted: readonly string[] },
-  lastMonth: { incomeCents: number; expenseCents: number; unconverted: readonly string[] },
-): { incomeDeltaPct: number | null; spentDeltaPct: number | null } {
-  if (thisMonth.unconverted.length > 0 || lastMonth.unconverted.length > 0) {
-    return { incomeDeltaPct: null, spentDeltaPct: null };
-  }
-  return {
-    incomeDeltaPct: deltaPct(lastMonth.incomeCents, thisMonth.incomeCents),
-    spentDeltaPct: deltaPct(Math.abs(lastMonth.expenseCents), thisMonth.spentCents),
-  };
-}
-
 /** The selected category's remaining (or over) amount; "—" when it can't be known. */
 function RemainingAmount({
   status,
@@ -158,21 +135,6 @@ function RemainingAmount({
 }) {
   if (status.kind === "unknown") return <>—</>;
   return <ConvertedAmount cents={fallbackCents} currency={currency} intlLocale={intlLocale} />;
-}
-
-/**
- * This month's saving and savings rate, or null for both while a currency has
- * no exchange rate: its missing spending could turn a loss into a saving.
- */
-function savingOf(
-  incomeCents: number,
-  spentCents: number,
-  unconverted: string[],
-): { cents: number; pct: number } | null {
-  const net = savedThisMonth({ netCents: incomeCents - spentCents, unconverted });
-  if (net === null) return null;
-  const cents = Math.max(0, net);
-  return { cents, pct: incomeCents > 0 ? (cents / incomeCents) * 100 : 0 };
 }
 
 /** The green "saved this month" card; "—" while the saving can't be known. */
@@ -486,7 +448,9 @@ export default async function CategoriesPage({
               </div>
               <div>
                 <div className="text-[11px] font-medium uppercase tracking-[0.05em] text-[color:var(--text-tertiary)]">
-                  {selectedOver ? t("overByLabel") : t("remaining")}
+                  {selectedStatus.kind === "over"
+                    ? t(selectedStatus.atLeast ? "overByAtLeastLabel" : "overByLabel")
+                    : t("remaining")}
                 </div>
                 <div
                   className="tnum mt-0.5 text-[18px] font-semibold"

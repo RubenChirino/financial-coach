@@ -38,6 +38,7 @@ function heroNotes(data: HomeData, t: HomeT): string[] {
   if (!portfolio.historyKnown) notes.push(t("netWorth.notes.noPortfolioHistory"));
   else if (!drawn && breakdown.unconverted === 0) notes.push(t("netWorth.notes.noHistory"));
   if (drawn && approximate) notes.push(t("netWorth.notes.approximate"));
+  if (drawn && data.backfilled) notes.push(t("netWorth.notes.backfilled"));
   return notes;
 }
 
@@ -123,6 +124,7 @@ export default async function HomePage({
     name: locale === "es" ? c.nameEs : c.nameEn,
     spentCents: c.spentCents,
     budgetCents: c.budgetMonthlyCents,
+    unconverted: c.unconverted,
   }));
 
   const hero = (

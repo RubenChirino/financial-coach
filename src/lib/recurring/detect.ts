@@ -329,8 +329,8 @@ function detectInRows(rows: readonly CandidateRow[], now: Date): DetectedSubscri
  *     effective `is_active` is the user's status when set, else detection's;
  *  3. rows whose series was not found are deleted, unless the user set a
  *     status on them;
- *  4. a row kept that way with no currency gets its average and currency
- *     rebuilt together from its series' charges (`unknownCurrencyRebuilds`).
+ *  4. a row kept that way whose stored average its series' charges no longer
+ *     support gets its average and currency rebuilt (`keptRowRebuilds`).
  *
  * The batch starts with a guard that fails it, writing nothing, when the
  * user's transactions no longer match `snapshot` (they changed since
@@ -422,7 +422,7 @@ async function reconcile(
     );
 
   // 4.
-  const fills = await unknownCurrencyRebuilds(userId, existing, keys);
+  const rebuilds = await keptRowRebuilds(userId, existing, keys);
 
   // SQLite has no RAISE outside triggers: json() of a non-JSON string is the
   // error that aborts the batch, evaluated only when the snapshot differs.
@@ -430,7 +430,7 @@ async function reconcile(
     sql`select case when ${transactionsSnapshot(userId)} = ${snapshot} then 1 else json(${STALE}) end`,
   );
   try {
-    await db.batch([guard, ...adoptKey, ...upserts, vanished, ...fills]);
+    await db.batch([guard, ...adoptKey, ...upserts, vanished, ...rebuilds]);
     return true;
   } catch (err) {
     if (isStale(err)) return false;
@@ -444,17 +444,22 @@ const STALE = "stale snapshot";
 const REBUILD_CHARGES = 3;
 
 /**
- * Updates for a kept row of unknown currency (one the user set a status on,
- * whose series this run didn't find): its average and currency rebuilt
- * together from the series' charges in the currency of its latest charge,
- * the mean of up to `REBUILD_CHARGES` of the newest. The stored average is
- * never relabelled on its own: the charges it came from may be gone (an
- * import undo deletes them and keeps the row), so only an amount computed
- * from the charges that name the unit is stored with it. A series with no
- * charges left stays unknown. The read covers all the user's transactions;
- * the batch's guard refuses the write if they changed since detection read them.
+ * Updates for a kept row (one the user set a status on, whose series this run
+ * didn't find) whose average the remaining charges don't support: an unknown
+ * currency, or one none of its charges is in. An import undo deletes charges
+ * and keeps the row, so that happens to rows of known currency too.
+ *
+ * The average and currency are rebuilt together, from the series' charges in
+ * the currency of its latest one: the mean of up to `REBUILD_CHARGES` of the
+ * newest. The stored average is never relabelled on its own. With no charges
+ * left nothing says what the average is in, so its currency becomes unknown
+ * and totals leave it out, saying so, until the series is found again. A row
+ * with a charge left in its currency is kept as it is.
+ *
+ * The read covers all the user's transactions; the batch's guard refuses the
+ * write if they changed since detection read them.
  */
-async function unknownCurrencyRebuilds(
+async function keptRowRebuilds(
   userId: number,
   existing: readonly {
     id: number;
@@ -466,13 +471,13 @@ async function unknownCurrencyRebuilds(
   }[],
   detectedKeys: ReadonlySet<string>,
 ): Promise<BatchItem<"sqlite">[]> {
-  const unknown = existing.flatMap((r) => {
-    if (r.currency !== null || r.userStatus === null) return [];
+  const kept = existing.flatMap((r) => {
+    if (r.userStatus === null) return [];
     const key = r.seriesKey ?? seriesKeyFor(r.merchantName, -r.averageAmountCents);
     // A series found again gets its average and currency from the upsert.
-    return key && !detectedKeys.has(key) ? [{ id: r.id, key }] : [];
+    return key && !detectedKeys.has(key) ? [{ id: r.id, key, stored: r.currency }] : [];
   });
-  if (unknown.length === 0) return [];
+  if (kept.length === 0) return [];
 
   const rows = await db
     .select({
@@ -489,7 +494,7 @@ async function unknownCurrencyRebuilds(
         sql`${transactions.amountCents} <> 0`,
       ),
     );
-  const wanted = new Set(unknown.map((u) => u.key));
+  const wanted = new Set(kept.map((k) => k.key));
   const chargesByKey = new Map<string, { date: number; amountCents: number; currency: string }[]>();
   for (const r of rows) {
     const key = seriesKeyFor(r.merchantName ?? "", r.amountCents);
@@ -503,28 +508,26 @@ async function unknownCurrencyRebuilds(
     chargesByKey.set(key, list);
   }
 
-  return unknown.flatMap(({ id, key }) => {
+  return kept.flatMap(({ id, key, stored }) => {
     const newestFirst = (chargesByKey.get(key) ?? []).sort((x, y) => y.date - x.date);
+    const target = and(
+      eq(recurringSubscriptions.userId, userId),
+      eq(recurringSubscriptions.id, id),
+    );
     const currency = newestFirst[0]?.currency;
-    if (!currency) return [];
+    if (!currency) {
+      return stored === null
+        ? []
+        : [db.update(recurringSubscriptions).set({ currency: null }).where(target)];
+    }
+    if (stored !== null && newestFirst.some((c) => c.currency === stored.toUpperCase())) return [];
     const latest = newestFirst
       .filter((c) => c.currency === currency)
       .slice(0, REBUILD_CHARGES)
       .map((c) => c.amountCents);
     // Stored convention: positive average = money out.
     const averageAmountCents = Math.round(-mean(latest));
-    return [
-      db
-        .update(recurringSubscriptions)
-        .set({ averageAmountCents, currency })
-        .where(
-          and(
-            eq(recurringSubscriptions.userId, userId),
-            eq(recurringSubscriptions.id, id),
-            isNull(recurringSubscriptions.currency),
-          ),
-        ),
-    ];
+    return [db.update(recurringSubscriptions).set({ averageAmountCents, currency }).where(target)];
   });
 }
 

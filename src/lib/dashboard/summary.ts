@@ -65,8 +65,11 @@ export async function getMonthSummaries(
   from: number,
   to = from,
 ): Promise<MonthSummary[]> {
-  const first = monthRange(from);
-  const last = monthRange(to);
+  // One reference date for the bounds and the labels: the reads below can
+  // cross into the next month.
+  const now = new Date();
+  const first = monthRange(from, now);
+  const last = monthRange(to, now);
   const month = sql<string>`strftime('%Y-%m', ${transactions.bookingDate} / 1000, 'unixepoch')`;
   const [home, rows] = await Promise.all([
     homeCurrencyOf(userId),
@@ -107,7 +110,7 @@ export async function getMonthSummaries(
 
   const out: MonthSummary[] = [];
   for (let offset = from; offset <= to; offset++) {
-    const { label } = monthRange(offset);
+    const { label } = monthRange(offset, now);
     const m = byMonth.get(label);
     const totals = totalsInHome(m?.sums ?? [], rates, home);
     out.push({
@@ -235,6 +238,7 @@ export async function getTopCategoriesByMonth(
   to: number,
   limit = 6,
 ): Promise<Map<string, CategoryBreakdown[]>> {
+  const now = new Date();
   const month = sql<string>`strftime('%Y-%m', ${transactions.bookingDate} / 1000, 'unixepoch')`;
   const [home, rows] = await Promise.all([
     homeCurrencyOf(userId),
@@ -246,8 +250,8 @@ export async function getTopCategoriesByMonth(
       .where(
         and(
           eq(transactions.userId, userId),
-          gte(transactions.bookingDate, monthRange(from).start),
-          lt(transactions.bookingDate, monthRange(to).end),
+          gte(transactions.bookingDate, monthRange(from, now).start),
+          lt(transactions.bookingDate, monthRange(to, now).end),
           lt(transactions.amountCents, 0),
           isNull(transactions.transferGroupId),
         ),
@@ -259,7 +263,7 @@ export async function getTopCategoriesByMonth(
     home,
   );
   const byMonth = new Map<string, CategorySpendRow[]>();
-  for (let offset = from; offset <= to; offset++) byMonth.set(monthRange(offset).label, []);
+  for (let offset = from; offset <= to; offset++) byMonth.set(monthRange(offset, now).label, []);
   for (const { month: m, ...r } of rows) byMonth.get(m)?.push(r);
   const out = new Map<string, CategoryBreakdown[]>();
   for (const [m, list] of byMonth) out.set(m, topCategories(list, rates, home, limit));

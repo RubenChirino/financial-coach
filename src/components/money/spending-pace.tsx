@@ -28,7 +28,7 @@ export function SpendingPace({
   const money = (cents: number, round = false) => (
     <Money cents={cents} currency={currency} intlLocale={intlLocale} round={round} />
   );
-  const p = paceAgainst(current, previous);
+  const p = paceAgainst(current, previous, { wholeMonths: complete });
   if (!p) return null;
   const amount = () => money(Math.abs(p.diffCents), true);
   const way = p.diffCents === 0 ? "same" : p.diffCents < 0 ? "less" : "more";

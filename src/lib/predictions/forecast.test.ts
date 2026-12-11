@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
 const fixture = await createTestDb();
@@ -76,6 +76,15 @@ beforeAll(async () => {
     .values({ userId: USER, requisitionId: req!.id, providerAccountId: "enc", name: "Everyday" })
     .returning({ id: accounts.id });
   accountId = acc!.id;
+});
+
+// Every case starts from the same data and rates: one that syncs a rate or
+// adds a charge can't change what another one reads.
+beforeEach(async () => {
+  await fixture.db.delete(transactions);
+  await fixture.db.delete(recurringSubscriptions);
+  await fixture.db.delete(goals);
+  await fixture.db.delete(investFxRates);
   await fixture.db
     .insert(investFxRates)
     .values({ base: "EUR", quote: "USD", day: "2026-04-14", rate: 1.25 });
@@ -188,8 +197,8 @@ describe("getSpendingForecast", () => {
     expect(summary).not.toHaveProperty("unconverted");
     expect(summary).not.toHaveProperty("unknownCurrencySubscriptions");
 
-    const { opportunities, forecastIncomplete } = await opportunitiesOf();
-    expect(forecastIncomplete).toBe(false);
+    const { opportunities, forecastGaps } = await opportunitiesOf();
+    expect(forecastGaps).toEqual({ missingRate: false, unknownCurrency: false });
     expect(opportunities.map((o) => o.kind)).toEqual([
       "savings_runway",
       "goal_projection",
@@ -231,13 +240,68 @@ describe("getSpendingForecast", () => {
     });
 
     // The opportunities built on the forecast are held back, and the page is told why.
-    const { opportunities, forecastIncomplete } = await opportunitiesOf();
-    expect(forecastIncomplete).toBe(true);
+    const { opportunities, forecastGaps } = await opportunitiesOf();
+    expect(forecastGaps).toEqual({ missingRate: true, unknownCurrency: true });
     expect(
       opportunities.filter((o) =>
         ["savings_runway", "goal_projection", "emergency_gap"].includes(o.kind),
       ),
     ).toEqual([]);
+  });
+
+  const PROJECTIONS = ["savings_runway", "goal_projection", "emergency_gap"];
+
+  it("holds the projections back when only an exchange rate is missing", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    await add(-5_000, "GBP", new Date(Date.UTC(2026, 2, 25, 12)), "Pub");
+
+    const f = await getSpendingForecast({ userId: USER, horizonMonths: 3 });
+    expect([f.unconverted, f.unknownCurrencySubscriptions]).toEqual([["GBP"], 0]);
+    expect(isCompleteForecast(f)).toBe(false);
+    const { opportunities, forecastGaps } = await opportunitiesOf();
+    expect(forecastGaps).toEqual({ missingRate: true, unknownCurrency: false });
+    expect(opportunities.filter((o) => PROJECTIONS.includes(o.kind))).toEqual([]);
+  });
+
+  it("holds the projections back when only a charge's currency is unknown", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    await fixture.db.insert(recurringSubscriptions).values(sub("Oldrow", 700, null));
+
+    const f = await getSpendingForecast({ userId: USER, horizonMonths: 3 });
+    expect([f.unconverted, f.unknownCurrencySubscriptions]).toEqual([[], 1]);
+    expect(isCompleteForecast(f)).toBe(false);
+    const { opportunities, forecastGaps } = await opportunitiesOf();
+    expect(forecastGaps).toEqual({ missingRate: false, unknownCurrency: true });
+    expect(opportunities.filter((o) => PROJECTIONS.includes(o.kind))).toEqual([]);
+  });
+
+  it("doesn't count a month with nothing convertible as a month without money", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    await fixture.db.delete(transactions);
+    for (const month of [0, 1, 2]) {
+      await add(-8_000, "GBP", new Date(Date.UTC(2026, month, 26, 12)), "Chippy");
+    }
+    // Pounds only: no history to forecast from, rather than three months at zero.
+    const none = await getSpendingForecast({ userId: USER, horizonMonths: 3 });
+    expect(none.inputs.history).toEqual([]);
+    expect(none.inputs.trailingMonths).toBe(0);
+    expect(none.confidence).toBe("low");
+    expect(none.unconverted).toEqual(["GBP"]);
+
+    // Euros in March too: that month counts alone, at what could be converted.
+    await add(-30_000, "EUR", new Date(Date.UTC(2026, 2, 3, 12)), "Grocer");
+    const march = await getSpendingForecast({ userId: USER, horizonMonths: 3 });
+    expect(march.inputs.history.map((m) => [m.month, m.expenseCents])).toEqual([
+      ["2026-03", 30_000],
+    ]);
+    expect(march.inputs.avgMonthlyExpenseCents).toBe(30_000);
+    expect(march.unconverted).toEqual(["GBP"]);
   });
 
   it("counts a party's month only when some of it converts", async () => {

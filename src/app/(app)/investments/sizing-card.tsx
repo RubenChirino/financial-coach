@@ -152,10 +152,13 @@ export function SizingCard({
             {t("unconverted", { count: s.unconvertedAccounts })}
           </p>
         ) : null}
-        {s.monthsUnconverted > 0 && !s.expenseOverridden ? (
+        {/* With both typed, nothing is estimated from the history. */}
+        {s.monthsUnconverted > 0 && !(s.expenseOverridden && s.incomeOverridden) ? (
           <p className="flex items-start gap-1.5 text-caption text-ink-3">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            {t("monthsUnconverted", { count: s.monthsUnconverted })}
+            {t(s.expenseOverridden ? "monthsUnconvertedIncome" : "monthsUnconverted", {
+              count: s.monthsUnconverted,
+            })}
           </p>
         ) : null}
         {s.debtNotice ? (

@@ -45,6 +45,11 @@ export function DebtCard({ view, intlLocale }: { view: DebtPlanView; intlLocale:
             <Stat label={t("interest")}>{money(plan.totalInterestCents)}</Stat>
           </dl>
         )}
+        {plan?.belowMinimums ? <Caveat warn>{t("belowMinimums")}</Caveat> : null}
+        {plan?.rateUnknown ? <Caveat>{t("rateUnknown")}</Caveat> : null}
+        {view.unconverted > 0 ? (
+          <Caveat>{t("unconverted", { count: view.unconverted })}</Caveat>
+        ) : null}
         <p className="mt-auto text-subhead text-ink-3">
           {t(view.expensiveCents > 0 ? "payFirst" : "cheapOnly", {
             threshold: EXPENSIVE_DEBT_BPS / 100,
@@ -52,6 +57,21 @@ export function DebtCard({ view, intlLocale }: { view: DebtPlanView; intlLocale:
         </p>
       </section>
     </GlassCard>
+  );
+}
+
+/** What the figures above don't cover. */
+function Caveat({ warn = false, children }: { warn?: boolean; children: ReactNode }) {
+  return (
+    <p
+      className={
+        warn
+          ? "rounded-control bg-warn-soft px-3 py-2 text-subhead text-ink-1"
+          : "text-subhead text-ink-3"
+      }
+    >
+      {children}
+    </p>
   );
 }
 
