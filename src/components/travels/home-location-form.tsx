@@ -3,7 +3,7 @@
 import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -33,16 +33,23 @@ export function HomeLocationForm({
   const [country, setCountry] = useState(initialCountry ?? countryOptions[0]?.code ?? "ES");
   const [note, setNote] = useState<"saved" | "homeError" | "guestNudge" | null>(null);
   const [pending, startTransition] = useTransition();
+  // A change made while saving: "Saved" would be about the old values.
+  const edits = useRef(0);
+  const edited = () => {
+    edits.current++;
+    setNote(null);
+  };
 
   function save(e: React.FormEvent) {
     e.preventDefault();
+    const edit = edits.current;
     startTransition(async () => {
       const res = await setHomeLocationAction(city, country).catch(() => ({
         ok: false,
         error: undefined,
       }));
       if (res.ok) {
-        setNote("saved");
+        if (edits.current === edit) setNote("saved");
         router.refresh();
       } else {
         setNote(res.error === "guestReadOnly" ? "guestNudge" : "homeError");
@@ -59,7 +66,7 @@ export function HomeLocationForm({
           value={city}
           onChange={(e) => {
             setCity(e.currentTarget.value);
-            setNote(null);
+            edited();
           }}
           placeholder={t("homeCityPlaceholder")}
           maxLength={60}
@@ -72,7 +79,7 @@ export function HomeLocationForm({
           value={country}
           onChange={(e) => {
             setCountry(e.currentTarget.value);
-            setNote(null);
+            edited();
           }}
         >
           {countryOptions.map((c) => (

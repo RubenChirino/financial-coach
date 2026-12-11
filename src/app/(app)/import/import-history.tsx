@@ -30,11 +30,23 @@ export function ImportHistory({
 }) {
   const t = useTranslations("import");
   // Here, not in the row or the button: both disappear once their delete is done.
-  const [stale, setStale] = useState(false);
-  const onDeleted: OnDeleted = (refreshed) => setStale(refreshed === false);
+  // Counted: each failure gets its own notice, and a retry only settles its own.
+  const [notice, setNotice] = useState<{ failure: number; done: boolean } | null>(null);
+  const onDeleted: OnDeleted = (refreshed) =>
+    setNotice((n) =>
+      refreshed === false ? { failure: (n?.failure ?? 0) + 1, done: false } : null,
+    );
   return (
     <div className="space-y-4">
-      {stale ? <RefreshNotice /> : null}
+      {notice ? (
+        <RefreshNotice
+          key={notice.failure}
+          done={notice.done}
+          onDone={() =>
+            setNotice((n) => (n?.failure === notice.failure ? { ...n, done: true } : n))
+          }
+        />
+      ) : null}
       {batches.length === 0 ? (
         <p className="text-callout text-ink-2">{t("historyEmpty")}</p>
       ) : (
@@ -57,10 +69,9 @@ export function ImportHistory({
 }
 
 /** The delete went through but detection didn't run: says so and runs it again. */
-function RefreshNotice() {
+function RefreshNotice({ done, onDone }: { done: boolean; onDone: () => void }) {
   const t = useTranslations("import");
   const [pending, start] = useTransition();
-  const [done, setDone] = useState(false);
   return (
     <div
       role="status"
@@ -76,7 +87,7 @@ function RefreshNotice() {
           onClick={() =>
             start(async () => {
               const res = await runRecurringDetectionAction().catch(() => ({ ok: false }));
-              if (res.ok) setDone(true);
+              if (res.ok) onDone();
             })
           }
         >
@@ -113,7 +124,11 @@ function BatchRow({
   async function remove() {
     const ok = await confirm({
       title: t("historyDelete"),
-      description: t("historyDeleteConfirm", { n: batch.rowsInserted, name }),
+      // A running import may have added rows since this list was read.
+      description:
+        batch.state === "running"
+          ? t("historyDeleteRunning", { name })
+          : t("historyDeleteConfirm", { n: batch.rowsInserted, name }),
       confirmLabel: tCommon("delete"),
       cancelLabel: tCommon("cancel"),
       danger: true,

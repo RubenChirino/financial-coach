@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { getCurrentSession } from "@/lib/auth/session";
+import { isCurrencyCode } from "@/lib/currency/iso";
 import { ensureImportedAccount } from "@/lib/import/ingest";
 import { ingestTransactions } from "@/lib/ingest/pipeline";
 
@@ -37,7 +38,7 @@ export async function addManualTransactionAction(input: {
   if (!Number.isInteger(input.amountCents) || input.amountCents === 0) {
     return { ok: false, error: "invalidAmount" };
   }
-  if (!/^[A-Za-z]{3}$/.test(input.currency)) return { ok: false, error: "invalidCurrency" };
+  if (!isCurrencyCode(input.currency)) return { ok: false, error: "invalidCurrency" };
   if (!input.description.trim()) {
     return { ok: false, error: "missingDescription" };
   }

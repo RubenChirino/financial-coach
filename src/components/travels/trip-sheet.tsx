@@ -31,6 +31,8 @@ export function TripSheet({
   const [open, setOpen] = useState(true);
 
   function closed() {
+    // Still open: the page is being left (Back), so the URL isn't ours to change.
+    if (open) return;
     // Back to the card it came from; Radix only knows about its own triggers.
     document
       .querySelector<HTMLElement>(`[data-trip="${CSS.escape(tripKey)}"]`)
