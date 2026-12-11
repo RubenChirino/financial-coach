@@ -176,10 +176,11 @@ function buildAccountFilter(accountId: number | undefined) {
  */
 async function getMonthlyHistoryRows(
   userId: number,
+  now: Date,
   accountId?: number,
 ): Promise<{ month: string; sums: CurrencySums }[]> {
-  const currentMonthStart = monthRange(0).start;
-  const lookbackStart = monthRange(-MAX_LOOKBACK_MONTHS).start;
+  const currentMonthStart = monthRange(0, now).start;
+  const lookbackStart = monthRange(-MAX_LOOKBACK_MONTHS, now).start;
 
   const conditions = [
     eq(transactions.userId, userId),
@@ -215,9 +216,9 @@ async function getMonthlyHistoryRows(
 
 /**
  * The last `wantMonths` months with any activity, oldest → newest, each
- * converted to `home`. Which months count doesn't depend on rates: a month
- * whose amounts are all in a currency without a rate stays, at what could be
- * converted, and that currency is reported in `unconverted`.
+ * converted to `home`. Which months are looked at doesn't depend on rates,
+ * but one with nothing convertible is left out: its zeros would count as a
+ * month without income or spending. Its currency is in `unconverted` either way.
  */
 function monthlyHistoryInHome(
   rows: readonly { month: string; sums: CurrencySums }[],
@@ -234,15 +235,19 @@ function monthlyHistoryInHome(
   }
   const months = [...byMonth.keys()].sort().slice(-wantMonths);
   const unconverted = new Set<string>();
-  const history = months.map((month) => {
-    const totals = totalsInHome(byMonth.get(month) ?? [], rates, home);
+  const history = months.flatMap((month) => {
+    const sums = byMonth.get(month) ?? [];
+    const totals = totalsInHome(sums, rates, home);
     for (const c of totals.unconverted) unconverted.add(c);
-    return {
-      month,
-      incomeCents: totals.inCents,
-      expenseCents: totals.outCents,
-      netCents: totals.netCents,
-    };
+    if (sums.every((s) => rateOf(s.currency, rates, home) === undefined)) return [];
+    return [
+      {
+        month,
+        incomeCents: totals.inCents,
+        expenseCents: totals.outCents,
+        netCents: totals.netCents,
+      },
+    ];
   });
   return { history, unconverted: [...unconverted] };
 }
@@ -459,13 +464,15 @@ export async function getSpendingForecast(opts: {
   const horizon = Math.max(1, Math.min(opts.horizonMonths ?? DEFAULT_HORIZON_MONTHS, 6));
   const accountId = opts.accountId;
 
+  // One reference date throughout: the reads below can cross into the next month.
+  const now = new Date();
   // Habitual outflows + inflows look at the same trailing window as the
   // income/expense averages so the math stays consistent.
-  const trailingStart = monthRange(-TRAILING_WINDOW_MONTHS).start;
-  const trailingEnd = monthRange(0).start;
+  const trailingStart = monthRange(-TRAILING_WINDOW_MONTHS, now).start;
+  const trailingEnd = monthRange(0, now).start;
   const [home, historyRows, subscriptions, habitualOutRows, habitualInRows] = await Promise.all([
     homeCurrencyOf(userId),
-    getMonthlyHistoryRows(userId, accountId),
+    getMonthlyHistoryRows(userId, now, accountId),
     listRecurringSubscriptions(userId),
     getHabitualRows(userId, "out", trailingStart, trailingEnd, accountId),
     getHabitualRows(userId, "in", trailingStart, trailingEnd, accountId),
@@ -552,7 +559,7 @@ export async function getSpendingForecast(opts: {
   const projectedMonths: ForecastMonth[] = [];
   let cumulative = 0;
   for (let i = 1; i <= horizon; i++) {
-    const { label } = monthRange(i);
+    const { label } = monthRange(i, now);
     const net = projectedIncomeCents - projectedExpenseCents;
     cumulative += net;
     projectedMonths.push({
@@ -569,7 +576,7 @@ export async function getSpendingForecast(opts: {
   else confidence = "low";
 
   return {
-    generatedAt: new Date().toISOString(),
+    generatedAt: now.toISOString(),
     currency: home,
     unconverted: [...unconverted].sort(),
     unknownCurrencySubscriptions: recurring.unknownCurrency,
@@ -596,7 +603,8 @@ export async function getSpendingForecast(opts: {
 
 /**
  * Compact view of the forecast meant to be embedded into the AI Coach context.
- * Smaller surface than the full SpendingForecast — just numbers, no history.
+ * Smaller surface than the full SpendingForecast — just numbers, no history,
+ * in whole units (see `buildAdvisorContext`'s privacy contract).
  */
 export interface ForecastSummary {
   horizonMonths: number;
@@ -619,14 +627,14 @@ export function summarizeForecast(f: SpendingForecast): ForecastSummary {
   const monthly = f.months[0]?.projectedNetCents ?? 0;
   return {
     horizonMonths: f.months.length,
-    avgMonthlyIncome: Math.round(f.inputs.avgMonthlyIncomeCents) / 100,
-    avgMonthlyExpense: Math.round(f.inputs.avgMonthlyExpenseCents) / 100,
-    recurringMonthlyOut: Math.round(f.inputs.recurringMonthlyOutCents) / 100,
-    habitualMonthlyOut: Math.round(f.inputs.habitualMonthlyOutCents) / 100,
-    recurringMonthlyIn: Math.round(f.inputs.recurringMonthlyInCents) / 100,
-    habitualMonthlyIn: Math.round(f.inputs.habitualMonthlyInCents) / 100,
-    projectedMonthlyNet: Math.round(monthly) / 100,
-    cumulativeNet: Math.round(f.cumulativeNetCents) / 100,
+    avgMonthlyIncome: Math.round(f.inputs.avgMonthlyIncomeCents / 100),
+    avgMonthlyExpense: Math.round(f.inputs.avgMonthlyExpenseCents / 100),
+    recurringMonthlyOut: Math.round(f.inputs.recurringMonthlyOutCents / 100),
+    habitualMonthlyOut: Math.round(f.inputs.habitualMonthlyOutCents / 100),
+    recurringMonthlyIn: Math.round(f.inputs.recurringMonthlyInCents / 100),
+    habitualMonthlyIn: Math.round(f.inputs.habitualMonthlyInCents / 100),
+    projectedMonthlyNet: Math.round(monthly / 100),
+    cumulativeNet: Math.round(f.cumulativeNetCents / 100),
     confidence: f.confidence,
     ...(f.unconverted.length > 0 ? { unconverted: f.unconverted } : {}),
     ...(f.unknownCurrencySubscriptions > 0
