@@ -42,12 +42,6 @@ export default async function PredictionsPage({
   // wildly different income/spend patterns and averaging them is misleading.
   const showAccountPicker = accounts.length >= 2 && selectedAccount === null;
 
-  const forecast = await getSpendingForecast({
-    userId: session.userId,
-    horizonMonths: 3,
-    accountId: selectedAccount?.id,
-  });
-
   const fmtMonth = (yyyymm: string): string => {
     const [y, m] = yyyymm.split("-").map((p) => Number.parseInt(p, 10));
     if (!y || !m) return yyyymm;
@@ -93,6 +87,13 @@ export default async function PredictionsPage({
       </div>
     );
   }
+
+  // After the picker, which doesn't use it: it can wait on an exchange-rate sync.
+  const forecast = await getSpendingForecast({
+    userId: session.userId,
+    horizonMonths: 3,
+    accountId: selectedAccount?.id,
+  });
 
   if (forecast.inputs.trailingMonths === 0) {
     return (

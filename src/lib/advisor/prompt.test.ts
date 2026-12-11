@@ -102,6 +102,17 @@ describe("buildSystemPrompt", () => {
     }
   });
 
+  it("tells the coach to qualify every figure that can leave something out", () => {
+    for (const lang of ["en", "es"] as const) {
+      const rules = buildSystemPrompt(lang, ctx).split("USER_FINANCIAL_SNAPSHOT (JSON")[0]!;
+      const rule = (marker: string) => rules.split("\n").find((l) => l.includes(`"${marker}"`));
+      for (const block of ["months", "topMerchants", "budgets"]) {
+        expect(rule("unconverted")).toContain(`"${block}"`);
+      }
+      expect(rule("monthsUnconverted")).toContain('"investmentSizing"');
+    }
+  });
+
   it("is the same for every turn of a day — nothing per-request in it", () => {
     expect(buildSystemPrompt("en", { ...ctx })).toBe(buildSystemPrompt("en", ctx));
     expect(buildSystemPrompt("en", ctx)).not.toMatch(/T\d{2}:\d{2}/);
