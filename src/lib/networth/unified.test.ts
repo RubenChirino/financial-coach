@@ -119,6 +119,7 @@ describe("getAccountSeries with records older than the window", () => {
     // Edited's flat line is drawn, and said to be so.
     const worth = await getUnifiedNetWorthSeries(USER, { days: 4, now: NOW });
     expect([worth.knownFrom, worth.backfilled]).toEqual(["2026-03-07", true]);
+    expect(worth.coveredFrom).toBe("2026-03-10");
   });
 
   it("has nothing to warn about when every account reaches back", async () => {
@@ -126,6 +127,7 @@ describe("getAccountSeries with records older than the window", () => {
     await tx(old, "2025-06-01", 10_000);
     const s = await getUnifiedNetWorthSeries(USER, { days: 4, now: NOW });
     expect([s.knownFrom, s.backfilled]).toEqual(["2026-03-07", false]);
+    expect(s.coveredFrom).toBe("2026-03-07");
   });
 });
 
