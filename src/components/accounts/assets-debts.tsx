@@ -21,8 +21,8 @@ const LINE_TONE: Record<NetWorthLineKey, Tone> = {
 
 /**
  * What the user has against what they owe, as two bars on one scale. The
- * first is split by what the money is for. An overdrawn line counts as owed,
- * as in the total.
+ * first is split by what the money is for. An overdrawn account counts as
+ * owed, not as less of what the others hold.
  */
 export function AssetsDebts({
   breakdown,
@@ -37,8 +37,12 @@ export function AssetsDebts({
   const money = (cents: number) => (
     <Money cents={cents} currency={currency} intlLocale={intlLocale} />
   );
-  const assets = breakdown.lines.filter((l) => l.cents > 0);
-  const owed = breakdown.lines.filter((l) => l.cents < 0);
+  const assets = breakdown.lines
+    .filter((l) => l.heldCents > 0)
+    .map((l) => ({ key: l.key, cents: l.heldCents }));
+  const owed = breakdown.lines
+    .filter((l) => l.cents < l.heldCents)
+    .map((l) => ({ key: l.key, cents: l.cents - l.heldCents }));
   const widest = Math.max(1, assetsCents, -debtsCents);
   return (
     <ChartFrame
@@ -46,7 +50,7 @@ export function AssetsDebts({
       table={{
         columns: [t("kind"), t("amount")],
         rows: [...assets, ...owed].map((l) => ({
-          key: l.key,
+          key: `${l.key}${l.cents < 0 ? "-owed" : ""}`,
           cells: [tLine(l.key), money(l.cents)],
         })),
       }}

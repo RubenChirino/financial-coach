@@ -7,6 +7,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { IconButton } from "@/components/ui/icon-button";
 import type { InsightView } from "@/lib/insights/engine";
 import { usePrivacy } from "@/lib/privacy/use-privacy";
+import { transactionSearch } from "@/lib/transactions/search-box";
 import { NotificationsBell } from "./notifications-bell";
 import { type ProfileAccount, ProfileSheet } from "./profile-sheet";
 
@@ -51,7 +52,7 @@ export function TopBar({ hasData, insights, account, locale }: TopBarProps) {
 }
 
 /**
- * Searches transactions (`/transactions?q=…`). ⌘K, Ctrl+K and "/" focus it;
+ * Searches transactions (see `transactionSearch`). ⌘K, Ctrl+K and "/" focus it;
  * the command palette takes this place in a later PR.
  */
 function SearchPill() {
@@ -80,7 +81,8 @@ function SearchPill() {
     e.preventDefault();
     const q = value.trim();
     if (!q) return;
-    router.push(`/transactions?q=${encodeURIComponent(q)}`);
+    transactionSearch.send(q);
+    router.push("/transactions");
     setValue("");
     ref.current?.blur();
   }

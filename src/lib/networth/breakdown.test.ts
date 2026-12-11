@@ -25,10 +25,10 @@ describe("buildNetWorthBreakdown", () => {
       portfolioCents: 1_000_000,
     });
     expect(b.lines).toEqual([
-      { key: "spending", cents: 250_000, count: 2 },
-      { key: "emergency", cents: 600_000, count: 1 },
-      { key: "portfolio", cents: 1_000_000, count: 1 },
-      { key: "debts", cents: -500_000, count: 1 },
+      { key: "spending", cents: 250_000, heldCents: 250_000, count: 2 },
+      { key: "emergency", cents: 600_000, heldCents: 600_000, count: 1 },
+      { key: "portfolio", cents: 1_000_000, heldCents: 1_000_000, count: 1 },
+      { key: "debts", cents: -500_000, heldCents: 0, count: 1 },
     ]);
     expect(b).toMatchObject({
       assetsCents: 1_850_000,
@@ -37,6 +37,16 @@ describe("buildNetWorthBreakdown", () => {
       unconverted: 1,
       possibleDuplicate: false,
     });
+  });
+
+  it("counts an overdrawn account as owed, not as less of the others", () => {
+    const b = buildNetWorthBreakdown({
+      currency: "EUR",
+      accounts: [20_000, -10_000].map((homeCents) => ({ kind: "bank", purpose: null, homeCents })),
+      portfolioCents: null,
+    });
+    expect(b.lines).toEqual([{ key: "spending", cents: 10_000, heldCents: 20_000, count: 2 }]);
+    expect(b).toMatchObject({ assetsCents: 20_000, debtsCents: -10_000, totalCents: 10_000 });
   });
 
   it("flags a manual investment account next to the Investments ledger", () => {

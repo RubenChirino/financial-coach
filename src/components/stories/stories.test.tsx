@@ -132,6 +132,7 @@ describe("InsightVisual", () => {
       spentCents: 30_000,
       budgetCents: 20_000,
       paceCents: 8_000,
+      atLeast: false,
       byDay: { current: pace, previous: pace },
     },
     { type: "saved", incomeCents: 100_000, spentCents: 60_000 },
@@ -173,6 +174,7 @@ it("draws no day-by-day comparison when a month leaves money out", () => {
     spentCents: 30_000,
     budgetCents: 20_000,
     paceCents: 8_000,
+    atLeast: false,
     byDay: null,
   } as const;
   const out = text(<InsightVisual visual={budget} {...props} />);

@@ -29,31 +29,32 @@ import { useCurrencyOptions } from "@/lib/currency/use-currency-options";
 const KINDS: ManualAccountKind[] = ["cash", "loan", "investment", "property", "vehicle", "other"];
 const PURPOSES: AccountPurpose[] = ["spending", "emergency", "savings"];
 
-/** "19,9" or "19.9" → 1990 bps; "" → null; NaN when it isn't a number. */
-function parseDecimal(raw: FormDataEntryValue | null): number | null {
-  const text = String(raw ?? "")
-    .trim()
-    .replace(",", ".");
-  if (text === "") return null;
-  return Number.parseFloat(text);
+/** A number field's value: null when it is empty, NaN when it isn't a number. */
+function numberIn(form: HTMLFormElement, name: string): number | null {
+  const field = form.elements.namedItem(name);
+  if (!(field instanceof HTMLInputElement)) return null;
+  // Half a number ("1.e") reads as empty, which would erase what was saved.
+  if (field.validity.badInput) return Number.NaN;
+  const text = field.value.trim().replace(",", ".");
+  return text === "" ? null : Number.parseFloat(text);
 }
 
 type FormError = "errorName" | "errorBalance" | "errorRate" | "errorMinPayment";
 
 /** The form's fields as an action input, or the first thing that's wrong. */
 function readForm(
-  fd: FormData,
+  form: HTMLFormElement,
   kind: ManualAccountKind,
   purpose: AccountPurpose,
   currency: string,
 ): { input: ManualAccountInput } | { error: FormError } {
-  const name = String(fd.get("name") ?? "").trim();
-  const amount = Number.parseFloat(String(fd.get("balance") ?? "0").replace(",", "."));
+  const name = String(new FormData(form).get("name") ?? "").trim();
+  const amount = numberIn(form, "balance") ?? Number.NaN;
   if (!name) return { error: "errorName" };
   if (Number.isNaN(amount)) return { error: "errorBalance" };
   const isDebt = kind === "loan";
-  const ratePct = isDebt ? parseDecimal(fd.get("rate")) : null;
-  const minPayment = isDebt ? parseDecimal(fd.get("minPayment")) : null;
+  const ratePct = isDebt ? numberIn(form, "rate") : null;
+  const minPayment = isDebt ? numberIn(form, "minPayment") : null;
   if (ratePct !== null && !(ratePct >= 0 && ratePct <= 100)) return { error: "errorRate" };
   if (minPayment !== null && !(minPayment >= 0)) return { error: "errorMinPayment" };
   return {
@@ -106,7 +107,7 @@ export function ManualAccountForm({
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const read = readForm(new FormData(e.currentTarget), kind, purpose, currency);
+    const read = readForm(e.currentTarget, kind, purpose, currency);
     if ("error" in read) {
       setError(read.error);
       return;

@@ -1,21 +1,26 @@
 "use client";
 
-import { CheckCircle2, RefreshCw, XCircle } from "lucide-react";
+import { CheckCircle2, RefreshCw, TriangleAlert, XCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState, useTransition } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button, type ButtonProps } from "@/components/ui/button";
+import { type SyncOutcome, syncOutcome } from "@/lib/accounts/sync-result";
 import { syncAllAccountsAction } from "@/lib/gocardless/actions";
 import { syncAllTrueLayerAccountsAction } from "@/lib/truelayer/actions";
 import { cn } from "@/lib/utils";
 
-type SyncResult = { ok: true; inserted: number } | { ok: false } | null;
+const TONE = {
+  done: { tone: "gain", Icon: CheckCircle2 },
+  partial: { tone: "warn", Icon: TriangleAlert },
+  failed: { tone: "loss", Icon: XCircle },
+} as const;
 
 export function SyncButton({ label, size }: { label: string; size?: ButtonProps["size"] }) {
   const t = useTranslations("bank");
   const [isPending, startTransition] = useTransition();
-  const [result, setResult] = useState<SyncResult>(null);
+  const [result, setResult] = useState<SyncOutcome | null>(null);
   const router = useRouter();
 
   // Auto-clear the status pill after 4 s.
@@ -35,17 +40,12 @@ export function SyncButton({ label, size }: { label: string; size?: ButtonProps[
         syncAllAccountsAction().catch(() => ({ ok: false as const })),
         syncAllTrueLayerAccountsAction().catch(() => ({ ok: false as const })),
       ]);
-      if (!gc.ok && !tl.ok) {
-        setResult({ ok: false });
-      } else {
-        const inserted =
-          (gc.ok && gc.data ? gc.data.inserted : 0) + (tl.ok && tl.data ? tl.data.inserted : 0);
-        setResult({ ok: true, inserted });
-      }
+      setResult(syncOutcome([gc, tl]));
       router.refresh();
     });
   }
 
+  const look = result && TONE[result.kind];
   return (
     <div className="flex items-center gap-2">
       <Button type="button" variant="glass" size={size} onClick={onClick} disabled={isPending}>
@@ -54,10 +54,12 @@ export function SyncButton({ label, size }: { label: string; size?: ButtonProps[
       </Button>
       {/* Always there, so a screen reader hears the result when it arrives. */}
       <span role="status">
-        {result ? (
-          <Badge tone={result.ok ? "gain" : "loss"}>
-            {result.ok ? <CheckCircle2 aria-hidden /> : <XCircle aria-hidden />}
-            {result.ok ? t("syncDone", { count: result.inserted }) : t("syncFailed")}
+        {result && look ? (
+          <Badge tone={look.tone}>
+            <look.Icon aria-hidden />
+            {result.kind === "failed"
+              ? t("syncFailed")
+              : t(result.kind === "done" ? "syncDone" : "syncPartial", { count: result.inserted })}
           </Badge>
         ) : null}
       </span>

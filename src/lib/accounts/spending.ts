@@ -181,7 +181,12 @@ export interface TopMerchant {
 export async function getTopMerchants(
   userId: number,
   opts?: { offset?: number; limit?: number; now?: Date },
-): Promise<{ currency: string; merchants: TopMerchant[] }> {
+): Promise<{
+  currency: string;
+  merchants: TopMerchant[];
+  /** Currencies with spending left out, for lack of an exchange rate: the order may be wrong. */
+  unconverted: string[];
+}> {
   const { start, end } = monthRange(opts?.offset ?? 0, opts?.now);
   const rows = await db
     .select({
@@ -202,12 +207,16 @@ export async function getTopMerchants(
   }));
   const { home, convert } = await toHome(userId, sums);
   const by = new Map<string, TopMerchant>();
+  const unconverted = new Set<string>();
   const payments = new Map<string, number>();
   for (const r of sums) {
     // Every payment counts, also one whose amount has no exchange rate yet.
     payments.set(r.merchant, (payments.get(r.merchant) ?? 0) + r.count);
     const cents = convert(r.cents, r.currency);
-    if (cents === null) continue;
+    if (cents === null) {
+      if (r.cents !== 0) unconverted.add(r.currency.toUpperCase());
+      continue;
+    }
     const m = by.get(r.merchant) ?? { merchant: r.merchant, cents: 0, count: 0 };
     m.cents += cents;
     by.set(r.merchant, m);
@@ -216,7 +225,7 @@ export async function getTopMerchants(
     .map((m) => ({ ...m, count: payments.get(m.merchant) ?? 0 }))
     .sort((a, b) => b.cents - a.cents)
     .slice(0, Math.max(1, Math.min(opts?.limit ?? 5, 25)));
-  return { currency: home, merchants };
+  return { currency: home, merchants, unconverted: [...unconverted] };
 }
 
 /**

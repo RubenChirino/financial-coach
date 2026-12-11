@@ -131,8 +131,9 @@ describe("getTopMerchants", () => {
     await tx("2026-03-01", -1_000, { merchantName: "Café" });
     await tx("2026-03-02", -900, { merchantName: "Café", currency: "JPY" });
     await tx("2026-03-02", -900, { merchantName: "Kiosk", currency: "JPY" });
-    const { merchants } = await getTopMerchants(USER, { now: NOW });
+    const { merchants, unconverted } = await getTopMerchants(USER, { now: NOW });
     expect(merchants).toEqual([{ merchant: "Café", cents: 1_000, count: 2 }]);
+    expect(unconverted).toEqual(["JPY"]);
     vi.unstubAllGlobals();
   });
 });

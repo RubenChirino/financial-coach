@@ -1,6 +1,6 @@
 import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { TransactionRow } from "@/lib/transactions/list";
 import en from "@/messages/en.json";
 import es from "@/messages/es.json";
@@ -82,6 +82,14 @@ const view = (over: Partial<Parameters<typeof TransactionsView>[0]> = {}) => (
   />
 );
 
+// Not the rows' own day, nor the one after: those read "Today" and "Yesterday".
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-06-15T12:00:00Z") });
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
+
 describe("TransactionsView", () => {
   it("shows the server's totals, the day and the row", () => {
     const { text } = render(view());
@@ -120,7 +128,7 @@ describe("TransactionsView", () => {
       }),
     );
     expect(text).toContain("Bank · Main");
-    expect(out).toContain('href="/transactions?review=1&amp;accountId=7&amp;dates=2026-03-02"');
+    expect(text).toContain("Results for &quot;luna&quot;");
     expect(out).toContain('href="/transactions?review=1&amp;q=luna&amp;dates=2026-03-02"');
     expect(out).toContain('href="/transactions?review=1&amp;q=luna&amp;accountId=7"');
   });
@@ -139,10 +147,12 @@ describe("SpendingHeatmap", () => {
       day: d + 1,
       spentCents: month === 2 && d === 1 ? 4_000 : 0,
       receivedCents: 0,
+      partial: month === 3 && d === 0,
     })),
     totalSpentCents: month === 2 ? 4_000 : 0,
     totalReceivedCents: 0,
     netCents: month === 2 ? -4_000 : 0,
+    partial: month === 3,
   }));
   const data = { year: 2025, currency: "EUR", months, unconverted: [], availableYears: [2025] };
 
@@ -156,11 +166,21 @@ describe("SpendingHeatmap", () => {
     );
     expect(out).toContain('aria-label="2 March 2025: spent €40.00"');
     expect(out).toContain('aria-label="3 March 2025: no activity"');
+    expect(out).toContain('aria-label="1 April 2025: with amounts that have no exchange rate yet"');
     expect(out.match(/aria-pressed="true"/g)).toHaveLength(1);
     const days = out.match(/<button[^>]*data-day[^>]*>/g) ?? [];
     expect(days).toHaveLength(365);
     expect(days.filter((d) => d.includes('tabindex="0"'))).toHaveLength(1);
     expect(out).toMatch(/<details[^>]* open=""/);
+  });
+
+  it("says when no more days can be picked", () => {
+    const dates = Array.from({ length: 31 }, (_, d) => `2025-01-${String(d + 1).padStart(2, "0")}`);
+    const said = (picked: string[]) =>
+      render(
+        <SpendingHeatmap data={data} query={{ ...query, dates: picked }} intlLocale="en-GB" />,
+      ).text.includes("the most you can");
+    expect([said(dates), said(dates.slice(1))]).toEqual([true, false]);
   });
 
   it("stays closed until a day or a year is asked for", () => {

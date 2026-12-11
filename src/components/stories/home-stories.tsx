@@ -75,7 +75,11 @@ export function HomeStories({
             content: (
               <Slide headline={<InsightBody insight={i} />}>
                 {visual ? (
-                  <InsightVisual visual={visual} currency={currency} intlLocale={intlLocale} />
+                  <InsightVisual
+                    visual={visual}
+                    currency={i.currency ?? currency}
+                    intlLocale={intlLocale}
+                  />
                 ) : null}
               </Slide>
             ),

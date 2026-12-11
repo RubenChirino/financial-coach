@@ -103,7 +103,8 @@ const MIN_RISE_CENTS = 100;
 export interface PriceIncrease {
   subscriptionId: number;
   merchantName: string;
-  /** The latest charge, in the subscription's own currency. */
+  /** The subscription's own currency, which `latestCents` is in. */
+  currency: string;
   latestCents: number;
   latestHomeCents: number;
   averageHomeCents: number;
@@ -172,6 +173,7 @@ export async function findPriceIncreases(
       {
         subscriptionId: sub.id,
         merchantName: sub.merchantName,
+        currency: sub.currency,
         latestCents,
         latestHomeCents,
         averageHomeCents,
