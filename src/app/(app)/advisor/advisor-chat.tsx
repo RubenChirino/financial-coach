@@ -6,6 +6,7 @@ import {
   ArrowLeftRight,
   Landmark,
   MessageCirclePlus,
+  MessagesSquare,
   PieChart,
   Repeat,
   Send,
@@ -22,6 +23,16 @@ import { ChatMessageContent, chatBubbleClass } from "@/components/advisor/chat-m
 import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { IconButton } from "@/components/ui/icon-button";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import {
   deleteConversationAction,
   grantCloudLlmConsentAction,
@@ -85,6 +96,7 @@ export function AdvisorChat(props: Props) {
   const toast = useToast();
   const [conversationId, setConversationId] = useState<number | null>(props.activeConversationId);
   const [showConsent, setShowConsent] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [granting, setGranting] = useState(false);
   // Set once the grant succeeds, so the next send doesn't reopen the dialog
   // while `router.refresh()` is still bringing in the new `providerState`.
@@ -147,7 +159,11 @@ export function AdvisorChat(props: Props) {
   );
 
   const chat = useChat({
-    id: String(conversationId ?? "new"),
+    // From the page, not from `conversationId`: that changes when the first
+    // reply names the new conversation, and a new id would reset the hook
+    // mid-stream. The page remounts this component when it moves to another
+    // conversation (see its `key`).
+    id: String(props.activeConversationId ?? "new"),
     transport,
     // v5 renamed `initialMessages` to `messages` and moved message text into a
     // typed `parts` array.
@@ -164,8 +180,10 @@ export function AdvisorChat(props: Props) {
       if (code === "cloudConsentRequired") return;
       setErrorMsg(code === "guestReadOnly" ? props.labels.errorGuest : props.labels.errorRequest);
     },
-    onFinish() {
-      router.refresh();
+    onFinish({ isError }) {
+      // A refresh can remount this chat on its new conversation, which would
+      // wipe the error message; a retry still reaches the same conversation.
+      if (!isError) router.refresh();
     },
   });
 
@@ -269,121 +287,60 @@ export function AdvisorChat(props: Props) {
     { Icon: Repeat, label: tChat("contextSubs", { count: ctx.subscriptionCount }) },
   ];
 
+  // The same panel twice: a column from lg, a sheet below it.
+  const sidebar = (
+    <ChatSidebar
+      labels={props.labels}
+      contextRows={contextRows}
+      suggestions={props.suggestions}
+      conversations={props.conversations}
+      activeId={conversationId}
+      busy={isStreaming}
+      deleting={pendingDelete}
+      onAsk={(s) => {
+        setPanelOpen(false);
+        send(s);
+      }}
+      onDelete={handleDelete}
+      onNavigate={() => setPanelOpen(false)}
+    />
+  );
+
   return (
-    <div className="grid gap-4 lg:grid-cols-[260px_1fr] h-[calc(100dvh-14rem)]">
-      {/* Left: context panel + conversations */}
-      <aside className="coin-card flex flex-col p-4 overflow-y-auto">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)] mb-2.5">
-          {props.labels.contextOn}
-        </div>
-        <ul className="space-y-1.5">
-          {contextRows.map((r) => (
-            <li
-              key={r.label}
-              className="flex items-center gap-2.5 rounded-lg bg-[color:var(--surface-app)] px-2.5 py-2 text-[12.5px] font-medium"
-            >
-              <r.Icon className="h-3.5 w-3.5 text-[color:var(--text-secondary)]" />
-              <span className="truncate">{r.label}</span>
-            </li>
-          ))}
-        </ul>
-
-        <div className="mt-5 mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
-          {props.labels.tryAsking}
-        </div>
-        <ul className="space-y-1.5">
-          {props.suggestions.map((s) => (
-            <li key={s}>
-              <button
-                type="button"
-                onClick={() => send(s)}
-                disabled={isStreaming}
-                className="w-full rounded-lg border border-[color:var(--border-default)] px-3 py-2 text-left text-[12.5px] text-[color:var(--text-primary)] transition-colors hover:border-[color:var(--brand-primary-border)] hover:bg-[color:var(--brand-primary-soft)] disabled:opacity-50"
-              >
-                {s}
-              </button>
-            </li>
-          ))}
-        </ul>
-
-        {props.conversations.length > 0 ? (
-          <>
-            <div className="mt-5 mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
-              {props.labels.conversationsHeading}
-            </div>
-            <ul className="space-y-1">
-              {props.conversations.map((c) => {
-                const active = c.id === conversationId;
-                return (
-                  <li key={c.id} className="group flex items-center gap-1">
-                    <Link
-                      href={`/advisor?tab=chat&c=${c.id}`}
-                      className={cn(
-                        "flex-1 truncate rounded-md px-2.5 py-1.5 text-[12.5px]",
-                        active
-                          ? "bg-[color:var(--brand-primary-soft)] text-[color:var(--brand-primary)] font-medium"
-                          : "text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-app)]",
-                      )}
-                      title={c.title}
-                    >
-                      {c.title || "(new)"}
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(c.id)}
-                      disabled={pendingDelete}
-                      aria-label={props.labels.deleteChat}
-                      className="opacity-0 group-hover:opacity-100 text-[color:var(--text-tertiary)] hover:text-rose-500 px-1 transition-opacity"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </>
-        ) : null}
-
-        <Link
-          href="/advisor?tab=chat"
-          className="mt-5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[color:var(--border-default)] px-3 py-2 text-[12.5px] font-medium text-[color:var(--text-primary)] hover:bg-[color:var(--surface-app)]"
-        >
-          <MessageCirclePlus className="h-3.5 w-3.5" />
-          {props.labels.newChat}
-        </Link>
-
-        <div className="mt-auto pt-4 flex items-center gap-1.5 text-[11px] text-[color:var(--text-tertiary)]">
-          <ShieldCheck className="h-3 w-3" />
-          {props.labels.encrypted}
-        </div>
+    // Leaves room for the page header above and, on phones, the tab bar below.
+    <div className="grid h-[calc(100dvh-14rem-var(--chrome-bottom))] min-h-[24rem] gap-4 lg:grid-cols-[272px_1fr]">
+      <aside className="glass hidden flex-col overflow-y-auto rounded-card p-4 lg:flex">
+        {sidebar}
       </aside>
 
-      {/* Right: chat surface */}
-      <section className="coin-card flex flex-col overflow-hidden">
-        {/* Header */}
-        <header className="flex items-center gap-2.5 border-b border-[color:var(--border-default)] px-5 py-3.5">
-          <div
-            className="flex h-9 w-9 items-center justify-center rounded-full text-white"
-            style={{ background: "linear-gradient(135deg, #5389FF, #FFD1DC)" }}
-          >
-            <Sparkles className="h-4 w-4" strokeWidth={2.5} />
-          </div>
-          <div>
-            <div className="text-[14px] font-semibold">{props.labels.coachName}</div>
-            <div className="flex items-center gap-1.5 text-[11px] text-[color:var(--text-tertiary)]">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+      <section className="glass flex min-h-0 flex-col overflow-hidden rounded-card">
+        <header className="flex items-center gap-2.5 border-b border-stroke px-4 py-3 md:px-5">
+          <CoachAvatar />
+          <div className="min-w-0 flex-1">
+            <div className="text-callout font-semibold text-ink-1">{props.labels.coachName}</div>
+            <div className="flex items-center gap-1.5 text-caption text-ink-3">
+              <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-gain" />
               {props.labels.online}
             </div>
           </div>
+          <Sheet open={panelOpen} onOpenChange={setPanelOpen}>
+            <SheetTrigger asChild>
+              <Button variant="glass" size="sm" className="lg:hidden">
+                <MessagesSquare className="h-4 w-4" />
+                {props.labels.conversationsHeading}
+              </Button>
+            </SheetTrigger>
+            <SheetContent side="bottom" className="overflow-y-auto px-5 pt-6">
+              <SheetTitle className="sr-only">{props.labels.conversationsHeading}</SheetTitle>
+              {sidebar}
+            </SheetContent>
+          </Sheet>
         </header>
 
-        {/* Stream */}
-        <div className="flex-1 space-y-3 overflow-y-auto px-5 py-5">
+        <div className="flex-1 space-y-3 overflow-y-auto px-4 py-5 md:px-5" aria-live="polite">
           {chat.messages.length === 0 ? (
             <div className="flex h-full items-center justify-center text-center">
-              <p className="max-w-sm text-[13px] text-[color:var(--text-secondary)]">
-                {props.labels.empty}
-              </p>
+              <p className="max-w-sm text-subhead text-ink-2">{props.labels.empty}</p>
             </div>
           ) : (
             chat.messages.map((m) => (
@@ -391,15 +348,7 @@ export function AdvisorChat(props: Props) {
                 key={m.id}
                 className={cn("flex gap-2.5", m.role === "user" ? "justify-end" : "justify-start")}
               >
-                {m.role !== "user" ? (
-                  <div
-                    className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white"
-                    style={{ background: "linear-gradient(135deg, #5389FF, #FFD1DC)" }}
-                    aria-hidden
-                  >
-                    <Sparkles className="h-3.5 w-3.5" strokeWidth={2.5} />
-                  </div>
-                ) : null}
+                {m.role !== "user" ? <CoachAvatar small /> : null}
                 <div className={chatBubbleClass(m.role)}>
                   <ChatMessageContent content={messageText(m)} role={m.role} />
                 </div>
@@ -408,35 +357,28 @@ export function AdvisorChat(props: Props) {
           )}
           {isStreaming && chat.messages[chat.messages.length - 1]?.role === "user" ? (
             <div className="flex gap-2.5">
-              <div
-                className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white"
-                style={{ background: "linear-gradient(135deg, #5389FF, #FFD1DC)" }}
-                aria-hidden
-              >
-                <Sparkles className="h-3.5 w-3.5" strokeWidth={2.5} />
-              </div>
-              <div className="rounded-2xl rounded-bl-sm bg-[color:var(--surface-app)] px-4 py-2.5">
-                <div className="flex gap-1" role="status" aria-label="typing">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[color:var(--text-tertiary)] [animation-delay:0ms]" />
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[color:var(--text-tertiary)] [animation-delay:150ms]" />
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[color:var(--text-tertiary)] [animation-delay:300ms]" />
+              <CoachAvatar small />
+              <div className="rounded-card rounded-bl-sm bg-nest px-4 py-3">
+                <div className="flex gap-1" role="status" aria-label={props.labels.sending}>
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ink-3 [animation-delay:0ms]" />
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ink-3 [animation-delay:150ms]" />
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ink-3 [animation-delay:300ms]" />
                 </div>
               </div>
             </div>
           ) : null}
           {errorMsg ? (
-            <div className="rounded-md border border-rose-300 bg-rose-50 px-3 py-2 text-[12px] text-rose-700 dark:bg-rose-950 dark:border-rose-800 dark:text-rose-300">
+            <div
+              role="alert"
+              className="rounded-control bg-loss-soft px-3 py-2 text-subhead text-loss"
+            >
               {errorMsg}
             </div>
           ) : null}
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Input */}
-        <form
-          onSubmit={handleSubmit}
-          className="flex items-end gap-2 border-t border-[color:var(--border-default)] p-3"
-        >
+        <form onSubmit={handleSubmit} className="flex items-end gap-2 border-t border-stroke p-3">
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -449,14 +391,15 @@ export function AdvisorChat(props: Props) {
               }
             }}
             placeholder={props.labels.placeholder}
+            aria-label={props.labels.placeholder}
             rows={2}
-            className="flex-1 resize-none rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13.5px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand-primary)]"
+            className="flex-1 resize-none rounded-control border border-stroke bg-nest px-3.5 py-2.5 text-base text-ink-1 placeholder:text-ink-3 focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 disabled:opacity-50 md:text-callout"
             disabled={isStreaming}
           />
           {isStreaming ? (
             <Button
               type="button"
-              variant="outline"
+              variant="glass"
               size="icon"
               onClick={() => chat.stop()}
               aria-label={props.labels.stop}
@@ -476,27 +419,162 @@ export function AdvisorChat(props: Props) {
         </form>
       </section>
 
-      {showConsent ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim backdrop-blur reduce-transparency:bg-abyss reduce-transparency:backdrop-blur-none">
-          <div className="mx-4 w-full max-w-md rounded-group border border-stroke bg-sheet text-ink-1 shadow-float p-6">
-            <h2 className="text-lg font-semibold">{props.labels.consentTitle}</h2>
-            <p className="mt-2 whitespace-pre-line text-sm text-[color:var(--text-secondary)]">
+      <Dialog
+        open={showConsent}
+        onOpenChange={(open) => {
+          if (!open && !granting) cancelConsent();
+        }}
+      >
+        <DialogContent hideClose>
+          <DialogHeader>
+            <DialogTitle>{props.labels.consentTitle}</DialogTitle>
+            <DialogDescription className="whitespace-pre-line">
               {props.labels.consentBody.replace(
                 "{provider}",
                 `${props.providerState.provider} (${props.providerState.model})`,
               )}
-            </p>
-            <div className="mt-6 flex justify-end gap-2">
-              <Button variant="ghost" onClick={cancelConsent} disabled={granting}>
-                {props.labels.consentCancel}
-              </Button>
-              <Button onClick={handleConsent} disabled={granting} aria-busy={granting}>
-                {props.labels.consentAccept}
-              </Button>
-            </div>
-          </div>
-        </div>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={cancelConsent} disabled={granting}>
+              {props.labels.consentCancel}
+            </Button>
+            <Button onClick={handleConsent} disabled={granting} aria-busy={granting}>
+              {props.labels.consentAccept}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+/** The coach's round mark, beside its messages and in the chat header. */
+function CoachAvatar({ small = false }: { small?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "flex shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand",
+        small ? "mt-0.5 h-7 w-7" : "h-9 w-9",
+      )}
+    >
+      <Sparkles className={small ? "h-3.5 w-3.5" : "h-4 w-4"} strokeWidth={2.25} />
+    </span>
+  );
+}
+
+const sectionLabel = "mb-2 text-micro font-semibold uppercase tracking-[0.08em] text-ink-3";
+
+/** What the coach knows, questions to try and past conversations. */
+function ChatSidebar({
+  labels,
+  contextRows,
+  suggestions,
+  conversations,
+  activeId,
+  busy,
+  deleting,
+  onAsk,
+  onDelete,
+  onNavigate,
+}: {
+  labels: Labels;
+  contextRows: { Icon: typeof Landmark; label: string }[];
+  suggestions: string[];
+  conversations: ConversationSummary[];
+  activeId: number | null;
+  busy: boolean;
+  deleting: boolean;
+  onAsk: (text: string) => void;
+  onDelete: (id: number) => void;
+  onNavigate: () => void;
+}) {
+  return (
+    <div className="flex min-h-full flex-col">
+      <Button asChild variant="glass" className="mb-5 w-full">
+        <Link href="/advisor?tab=chat&c=new" onClick={onNavigate}>
+          <MessageCirclePlus className="h-4 w-4" />
+          {labels.newChat}
+        </Link>
+      </Button>
+
+      {conversations.length > 0 ? (
+        <section className="mb-5">
+          <h2 className={sectionLabel}>{labels.conversationsHeading}</h2>
+          <ul className="space-y-0.5">
+            {conversations.map((c) => {
+              const active = c.id === activeId;
+              return (
+                <li key={c.id} className="group flex items-center gap-1">
+                  <Link
+                    href={`/advisor?tab=chat&c=${c.id}`}
+                    onClick={onNavigate}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "min-w-0 flex-1 truncate rounded-chip px-2.5 py-2 text-subhead",
+                      active
+                        ? "bg-brand-soft font-medium text-brand"
+                        : "text-ink-2 hover:bg-chip hover:text-ink-1",
+                    )}
+                    title={c.title}
+                  >
+                    {c.title || "(new)"}
+                  </Link>
+                  <IconButton
+                    label={labels.deleteChat}
+                    variant="plain"
+                    size="sm"
+                    onClick={() => onDelete(c.id)}
+                    disabled={deleting}
+                    className="text-ink-3 hover:text-loss lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </IconButton>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       ) : null}
+
+      <section className="mb-5">
+        <h2 className={sectionLabel}>{labels.tryAsking}</h2>
+        <ul className="space-y-1.5">
+          {suggestions.map((s) => (
+            <li key={s}>
+              <button
+                type="button"
+                onClick={() => onAsk(s)}
+                disabled={busy}
+                className="w-full rounded-control border border-stroke px-3 py-2 text-left text-subhead text-ink-1 transition-colors hover:border-brand/40 hover:bg-brand-soft disabled:opacity-50"
+              >
+                {s}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section>
+        <h2 className={sectionLabel}>{labels.contextOn}</h2>
+        <ul className="space-y-1">
+          {contextRows.map((r) => (
+            <li
+              key={r.label}
+              className="flex items-center gap-2.5 rounded-chip bg-nest px-2.5 py-2 text-subhead text-ink-2"
+            >
+              <r.Icon aria-hidden className="h-3.5 w-3.5 text-ink-3" />
+              <span className="truncate">{r.label}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <p className="mt-auto flex items-center gap-1.5 pt-5 text-caption text-ink-3">
+        <ShieldCheck aria-hidden className="h-3.5 w-3.5" />
+        {labels.encrypted}
+      </p>
     </div>
   );
 }

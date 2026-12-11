@@ -1,8 +1,6 @@
 "use client";
 
-import { MessageCircle, Newspaper } from "lucide-react";
-import Link from "next/link";
-import { cn } from "@/lib/utils";
+import { PillLinks } from "@/components/ui/pill-tabs";
 
 export type CoachTab = "digest" | "chat";
 
@@ -17,8 +15,11 @@ export function CoachTabs({
   chatLabel,
   /** Optional preserve param when switching (e.g. ?c=42 in the chat tab). */
   preserveSearchParams,
+  label,
 }: {
   active: CoachTab;
+  /** Names the tab list, e.g. "Coach sections". */
+  label: string;
   digestLabel: string;
   chatLabel: string;
   preserveSearchParams?: Record<string, string>;
@@ -36,35 +37,13 @@ export function CoachTabs({
   };
 
   return (
-    <nav
-      className="mb-5 flex items-center gap-0 border-b border-[color:var(--border-default)]"
-      aria-label="Coach tabs"
-    >
-      {(
-        [
-          { k: "digest", label: digestLabel, Icon: Newspaper },
-          { k: "chat", label: chatLabel, Icon: MessageCircle },
-        ] as const
-      ).map((t) => {
-        const isActive = active === t.k;
-        return (
-          <Link
-            key={t.k}
-            href={buildHref(t.k)}
-            aria-current={isActive ? "page" : undefined}
-            className={cn(
-              "inline-flex items-center gap-1.5 px-4 py-2.5 text-[13px] font-medium transition-colors",
-              "border-b-2 -mb-px",
-              isActive
-                ? "border-[color:var(--brand-primary)] text-[color:var(--brand-primary)]"
-                : "border-transparent text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)]",
-            )}
-          >
-            <t.Icon className="h-3.5 w-3.5" strokeWidth={2} />
-            {t.label}
-          </Link>
-        );
-      })}
-    </nav>
+    <PillLinks
+      label={label}
+      className="-mx-4 mb-5 px-4 md:mx-0 md:px-0"
+      items={[
+        { href: buildHref("digest"), label: digestLabel, active: active === "digest" },
+        { href: buildHref("chat"), label: chatLabel, active: active === "chat" },
+      ]}
+    />
   );
 }

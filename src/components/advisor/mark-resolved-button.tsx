@@ -3,6 +3,7 @@
 import { Check, CheckCircle2, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
+import { Button } from "@/components/ui/button";
 import { dismissInsightAction } from "@/lib/insights/actions";
 
 /**
@@ -48,21 +49,21 @@ export function MarkResolvedButton({
   const disabled = topInsightKey == null || isPending;
 
   return (
-    <button
+    <Button
       type="button"
+      variant="glass"
       onClick={onClick}
       disabled={disabled}
       title={topInsightKey == null ? noneLabel : label}
-      className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-white/20 px-3 text-[13px] font-semibold text-white hover:bg-white/30 disabled:cursor-not-allowed disabled:opacity-60"
     >
       {isPending ? (
-        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        <Loader2 className="h-4 w-4 animate-spin" />
       ) : justResolved ? (
-        <Check className="h-3.5 w-3.5" />
+        <Check className="h-4 w-4" />
       ) : (
-        <CheckCircle2 className="h-3.5 w-3.5" />
+        <CheckCircle2 className="h-4 w-4" />
       )}
       {justResolved ? resolvedLabel : label}
-    </button>
+    </Button>
   );
 }

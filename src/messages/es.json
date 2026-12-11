@@ -892,7 +892,8 @@
       "suggestion2": "¿Dónde puedo ahorrar 50 €?",
       "suggestion3": "¿Qué suscripciones podría cancelar?",
       "encrypted": "Cifrado extremo a extremo · local por defecto",
-      "conversationsHeading": "Conversaciones"
+      "conversationsHeading": "Conversaciones",
+      "tabsLabel": "Secciones del coach"
     }
   },
   "settings": {
