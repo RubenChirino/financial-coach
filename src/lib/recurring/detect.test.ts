@@ -481,6 +481,41 @@ describe("detectRecurringSubscriptions (DB)", () => {
       ]);
     });
 
+    it("rebuilds a kept row of known currency once none of its charges is in it", async () => {
+      const pinned = (merchantName: string) => ({
+        userId: USER,
+        merchantName,
+        seriesKey: `-${merchantName.toLowerCase()}`,
+        averageAmountCents: 2_000,
+        currency: "USD",
+        frequencyDays: 30,
+        lastSeenAt: daysAgo(30),
+        isActive: true,
+        userStatus: "active" as const,
+      });
+      await fixture.db
+        .insert(recurringSubscriptions)
+        .values([pinned("Undobox"), pinned("Keepbox"), pinned("Gonebox")]);
+      // What an import undo left: Undobox lost its dollar charges, Keepbox kept
+      // one of them, and Gonebox has none at all.
+      await fixture.db.insert(transactions).values([
+        { ...charge(daysAgo(30), "Undobox", -1_000), currency: "EUR" },
+        { ...charge(daysAgo(60), "Keepbox", -2_100), currency: "usd" },
+        { ...charge(daysAgo(30), "Keepbox", -900), currency: "EUR" },
+      ]);
+
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      expect(
+        (await subs())
+          .map((r) => [r.merchantName, r.averageAmountCents, r.currency, r.userStatus])
+          .sort(),
+      ).toEqual([
+        ["Gonebox", 2_000, null, "active"],
+        ["Keepbox", 2_000, "USD", "active"],
+        ["Undobox", 1_000, "EUR", "active"],
+      ]);
+    });
+
     it("gives rows from before series keys their key, keeping their id", async () => {
       const [legacy] = await fixture.db
         .insert(recurringSubscriptions)

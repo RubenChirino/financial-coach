@@ -7,8 +7,16 @@ vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 // The Investments block has its own tests; here the tool is off.
 vi.mock("@/lib/investments/config", () => ({ investEnabled: () => false, marketData: () => null }));
 
-const { accounts, budgets, categories, institutions, requisitions, transactions, users } =
-  await import("@/db/schema");
+const {
+  accounts,
+  budgets,
+  categories,
+  institutions,
+  recurringSubscriptions,
+  requisitions,
+  transactions,
+  users,
+} = await import("@/db/schema");
 const { eq } = await import("drizzle-orm");
 const { buildAdvisorContext } = await import("./context");
 
@@ -168,6 +176,45 @@ describe("buildAdvisorContext", () => {
     // Categories within the month also in whole units
     const g = current.categories.find((c) => c.slug === "groceries");
     expect(g?.spent).toBe(200); // 120 + 80
+  });
+
+  it("sends no cents, whatever the amounts in the database", async () => {
+    const [acc] = await fixture.db.select({ id: accounts.id }).from(accounts);
+    const [groceries] = await fixture.db
+      .select({ id: categories.id })
+      .from(categories)
+      .where(eq(categories.slug, "groceries"));
+    await fixture.db.insert(transactions).values({
+      userId,
+      accountId: acc!.id,
+      categoryId: groceries!.id,
+      externalId: "tx-cents",
+      bookingDate: new Date(),
+      amountCents: -1_234,
+      currency: "EUR",
+      merchantName: "Corner Shop",
+      rawDescription: "Corner Shop",
+      needsReview: false,
+    });
+    await fixture.db.insert(recurringSubscriptions).values({
+      userId,
+      merchantName: "Weekly Box",
+      seriesKey: "-weekly box",
+      averageAmountCents: 1_099,
+      currency: "EUR",
+      frequencyDays: 7,
+      lastSeenAt: new Date(),
+      isActive: true,
+    });
+
+    const ctx = await buildAdvisorContext({ userId });
+    expect(ctx.subscriptions[0]?.amountPerCharge).toBe(11);
+    const fractions: string[] = [];
+    JSON.stringify(ctx, (key, value) => {
+      if (typeof value === "number" && !Number.isInteger(value)) fractions.push(`${key}: ${value}`);
+      return value;
+    });
+    expect(fractions).toEqual([]);
   });
 
   it("marks a month whose figures leave out a currency with no exchange rate", async () => {
