@@ -159,60 +159,149 @@
   "dashboard": {
     "title": "Resumen",
     "subtitle": "Aquí verás tus finanzas cuando conectes un banco o añadas una cuenta.",
-    "subtitleGreeting": "Esta es tu foto financiera hoy.",
-    "noDataTitle": "Aún sin datos",
-    "noDataSubtitle": "Conecta tu banco, importa tus transacciones o añade tus cuentas a mano para empezar.",
-    "connectBank": "Conectar banco",
-    "totalBalance": "Saldo total",
-    "netWorth": "Patrimonio total",
-    "vsLastMonth": "vs. mes anterior",
-    "income": "Ingresos",
-    "expenses": "Gastos",
-    "saved": "Ahorrado",
-    "netLabel": "Balance",
-    "yourAccounts": "Tus cuentas",
-    "addAccount": "Añadir cuenta",
-    "addAccountHint": "Conecta un banco, tarjeta, préstamo o inversión",
-    "monthlyFlow": "Flujo mensual",
-    "monthlyFlowSub": "Últimos 6 meses · ingresos vs. gastos",
-    "monthSpend": "Gastos de {month}",
-    "monthSpendSub": "Desglose por categoría",
-    "thisMonth": "este mes",
-    "topCategories": "Gastos por categoría",
-    "recentActivity": "Actividad reciente",
-    "viewAll": "Ver todo",
-    "uncategorizedShort": "Sin categoría",
-    "noCategorySpend": "Aún no hay gastos categorizados este mes.",
-    "noActivity": "No hay movimientos recientes.",
-    "accountCount": "{count, plural, one {# cuenta} other {# cuentas}}",
-    "txCount": "{count, plural, one {# movimiento} other {# movimientos}}",
-    "needsReview": "{count, plural, one {# por revisar} other {# por revisar}}",
-    "subscriptions": "Suscripciones",
-    "subscriptionsCount": "{count, plural, =0 {sin suscripciones detectadas} one {# activa} other {# activas}}",
-    "briefEyebrow": "Resumen diario IA",
-    "briefHeadlineSaving": "Vas camino de ahorrar este mes — buen trabajo.",
-    "briefHeadlineNeutral": "Aquí tienes un vistazo rápido de tus finanzas.",
-    "monthUnconverted": "Los totales de este mes no incluyen los importes en {currencies}: aún no hay tipo de cambio.",
-    "briefBodyReview": "{count, plural, =1 {Hay 1 movimiento esperando revisión.} other {Hay # movimientos esperando revisión.}}",
-    "briefBodySubs": "Tienes {count, plural, =1 {1 suscripción activa} other {# suscripciones activas}} por unos {amount}/mes.",
-    "briefBodyGeneric": "Pregúntale al coach sobre tu presupuesto, gastos u objetivos de ahorro.",
-    "briefOpen": "Abrir resumen",
-    "briefAsk": "Hablar con el coach",
-    "insight": {
-      "reviewTitle": "Movimientos por revisar",
-      "reviewBody": "{count, plural, =1 {Hay 1 movimiento sin clasificar.} other {Hay # movimientos sin clasificar.}} Asígnalos a una categoría para mantener tu panel preciso.",
-      "reviewAction": "Revisar ahora",
-      "overBudgetTitle": "Presupuesto superado en {category}",
-      "overBudgetBody": "Has superado el presupuesto mensual de {category}. Revisa el detalle y ajusta si hace falta.",
-      "overBudgetAction": "Ver categoría",
-      "onTrackTitle": "Vas bien este mes",
-      "onTrackBody": "Llevas ahorrados {amount} este mes. Pregunta al coach cómo mantener esta racha.",
-      "onTrackAction": "Hablar con el coach"
+    "subtitleGreeting": "Esta es tu foto financiera hoy."
+  },
+  "home": {
+    "noData": {
+      "title": "Aún sin datos",
+      "body": "Conecta tu banco, importa tus movimientos o añade tus cuentas a mano para empezar."
     },
-    "insightsTitle": "Sugerencias",
-    "dismissInsight": "Descartar",
-    "variantDefault": "Resumen",
-    "variantFocus": "Enfoque"
+    "view": {
+      "label": "Vista de inicio",
+      "overview": "Resumen",
+      "focus": "Enfoque"
+    },
+    "netWorth": {
+      "title": "Patrimonio neto",
+      "info": "Qué incluye tu patrimonio",
+      "sheetTitle": "Qué incluye tu patrimonio",
+      "sheetBody": "Todo lo que tienes menos todo lo que debes, al tipo de cambio de hoy.",
+      "assets": "Lo que tienes",
+      "debts": "Lo que debes",
+      "lines": {
+        "spending": "Dinero del día a día",
+        "emergency": "Fondo de emergencia",
+        "savings": "Ahorro",
+        "investmentAccounts": "Cuentas de inversión",
+        "portfolio": "Cartera de inversiones",
+        "property": "Inmuebles",
+        "vehicle": "Vehículos",
+        "other": "Otros",
+        "debts": "Deudas"
+      },
+      "duplicateTitle": "Puede que parte del ahorro se cuente dos veces",
+      "duplicateBody": "Tienes una cuenta de inversión añadida a mano y una cartera en Inversiones. Si son el mismo dinero, borra la cuenta para que cuente una sola vez.",
+      "duplicateAction": "Revisar tus cuentas",
+      "notes": {
+        "unconverted": "{count, plural, one {# cuenta está en una moneda sin tipo de cambio y no se cuenta.} other {# cuentas están en una moneda sin tipo de cambio y no se cuentan.}}",
+        "unpriced": "Tu cartera de inversiones aún no se cuenta: algunas posiciones no tienen precio.",
+        "noPortfolioHistory": "El gráfico aparecerá cuando se puedan calcular los valores pasados de tu cartera.",
+        "noHistory": "El gráfico aparecerá tras un par de días de saldos.",
+        "approximate": "Algunos días pasados se calculan a partir de tus movimientos.",
+        "backfilled": "Las cuentas sin registros tan antiguos se dibujan con su primer saldo conocido."
+      }
+    },
+    "actions": {
+      "addTransaction": "Añadir movimiento",
+      "addAccount": "Añadir cuenta",
+      "connectBank": "Conectar un banco",
+      "addByHand": "Añadirla a mano",
+      "askCoach": "Hablar con el coach",
+      "more": "Más",
+      "importFile": "Importar un fichero",
+      "budgets": "Presupuestos",
+      "goals": "Objetivos",
+      "subscriptions": "Suscripciones",
+      "allTransactions": "Todos los movimientos"
+    },
+    "insights": {
+      "title": "Para ti",
+      "dismiss": "Descartar"
+    },
+    "month": {
+      "title": "Este mes",
+      "income": "Ingresos",
+      "spent": "Gastos",
+      "saved": "Te queda",
+      "unconverted": "Estos totales no incluyen los importes en {currencies}: aún no hay tipo de cambio.",
+      "whereItWent": "En qué se ha ido",
+      "rest": "Lo demás",
+      "pace": "Ritmo de gasto",
+      "table": {
+        "step": "Paso",
+        "amount": "Importe",
+        "day": "Día",
+        "before": "Mes anterior"
+      },
+      "paceText": {
+        "less": "<amount></amount> menos que a estas alturas del mes anterior.",
+        "more": "<amount></amount> más que a estas alturas del mes anterior.",
+        "same": "Lo mismo que a estas alturas del mes anterior."
+      },
+      "totalText": {
+        "less": "<amount></amount> menos que el mes anterior.",
+        "more": "<amount></amount> más que el mes anterior.",
+        "same": "Lo mismo que el mes anterior."
+      }
+    },
+    "flow": {
+      "title": "Entradas y salidas",
+      "subtitle": "Últimos 6 meses",
+      "month": "Mes",
+      "income": "Ingresos",
+      "spent": "Gastos",
+      "net": "Neto",
+      "summary": "De media entran <income></income> y salen <spent></spent> al mes.",
+      "unconverted": "No se incluyen los importes en {currencies}: aún no hay tipo de cambio."
+    },
+    "spending": {
+      "title": "Gastos por categoría",
+      "titleMonth": "{month}: gastos por categoría",
+      "budgets": "Presupuestos",
+      "empty": "Aún no hay gastos categorizados",
+      "total": "Total",
+      "budgetsTitle": "Tus presupuestos",
+      "ofBudget": "<spent></spent> de <budget></budget>",
+      "over": "<amount></amount> por encima",
+      "overAtLeast": "Al menos <amount></amount> por encima",
+      "budgetIncomplete": "El gasto en {currencies} aún no se cuenta, así que no se sabe cuánto queda.",
+      "unconverted": "El gasto en {currencies} no se incluye: aún no hay tipo de cambio.",
+      "noneConverted": "Aún no se ha podido convertir ningún gasto"
+    },
+    "accounts": {
+      "title": "Tus cuentas",
+      "count": "{count, plural, one {# cuenta} other {# cuentas}}",
+      "groups": {
+        "spending": "Día a día",
+        "emergency": "Fondo de emergencia",
+        "savings": "Ahorro",
+        "investments": "Inversiones",
+        "property": "Inmuebles y otros",
+        "debts": "Deudas"
+      },
+      "portfolio": "Cartera",
+      "portfolioSub": "Desde Inversiones",
+      "manual": "Añadida a mano",
+      "trendNote": "Las líneas y los porcentajes muestran los últimos 30 días.",
+      "cushion": "{count, plural, =1 {{months} mes de gastos cubierto} other {{months} meses de gastos cubiertos}}",
+      "cushionHint": "Lo habitual es tener entre 3 y 6 meses."
+    },
+    "coach": {
+      "title": "Resumen de hoy",
+      "saving": "Vas camino de ahorrar <amount></amount> este mes. Buen trabajo.",
+      "neutral": "Aquí tienes un vistazo rápido de tus finanzas.",
+      "review": "{count, plural, =1 {Hay 1 movimiento esperando revisión.} other {Hay # movimientos esperando revisión.}}",
+      "subscriptions": "Tienes {count, plural, =1 {1 suscripción activa} other {# suscripciones activas}} por unos <amount></amount> al mes.",
+      "generic": "Pregúntale al coach sobre tu presupuesto, gastos u objetivos de ahorro.",
+      "open": "Abrir resumen",
+      "ask": "Hablar con el coach"
+    },
+    "recent": {
+      "title": "Actividad reciente",
+      "all": "Ver todo",
+      "empty": "No hay movimientos recientes.",
+      "uncategorized": "Sin categoría"
+    }
   },
   "transactions": {
     "title": "Movimientos",
@@ -986,7 +1075,9 @@
     "subOverlapTitle": "{n} suscripciones en {category}",
     "subOverlapBody": "Cancelar la más barata ahorra unos {amount}/mes.",
     "overspendTitle": "{category} está {pct}% por encima del presupuesto",
+    "overspendTitleAtLeast": "{category} está al menos {pct}% por encima del presupuesto",
     "overspendBody": "Volver al presupuesto te ahorraría unos {amount} este mes.",
+    "overspendBodyAtLeast": "Volver al presupuesto te ahorraría al menos {amount} este mes. Parte del gasto aún no tiene tipo de cambio y no se cuenta.",
     "goalProjectionTitle": "{goal} llegará a fecha {date}",
     "goalProjectionWithDeadline": "Necesitas unos {amount}/mes más para llegar a tu meta de {date}.",
     "goalProjectionOpenEnded": "Ahorrando {amount}/mes a tu ritmo actual lo conseguirás.",

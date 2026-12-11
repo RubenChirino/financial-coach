@@ -1,131 +1,70 @@
-import { LineChart, Plus } from "lucide-react";
-import Link from "next/link";
+import { LineChart } from "lucide-react";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { AddBankTile, BankTile } from "@/components/dashboard/bank-tile";
-import { CategoriesCard, type CategorySpendRow } from "@/components/dashboard/categories-card";
-import { CoachBriefCard } from "@/components/dashboard/coach-brief-card";
-import { DonutCard } from "@/components/dashboard/donut-card";
-import { InsightsList } from "@/components/dashboard/insights-list";
-import { MonthlyFlowCard } from "@/components/dashboard/monthly-flow-card";
-import {
-  type RecentTransactionRow,
-  RecentTransactionsCard,
-} from "@/components/dashboard/recent-transactions-card";
-import { TotalBalanceCard } from "@/components/dashboard/total-balance-card";
-import { type DashboardVariant, VariantSwitcher } from "@/components/dashboard/variant-switcher";
-import { DebtPlanCard } from "@/components/debts/debt-plan-card";
-import { EmptyState } from "@/components/empty-state";
 import { GuestWelcomeDialog } from "@/components/guest/guest-welcome-dialog";
+import { AccountCards } from "@/components/home/account-cards";
+import { CoachCard } from "@/components/home/coach-card";
+import { DebtCard } from "@/components/home/debt-card";
+import { FlowCard } from "@/components/home/flow-card";
+import { HomeActions } from "@/components/home/home-actions";
+import { InsightRow } from "@/components/home/insight-row";
+import { MonthCard } from "@/components/home/month-card";
+import { NetWorthHero } from "@/components/home/net-worth-hero";
+import { RecentCard } from "@/components/home/recent-card";
+import { SpendingCard } from "@/components/home/spending-card";
+import { ViewSwitcher } from "@/components/home/view-switcher";
+import { Money } from "@/components/money/money";
 import { NoDataState } from "@/components/no-data-state";
-import { Button } from "@/components/ui/button";
-import { getNetWorthSeries } from "@/lib/accounts/history";
 import { getCurrentSession } from "@/lib/auth/session";
 import { userExists } from "@/lib/auth/user";
-import { netWorthChangeVsLastMonth } from "@/lib/dashboard/net-worth-change";
-import { savedThisMonth } from "@/lib/dashboard/saving";
-import {
-  getAccountsTotal,
-  getMonthNetInHome,
-  getMonthSummaries,
-  getNeedsReviewCount,
-  getTopCategoriesThisMonth,
-  listAccountsWithInstitutions,
-  type MonthSummary,
-  toFlow,
-} from "@/lib/dashboard/summary";
-import { getDebtPlan } from "@/lib/debts/data";
 import { env } from "@/lib/env";
-import { formatAmount } from "@/lib/format";
+import { getHomeData, type HomeData } from "@/lib/home/data";
+import { monthSteps } from "@/lib/home/month";
+import { intlLocaleFor } from "@/lib/i18n/intl";
 import { getLocale } from "@/lib/i18n/locale";
-import { getVisibleInsights } from "@/lib/insights/visible";
-import {
-  getActiveSubscriptionsTotals,
-  isCompleteTotal,
-  type SubscriptionsTotals,
-} from "@/lib/recurring/list";
-import { listTransactions } from "@/lib/transactions/list";
-import { ManualAccountButton } from "./banks/manual-account-button";
+import { isCompleteTotal } from "@/lib/recurring/list";
 
-/**
- * Format a cents value with an "auto round" option — for the KPI strip where
- * "€1,495" reads better than "€1,495.00". Falls through to the full formatter
- * otherwise so we respect the active locale/currency.
- */
-function fmtAmount(cents: number, currency: string, locale: string, round = false): string {
-  if (!round) return formatAmount(cents, currency, locale);
-  return new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency,
-    maximumFractionDigits: 0,
-  }).format(cents / 100);
+type HomeT = Awaited<ReturnType<typeof getTranslations<"home">>>;
+
+/** What the hero's figure or line leaves out, in words. */
+function heroNotes(data: HomeData, t: HomeT): string[] {
+  const { breakdown, portfolio, ranges, approximate } = data;
+  const notes: string[] = [];
+  if (breakdown.unconverted > 0)
+    notes.push(t("netWorth.notes.unconverted", { count: breakdown.unconverted }));
+  if (portfolio.unpriced) notes.push(t("netWorth.notes.unpriced"));
+  const drawn = Object.keys(ranges).length > 0;
+  if (!portfolio.historyKnown) notes.push(t("netWorth.notes.noPortfolioHistory"));
+  else if (!drawn && breakdown.unconverted === 0) notes.push(t("netWorth.notes.noHistory"));
+  if (drawn && approximate) notes.push(t("netWorth.notes.approximate"));
+  if (drawn && data.backfilled) notes.push(t("netWorth.notes.backfilled"));
+  return notes;
 }
 
-/**
- * Net-worth sparkline values. Prefers the real daily snapshot series once we
- * have ≥2 points; otherwise reconstructs the last few months by walking back
- * from the current balance and subtracting each prior month's net flow
- * (directionally truthful, not a true daily snapshot).
- */
-function buildNetWorthSpark(
-  seriesPoints: { netCents: number }[],
-  totalCents: number,
-  monthlyFlow: { netCents: number }[],
-): number[] {
-  if (seriesPoints.length >= 2) return seriesPoints.map((p) => p.netCents);
-  const points: number[] = [totalCents];
-  let running = totalCents;
-  for (let i = monthlyFlow.length - 1; i >= 0; i--) {
-    running -= monthlyFlow[i]?.netCents ?? 0;
-    points.push(running);
-  }
-  return points.reverse();
+/** The coach's line: fixed copy picked from the signals at hand, no model call. */
+function coachLine(data: HomeData, t: HomeT, intlLocale: string) {
+  const { currency } = data;
+  const amount = (cents: number) => () => (
+    <Money cents={cents} currency={currency} intlLocale={intlLocale} round />
+  );
+  const saving = data.isCurrentMonth ? (data.savedCents ?? 0) : 0;
+  const subs = data.subscriptions;
+  return {
+    headline: saving > 0 ? t.rich("coach.saving", { amount: amount(saving) }) : t("coach.neutral"),
+    body:
+      data.needsReview > 0
+        ? t("coach.review", { count: data.needsReview })
+        : // A subscription left out of the total would make it read as cheaper.
+          subs.activeCount > 0 && isCompleteTotal(subs)
+          ? t.rich("coach.subscriptions", {
+              count: subs.activeCount,
+              amount: amount(subs.monthlyTotalCents),
+            })
+          : t("coach.generic"),
+  };
 }
 
-/** A saving above zero, else 0 (also for an unknown one). */
-function positivePart(cents: number | null): number {
-  return Math.max(0, cents ?? 0);
-}
-
-/** Names the currencies this month's totals leave out, if any. */
-function unconvertedNote(
-  month: MonthSummary,
-  t: (key: "monthUnconverted", values: { currencies: string }) => string,
-): string | undefined {
-  if (month.unconverted.length === 0) return undefined;
-  return t("monthUnconverted", { currencies: [...month.unconverted].sort().join(", ") });
-}
-
-/**
- * The pill under net worth: net worth now against the end of last month (not
- * this month's savings against last month's). None while a balance has no
- * exchange rate, since it is missing from the total.
- */
-function netWorthPill(
-  total: { totalCents: number; unconverted: number },
-  points: { date: string; netCents: number; complete: boolean }[],
-  thisMonthNetCents: number | null,
-): { pctFormatted: string; up: boolean } | null {
-  if (total.unconverted > 0) return null;
-  const pct = netWorthChangeVsLastMonth({
-    points,
-    totalCents: total.totalCents,
-    thisMonthNetCents,
-  });
-  if (pct === null) return null;
-  const sign = pct >= 0 ? "+" : "";
-  return { pctFormatted: `${sign}${pct.toFixed(1)}%`, up: pct >= 0 };
-}
-
-/**
- * The brief quotes the subscriptions' monthly cost only when it is complete:
- * one left out (no rate, or a currency still unknown) would read as cheaper.
- */
-function quotesSubsTotal(totals: SubscriptionsTotals): boolean {
-  return totals.activeCount > 0 && isCompleteTotal(totals);
-}
-
-export default async function DashboardPage({
+export default async function HomePage({
   searchParams,
 }: {
   searchParams?: Promise<{ variant?: string; guest?: string }>;
@@ -138,48 +77,19 @@ export default async function DashboardPage({
   if (!session) redirect("/lock");
 
   const sp = (await searchParams) ?? {};
-  const variant: DashboardVariant = sp.variant === "focus" ? "focus" : "default";
-  const showGuestWelcome = sp.guest === "1";
+  const focus = sp.variant === "focus";
 
   const [t, tShell, locale] = await Promise.all([
-    getTranslations("dashboard"),
+    getTranslations("home"),
     getTranslations("shell"),
     getLocale(),
   ]);
-  const intlLocale = locale === "es" ? "es-ES" : "en-US";
-
-  const [
-    accountsTotal,
-    months,
-    topCategories,
-    needsReview,
-    recent,
-    subsTotals,
-    accountTiles,
-    activeInsights,
-    netWorthSeries,
-    debtPlan,
-    thisMonthNetInHome,
-  ] = await Promise.all([
-    getAccountsTotal(session.userId),
-    // The flow chart's six months; the last one feeds the month KPIs.
-    getMonthSummaries(session.userId, -5, 0),
-    getTopCategoriesThisMonth(session.userId, 6, 0),
-    getNeedsReviewCount(session.userId),
-    listTransactions({ userId: session.userId, limit: 5 }),
-    getActiveSubscriptionsTotals(session.userId),
-    listAccountsWithInstitutions(session.userId),
-    getVisibleInsights(session.userId, locale),
-    getNetWorthSeries(session.userId, { days: 180 }),
-    getDebtPlan(session.userId),
-    getMonthNetInHome(session.userId, 0),
-  ]);
-  const monthlyFlow = toFlow(months, locale);
-  const thisMonth = months[months.length - 1] as MonthSummary;
+  const intlLocale = intlLocaleFor(locale);
+  const data = await getHomeData(session.userId, locale);
 
   const guestDialog = (
     <GuestWelcomeDialog
-      show={showGuestWelcome}
+      show={sp.guest === "1"}
       labels={{
         title: tShell("guestWelcomeTitle"),
         body: tShell("guestWelcomeBody"),
@@ -188,312 +98,178 @@ export default async function DashboardPage({
     />
   );
 
-  // ── Empty dashboard: no accounts yet ──────────────────────────────────
-  if (accountsTotal.accountCount === 0) {
+  if (data.isEmpty) {
     return (
       <>
         {guestDialog}
         <div className="mx-auto max-w-6xl">
           <NoDataState
             Icon={LineChart}
-            title={t("noDataTitle")}
-            description={t("noDataSubtitle")}
-            manualAccountCurrency={debtPlan.home}
+            title={t("noData.title")}
+            description={t("noData.body")}
+            manualAccountCurrency={data.currency}
           />
         </div>
       </>
     );
   }
 
-  // ── Derived data ──────────────────────────────────────────────────────
-  const currency = accountsTotal.currency;
-  const savedThisMonthCents = savedThisMonth(thisMonth);
-  const monthNote = unconvertedNote(thisMonth, t);
+  const { currency, month } = data;
+  const isGuest = !!session.isGuest;
+  const spentCents = Math.abs(month.expenseCents);
+  const monthName = (() => {
+    const text = new Intl.DateTimeFormat(intlLocale, {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(`${month.month}-01T00:00:00Z`));
+    return text.charAt(0).toLocaleUpperCase(intlLocale) + text.slice(1);
+  })();
+  const categories = data.categories.map((c) => ({
+    key: c.slug,
+    name: locale === "es" ? c.nameEs : c.nameEn,
+    spentCents: c.spentCents,
+    budgetCents: c.budgetMonthlyCents,
+    unconverted: c.unconverted,
+  }));
 
-  // Net-worth sparkline (real snapshots when available; see helper).
-  const sparkValues = buildNetWorthSpark(
-    netWorthSeries.points,
-    accountsTotal.totalCents,
-    monthlyFlow,
+  const hero = (
+    <NetWorthHero
+      breakdown={data.breakdown}
+      ranges={data.ranges}
+      notes={heroNotes(data, t)}
+      intlLocale={intlLocale}
+    >
+      <HomeActions
+        isGuest={isGuest}
+        currency={currency}
+        labels={{
+          addTransaction: t("actions.addTransaction"),
+          addAccount: t("actions.addAccount"),
+          connectBank: t("actions.connectBank"),
+          addByHand: t("actions.addByHand"),
+          askCoach: t("actions.askCoach"),
+          more: t("actions.more"),
+          importFile: t("actions.importFile"),
+          budgets: t("actions.budgets"),
+          goals: t("actions.goals"),
+          subscriptions: t("actions.subscriptions"),
+          allTransactions: t("actions.allTransactions"),
+        }}
+      />
+    </NetWorthHero>
   );
-
-  const delta = netWorthPill(accountsTotal, netWorthSeries.points, thisMonthNetInHome);
-
-  const kpis = [
-    {
-      key: "income",
-      label: t("income"),
-      valueCents: thisMonth.incomeCents,
-    },
-    {
-      key: "expenses",
-      label: t("expenses"),
-      valueCents: Math.abs(thisMonth.expenseCents),
-    },
-    {
-      key: "saved",
-      label: t("saved"),
-      valueCents: savedThisMonthCents,
-    },
-  ];
-
-  const monthlyFlowData = monthlyFlow.map((p) => ({
-    label: p.shortLabel,
-    incomeCents: p.incomeCents,
-    expenseCents: p.expenseCents,
-  }));
-
-  // Donut segments: top categories this month, expense side only.
-  const donutSegments = topCategories.map((c) => ({
-    value: c.spentCents,
-    color: c.color,
-    label: locale === "es" ? c.nameEs : c.nameEn,
-  }));
-  const donutTotal = topCategories.reduce((sum, c) => sum + c.spentCents, 0);
-  const donutLegend = topCategories.slice(0, 3).map((c) => ({
-    label: locale === "es" ? c.nameEs : c.nameEn,
-    color: c.color,
-    valueCents: c.spentCents,
-  }));
-
-  // Category spend rows (Bento "Spending by category" card).
-  const categoryRows: CategorySpendRow[] = topCategories.slice(0, 4).map((c) => {
-    const budget = c.budgetMonthlyCents ?? 0;
-    const pct = budget > 0 ? (c.spentCents / budget) * 100 : 0;
-    return {
-      categoryId: c.categoryId,
-      name: locale === "es" ? c.nameEs : c.nameEn,
-      icon: c.icon,
-      color: c.color,
-      spentCents: c.spentCents,
-      budgetCents: budget > 0 ? budget : null,
-      pct,
-      over: budget > 0 && c.spentCents > budget,
-    };
-  });
-
-  // Recent transactions for the activity card.
-  const recentRows: RecentTransactionRow[] = recent.rows.map((r) => {
-    const catName = r.categoryNameEs
-      ? locale === "es"
-        ? r.categoryNameEs
-        : (r.categoryNameEn ?? r.categoryNameEs)
-      : null;
-    const sub = `${catName ?? t("uncategorizedShort")} · ${r.institutionName}`;
-    return {
-      id: r.id,
-      merchant: r.merchantName ?? r.rawDescription,
-      subLabel: sub,
-      amountCents: r.amountCents,
-      currency: r.currency,
-      categoryIcon: r.categoryIcon,
-      categoryColor: r.categoryColor,
-    };
-  });
-
-  // Coach brief — deterministic copy derived from available signals.
-  const savingCents = positivePart(savedThisMonthCents);
-  const briefHighlight =
-    savingCents > 0 ? fmtAmount(savingCents, currency, intlLocale, true) : null;
-  const briefHeadline = savingCents > 0 ? t("briefHeadlineSaving") : t("briefHeadlineNeutral");
-  const briefBody =
-    needsReview > 0
-      ? t("briefBodyReview", { count: needsReview })
-      : quotesSubsTotal(subsTotals)
-        ? t("briefBodySubs", {
-            count: subsTotals.activeCount,
-            amount: fmtAmount(subsTotals.monthlyTotalCents, currency, intlLocale, true),
-          })
-        : t("briefBodyGeneric");
-
-  // Insights are now derived by the rule engine (Phase 7h).
-
-  const debtCard =
-    debtPlan.debts.length > 0 ? (
-      <DebtPlanCard view={debtPlan} intlLocale={intlLocale} readOnly={!!session.isGuest} compact />
-    ) : null;
-
-  const variantSwitcher = (
-    <VariantSwitcher
-      active={variant}
-      labels={{
-        default: t("variantDefault"),
-        focus: t("variantFocus"),
-      }}
+  const insights = (
+    <InsightRow
+      insights={data.insights}
+      title={t("insights.title")}
+      dismissLabel={t("insights.dismiss")}
     />
   );
+  const monthCard = (
+    <MonthCard
+      title={data.isCurrentMonth ? t("month.title") : monthName}
+      currency={currency}
+      intlLocale={intlLocale}
+      incomeCents={month.incomeCents}
+      spentCents={spentCents}
+      savedCents={data.savedCents}
+      steps={
+        data.savedCents === null
+          ? []
+          : monthSteps({
+              incomeCents: month.incomeCents,
+              spentCents,
+              categories: categories.map((c) => ({ ...c, label: c.name })),
+              labels: {
+                income: t("month.income"),
+                rest: t("month.rest"),
+                saved: t("month.saved"),
+              },
+            })
+      }
+      pace={data.pace}
+      complete={!data.isCurrentMonth}
+      note={
+        month.unconverted.length > 0
+          ? t("month.unconverted", { currencies: [...month.unconverted].sort().join(", ") })
+          : undefined
+      }
+    />
+  );
+  const coach = <CoachCard {...coachLine(data, t, intlLocale)} />;
+  const debts =
+    data.debtPlan.debts.length > 0 ? (
+      <DebtCard view={data.debtPlan} intlLocale={intlLocale} />
+    ) : null;
+  const switcher = (
+    <div className="flex justify-end">
+      <ViewSwitcher active={focus ? "focus" : "overview"} />
+    </div>
+  );
 
-  // ── Focus variant: single-question layout ─────────────────────────────
-  if (variant === "focus") {
+  // Focus: the few things worth a look today, in one column.
+  if (focus) {
     return (
       <>
         {guestDialog}
-        <div className="mx-auto max-w-3xl space-y-4">
-          <div className="flex justify-end">{variantSwitcher}</div>
-          <CoachBriefCard
-            eyebrow={t("briefEyebrow")}
-            headline={briefHeadline}
-            highlight={briefHighlight ?? undefined}
-            body={briefBody}
-            openLabel={t("briefOpen")}
-            askLabel={t("briefAsk")}
-          />
-          <TotalBalanceCard
-            netWorthLabel={t("netWorth")}
-            netWorthCents={accountsTotal.totalCents}
-            baseCurrency={currency}
-            intlLocale={intlLocale}
-            sparkValues={sparkValues}
-            delta={delta}
-            vsLastMonthLabel={t("vsLastMonth")}
-            kpis={kpis}
-            note={monthNote}
-          />
-          {debtCard}
-          {activeInsights.length > 0 ? (
-            <InsightsList
-              insights={activeInsights}
-              titleLabel={t("insightsTitle")}
-              dismissLabel={t("dismissInsight")}
-            />
-          ) : null}
+        <div className="mx-auto max-w-3xl space-y-6">
+          {switcher}
+          {coach}
+          {hero}
+          {monthCard}
+          {debts}
+          {insights}
         </div>
       </>
     );
   }
 
-  // ── Default variant: balanced bento layout ────────────────────────────
   return (
     <>
       {guestDialog}
-      <div className="mx-auto max-w-6xl">
-        <div className="mb-3 flex justify-end">{variantSwitcher}</div>
-        <div className="grid grid-cols-12 gap-4">
-          {/* Hero row: net worth + coach brief */}
-          <div className="col-span-12 lg:col-span-8">
-            <TotalBalanceCard
-              netWorthLabel={t("netWorth")}
-              netWorthCents={accountsTotal.totalCents}
-              baseCurrency={currency}
-              intlLocale={intlLocale}
-              sparkValues={sparkValues}
-              delta={delta}
-              vsLastMonthLabel={t("vsLastMonth")}
-              kpis={kpis}
-              note={monthNote}
-            />
+      <div className="mx-auto max-w-6xl space-y-6">
+        {switcher}
+        {hero}
+        {insights}
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+          <div className="min-w-0 lg:col-span-7">{monthCard}</div>
+          <div className="flex min-w-0 flex-col gap-4 lg:col-span-5">
+            {coach}
+            <RecentCard rows={data.recent} locale={locale} intlLocale={intlLocale} />
           </div>
-          <div className="col-span-12 lg:col-span-4">
-            <CoachBriefCard
-              eyebrow={t("briefEyebrow")}
-              headline={briefHeadline}
-              highlight={briefHighlight ?? undefined}
-              body={briefBody}
-              openLabel={t("briefOpen")}
-              askLabel={t("briefAsk")}
-            />
-          </div>
-
-          {debtCard ? <div className="col-span-12">{debtCard}</div> : null}
-
-          {/* Accounts row */}
-          <div className="col-span-12">
-            <div className="mb-3 mt-1 flex items-center justify-between">
-              <h2 className="text-[16px] font-semibold tracking-tight">{t("yourAccounts")}</h2>
-              <div className="flex items-center gap-2">
-                {session.isGuest ? null : (
-                  <ManualAccountButton currency={debtPlan.home} size="sm" />
-                )}
-                <Button asChild variant="outline" size="sm">
-                  <Link href="/settings/bank">
-                    <Plus className="h-3.5 w-3.5" />
-                    {t("addAccount")}
-                  </Link>
-                </Button>
-              </div>
-            </div>
-            <div
-              className="grid gap-3.5"
-              style={{ gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))" }}
-            >
-              {accountTiles.map((a) => (
-                <BankTile
-                  key={a.id}
-                  institutionName={a.institutionName}
-                  institutionLogoUrl={a.institutionLogoUrl}
-                  accountLabel={a.accountName}
-                  last4={a.ibanLast4}
-                  balanceCents={a.balanceCents}
-                  currency={a.currency}
-                  intlLocale={intlLocale}
-                  href={`/transactions?accountId=${a.id}`}
-                />
-              ))}
-              <AddBankTile
-                href="/settings/bank"
-                title={t("addAccount")}
-                subtitle={t("addAccountHint")}
-              />
-            </div>
-          </div>
-
-          {/* Flow + donut */}
-          <div className="col-span-12 lg:col-span-7">
-            <MonthlyFlowCard
-              title={t("monthlyFlow")}
-              subtitle={t("monthlyFlowSub")}
-              incomeLabel={t("income")}
-              expenseLabel={t("expenses")}
-              data={monthlyFlowData}
+        </div>
+        <AccountCards
+          groups={data.groups}
+          portfolio={data.portfolio}
+          emergencyMonths={data.emergencyMonths}
+          currency={currency}
+          intlLocale={intlLocale}
+        />
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+          <div className="min-w-0 lg:col-span-5">
+            <SpendingCard
+              title={
+                data.isCurrentMonth
+                  ? t("spending.title")
+                  : t("spending.titleMonth", { month: monthName })
+              }
+              categories={categories}
               currency={currency}
               intlLocale={intlLocale}
+              day={data.pace.current.cumulative.length}
+              daysInMonth={data.pace.current.daysInMonth}
             />
           </div>
-          <div className="col-span-12 lg:col-span-5">
-            <DonutCard
-              title={t("monthSpend", { month: monthlyFlow.at(-1)?.shortLabel ?? "" })}
-              subtitle={t("monthSpendSub")}
-              segments={donutSegments}
-              totalCents={donutTotal}
+          <div className="flex min-w-0 flex-col gap-4 lg:col-span-7">
+            <FlowCard
+              months={data.flow}
               currency={currency}
               intlLocale={intlLocale}
-              totalCaption={t("thisMonth")}
-              legend={donutLegend}
-              emptyLabel={t("noCategorySpend")}
+              unconverted={data.flowUnconverted}
             />
+            {debts}
           </div>
-
-          {/* Recent + categories */}
-          <div className="col-span-12 lg:col-span-7">
-            <RecentTransactionsCard
-              title={t("recentActivity")}
-              seeAllLabel={t("viewAll")}
-              emptyLabel={t("noActivity")}
-              rows={recentRows}
-              intlLocale={intlLocale}
-            />
-          </div>
-          <div className="col-span-12 lg:col-span-5">
-            <CategoriesCard
-              title={t("topCategories")}
-              viewAllLabel={t("viewAll")}
-              rows={categoryRows}
-              emptyLabel={t("noCategorySpend")}
-              currency={currency}
-              intlLocale={intlLocale}
-            />
-          </div>
-
-          {/* Insights list (Phase 7h) */}
-          {activeInsights.length > 0 ? (
-            <div className="col-span-12">
-              <InsightsList
-                insights={activeInsights}
-                titleLabel={t("insightsTitle")}
-                dismissLabel={t("dismissInsight")}
-              />
-            </div>
-          ) : null}
         </div>
       </div>
     </>

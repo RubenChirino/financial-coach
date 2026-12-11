@@ -53,7 +53,9 @@ export interface OpportunityLabels {
   subOverlapBody: string; // "Cancelling one could save {amount}/mo"
   // Category overspend
   overspendTitle: string; // "{category} is {pct}% over budget"
+  overspendTitleAtLeast: string; // the same when some spending could not be converted
   overspendBody: string; // "Bring it back to budget to save {amount}/mo"
+  overspendBodyAtLeast: string;
   // Goal projection
   goalProjectionTitle: string; // "{goal} on track for {date}"
   goalProjectionBodyWithDeadline: string; // "Need +{amount}/mo to hit your {date} target"
@@ -180,23 +182,28 @@ function detectCategoryOverspend(
   { labels, fmt }: BuildOpts,
 ): Opportunity | null {
   // Largest absolute over-budget overshoot wins. Skip categories with no budget.
-  let best: { name: string; overshoot: number; pct: number } | null = null;
+  // Spending in a currency without a rate isn't in `spentCents`, so with any
+  // left out the overshoot is a minimum, and the card says "at least".
+  let best: { name: string; overshoot: number; pct: number; atLeast: boolean } | null = null;
   for (const c of topCats) {
     if (!c.budgetMonthlyCents || c.budgetMonthlyCents <= 0) continue;
     const overshoot = c.spentCents - c.budgetMonthlyCents;
     if (overshoot <= 0) continue;
     const pct = Math.round((overshoot / c.budgetMonthlyCents) * 100);
     if (!best || overshoot > best.overshoot) {
-      best = { name: c.nameEn, overshoot, pct };
+      best = { name: c.nameEn, overshoot, pct, atLeast: c.unconverted.length > 0 };
     }
   }
   if (!best) return null;
   return {
     kind: "category_overspend",
-    title: labels.overspendTitle
+    title: (best.atLeast ? labels.overspendTitleAtLeast : labels.overspendTitle)
       .replace("{category}", best.name)
       .replace("{pct}", String(best.pct)),
-    body: labels.overspendBody.replace("{amount}", fmt(best.overshoot)),
+    body: (best.atLeast ? labels.overspendBodyAtLeast : labels.overspendBody).replace(
+      "{amount}",
+      fmt(best.overshoot),
+    ),
     monthlyImpactCents: best.overshoot,
     href: "/categories",
   };

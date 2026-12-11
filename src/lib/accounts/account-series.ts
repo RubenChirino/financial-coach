@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, balanceHistory, transactions } from "@/db/schema";
 import { type BalancePoint, buildBalanceSeries, utcDay } from "./series";
@@ -12,6 +12,13 @@ export interface AccountSeries {
   points: BalancePoint[];
   /** True when any point was worked out from transactions. */
   approximate: boolean;
+  /**
+   * The first day in the window with a snapshot or a transaction, or the
+   * window's first day when there are older ones; today when there is none.
+   * Earlier points only repeat that day's balance, so a chart that starts
+   * before it shows a flat line nobody recorded.
+   */
+  knownFrom: string;
 }
 
 const DAY_MS = 86_400_000;
@@ -24,7 +31,7 @@ const DAY_MS = 86_400_000;
  * first one, and on days without one, the balance is worked back from each
  * day's transactions, transfers included, since they move real money between
  * accounts. Snapshots and payments in a currency other than the account's
- * are left out. Two queries, however many accounts.
+ * are left out. A fixed number of queries, however many accounts.
  */
 export async function getAccountSeries(
   userId: number,
@@ -52,7 +59,7 @@ export async function getAccountSeries(
 
   const day = (col: typeof balanceHistory.capturedAt | typeof transactions.bookingDate) =>
     sql<string>`strftime('%Y-%m-%d', ${col} / 1000, 'unixepoch')`;
-  const [snapRows, netRows] = await Promise.all([
+  const [snapRows, netRows, older] = await Promise.all([
     db
       .select({
         accountId: balanceHistory.accountId,
@@ -86,15 +93,18 @@ export async function getAccountSeries(
         ),
       )
       .groupBy(transactions.accountId, day(transactions.bookingDate), transactions.currency),
+    accountsWithOlderRecords(userId, accountIds, since),
   ]);
 
   const { snaps, nets, mixed } = byAccountDay(accRows, snapRows, netRows);
 
   for (const a of accRows) {
+    const snapshots = snaps.get(a.id) ?? new Map<string, number>();
+    const dailyNet = nets.get(a.id) ?? new Map<string, number>();
     const points = buildBalanceSeries({
       currentBalanceCents: a.balanceCents,
-      snapshots: snaps.get(a.id) ?? new Map(),
-      dailyNet: nets.get(a.id) ?? new Map(),
+      snapshots,
+      dailyNet,
       from,
       today,
     });
@@ -103,9 +113,47 @@ export async function getAccountSeries(
       currency: a.currency.toUpperCase(),
       points,
       approximate: mixed.has(a.id) || points.some((p) => p.approximate),
+      knownFrom: older.has(a.id)
+        ? from
+        : [...snapshots.keys(), ...dailyNet.keys()].reduce((a, b) => (b < a ? b : a), today),
     });
   }
   return out;
+}
+
+/** The accounts with a snapshot or a transaction before `since`, in their own currency. */
+async function accountsWithOlderRecords(
+  userId: number,
+  accountIds: readonly number[],
+  since: Date,
+): Promise<Set<number>> {
+  const [snaps, txns] = await Promise.all([
+    db
+      .selectDistinct({ id: balanceHistory.accountId })
+      .from(balanceHistory)
+      .innerJoin(accounts, eq(accounts.id, balanceHistory.accountId))
+      .where(
+        and(
+          eq(balanceHistory.userId, userId),
+          inArray(balanceHistory.accountId, [...accountIds]),
+          lt(balanceHistory.capturedAt, since),
+          sql`upper(${balanceHistory.currency}) = upper(${accounts.currency})`,
+        ),
+      ),
+    db
+      .selectDistinct({ id: transactions.accountId })
+      .from(transactions)
+      .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+      .where(
+        and(
+          eq(transactions.userId, userId),
+          inArray(transactions.accountId, [...accountIds]),
+          lt(transactions.bookingDate, since),
+          sql`upper(${transactions.currency}) = upper(${accounts.currency})`,
+        ),
+      ),
+  ]);
+  return new Set([...snaps, ...txns].map((r) => r.id));
 }
 
 /**
