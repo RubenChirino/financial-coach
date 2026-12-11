@@ -438,6 +438,49 @@ describe("detectRecurringSubscriptions (DB)", () => {
       expect((await subs()).map((r) => r.seriesKey)).toEqual(["-spotify"]);
     });
 
+    it("rebuilds a kept row of unknown currency from its series' latest charges", async () => {
+      const legacy = (merchantName: string) => ({
+        userId: USER,
+        merchantName,
+        averageAmountCents: 1_000,
+        currency: null,
+        frequencyDays: 30,
+        lastSeenAt: daysAgo(30),
+        isActive: true,
+        userStatus: "active" as const,
+      });
+      await fixture.db
+        .insert(recurringSubscriptions)
+        .values([legacy("Cloudbox"), legacy("Undobox"), legacy("Gonebox")]);
+      // Too few charges to be found as a series again, so the rows are only kept.
+      const charged = (merchant: string, days: number, cents: number, currency: string) => ({
+        ...charge(daysAgo(days), merchant, -cents),
+        currency,
+      });
+      await fixture.db.insert(transactions).values([
+        charged("Cloudbox", 300, 1_200, "usd"),
+        charged("CLOUDBOX", 30, 1_400, "USD"),
+        // A refund is another series: it isn't averaged in.
+        { ...charged("Cloudbox", 20, 5_000, "EUR"), amountCents: 5_000 },
+        // Undobox's €10 average came from charges an import undo deleted; only
+        // a newer $20 charge is left. The €10 is never relabelled as dollars:
+        // the average is rebuilt from the charge that names its unit.
+        charged("Undobox", 300, 1_000, "EUR"),
+        charged("Undobox", 30, 2_000, "USD"),
+      ]);
+
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      const rows = await subs();
+      expect(
+        rows.map((r) => [r.merchantName, r.averageAmountCents, r.currency, r.isActive]).sort(),
+      ).toEqual([
+        ["Cloudbox", 1_300, "USD", true],
+        // No charges left: the unit can't be known, so nothing is stored.
+        ["Gonebox", 1_000, null, true],
+        ["Undobox", 2_000, "USD", true],
+      ]);
+    });
+
     it("gives rows from before series keys their key, keeping their id", async () => {
       const [legacy] = await fixture.db
         .insert(recurringSubscriptions)
