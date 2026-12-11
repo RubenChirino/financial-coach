@@ -279,6 +279,8 @@
       "portfolioSub": "From Investments",
       "manual": "Added by hand",
       "trendNote": "Lines and percentages show the last 30 days.",
+      "partial": "Incomplete",
+      "unconverted": "{count, plural, one {# account has no exchange rate yet and isn't in this total.} other {# accounts have no exchange rate yet and aren't in this total.}}",
       "cushion": "{count, plural, =1 {{months} month of spending covered} other {{months} months of spending covered}}",
       "cushionHint": "3 to 6 months is the usual advice."
     },
@@ -604,7 +606,8 @@
     "dueToday": "Today",
     "dueTomorrow": "Tomorrow",
     "dueInDays": "in {days, plural, one {# day} other {# days}}",
-    "monthlyEquivalent": "<amt></amt>/mo"
+    "monthlyEquivalent": "<amt></amt>/mo",
+    "currencyUnknown": "Currency unknown"
   },
   "travels": {
     "title": "Travels",

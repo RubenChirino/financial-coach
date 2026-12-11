@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { CategoryIcon } from "@/components/category-icon";
 import { ConvertedAmount } from "@/components/converted-amount";
 import { EmptyState } from "@/components/empty-state";
+import { SensitiveText } from "@/components/money/sensitive-text";
 import { NoDataState } from "@/components/no-data-state";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { hasFinancialData } from "@/lib/accounts/has-data";
@@ -77,7 +78,6 @@ export default async function SubscriptionsPage() {
               rows={active}
               locale={locale}
               intlLocale={intlLocale}
-              currency={currency}
               t={t}
             />
           ) : null}
@@ -88,7 +88,6 @@ export default async function SubscriptionsPage() {
               rows={inactive}
               locale={locale}
               intlLocale={intlLocale}
-              currency={currency}
               t={t}
               muted
             />
@@ -106,9 +105,30 @@ interface SectionProps {
   rows: SubscriptionRow[];
   locale: "es" | "en";
   intlLocale: string;
-  currency: string;
   t: Translator;
   muted?: boolean;
+}
+
+/**
+ * An amount in the subscription's own currency. One whose currency isn't
+ * known is a bare number: giving it the home currency's sign would be a guess.
+ */
+function SubscriptionAmount({
+  cents,
+  currency,
+  intlLocale,
+}: {
+  cents: number;
+  currency: string | null;
+  intlLocale: string;
+}) {
+  if (currency) {
+    return <ConvertedAmount cents={cents} currency={currency} intlLocale={intlLocale} />;
+  }
+  const digits = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+  return (
+    <SensitiveText>{new Intl.NumberFormat(intlLocale, digits).format(cents / 100)}</SensitiveText>
+  );
 }
 
 function TotalsCard({
@@ -209,12 +229,17 @@ function RenewalsCard({
                   </div>
                 </div>
               </div>
-              <div className="font-semibold tabular-nums">
-                <ConvertedAmount
-                  cents={r.amountCents}
-                  currency={r.currency}
-                  intlLocale={intlLocale}
-                />
+              <div className="text-right">
+                <div className="font-semibold tabular-nums">
+                  <SubscriptionAmount
+                    cents={r.amountCents}
+                    currency={r.currency}
+                    intlLocale={intlLocale}
+                  />
+                </div>
+                {r.currency ? null : (
+                  <div className="text-xs text-muted-foreground">{t("currencyUnknown")}</div>
+                )}
               </div>
             </li>
           ))}
@@ -224,7 +249,7 @@ function RenewalsCard({
   );
 }
 
-function Section({ title, rows, locale, intlLocale, currency, t, muted }: SectionProps) {
+function Section({ title, rows, locale, intlLocale, t, muted }: SectionProps) {
   return (
     <Card>
       <CardHeader>
@@ -234,8 +259,6 @@ function Section({ title, rows, locale, intlLocale, currency, t, muted }: Sectio
         <ul className="divide-y">
           {rows.map((s) => {
             const monthly = monthlyEquivalentCents(s.averageAmountCents, s.frequencyDays);
-            // A row from before the currency column: home, until detection runs.
-            const rowCurrency = s.currency ?? currency;
             const catName = locale === "es" ? s.categoryNameEs : s.categoryNameEn;
             return (
               <li
@@ -268,23 +291,26 @@ function Section({ title, rows, locale, intlLocale, currency, t, muted }: Sectio
                 <div className="flex items-center gap-3">
                   <div className="text-right">
                     <div className="font-semibold tabular-nums">
-                      <ConvertedAmount
+                      <SubscriptionAmount
                         cents={s.averageAmountCents}
-                        currency={rowCurrency}
+                        currency={s.currency}
                         intlLocale={intlLocale}
                       />
                     </div>
                     <div className="text-xs text-muted-foreground tabular-nums">
                       {t.rich("monthlyEquivalent", {
                         amt: () => (
-                          <ConvertedAmount
+                          <SubscriptionAmount
                             cents={monthly}
-                            currency={rowCurrency}
+                            currency={s.currency}
                             intlLocale={intlLocale}
                           />
                         ),
                       })}
                     </div>
+                    {s.currency ? null : (
+                      <div className="text-xs text-muted-foreground">{t("currencyUnknown")}</div>
+                    )}
                   </div>
                   <ToggleActiveButton
                     id={s.id}

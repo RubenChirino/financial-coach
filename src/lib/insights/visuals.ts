@@ -22,8 +22,11 @@ export type InsightVisual =
       budgetCents: number;
       /** Where spending would be by today at an even pace. */
       paceCents: number;
-      current: CumulativeSpend;
-      previous: CumulativeSpend;
+      /**
+       * Day by day against the month before; null while either month leaves
+       * money out, which would make that line too low.
+       */
+      byDay: { current: CumulativeSpend; previous: CumulativeSpend } | null;
     }
   | { type: "saved"; incomeCents: number; spentCents: number }
   | { type: "goal"; ratio: number }
@@ -42,13 +45,13 @@ async function budgetVisual(userId: number, m: InsightView["metrics"]): Promise<
     getDailyCumulativeSpend(userId, -1, now, opts),
   ]);
   const budgetCents = m.budgetCents ?? 0;
+  const complete = current.unconverted.length + previous.unconverted.length === 0;
   return {
     type: "budget",
     spentCents: m.spentCents ?? 0,
     budgetCents,
     paceCents: budgetPace(budgetCents, current.cumulative.length, current.daysInMonth),
-    current,
-    previous,
+    byDay: complete ? { current, previous } : null,
   };
 }
 
@@ -161,14 +164,26 @@ function visualFor(userId: number, i: InsightView): Promise<InsightVisual | null
 
 /**
  * The small chart of each insight, by insight key. One with nothing to draw
- * is absent, and its story shows only the text. Read-only, like the rules.
+ * is absent, and its story shows only the text; so is one whose figures
+ * can't be read, since a chart is no reason to lose the page. Read-only, like
+ * the rules.
  */
 export async function getInsightVisuals(
   userId: number,
   insights: readonly InsightView[],
 ): Promise<Map<string, InsightVisual>> {
   const all = await Promise.all(
-    insights.map(async (i) => [i.key, await visualFor(userId, i)] as const),
+    insights.map(async (i) => {
+      try {
+        return [i.key, await visualFor(userId, i)] as const;
+      } catch (err) {
+        console.warn(
+          `[insights] ${i.kind} chart skipped:`,
+          err instanceof Error ? err.message : String(err),
+        );
+        return [i.key, null] as const;
+      }
+    }),
   );
   return new Map(all.flatMap(([key, v]) => (v ? [[key, v] as const] : [])));
 }

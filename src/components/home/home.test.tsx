@@ -5,9 +5,12 @@ import { describe, expect, it } from "vitest";
 import { PaceLines } from "@/components/charts/pace-lines";
 import { SensitiveText } from "@/components/money/sensitive-text";
 import type { DebtPlanView } from "@/lib/debts/data";
+import type { AccountGroup } from "@/lib/home/account-groups";
+import { NO_PORTFOLIO } from "@/lib/home/portfolio";
 import type { NetWorthBreakdown } from "@/lib/networth/breakdown";
 import en from "@/messages/en.json";
 import es from "@/messages/es.json";
+import { AccountCards } from "./account-cards";
 import { DebtCard } from "./debt-card";
 import { MonthCard } from "./month-card";
 import { NetWorthHero } from "./net-worth-hero";
@@ -190,6 +193,41 @@ describe("DebtCard", () => {
       expect(partial).toContain(caveat);
       expect(complete).not.toContain(caveat);
     }
+  });
+
+  it("doesn't call every debt cheap while one is left out", () => {
+    const out = (over: Partial<DebtPlanView>) =>
+      text(html(<DebtCard view={view(over)} intlLocale="en-GB" />));
+    expect(out({})).toContain("Your debts cost less than");
+    expect(out({ unconverted: 1 })).not.toContain("Your debts cost less than");
+    expect(out({ unconverted: 1, expensiveCents: 5_000 })).toContain("You have expensive debt");
+  });
+});
+
+describe("AccountCards", () => {
+  it("marks a total that leaves an account out", () => {
+    const group = (unconverted: number): AccountGroup => ({
+      key: "savings",
+      totalCents: 10_000,
+      unconverted,
+      rows: [],
+      hasPortfolio: false,
+    });
+    const out = (g: AccountGroup) =>
+      text(
+        html(
+          <AccountCards
+            groups={[g]}
+            portfolio={NO_PORTFOLIO}
+            emergencyMonths={null}
+            currency="EUR"
+            intlLocale="en-GB"
+          />,
+        ),
+      );
+    expect(out(group(1))).toContain("Incomplete");
+    expect(out(group(1))).toContain("1 account has no exchange rate yet");
+    expect(out(group(0))).not.toContain("Incomplete");
   });
 });
 

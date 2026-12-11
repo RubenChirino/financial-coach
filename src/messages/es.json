@@ -279,6 +279,8 @@
       "portfolioSub": "Desde Inversiones",
       "manual": "Añadida a mano",
       "trendNote": "Las líneas y los porcentajes muestran los últimos 30 días.",
+      "partial": "Incompleto",
+      "unconverted": "{count, plural, one {# cuenta aún no tiene tipo de cambio y no se suma a este total.} other {# cuentas aún no tienen tipo de cambio y no se suman a este total.}}",
       "cushion": "{count, plural, =1 {{months} mes de gastos cubierto} other {{months} meses de gastos cubiertos}}",
       "cushionHint": "Lo habitual es tener entre 3 y 6 meses."
     },
@@ -604,7 +606,8 @@
     "dueToday": "Hoy",
     "dueTomorrow": "Mañana",
     "dueInDays": "en {days, plural, one {# día} other {# días}}",
-    "monthlyEquivalent": "<amt></amt>/mes"
+    "monthlyEquivalent": "<amt></amt>/mes",
+    "currencyUnknown": "Moneda desconocida"
   },
   "travels": {
     "title": "Viajes",
