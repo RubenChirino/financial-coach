@@ -29,6 +29,13 @@ import { mean, median, stdDev } from "@/lib/stats";
  * inflows (e.g. payroll). The forecast layer reads the sign to bucket each
  * row into income vs spending.
  *
+ * Currency: an average never mixes units. Each series is split by currency
+ * (upper-cased, so `usd` and `USD` are one), and the currency of its latest
+ * charge that still forms a series is the one stored: a subscription that
+ * moved from USD to EUR switches to EUR once it has enough EUR charges, and
+ * meanwhile keeps its USD average labelled USD. The row's `currency` names the
+ * unit of `average_amount_cents`, so readers never infer it from transactions.
+ *
  * Persistence reconciles by series key (see `seriesKeyFor`): a series found
  * again keeps its row and id, with its derived fields updated; the user's own
  * pause/resume (`user_status`) is never overwritten; a series no longer found
@@ -40,6 +47,8 @@ export interface DetectedSubscription {
   seriesKey: string;
   merchantName: string;
   averageAmountCents: number;
+  /** Upper-case ISO 4217 code of `averageAmountCents` and of every charge averaged. */
+  currency: string;
   frequencyDays: number;
   lastSeenAt: Date;
   categoryId: number | null;
@@ -112,7 +121,7 @@ export function evaluateMerchant(
   merchantDisplayName: string,
   txs: CandidateTx[],
   now: Date = new Date(),
-): Omit<DetectedSubscription, "seriesKey"> | null {
+): Omit<DetectedSubscription, "seriesKey" | "currency"> | null {
   if (txs.length < MIN_OCCURRENCES) return null;
   const sorted = [...txs].sort((a, b) => a.date.getTime() - b.date.getTime());
 
@@ -157,6 +166,30 @@ export function evaluateMerchant(
   };
 }
 
+/** One series' charges in one currency, with the latest charge's spelling. */
+interface CurrencyGroup {
+  display: string;
+  latestDate: number;
+  txs: CandidateTx[];
+}
+
+/**
+ * Evaluates one series split by currency: the currency charged most recently
+ * wins if its charges alone form a series; otherwise the next most recent,
+ * and so on. Never averages across currencies.
+ */
+function evaluateSeries(
+  byCurrency: Map<string, CurrencyGroup>,
+  now: Date,
+): Omit<DetectedSubscription, "seriesKey"> | null {
+  const newestFirst = [...byCurrency].sort(([, a], [, b]) => b.latestDate - a.latestDate);
+  for (const [currency, g] of newestFirst) {
+    const result = evaluateMerchant(g.display, g.txs, now);
+    if (result) return { currency, ...result };
+  }
+  return null;
+}
+
 interface DetectOptions {
   /** Owner whose transactions/subscriptions this pass operates on. */
   userId: number;
@@ -189,34 +222,74 @@ export async function detectRecurringSubscriptions(
   const now = opts.now ?? new Date();
   const since = new Date(now.getTime() - lookbackDays * 24 * 60 * 60 * 1000);
 
-  const rows = await db
-    .select({
-      merchantName: transactions.merchantName,
-      rawDescription: transactions.rawDescription,
-      bookingDate: transactions.bookingDate,
-      amountCents: transactions.amountCents,
-      categoryId: transactions.categoryId,
-    })
-    .from(transactions)
-    .where(
-      and(
-        eq(transactions.userId, userId),
-        gte(transactions.bookingDate, since),
-        isNotNull(transactions.merchantName),
-      ),
-    );
+  // Another writer (an ingest, an undo) can change the transactions between
+  // this read and the write: the write is then refused and detection runs
+  // again on what is there now, so a stale result never overwrites a newer one.
+  for (let attempt = 1; ; attempt++) {
+    const [[snapshot], rows] = await db.batch([
+      db.all<{ value: string }>(sql`select ${transactionsSnapshot(userId)} as "value"`),
+      db
+        .select({
+          merchantName: transactions.merchantName,
+          rawDescription: transactions.rawDescription,
+          bookingDate: transactions.bookingDate,
+          amountCents: transactions.amountCents,
+          currency: transactions.currency,
+          categoryId: transactions.categoryId,
+        })
+        .from(transactions)
+        .where(
+          and(
+            eq(transactions.userId, userId),
+            gte(transactions.bookingDate, since),
+            isNotNull(transactions.merchantName),
+          ),
+        ),
+    ]);
+    const detected = detectInRows(rows, now);
+    if (await reconcile(userId, detected, snapshot?.value ?? "")) return detected;
+    if (attempt === MAX_RECONCILE_ATTEMPTS) {
+      throw new Error("recurring detection: transactions kept changing during detection");
+    }
+  }
+}
 
+/** How many times detection re-reads after its write was refused as stale. */
+const MAX_RECONCILE_ATTEMPTS = 3;
+
+/**
+ * A fingerprint of the user's transactions that changes on any insert, delete
+ * or amount edit: row count, highest id and amount total.
+ */
+function transactionsSnapshot(userId: number) {
+  return sql<string>`(select count(*) || ':' || coalesce(max("id"), 0) || ':' || total("amount_cents") from "transactions" where "user_id" = ${userId})`;
+}
+
+interface CandidateRow {
+  merchantName: string | null;
+  rawDescription: string;
+  bookingDate: Date;
+  amountCents: number;
+  currency: string;
+  categoryId: number | null;
+}
+
+/** The series found in `rows` (see `evaluateSeries`); pure. */
+function detectInRows(rows: readonly CandidateRow[], now: Date): DetectedSubscription[] {
   // Group by normalized merchant name AND sign — a series mixing inflows and
   // outflows under the same merchant (e.g. a refund) would corrupt the cadence
   // / stability stats. Keying with a sign suffix keeps them independent.
-  type Group = { display: string; latestDate: number; txs: CandidateTx[] };
-  const groups = new Map<string, Group>();
+  // Within a series, charges are split by currency for the same reason.
+  const series = new Map<string, Map<string, CurrencyGroup>>();
   for (const r of rows) {
     if (r.amountCents === 0) continue;
     const display = (r.merchantName ?? r.rawDescription).trim();
     const key = seriesKeyFor(display, r.amountCents);
     if (!key) continue;
-    const existing = groups.get(key);
+    const currency = r.currency.toUpperCase();
+    const byCurrency = series.get(key) ?? new Map<string, CurrencyGroup>();
+    series.set(key, byCurrency);
+    const existing = byCurrency.get(currency);
     const tx: CandidateTx = {
       date: r.bookingDate,
       amountCents: r.amountCents,
@@ -229,17 +302,15 @@ export async function detectRecurringSubscriptions(
         existing.display = display;
       }
     } else {
-      groups.set(key, { display, latestDate: tx.date.getTime(), txs: [tx] });
+      byCurrency.set(currency, { display, latestDate: tx.date.getTime(), txs: [tx] });
     }
   }
 
   const detected: DetectedSubscription[] = [];
-  for (const [seriesKey, g] of groups) {
-    const result = evaluateMerchant(g.display, g.txs, now);
-    if (result) detected.push({ seriesKey, ...result });
+  for (const [seriesKey, byCurrency] of series) {
+    const found = evaluateSeries(byCurrency, now);
+    if (found) detected.push({ seriesKey, ...found });
   }
-
-  await reconcile(userId, detected);
   return detected;
 }
 
@@ -251,8 +322,16 @@ export async function detectRecurringSubscriptions(
  *     effective `is_active` is the user's status when set, else detection's;
  *  3. rows whose series was not found are deleted, unless the user set a
  *     status on them.
+ *
+ * The batch starts with a guard that fails it, writing nothing, when the
+ * user's transactions no longer match `snapshot` (they changed since
+ * detection read them). Returns false in that case.
  */
-async function reconcile(userId: number, detected: DetectedSubscription[]): Promise<void> {
+async function reconcile(
+  userId: number,
+  detected: DetectedSubscription[],
+  snapshot: string,
+): Promise<boolean> {
   const keys = new Set(detected.map((d) => d.seriesKey));
   const existing = await db
     .select({
@@ -295,6 +374,7 @@ async function reconcile(userId: number, detected: DetectedSubscription[]): Prom
         seriesKey: d.seriesKey,
         merchantName: d.merchantName,
         averageAmountCents: d.averageAmountCents,
+        currency: d.currency,
         frequencyDays: d.frequencyDays,
         lastSeenAt: d.lastSeenAt,
         categoryId: d.categoryId,
@@ -305,6 +385,7 @@ async function reconcile(userId: number, detected: DetectedSubscription[]): Prom
         set: {
           merchantName: d.merchantName,
           averageAmountCents: d.averageAmountCents,
+          currency: d.currency,
           frequencyDays: d.frequencyDays,
           lastSeenAt: d.lastSeenAt,
           categoryId: d.categoryId,
@@ -329,6 +410,26 @@ async function reconcile(userId: number, detected: DetectedSubscription[]): Prom
       ),
     );
 
-  const [first, ...rest] = [...adoptKey, ...upserts];
-  await db.batch(first ? [first, ...rest, vanished] : [vanished]);
+  // SQLite has no RAISE outside triggers: json() of a non-JSON string is the
+  // error that aborts the batch, evaluated only when the snapshot differs.
+  const guard = db.run(
+    sql`select case when ${transactionsSnapshot(userId)} = ${snapshot} then 1 else json(${STALE}) end`,
+  );
+  try {
+    await db.batch([guard, ...adoptKey, ...upserts, vanished]);
+    return true;
+  } catch (err) {
+    if (isStale(err)) return false;
+    throw err;
+  }
+}
+
+const STALE = "stale snapshot";
+
+/** The guard's error: SQLite's "malformed JSON", anywhere in the cause chain. */
+function isStale(err: unknown): boolean {
+  for (let e: unknown = err, depth = 0; e instanceof Error && depth < 5; e = e.cause, depth++) {
+    if (/malformed JSON/i.test(e.message)) return true;
+  }
+  return false;
 }

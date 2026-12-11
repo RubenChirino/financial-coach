@@ -94,7 +94,12 @@ export async function getDebtPlan(
     given.stats ?? getSpendingStats(userId),
     db.select({ chosen: users.debtPlanMonthlyCents }).from(users).where(eq(users.id, userId)),
   ]);
-  const suggestion = suggestMonthly(debts, stats.monthlySurplusCents);
+  // A surplus from months with gaps (amounts without an exchange rate) may
+  // skip a costly month: suggest from the minimums instead of from it.
+  const suggestion = suggestMonthly(
+    debts,
+    stats.monthsUnconverted > 0 ? 0 : stats.monthlySurplusCents,
+  );
   const chosenCents = user?.chosen ?? null;
   const monthly = chosenCents ?? suggestion.cents;
   return {

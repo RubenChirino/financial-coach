@@ -19,7 +19,7 @@ import {
   getSpendingForecast,
   summarizeForecast,
 } from "@/lib/predictions/forecast";
-import { listRecurringSubscriptions, monthlyEquivalentCents } from "@/lib/recurring/list";
+import { listSubscriptionsInHome, monthlyEquivalentCents } from "@/lib/recurring/list";
 import { type Redacted, redact } from "@/lib/redact";
 import { latestDataMonthOffset } from "@/lib/transactions/latest-month";
 import { type AdvisorDebts, type AdvisorSizing, advisorMoney } from "./money-context";
@@ -71,8 +71,15 @@ export interface AdvisorGoal {
 
 export interface AdvisorSubscription {
   merchant: Redacted;
+  /** In the home currency, unless `currency` says otherwise. */
   amountPerCharge: number;
   amountMonthly: number;
+  /**
+   * Set only when the amounts are NOT in the home currency: their own code
+   * (no exchange rate to convert them), or "unknown" for a subscription
+   * detected before currencies were tracked.
+   */
+  currency?: string;
   frequencyDays: number;
   isActive: boolean;
 }
@@ -83,7 +90,19 @@ export interface AdvisorMonth {
   expense: number;
   net: number;
   txCount: number;
-  categories: { slug: string; nameEn: string; spent: number; txCount: number }[];
+  categories: {
+    slug: string;
+    nameEn: string;
+    spent: number;
+    txCount: number;
+    /** As on the month: currencies left out of `spent`, only when there are some. */
+    unconverted?: string[];
+  }[];
+  /**
+   * Currencies left out of this month's figures (no exchange rate stored yet).
+   * Present only when some are, so a complete month's snapshot is unchanged.
+   */
+  unconverted?: string[];
 }
 
 export interface AdvisorMerchant {
@@ -180,7 +199,10 @@ export async function buildAdvisorContext(opts: {
       nameEn: c.nameEn,
       spent: CENTS_TO_UNITS(c.spentCents),
       txCount: c.txCount,
+      // Read separately from the month's totals, so it carries its own marker.
+      ...(c.unconverted.length > 0 ? { unconverted: c.unconverted } : {}),
     })),
+    ...(summary.unconverted.length > 0 ? { unconverted: summary.unconverted } : {}),
   }));
 
   return {
@@ -239,14 +261,18 @@ async function selectGoals(userId: number): Promise<AdvisorGoal[]> {
 }
 
 async function selectSubscriptions(userId: number): Promise<AdvisorSubscription[]> {
-  const rows = await listRecurringSubscriptions(userId);
-  return rows.map((s) => ({
-    merchant: redact(s.merchantName),
-    amountPerCharge: CENTS_TO_UNITS(s.averageAmountCents),
-    amountMonthly: CENTS_TO_UNITS(monthlyEquivalentCents(s.averageAmountCents, s.frequencyDays)),
-    frequencyDays: s.frequencyDays,
-    isActive: s.isActive,
-  }));
+  const { rows } = await listSubscriptionsInHome(userId);
+  return rows.map((s) => {
+    const cents = s.homeAverageCents ?? s.averageAmountCents;
+    return {
+      merchant: redact(s.merchantName),
+      amountPerCharge: CENTS_TO_UNITS(cents),
+      amountMonthly: CENTS_TO_UNITS(monthlyEquivalentCents(cents, s.frequencyDays)),
+      ...(s.homeAverageCents === null ? { currency: s.currency ?? "unknown" } : {}),
+      frequencyDays: s.frequencyDays,
+      isActive: s.isActive,
+    };
+  });
 }
 
 async function selectTopMerchants(

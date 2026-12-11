@@ -5,7 +5,11 @@ import { db } from "@/db/client";
 import { goals } from "@/db/schema";
 import { getMonthSummary, getTopCategoriesThisMonth } from "@/lib/dashboard/summary";
 import { getSpendingForecast } from "@/lib/predictions/forecast";
-import { listRecurringSubscriptions, monthlyEquivalentCents } from "@/lib/recurring/list";
+import {
+  listSubscriptionsInHome,
+  monthlyEquivalentCents,
+  type SubscriptionInHome,
+} from "@/lib/recurring/list";
 
 /**
  * Opportunities are deterministic, data-grounded suggestions — NOT investment
@@ -81,7 +85,7 @@ export async function buildOpportunities(opts: BuildOpts): Promise<Opportunity[]
     getSpendingForecast({ userId, horizonMonths: 3 }),
     getMonthSummary(userId, 0),
     getTopCategoriesThisMonth(userId, 20, 0),
-    listRecurringSubscriptions(userId),
+    listSubscriptionsInHome(userId).then((r) => r.rows),
     db.select().from(goals).where(eq(goals.userId, userId)),
   ]);
 
@@ -108,24 +112,25 @@ export async function buildOpportunities(opts: BuildOpts): Promise<Opportunity[]
 }
 
 function detectSubscriptionOverlap(
-  subs: Awaited<ReturnType<typeof listRecurringSubscriptions>>,
+  subs: readonly SubscriptionInHome[],
   { labels, fmt }: BuildOpts,
 ): Opportunity | null {
   // Group active subscriptions by category. Two or more in the same category
   // is the trigger — likely an overlap (e.g. 3 streaming services).
-  const buckets = new Map<string, typeof subs>();
+  // In the home currency: one that can't be converted stays out of the estimate.
+  const buckets = new Map<string, SubscriptionInHome[]>();
   for (const s of subs) {
-    if (!s.isActive) continue;
+    if (!s.isActive || s.homeAverageCents === null) continue;
     const key = s.categoryId == null ? "uncategorized" : String(s.categoryId);
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key)?.push(s);
   }
 
-  let best: { category: string; group: typeof subs; minMonthly: number } | null = null;
+  let best: { category: string; group: SubscriptionInHome[]; minMonthly: number } | null = null;
   for (const [key, group] of buckets) {
     if (group.length < 2 || key === "uncategorized") continue;
     const monthlies = group.map((s) =>
-      monthlyEquivalentCents(s.averageAmountCents, s.frequencyDays),
+      monthlyEquivalentCents(s.homeAverageCents ?? 0, s.frequencyDays),
     );
     const minMonthly = Math.min(...monthlies);
     if (!best || group.length > best.group.length || minMonthly > best.minMonthly) {
