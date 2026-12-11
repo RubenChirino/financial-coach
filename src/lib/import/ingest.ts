@@ -160,6 +160,59 @@ export async function ensureImportedAccount(opts: {
 }
 
 /**
+ * The account a manual entry in `currency` goes to: the shared imported
+ * account when it is in that currency, otherwise one imported account per
+ * currency ("Imported Transactions · USD"). An account's balance is the sum
+ * of its rows, so it only ever holds rows in its own currency.
+ */
+export async function ensureManualAccount(opts: {
+  userId: number;
+  encryptionKey: Buffer;
+  currency: string;
+}): Promise<EnsureImportedAccountResult> {
+  const currency = opts.currency.toUpperCase();
+  const shared = await ensureImportedAccount({ ...opts, currency });
+  const [row] = await db
+    .select({ currency: accounts.currency })
+    .from(accounts)
+    .where(and(eq(accounts.userId, opts.userId), eq(accounts.id, shared.accountRowId)))
+    .limit(1);
+  if ((row?.currency ?? "EUR").toUpperCase() === currency) return shared;
+
+  const name = `Imported Transactions · ${currency}`;
+  const where = and(
+    eq(accounts.userId, opts.userId),
+    eq(accounts.requisitionId, shared.requisitionRowId),
+    eq(accounts.name, name),
+  );
+  const [found] = await db.select({ id: accounts.id }).from(accounts).where(where).limit(1);
+  const accountRowId =
+    found?.id ??
+    (
+      await db
+        .insert(accounts)
+        .values({
+          userId: opts.userId,
+          requisitionId: shared.requisitionRowId,
+          providerAccountId: encryptField(
+            `${IMPORTED_ACCOUNT_PLACEHOLDER}:${currency}`,
+            opts.encryptionKey,
+            FIELD.accountRef,
+          ),
+          ibanLast4: null,
+          ibanHash: null,
+          name,
+          ownerName: null,
+          balanceCents: 0,
+          currency,
+        })
+        .returning({ id: accounts.id })
+    )[0]?.id;
+  if (!accountRowId) throw new Error("failed to ensure manual account");
+  return { ...shared, accountRowId };
+}
+
+/**
  * A row from before digests: named with the full IBAN, or already masked by
  * `scripts/mask-account-ibans.ts` but without a digest (that script has no
  * data key). A masked name is not an identity (two IBANs can share

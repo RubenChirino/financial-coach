@@ -205,9 +205,10 @@ interface DetectOptions {
   /**
    * Series keys whose charges were just deleted (an undo). A kept series among
    * them gets its average again from the charges that are left, even if its
-   * latest charge is still there.
+   * latest charge is still there. "kept" rebuilds every kept series: the
+   * recovery when those keys were lost with a refresh that failed.
    */
-  rebuild?: ReadonlySet<string>;
+  rebuild?: ReadonlySet<string> | "kept";
 }
 
 /**
@@ -277,11 +278,14 @@ const MAX_RECONCILE_ATTEMPTS = 3;
  * changes on any insert or delete, when an amount or a category is edited, and
  * when one is marked as a transfer or no longer is (row count, highest id,
  * amount total, each category weighted by its row's id and once more through
- * a square, so categories swapped between rows show too, the ids of transfers). And which subscriptions the user paused or resumed, since those are
- * kept, and rebuilt, instead of deleted.
+ * a square, so categories swapped between rows show too; and the transfer-linked
+ * rows, counted and with their ids hashed through a square, so one linked set
+ * isn't taken for another with the same id sum). And which subscriptions the
+ * user paused or resumed, since those are kept, and rebuilt, instead of
+ * deleted.
  */
 function inputsSnapshot(userId: number) {
-  return sql<string>`(select count(*) || ':' || coalesce(max("id"), 0) || ':' || total("amount_cents") || ':' || coalesce(sum("id" * coalesce("category_id", 0)), 0) || ':' || coalesce(sum(((("id" * 65537 + coalesce("category_id", 0)) % 2147483647) * (("id" * 65537 + coalesce("category_id", 0)) % 2147483647)) % 2147483647), 0) || ':' || coalesce(sum(case when "transfer_group_id" is not null then "id" end), 0) from "transactions" where "user_id" = ${userId}) || ':' || (select coalesce(sum("id"), 0) from "recurring_subscriptions" where "user_id" = ${userId} and "user_status" is not null)`;
+  return sql<string>`(select count(*) || ':' || coalesce(max("id"), 0) || ':' || total("amount_cents") || ':' || coalesce(sum("id" * coalesce("category_id", 0)), 0) || ':' || coalesce(sum(((("id" * 65537 + coalesce("category_id", 0)) % 2147483647) * (("id" * 65537 + coalesce("category_id", 0)) % 2147483647)) % 2147483647), 0) || ':' || count("transfer_group_id") || ':' || coalesce(sum(case when "transfer_group_id" is not null then ((("id" * 65537) % 2147483647) * (("id" * 65537) % 2147483647)) % 2147483647 end), 0) from "transactions" where "user_id" = ${userId}) || ':' || (select coalesce(sum("id"), 0) from "recurring_subscriptions" where "user_id" = ${userId} and "user_status" is not null)`;
 }
 
 interface CandidateRow {
@@ -353,7 +357,7 @@ async function reconcile(
   userId: number,
   detected: DetectedSubscription[],
   snapshot: string,
-  rebuild: ReadonlySet<string> = new Set(),
+  rebuild: ReadonlySet<string> | "kept" = new Set(),
 ): Promise<boolean> {
   const keys = new Set(detected.map((d) => d.seriesKey));
   const existing = await db
@@ -488,7 +492,7 @@ async function keptRowRebuilds(
     userStatus: string | null;
   }[],
   detectedKeys: ReadonlySet<string>,
-  rebuild: ReadonlySet<string>,
+  rebuild: ReadonlySet<string> | "kept",
 ): Promise<BatchItem<"sqlite">[]> {
   const kept = existing.flatMap((r) => {
     if (r.userStatus === null) return [];
@@ -549,7 +553,8 @@ async function keptRowRebuilds(
     }
     const seen = own.some((c) => c.date === lastSeenAt.getTime());
     // Unchanged unless an undo took some of its charges: its average may be theirs.
-    if (seen && own.length >= MIN_OCCURRENCES && !rebuild.has(key) && !lostToTransfers.has(key)) {
+    const asked = rebuild === "kept" || rebuild.has(key);
+    if (seen && own.length >= MIN_OCCURRENCES && !asked && !lostToTransfers.has(key)) {
       return [];
     }
     const latest = newestFirst.filter((c) => c.currency === currency).slice(0, REBUILD_CHARGES);

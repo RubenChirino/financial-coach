@@ -382,6 +382,51 @@ describe("detectRecurringSubscriptions (DB)", () => {
       ]);
     });
 
+    it("sees another set of transfers with the same id sum", async () => {
+      const { accountId } = await seedSkeleton();
+      const ids = (
+        await fixture.db
+          .insert(transactions)
+          .values(
+            [180, 150, 120, 90, 60, 30].map((d, i) => ({
+              userId: USER,
+              accountId,
+              externalId: `pair-${i}`,
+              bookingDate: daysAgo(d),
+              amountCents: -800,
+              currency: "EUR",
+              merchantName: "Cloudbox",
+              rawDescription: "Cloudbox",
+              needsReview: false,
+            })),
+          )
+          .returning({ id: transactions.id })
+      ).map((r) => r.id);
+      const [a, b, c, d] = ids as [number, number, number, number];
+      // Consecutive ids: the second and third add up to the first and fourth.
+      expect(b + c).toBe(a + d);
+      await fixture.client.execute(
+        `UPDATE transactions SET transfer_group_id = 'g' WHERE id IN (${b}, ${c})`,
+      );
+      // Between detection's read and its write, one pair is unlinked and
+      // another linked.
+      const batch = fixture.db.batch.bind(fixture.db);
+      let calls = 0;
+      vi.spyOn(fixture.db, "batch").mockImplementation((async (items: never) => {
+        calls++;
+        if (calls === 2) {
+          await fixture.client.execute(
+            `UPDATE transactions SET transfer_group_id = CASE WHEN id IN (${a}, ${d}) THEN 'h' END`,
+          );
+        }
+        return batch(items);
+      }) as typeof fixture.db.batch);
+
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      // Refused once, then run again on the new links.
+      expect(calls).toBe(4);
+    });
+
     it("sees a category or a pause the user changed in between", async () => {
       const { accountId } = await seedSkeleton();
       const [cat] = await fixture.db
@@ -650,6 +695,32 @@ describe("detectRecurringSubscriptions (DB)", () => {
           lastSeenAt: stopped?.lastSeenAt,
         });
       }
+    });
+
+    it("rebuilds every kept row when asked to, as the retry after a failed refresh does", async () => {
+      // Kept, out of detection's window, with an average its charges no
+      // longer give: an undo took one, and the refresh after it failed.
+      await fixture.db.insert(recurringSubscriptions).values({
+        userId: USER,
+        merchantName: "Oldbox",
+        seriesKey: "-oldbox",
+        averageAmountCents: 5_000,
+        currency: "EUR",
+        frequencyDays: 30,
+        lastSeenAt: daysAgo(280),
+        isActive: true,
+        userStatus: "active",
+      });
+      await fixture.db
+        .insert(transactions)
+        .values([400, 370, 340, 310, 280].map((d) => charge(daysAgo(d), "Oldbox", -1_000)));
+      const average = async () =>
+        (await subs()).find((r) => r.merchantName === "Oldbox")?.averageAmountCents;
+
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      expect(await average()).toBe(5_000);
+      await detectRecurringSubscriptions({ userId: USER, now: NOW, rebuild: "kept" });
+      expect(await average()).toBe(1_000);
     });
 
     it("gives rows from before series keys their key, keeping their id", async () => {

@@ -5,6 +5,7 @@ import { cookies, headers } from "next/headers";
 import { db } from "@/db/client";
 import { accounts, institutions, requisitions, users } from "@/db/schema";
 import { knownConsentExpiry } from "@/lib/accounts/consent";
+import { hasLinkedAccounts, NOTHING_LINKED } from "@/lib/accounts/linked";
 import { getCurrentSession } from "@/lib/auth/session";
 import { decryptField, FIELD } from "@/lib/crypto";
 import { env } from "@/lib/env";
@@ -205,6 +206,11 @@ export async function syncAllAccountsAction(): Promise<
 > {
   try {
     const session = await requireSession();
+    // Without keys there is nothing to sync, unless accounts were linked
+    // with them: then this sync failed, and says so.
+    if (!(await hasLinkedAccounts(session.userId, "gocardless"))) {
+      return { ok: true, data: NOTHING_LINKED };
+    }
     const client = await requireClient(session.userId, session.encryptionKey);
     // Only real GoCardless-backed requisitions are polled; demo rows are
     // self-contained seeds with no network to call.

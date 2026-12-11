@@ -47,6 +47,10 @@ export interface TransactionsViewProps {
   heatmap: ReactNode;
   /** Cards beside the list on wide screens, above it on phones. */
   aside: ReactNode;
+  /** How many accounts the user has, for the count line. */
+  accountCount: number;
+  /** The buttons beside the count line. */
+  toolbar: ReactNode;
 }
 
 /** Booking days are stored as UTC midnights. */
@@ -202,9 +206,10 @@ export function TransactionsView(props: TransactionsViewProps) {
 
   // The search box and the two lists narrow only the rows loaded so far.
   // Without them, the server's totals cover the whole listing.
-  // A search that failed narrows the loaded rows too: the page's own totals
-  // and pages aren't about it.
-  const narrowed = failed || bank !== "all" || category !== "all" || q !== term.toLowerCase();
+  // A search still running, or one that failed, narrows the loaded rows too:
+  // the totals and pages on screen aren't about it yet.
+  const unsearched = searching || failed;
+  const narrowed = unsearched || bank !== "all" || category !== "all" || q !== term.toLowerCase();
   const partial = narrowed && cursor !== null;
   const totals: HomeTotals = narrowed
     ? totalsInHome(sumsByCurrency(filtered), filterTotals.rates, filterTotals.currency)
@@ -217,7 +222,8 @@ export function TransactionsView(props: TransactionsViewProps) {
   }, [shown.count]);
 
   function loadMore() {
-    if (!cursor || loading) return;
+    // The cursor belongs to the rows on screen, not to the search on its way.
+    if (!cursor || loading || unsearched) return;
     setLoadFailed(false);
     const startedIn = shown.count;
     startLoading(async () => {
@@ -339,7 +345,7 @@ export function TransactionsView(props: TransactionsViewProps) {
         ))
       )}
       <div className="flex flex-col items-center gap-2 py-2">
-        {cursor ? (
+        {cursor && !unsearched ? (
           <Button variant="glass" onClick={loadMore} disabled={loading}>
             {loading ? <Loader2 className="animate-spin" aria-hidden /> : null}
             {loading ? t("loadingMore") : t("loadMore")}
@@ -358,6 +364,16 @@ export function TransactionsView(props: TransactionsViewProps) {
 
   return (
     <>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* The active search's count, once it has arrived. */}
+        <p className="text-callout text-ink-2">
+          {t("countLine", {
+            count: (unsearched ? props.filterTotals : filterTotals).count,
+            accounts: props.accountCount,
+          })}
+        </p>
+        {props.toolbar}
+      </div>
       <Totals
         totals={totals}
         intlLocale={intlLocale}

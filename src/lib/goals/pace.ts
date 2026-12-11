@@ -59,3 +59,10 @@ export function goalTotals(goals: readonly GoalAmounts[], now: Date) {
       : null,
   };
 }
+
+/** Whole percent saved, rounded down, and under 100 until the goal is reached. */
+export function wholePercent(savedCents: number, targetCents: number): number {
+  if (targetCents <= 0) return savedCents > 0 ? 100 : 0;
+  const pct = Math.max(0, Math.floor((savedCents * 100) / targetCents));
+  return savedCents < targetCents ? Math.min(99, pct) : 100;
+}

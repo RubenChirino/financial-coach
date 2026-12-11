@@ -13,7 +13,7 @@ import { GlassCard } from "@/components/ui/glass-card";
 import { IconButton } from "@/components/ui/icon-button";
 import type { Goal } from "@/db/schema";
 import { deleteGoalAction } from "@/lib/goals/actions";
-import { countdown, type GoalPace, goalPace } from "@/lib/goals/pace";
+import { countdown, type GoalPace, goalPace, wholePercent } from "@/lib/goals/pace";
 
 /** One goal as a vessel filling up, with what its deadline asks for. */
 export function GoalCard({
@@ -182,11 +182,4 @@ function Deadline({
       {date}
     </p>
   );
-}
-
-/** Whole percent saved, rounded down, and under 100 until the goal is reached. */
-export function wholePercent(savedCents: number, targetCents: number): number {
-  if (targetCents <= 0) return savedCents > 0 ? 100 : 0;
-  const pct = Math.max(0, Math.floor((savedCents * 100) / targetCents));
-  return savedCents < targetCents ? Math.min(99, pct) : 100;
 }

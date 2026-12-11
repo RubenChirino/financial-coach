@@ -7,6 +7,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { IconButton } from "@/components/ui/icon-button";
 import type { InsightView } from "@/lib/insights/engine";
 import { usePrivacy } from "@/lib/privacy/use-privacy";
+import { MAX_SEARCH } from "@/lib/transactions/filters";
 import { transactionSearch } from "@/lib/transactions/search-box";
 import { NotificationsBell } from "./notifications-bell";
 import { type ProfileAccount, ProfileSheet } from "./profile-sheet";
@@ -79,7 +80,7 @@ function SearchPill() {
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const q = value.trim();
+    const q = value.trim().slice(0, MAX_SEARCH);
     if (!q) return;
     transactionSearch.send(q);
     router.push("/transactions");
@@ -99,6 +100,7 @@ function SearchPill() {
           type="search"
           value={value}
           onChange={(e) => setValue(e.target.value)}
+          maxLength={MAX_SEARCH}
           placeholder={t("searchPlaceholder")}
           aria-label={t("searchLabel")}
           className="min-w-0 flex-1 border-none bg-transparent text-callout text-ink-1 outline-none placeholder:text-ink-3"
