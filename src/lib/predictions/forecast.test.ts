@@ -284,6 +284,85 @@ describe("getSpendingForecast", () => {
     expect(opportunities.filter((o) => PROJECTIONS.includes(o.kind))).toEqual([]);
   });
 
+  it("counts recurring deposits once, and says when one has no rate", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    const deposit = (name: string, cents: number, currency: string) => ({
+      ...sub(name, -cents, currency),
+      seriesKey: `+${name.toLowerCase()}`,
+    });
+    await fixture.db.insert(recurringSubscriptions).values(deposit("Payroll", 200_000, "EUR"));
+    // Money spent at the payer is not its deposits.
+    for (const month of [0, 1, 2]) {
+      await add(-5_000, "EUR", new Date(Date.UTC(2026, month, 18, 12)), "Payroll");
+    }
+    const f = await getSpendingForecast({ userId: USER });
+    expect(f.inputs.recurringInflows.map((r) => [r.source, r.monthlyEquivCents])).toEqual([
+      ["Payroll", 200_000],
+    ]);
+    expect(f.inputs.habitualIncomes.map((h) => h.source)).toEqual(["Gigco"]);
+    expect(f.inputs.habitualMerchants.map((h) => h.merchant)).toContain("Payroll");
+    expect(f.months[0]?.projectedIncomeCents).toBe(240_000);
+
+    // A quarterly pound deposit, not paid in the last three months.
+    await fixture.db
+      .insert(recurringSubscriptions)
+      .values({ ...deposit("Trust", 90_000, "GBP"), frequencyDays: 90 });
+    expect((await getSpendingForecast({ userId: USER })).unconverted).toEqual(["GBP"]);
+  });
+
+  it("only treats a merchant as recurring in its series' currency", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    await fixture.db.insert(recurringSubscriptions).values(sub("Grocer", 900, "GBP"));
+    const f = await getSpendingForecast({ userId: USER });
+    expect(f.unconverted).toEqual(["GBP"]);
+    expect(f.inputs.habitualMerchants.map((h) => h.merchant)).toEqual(["Grocer", "Diner"]);
+  });
+
+  it("takes only the selected account's recurring charges", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    const [first] = await fixture.db.select().from(accounts).where(eq(accounts.id, accountId));
+    const [other] = await fixture.db
+      .insert(accounts)
+      .values({
+        userId: USER,
+        requisitionId: first!.requisitionId,
+        providerAccountId: "enc-other",
+        name: "Other",
+      })
+      .returning({ id: accounts.id });
+    // Gym moved to the other account; Oldrow, of unknown currency, is paid there.
+    await fixture.db.insert(recurringSubscriptions).values(sub("Oldrow", 700, null));
+    for (const merchantName of ["GYM", "Oldrow"]) {
+      await fixture.db.insert(transactions).values({
+        userId: USER,
+        accountId: other!.id,
+        externalId: `other-${merchantName}`,
+        bookingDate: new Date(Date.UTC(2026, 2, 28, 12)),
+        amountCents: -3_000,
+        currency: "EUR",
+        merchantName,
+        rawDescription: merchantName,
+        needsReview: false,
+      });
+    }
+    const of = async (id?: number) => {
+      const f = await getSpendingForecast({ userId: USER, accountId: id });
+      return [
+        f.inputs.recurringSubscriptions.map((r) => r.merchant),
+        f.unknownCurrencySubscriptions,
+      ];
+    };
+    expect(await of(accountId)).toEqual([["Cloudbox"], 0]);
+    expect(await of(other!.id)).toEqual([["Gym"], 1]);
+    expect(await of()).toEqual([["Gym", "Cloudbox"], 1]);
+  });
+
   it("says the overspend is a minimum when some spending has no rate", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(APRIL_15);

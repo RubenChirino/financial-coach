@@ -6,17 +6,17 @@ import { deleteImportBatch, resetAllTransactions } from "@/lib/import/batches";
 
 export async function deleteImportBatchAction(
   batchId: number,
-): Promise<{ ok: boolean; deleted?: number; error?: string }> {
+): Promise<{ ok: boolean; deleted?: number; recurringRefreshed?: boolean; error?: string }> {
   const session = await getCurrentSession();
   if (!session) return { ok: false, error: "unauthenticated" };
   if (session.isGuest) return { ok: false, error: "guestReadOnly" };
 
-  const { deleted } = await deleteImportBatch(session.userId, batchId);
+  const { deleted, recurringRefreshed } = await deleteImportBatch(session.userId, batchId);
   revalidatePath("/import");
   revalidatePath("/transactions");
   revalidatePath("/subscriptions");
   revalidatePath("/");
-  return { ok: true, deleted };
+  return { ok: true, deleted, recurringRefreshed };
 }
 
 /**
@@ -28,6 +28,7 @@ export async function deleteImportBatchAction(
 export async function resetAllTransactionsAction(): Promise<{
   ok: boolean;
   deletedTransactions?: number;
+  recurringRefreshed?: boolean;
   error?: string;
 }> {
   const session = await getCurrentSession();
@@ -35,7 +36,7 @@ export async function resetAllTransactionsAction(): Promise<{
   if (session.isGuest) return { ok: false, error: "guestReadOnly" };
 
   // Scoped to the current user: a reset must never touch another user's data.
-  const { deleted } = await resetAllTransactions(session.userId);
+  const { deleted, recurringRefreshed } = await resetAllTransactions(session.userId);
 
   revalidatePath("/");
   revalidatePath("/banks");
@@ -43,5 +44,5 @@ export async function resetAllTransactionsAction(): Promise<{
   revalidatePath("/transactions");
   revalidatePath("/subscriptions");
 
-  return { ok: true, deletedTransactions: deleted };
+  return { ok: true, deletedTransactions: deleted, recurringRefreshed };
 }

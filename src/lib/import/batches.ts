@@ -62,6 +62,16 @@ export async function listImportBatches(userId: number): Promise<ImportBatchRow[
   }));
 }
 
+export interface DeleteResult {
+  /** Transactions deleted. */
+  deleted: number;
+  /**
+   * False when the delete went through but recurring detection failed after
+   * it: subscriptions can still show deleted charges until it runs again.
+   */
+  recurringRefreshed: boolean;
+}
+
 /**
  * Undo an import: its transactions, its batch record, and the cached balance
  * of every account it touched — one atomic batch, scoped to `userId` so one
@@ -74,10 +84,7 @@ export async function listImportBatches(userId: number): Promise<ImportBatchRow[
  * Then recurring detection runs again (`refreshRecurring`), so no stored
  * subscription keeps an average or a currency taken from the deleted rows.
  */
-export async function deleteImportBatch(
-  userId: number,
-  batchId: number,
-): Promise<{ deleted: number }> {
+export async function deleteImportBatch(userId: number, batchId: number): Promise<DeleteResult> {
   const [, deleted] = await db.batch([
     // The balance is a cached sum — it doesn't follow deleted rows. Qualified
     // names: the subquery's columns must bind to `transactions`, the outer
@@ -102,8 +109,7 @@ export async function deleteImportBatch(
       .delete(importBatches)
       .where(and(eq(importBatches.userId, userId), eq(importBatches.id, batchId))),
   ]);
-  await refreshRecurring(userId);
-  return { deleted: deleted.length };
+  return { deleted: deleted.length, recurringRefreshed: await refreshRecurring(userId) };
 }
 
 /**
@@ -112,7 +118,7 @@ export async function deleteImportBatch(
  * before batch tracking existed, which per-batch undo cannot. Recurring
  * detection runs again afterwards, as after `deleteImportBatch`.
  */
-export async function resetAllTransactions(userId: number): Promise<{ deleted: number }> {
+export async function resetAllTransactions(userId: number): Promise<DeleteResult> {
   const [deleted] = await db.batch([
     db
       .delete(transactions)
@@ -121,8 +127,7 @@ export async function resetAllTransactions(userId: number): Promise<{ deleted: n
     db.delete(importBatches).where(eq(importBatches.userId, userId)),
     db.update(accounts).set({ balanceCents: 0 }).where(eq(accounts.userId, userId)),
   ]);
-  await refreshRecurring(userId);
-  return { deleted: deleted.length };
+  return { deleted: deleted.length, recurringRefreshed: await refreshRecurring(userId) };
 }
 
 /**
@@ -132,14 +137,16 @@ export async function resetAllTransactions(userId: number): Promise<{ deleted: n
  * resumed it). Runs even when nothing was deleted, which repairs what an
  * earlier failed run left. Detection refuses to write a result read before
  * another writer changed the transactions (see `detect.ts`), so an older,
- * overlapping run can't restore rows this delete removed. A failure is
- * logged, not thrown: the delete has already committed, and the next ingest
- * or the daily job runs detection again.
+ * overlapping run can't restore rows this delete removed. A failure returns
+ * false instead of throwing: the delete has already committed, so the caller
+ * says only this part is pending and offers to run it again.
  */
-async function refreshRecurring(userId: number): Promise<void> {
+async function refreshRecurring(userId: number): Promise<boolean> {
   try {
     await detectRecurringSubscriptions({ userId });
+    return true;
   } catch (err) {
     console.warn("recurring detection after delete failed (non-fatal)", err);
+    return false;
   }
 }

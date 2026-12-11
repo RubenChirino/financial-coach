@@ -265,11 +265,12 @@ export async function detectRecurringSubscriptions(
 const MAX_RECONCILE_ATTEMPTS = 3;
 
 /**
- * A fingerprint of the user's transactions that changes on any insert, delete
- * or amount edit: row count, highest id and amount total.
+ * A fingerprint of the user's transactions that changes on any insert or
+ * delete, and when an amount or a category is edited: row count, highest id,
+ * amount total, and each row's category weighted by its id.
  */
 function transactionsSnapshot(userId: number) {
-  return sql<string>`(select count(*) || ':' || coalesce(max("id"), 0) || ':' || total("amount_cents") from "transactions" where "user_id" = ${userId})`;
+  return sql<string>`(select count(*) || ':' || coalesce(max("id"), 0) || ':' || total("amount_cents") || ':' || coalesce(sum("id" * coalesce("category_id", 0)), 0) from "transactions" where "user_id" = ${userId})`;
 }
 
 interface CandidateRow {
@@ -330,7 +331,8 @@ function detectInRows(rows: readonly CandidateRow[], now: Date): DetectedSubscri
  *  3. rows whose series was not found are deleted, unless the user set a
  *     status on them;
  *  4. a row kept that way whose stored average its series' charges no longer
- *     support gets its average and currency rebuilt (`keptRowRebuilds`).
+ *     support gets its average, currency and last-seen date rebuilt
+ *     (`keptRowRebuilds`).
  *
  * The batch starts with a guard that fails it, writing nothing, when the
  * user's transactions no longer match `snapshot` (they changed since
@@ -349,6 +351,7 @@ async function reconcile(
       merchantName: recurringSubscriptions.merchantName,
       averageAmountCents: recurringSubscriptions.averageAmountCents,
       currency: recurringSubscriptions.currency,
+      lastSeenAt: recurringSubscriptions.lastSeenAt,
       userStatus: recurringSubscriptions.userStatus,
     })
     .from(recurringSubscriptions)
@@ -445,16 +448,18 @@ const REBUILD_CHARGES = 3;
 
 /**
  * Updates for a kept row (one the user set a status on, whose series this run
- * didn't find) whose average the remaining charges don't support: an unknown
- * currency, or one none of its charges is in. An import undo deletes charges
- * and keeps the row, so that happens to rows of known currency too.
+ * didn't find) whose average the remaining charges don't support. An import
+ * undo deletes charges and keeps the row, so its average can come from charges
+ * that are gone. That shows as an unknown currency, the charge it was last
+ * seen on missing, or fewer charges in its currency than a series needs.
  *
- * The average and currency are rebuilt together, from the series' charges in
- * the currency of its latest one: the mean of up to `REBUILD_CHARGES` of the
- * newest. The stored average is never relabelled on its own. With no charges
- * left nothing says what the average is in, so its currency becomes unknown
- * and totals leave it out, saying so, until the series is found again. A row
- * with a charge left in its currency is kept as it is.
+ * The average, currency and last-seen date are rebuilt together, from the mean
+ * of up to `REBUILD_CHARGES` of the newest charges in its own currency, or in
+ * the currency of its latest charge when none is left in its own. The stored
+ * average is never relabelled on its own. With no charges left nothing says
+ * what the average is in, so its currency becomes unknown and totals leave it
+ * out, saying so, until the series is found again. Any other row, such as one
+ * that simply stopped being charged, is kept as it is.
  *
  * The read covers all the user's transactions; the batch's guard refuses the
  * write if they changed since detection read them.
@@ -467,6 +472,7 @@ async function keptRowRebuilds(
     merchantName: string;
     averageAmountCents: number;
     currency: string | null;
+    lastSeenAt: Date;
     userStatus: string | null;
   }[],
   detectedKeys: ReadonlySet<string>,
@@ -475,7 +481,7 @@ async function keptRowRebuilds(
     if (r.userStatus === null) return [];
     const key = r.seriesKey ?? seriesKeyFor(r.merchantName, -r.averageAmountCents);
     // A series found again gets its average and currency from the upsert.
-    return key && !detectedKeys.has(key) ? [{ id: r.id, key, stored: r.currency }] : [];
+    return key && !detectedKeys.has(key) ? [{ ...r, key }] : [];
   });
   if (kept.length === 0) return [];
 
@@ -508,26 +514,29 @@ async function keptRowRebuilds(
     chargesByKey.set(key, list);
   }
 
-  return kept.flatMap(({ id, key, stored }) => {
+  return kept.flatMap(({ id, key, currency: stored, lastSeenAt }) => {
     const newestFirst = (chargesByKey.get(key) ?? []).sort((x, y) => y.date - x.date);
     const target = and(
       eq(recurringSubscriptions.userId, userId),
       eq(recurringSubscriptions.id, id),
     );
-    const currency = newestFirst[0]?.currency;
+    const own = newestFirst.filter((c) => c.currency === stored?.toUpperCase());
+    const currency = (own[0] ?? newestFirst[0])?.currency;
     if (!currency) {
       return stored === null
         ? []
         : [db.update(recurringSubscriptions).set({ currency: null }).where(target)];
     }
-    if (stored !== null && newestFirst.some((c) => c.currency === stored.toUpperCase())) return [];
-    const latest = newestFirst
-      .filter((c) => c.currency === currency)
-      .slice(0, REBUILD_CHARGES)
-      .map((c) => c.amountCents);
-    // Stored convention: positive average = money out.
-    const averageAmountCents = Math.round(-mean(latest));
-    return [db.update(recurringSubscriptions).set({ averageAmountCents, currency }).where(target)];
+    const seen = own.some((c) => c.date === lastSeenAt.getTime());
+    if (seen && own.length >= MIN_OCCURRENCES) return [];
+    const latest = newestFirst.filter((c) => c.currency === currency).slice(0, REBUILD_CHARGES);
+    const rebuilt = {
+      // Stored convention: positive average = money out.
+      averageAmountCents: Math.round(-mean(latest.map((c) => c.amountCents))),
+      currency,
+      lastSeenAt: new Date(latest[0]?.date ?? lastSeenAt.getTime()),
+    };
+    return [db.update(recurringSubscriptions).set(rebuilt).where(target)];
   });
 }
 

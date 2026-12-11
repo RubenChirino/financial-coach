@@ -146,14 +146,23 @@ export function TransactionsView(props: TransactionsViewProps) {
   }
 
   // The open transaction. Kept after closing so the sheet can slide away.
-  const [sheet, setSheet] = useState<{ row: TransactionRow; open: boolean } | null>(null);
+  // `opening` tells one opening from the next, even of the same row: each gets
+  // a fresh sheet, and a save that finishes late only closes its own.
+  const [sheet, setSheet] = useState<{
+    row: TransactionRow;
+    open: boolean;
+    opening: number;
+  } | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   function open(row: TransactionRow, from: HTMLElement | null) {
     opener.current = from;
-    setSheet({ row, open: true });
+    setSheet((s) => ({ row, open: true, opening: (s?.opening ?? 0) + 1 }));
   }
-  const close = () => setSheet((s) => s && { ...s, open: false });
+  const close = (opening?: number) =>
+    setSheet((s) =>
+      s && (opening === undefined || s.opening === opening) ? { ...s, open: false } : s,
+    );
 
   /** The server re-sends only the first page, so later ones are patched here. */
   function onChanged(id: number, change: Partial<TransactionRow>) {
@@ -263,13 +272,13 @@ export function TransactionsView(props: TransactionsViewProps) {
       <Sheet open={sheet?.open ?? false} onOpenChange={(o) => (o ? null : close())}>
         {sheet ? (
           <CategorySheet
-            key={sheet.row.id}
+            key={sheet.opening}
             row={sheet.row}
             options={props.categoryOptions}
             locale={locale}
             intlLocale={intlLocale}
             onChanged={onChanged}
-            onClose={close}
+            onClose={() => close(sheet.opening)}
             onCloseAutoFocus={(e) => {
               e.preventDefault();
               // A reviewed row may have left the list: go to the list instead.

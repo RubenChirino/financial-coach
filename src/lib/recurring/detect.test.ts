@@ -12,7 +12,7 @@ const { accounts, categories, institutions, recurringSubscriptions, requisitions
   await import("@/db/schema");
 const { detectRecurringSubscriptions, evaluateMerchant } = await import("./detect");
 const { setSubscriptionActiveAction } = await import("./actions");
-const { eq } = await import("drizzle-orm");
+const { and, eq, lte } = await import("drizzle-orm");
 
 const NOW = new Date("2026-04-15T12:00:00.000Z");
 const USER = 1;
@@ -511,9 +511,46 @@ describe("detectRecurringSubscriptions (DB)", () => {
           .sort(),
       ).toEqual([
         ["Gonebox", 2_000, null, "active"],
-        ["Keepbox", 2_000, "USD", "active"],
+        // The $20 came from charges that are gone: it follows the one left.
+        ["Keepbox", 2_100, "USD", "active"],
         ["Undobox", 1_000, "EUR", "active"],
       ]);
+    });
+
+    it("rebuilds a kept row when an undo removed some of its charges", async () => {
+      await fixture.db
+        .insert(transactions)
+        .values([
+          charge(daysAgo(70), "Undobox", -900),
+          charge(daysAgo(40), "Undobox", -1_000),
+          charge(daysAgo(10), "Undobox", -1_100),
+          ...monthly("Stopbox"),
+        ]);
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      await fixture.db.update(recurringSubscriptions).set({ userStatus: "active", isActive: true });
+      const before = await subs();
+      expect(before.find((r) => r.merchantName === "Undobox")?.averageAmountCents).toBe(1_000);
+
+      // The undo deletes the last two charges: the 9.00 left can't form a series.
+      await fixture.db
+        .delete(transactions)
+        .where(
+          and(eq(transactions.merchantName, "Undobox"), lte(transactions.amountCents, -1_000)),
+        );
+      // A year on, Stopbox is out of detection's window with all its charges.
+      const later = new Date(NOW.getTime() + 365 * 24 * 60 * 60 * 1000);
+      for (const now of [NOW, later, later]) {
+        await detectRecurringSubscriptions({ userId: USER, now });
+        const rows = await subs();
+        const undone = rows.find((r) => r.merchantName === "Undobox");
+        expect([undone?.averageAmountCents, undone?.currency]).toEqual([900, "EUR"]);
+        expect(undone?.lastSeenAt).toEqual(daysAgo(70));
+        const stopped = before.find((r) => r.merchantName === "Stopbox");
+        expect(rows.find((r) => r.merchantName === "Stopbox")).toMatchObject({
+          averageAmountCents: stopped?.averageAmountCents,
+          lastSeenAt: stopped?.lastSeenAt,
+        });
+      }
     });
 
     it("gives rows from before series keys their key, keeping their id", async () => {

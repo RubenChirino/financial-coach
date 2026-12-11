@@ -574,7 +574,8 @@
     "coachTipUnder": "Te quedan {amount} para {name} este mes. Buen ritmo — sigue así.",
     "coachTipNoBudget": "Define un presupuesto mensual para {name} y el coach podrá seguir tu ritmo.",
     "coachTipIncomplete": "Parte de tu gasto en {name} este mes está en {currencies}, que aún no tiene tipo de cambio, así que el coach no puede saber cuánto presupuesto te queda.",
-    "askCoach": "Preguntar al coach"
+    "askCoach": "Preguntar al coach",
+    "atLeast": "Al menos"
   },
   "subscriptions": {
     "title": "Suscripciones",
@@ -741,7 +742,10 @@
     "accountSubtitle": "¿Sin fichero del banco? Añade tus cuentas con un nombre y un saldo: día a día, fondo de emergencia, ahorro o una deuda que estés pagando.",
     "accountAdd": "Añadir cuenta",
     "accountAddDebt": "Añadir una deuda",
-    "accountGuest": "El modo invitado es de solo lectura: inicia sesión para añadir tus propias cuentas."
+    "accountGuest": "El modo invitado es de solo lectura: inicia sesión para añadir tus propias cuentas.",
+    "historyRefreshFailed": "Los movimientos se han eliminado, pero no se pudieron actualizar tus suscripciones y quizá aún aparezca alguno.",
+    "historyRefreshRetry": "Actualizar suscripciones",
+    "historyRefreshDone": "Suscripciones actualizadas."
   },
   "advisor": {
     "title": "Coach IA",

@@ -234,7 +234,12 @@ export async function buildAdvisorContext(opts: {
     subscriptions,
     goals: advisorGoals,
     investorProfile: profile ? summarizeProfileForLlm(profile) : null,
-    forecast: forecast ? summarizeForecast(forecast) : null,
+    // Its amounts carry no currency of their own: left out if the user changed
+    // theirs between the two reads, never labelled with the other one.
+    forecast:
+      forecast?.currency === accountsTotal.currency.toUpperCase()
+        ? summarizeForecast(forecast)
+        : null,
     investments,
   };
 }

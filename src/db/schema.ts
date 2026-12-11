@@ -588,7 +588,9 @@ export const recurringSubscriptions = sqliteTable(
     /**
      * Upper-case ISO 4217 code of `average_amount_cents`: detection averages
      * one currency's charges per series (see `detect.ts`) and stores which.
-     * NULL only for rows from before this column, until the next run.
+     * NULL means the unit is unknown, so the amount can't be shown as money or
+     * added up: a row from before this column, or one kept for the user's
+     * pause/resume whose charges were all deleted. Another run may not fix it.
      */
     currency: text("currency"),
   },

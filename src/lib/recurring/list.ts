@@ -24,7 +24,14 @@ export interface SubscriptionRow {
   categoryIcon: string | null;
 }
 
-export async function listRecurringSubscriptions(userId: number): Promise<SubscriptionRow[]> {
+/**
+ * The user's recurring charges. With `includeIncome`, recurring deposits too:
+ * they are stored with a negative average.
+ */
+export async function listRecurringSubscriptions(
+  userId: number,
+  { includeIncome = false }: { includeIncome?: boolean } = {},
+): Promise<SubscriptionRow[]> {
   const rows = await db
     .select({
       id: recurringSubscriptions.id,
@@ -43,13 +50,13 @@ export async function listRecurringSubscriptions(userId: number): Promise<Subscr
     .from(recurringSubscriptions)
     .leftJoin(categories, eq(categories.id, recurringSubscriptions.categoryId))
     // Subscriptions UI is for spending only — recurring inflows (payroll etc.)
-    // are stored with negative `averageAmountCents` and feed the forecast,
-    // but they don't belong in the "subscriptions" list which the user reads
-    // as "things charging me". Filter them out here.
+    // are stored with negative `averageAmountCents` and feed the forecast
+    // (`includeIncome`), but they don't belong in the "subscriptions" list
+    // which the user reads as "things charging me". Filter them out here.
     .where(
       and(
         eq(recurringSubscriptions.userId, userId),
-        gt(recurringSubscriptions.averageAmountCents, 0),
+        includeIncome ? undefined : gt(recurringSubscriptions.averageAmountCents, 0),
       ),
     )
     // Active first, then by amount-per-month descending.

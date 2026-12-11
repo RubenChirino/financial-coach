@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { MonthSummary } from "@/lib/dashboard/summary";
 
+// `spending.ts` imports the client, which would open the app's own database.
+vi.mock("@/db/client", () => ({ db: {}, client: {} }));
 const summaries = vi.hoisted(() => ({ months: [] as MonthSummary[] }));
 vi.mock("@/lib/dashboard/summary", () => ({
   getMonthSummaries: async () => summaries.months,

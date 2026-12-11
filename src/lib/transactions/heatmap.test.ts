@@ -56,6 +56,8 @@ beforeAll(async () => {
     .insert(transactions)
     .values([
       row("old", "2024-05-01", -100),
+      row("small1", "2024-06-01", -3, "USD"),
+      row("small2", "2024-06-01", -3, "USD"),
       row("pay", "2026-11-01", 200_000),
       row("rent", "2026-11-01", -90_000),
       row("usd", "2026-11-02", -10_000, "USD"),
@@ -74,6 +76,13 @@ describe("getSpendingHeatmap", () => {
     expect(map.year).toBe(2026);
     expect(map.availableYears).toEqual([2024, 2026]);
     expect((await getSpendingHeatmap(USER, 2024)).months[4]?.days[0]?.spentCents).toBe(100);
+  });
+
+  it("adds a day's payments up before converting them", async () => {
+    const map = await getSpendingHeatmap(USER, 2024);
+    // Two 3-cent dollar payments are 6 cents, €0.048: 5 cents, not twice 2.
+    expect(map.months[5]?.days[0]?.spentCents).toBe(5);
+    expect(map.months[5]?.totalSpentCents).toBe(5);
   });
 
   it("converts to the home currency, names what it can't, and leaves transfers out", async () => {

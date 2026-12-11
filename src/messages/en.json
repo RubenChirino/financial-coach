@@ -574,7 +574,8 @@
     "coachTipUnder": "You have {amount} left for {name} this month. Nice pace — keep it up.",
     "coachTipNoBudget": "Set a monthly budget for {name} so the coach can track your pace.",
     "coachTipIncomplete": "Part of your {name} spending this month is in {currencies}, which has no exchange rate yet, so the coach can't tell how much budget is left.",
-    "askCoach": "Ask coach"
+    "askCoach": "Ask coach",
+    "atLeast": "At least"
   },
   "subscriptions": {
     "title": "Subscriptions",
@@ -741,7 +742,10 @@
     "accountSubtitle": "No bank file? Add your accounts with a name and a balance: day-to-day, emergency fund, savings, or a debt you're paying off.",
     "accountAdd": "Add account",
     "accountAddDebt": "Add a debt",
-    "accountGuest": "Guest mode is read-only — sign in to add your own accounts."
+    "accountGuest": "Guest mode is read-only — sign in to add your own accounts.",
+    "historyRefreshFailed": "The transactions were deleted, but your subscriptions couldn't be updated and may still show some of them.",
+    "historyRefreshRetry": "Update subscriptions",
+    "historyRefreshDone": "Subscriptions updated."
   },
   "advisor": {
     "title": "AI Coach",

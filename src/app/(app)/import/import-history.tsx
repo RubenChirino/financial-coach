@@ -2,7 +2,9 @@
 
 import { AlertTriangle, FileText, Loader2, Trash2 } from "lucide-react";
 import { useState, useTransition } from "react";
+import { Button } from "@/components/ui/button";
 import type { ImportBatchRow } from "@/lib/import/batches";
+import { runRecurringDetectionAction } from "@/lib/recurring/actions";
 import { deleteImportBatchAction, resetAllTransactionsAction } from "./batch-actions";
 
 export interface ImportHistoryLabels {
@@ -20,6 +22,9 @@ export interface ImportHistoryLabels {
   resetAll: string;
   resetAllConfirm: string;
   resetAllSuccess: string; // "{n} transactions deleted"
+  refreshFailed: string;
+  refreshRetry: string;
+  refreshDone: string;
 }
 
 export function ImportHistory({
@@ -34,14 +39,25 @@ export function ImportHistory({
   /** False when the account holds no transactions — nothing to reset. */
   hasTransactions: boolean;
 }) {
+  // Here, not in the row or the button: both disappear once their delete is done.
+  const [stale, setStale] = useState(false);
+  const onDeleted = (recurringRefreshed: boolean | undefined) =>
+    setStale(recurringRefreshed === false);
   return (
     <div className="space-y-4">
+      {stale ? <RefreshNotice labels={labels} /> : null}
       {batches.length === 0 ? (
         <p className="text-[12.5px] text-[color:var(--text-tertiary)]">{labels.empty}</p>
       ) : (
         <ul className="divide-y divide-[color:var(--border-default)]">
           {batches.map((b) => (
-            <BatchRow key={b.id} batch={b} labels={labels} intlLocale={intlLocale} />
+            <BatchRow
+              key={b.id}
+              batch={b}
+              labels={labels}
+              intlLocale={intlLocale}
+              onDeleted={onDeleted}
+            />
           ))}
         </ul>
       )}
@@ -50,7 +66,38 @@ export function ImportHistory({
           synced from a bank, or imported before batch tracking existed, have
           no importBatchId but are still deletable. With nothing to delete this
           is just a red danger zone offering to destroy an empty account. */}
-      {hasTransactions ? <ResetAllButton labels={labels} /> : null}
+      {hasTransactions ? <ResetAllButton labels={labels} onDeleted={onDeleted} /> : null}
+    </div>
+  );
+}
+
+/** The delete went through but detection didn't run: says so and runs it again. */
+function RefreshNotice({ labels }: { labels: ImportHistoryLabels }) {
+  const [pending, start] = useTransition();
+  const [done, setDone] = useState(false);
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center gap-3 rounded-card bg-warn-soft px-4 py-3 text-callout text-ink-1"
+    >
+      <p className="min-w-0 flex-1">{done ? labels.refreshDone : labels.refreshFailed}</p>
+      {done ? null : (
+        <Button
+          type="button"
+          variant="glass"
+          size="sm"
+          disabled={pending}
+          onClick={() =>
+            start(async () => {
+              const res = await runRecurringDetectionAction().catch(() => ({ ok: false }));
+              if (res.ok) setDone(true);
+            })
+          }
+        >
+          {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+          {labels.refreshRetry}
+        </Button>
+      )}
     </div>
   );
 }
@@ -59,10 +106,12 @@ function BatchRow({
   batch,
   labels,
   intlLocale,
+  onDeleted,
 }: {
   batch: ImportBatchRow;
   labels: ImportHistoryLabels;
   intlLocale: string;
+  onDeleted: (recurringRefreshed: boolean | undefined) => void;
 }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +133,8 @@ function BatchRow({
     setError(null);
     start(async () => {
       const res = await deleteImportBatchAction(batch.id);
-      if (!res.ok) setError(labels.deleteError);
+      if (res.ok) onDeleted(res.recurringRefreshed);
+      else setError(labels.deleteError);
     });
   }
 
@@ -145,7 +195,13 @@ function BatchStateNote({
   return null;
 }
 
-function ResetAllButton({ labels }: { labels: ImportHistoryLabels }) {
+function ResetAllButton({
+  labels,
+  onDeleted,
+}: {
+  labels: ImportHistoryLabels;
+  onDeleted: (recurringRefreshed: boolean | undefined) => void;
+}) {
   const [pending, start] = useTransition();
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -159,6 +215,7 @@ function ResetAllButton({ labels }: { labels: ImportHistoryLabels }) {
       if (!res.ok) {
         setError(res.error ?? "Unknown error");
       } else {
+        onDeleted(res.recurringRefreshed);
         setResult(labels.resetAllSuccess.replace("{n}", String(res.deletedTransactions ?? 0)));
       }
     });
