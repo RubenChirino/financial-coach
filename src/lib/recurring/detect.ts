@@ -40,6 +40,13 @@ import { mean, median, stdDev } from "@/lib/stats";
  * again keeps its row and id, with its derived fields updated; the user's own
  * pause/resume (`user_status`) is never overwritten; a series no longer found
  * is deleted unless the user set a status on it. One batch per run.
+ *
+ * A row kept that way can't get its currency from a run, so a row from before
+ * the currency column would stay of unknown unit. Its stored average can't be
+ * labelled from today's charges (an import undo may have deleted the ones it
+ * came from), so the run rebuilds the average AND its currency together from
+ * the series' latest charges, the way detection picks a series' currency.
+ * With no charges left, the row stays unknown.
  */
 
 export interface DetectedSubscription {
@@ -321,7 +328,9 @@ function detectInRows(rows: readonly CandidateRow[], now: Date): DetectedSubscri
  *  2. every detected series is upserted on `(user_id, series_key)`; the
  *     effective `is_active` is the user's status when set, else detection's;
  *  3. rows whose series was not found are deleted, unless the user set a
- *     status on them.
+ *     status on them;
+ *  4. a row kept that way with no currency gets its average and currency
+ *     rebuilt together from its series' charges (`unknownCurrencyRebuilds`).
  *
  * The batch starts with a guard that fails it, writing nothing, when the
  * user's transactions no longer match `snapshot` (they changed since
@@ -339,6 +348,8 @@ async function reconcile(
       seriesKey: recurringSubscriptions.seriesKey,
       merchantName: recurringSubscriptions.merchantName,
       averageAmountCents: recurringSubscriptions.averageAmountCents,
+      currency: recurringSubscriptions.currency,
+      userStatus: recurringSubscriptions.userStatus,
     })
     .from(recurringSubscriptions)
     .where(eq(recurringSubscriptions.userId, userId));
@@ -410,13 +421,16 @@ async function reconcile(
       ),
     );
 
+  // 4.
+  const fills = await unknownCurrencyRebuilds(userId, existing, keys);
+
   // SQLite has no RAISE outside triggers: json() of a non-JSON string is the
   // error that aborts the batch, evaluated only when the snapshot differs.
   const guard = db.run(
     sql`select case when ${transactionsSnapshot(userId)} = ${snapshot} then 1 else json(${STALE}) end`,
   );
   try {
-    await db.batch([guard, ...adoptKey, ...upserts, vanished]);
+    await db.batch([guard, ...adoptKey, ...upserts, vanished, ...fills]);
     return true;
   } catch (err) {
     if (isStale(err)) return false;
@@ -425,6 +439,94 @@ async function reconcile(
 }
 
 const STALE = "stale snapshot";
+
+/** How many of a series' latest charges rebuild a kept row's average. */
+const REBUILD_CHARGES = 3;
+
+/**
+ * Updates for a kept row of unknown currency (one the user set a status on,
+ * whose series this run didn't find): its average and currency rebuilt
+ * together from the series' charges in the currency of its latest charge,
+ * the mean of up to `REBUILD_CHARGES` of the newest. The stored average is
+ * never relabelled on its own: the charges it came from may be gone (an
+ * import undo deletes them and keeps the row), so only an amount computed
+ * from the charges that name the unit is stored with it. A series with no
+ * charges left stays unknown. The read covers all the user's transactions;
+ * the batch's guard refuses the write if they changed since detection read them.
+ */
+async function unknownCurrencyRebuilds(
+  userId: number,
+  existing: readonly {
+    id: number;
+    seriesKey: string | null;
+    merchantName: string;
+    averageAmountCents: number;
+    currency: string | null;
+    userStatus: string | null;
+  }[],
+  detectedKeys: ReadonlySet<string>,
+): Promise<BatchItem<"sqlite">[]> {
+  const unknown = existing.flatMap((r) => {
+    if (r.currency !== null || r.userStatus === null) return [];
+    const key = r.seriesKey ?? seriesKeyFor(r.merchantName, -r.averageAmountCents);
+    // A series found again gets its average and currency from the upsert.
+    return key && !detectedKeys.has(key) ? [{ id: r.id, key }] : [];
+  });
+  if (unknown.length === 0) return [];
+
+  const rows = await db
+    .select({
+      merchantName: transactions.merchantName,
+      bookingDate: transactions.bookingDate,
+      amountCents: transactions.amountCents,
+      currency: transactions.currency,
+    })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.userId, userId),
+        isNotNull(transactions.merchantName),
+        sql`${transactions.amountCents} <> 0`,
+      ),
+    );
+  const wanted = new Set(unknown.map((u) => u.key));
+  const chargesByKey = new Map<string, { date: number; amountCents: number; currency: string }[]>();
+  for (const r of rows) {
+    const key = seriesKeyFor(r.merchantName ?? "", r.amountCents);
+    if (!key || !wanted.has(key)) continue;
+    const list = chargesByKey.get(key) ?? [];
+    list.push({
+      date: r.bookingDate.getTime(),
+      amountCents: r.amountCents,
+      currency: r.currency.toUpperCase(),
+    });
+    chargesByKey.set(key, list);
+  }
+
+  return unknown.flatMap(({ id, key }) => {
+    const newestFirst = (chargesByKey.get(key) ?? []).sort((x, y) => y.date - x.date);
+    const currency = newestFirst[0]?.currency;
+    if (!currency) return [];
+    const latest = newestFirst
+      .filter((c) => c.currency === currency)
+      .slice(0, REBUILD_CHARGES)
+      .map((c) => c.amountCents);
+    // Stored convention: positive average = money out.
+    const averageAmountCents = Math.round(-mean(latest));
+    return [
+      db
+        .update(recurringSubscriptions)
+        .set({ averageAmountCents, currency })
+        .where(
+          and(
+            eq(recurringSubscriptions.userId, userId),
+            eq(recurringSubscriptions.id, id),
+            isNull(recurringSubscriptions.currency),
+          ),
+        ),
+    ];
+  });
+}
 
 /** The guard's error: SQLite's "malformed JSON", anywhere in the cause chain. */
 function isStale(err: unknown): boolean {

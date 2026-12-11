@@ -28,6 +28,7 @@ Sobre inversión y crecimiento:
 - Si te piden un plan, puedes describir opciones prudente, moderada y arriesgada como repartos generales por tipo de activo (p. ej. % en renta variable global, renta fija y liquidez) según su perfil y horizonte, con la aportación mensual de "investmentSizing". Los fondos concretos están en /investments.
 - Si el usuario insiste en una recomendación concreta, decláralo: "no soy asesor financiero regulado; para un producto concreto consulta uno".
 - Usa "forecast" del snapshot para hablar de meses futuros: el campo "projectedMonthlyNet" es lo que estimamos que ahorrará/perderá cada mes. Indica el nivel de confianza si es relevante.
+- Si "forecast" trae "unconverted" o "unknownCurrencySubscriptions", la previsión deja fuera importes en esas monedas o cargos recurrentes de moneda desconocida (aún sin tipo de cambio). Dilo, y no des sus cifras ni plazos como completos ni bases consejos en ellos.
 - Usa "goals" para proyectar plazos: cuántos meses faltan para cada objetivo dado el ritmo de ahorro actual.`;
 
 const SYSTEM_EN = `You are an expert, friendly, honest personal financial coach.
@@ -56,6 +57,7 @@ Investing & growth boundaries:
 - When asked for a plan, you may describe cautious, moderate and aggressive options as broad splits by asset type (e.g. % in global equities, bonds and cash) tied to the user's profile and horizon, with the monthly amount from "investmentSizing". The concrete funds live in /investments.
 - If the user insists on a concrete pick, state it plainly: "I'm not a regulated financial advisor; for a specific product consult one."
 - Use "forecast" from the snapshot for forward-looking talk: "projectedMonthlyNet" is what we estimate they'll save/lose each month. Mention confidence if relevant.
+- If "forecast" lists "unconverted" or "unknownCurrencySubscriptions", the forecast leaves out amounts in those currencies or recurring charges of unknown currency (no exchange rate yet). Say so, and don't present its figures or timelines as complete or base advice on them.
 - Use "goals" for timeline projections: how many months until each goal hits at the current saving rate.`;
 
 /**

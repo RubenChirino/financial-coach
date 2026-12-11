@@ -52,7 +52,7 @@ export default async function OpportunitiesPage() {
   const fmtMonth = (d: Date) =>
     new Intl.DateTimeFormat(intlLocale, { month: "short", year: "numeric" }).format(d);
 
-  const opportunities = await buildOpportunities({
+  const { opportunities, forecastIncomplete } = await buildOpportunities({
     userId: session.userId,
     fmt,
     fmtMonth,
@@ -186,6 +186,9 @@ export default async function OpportunitiesPage() {
           <Lightbulb className="h-4 w-4 text-[color:var(--brand-primary)]" />
           <h2 className="text-base font-semibold tracking-tight">{t("opportunitiesTitle")}</h2>
         </div>
+        {hasData && forecastIncomplete ? (
+          <p className="text-[12px] text-[color:var(--text-tertiary)]">{t("forecastIncomplete")}</p>
+        ) : null}
         {!hasData ? (
           <NoDataState Icon={Lightbulb} title={t("noDataTitle")} description={t("noDataBody")} />
         ) : opportunities.length === 0 ? (
