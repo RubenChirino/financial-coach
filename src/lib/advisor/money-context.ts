@@ -50,9 +50,9 @@ export interface AdvisorSizing {
   availableToInvestNow: number;
   monthlyContribution: number;
   /**
-   * Months left out of the spending and income estimates behind these figures
-   * (amounts with no exchange rate). Present only when some are and an
-   * estimate is used, as on the sizing card.
+   * Months left out of the history these figures are estimated from (amounts
+   * with no exchange rate). Present only when some are and an estimate is
+   * used, as on the sizing card.
    */
   monthsUnconverted?: number;
   page: "/investments";
@@ -120,7 +120,7 @@ async function sizingFor(
       emergencyFundTarget: units(s.emergencyTargetCents),
       availableToInvestNow: units(s.deployableCents),
       monthlyContribution: units(s.monthlyContributionCents),
-      ...(s.incompleteEstimate ? { monthsUnconverted: s.monthsUnconverted } : {}),
+      ...(s.incompleteEstimate !== null ? { monthsUnconverted: s.monthsUnconverted } : {}),
       page: "/investments",
     };
   } catch (err) {
