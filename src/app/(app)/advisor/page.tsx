@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { type CoachTab, CoachTabs } from "@/components/advisor/coach-tabs";
 import { DigestFeed } from "@/components/advisor/digest-feed";
 import { getAdvisorProviderStateAction } from "@/lib/advisor/actions";
+import { messagesWithCharts } from "@/lib/advisor/chat-charts";
 import { getConversationMessages, listConversations } from "@/lib/advisor/conversations";
 import {
   buildDigest,
@@ -142,7 +143,13 @@ export default async function AdvisorPage({
     getChatContextSnapshot(session.userId),
   ]);
   const activeId = startNew ? null : (safeRequested ?? conversations[0]?.id ?? null);
-  const activeMessages = activeId ? await getConversationMessages(session.userId, activeId) : [];
+  const activeMessages = activeId
+    ? await messagesWithCharts(
+        session.userId,
+        await getConversationMessages(session.userId, activeId),
+        locale === "en" ? "en" : "es",
+      )
+    : [];
 
   const context: ChatContextSnapshot = contextSnapshot;
   const suggestions = [tChat("suggestion1"), tChat("suggestion2"), tChat("suggestion3")];
@@ -170,7 +177,7 @@ export default async function AdvisorPage({
         initialMessages={activeMessages.map((m) => ({
           id: String(m.id),
           role: m.role,
-          content: m.content,
+          parts: m.parts,
         }))}
         providerState={providerState}
         isGuest={session.isGuest === true}

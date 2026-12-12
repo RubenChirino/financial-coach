@@ -1,0 +1,127 @@
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { createTestDb } from "@/test/db-fixture";
+
+const fixture = await createTestDb();
+vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
+
+const { goals, users } = await import("@/db/schema");
+const { buildChatChart, messagesWithCharts } = await import("./chat-charts");
+const { chartMarker } = await import("./chart-spec");
+const { chartTool } = await import("./chart-tool");
+
+const USER = 1;
+const OTHER = 2;
+
+beforeAll(async () => {
+  await fixture.db.insert(users).values([
+    { id: USER, encryptionSalt: "s1" },
+    { id: OTHER, encryptionSalt: "s2" },
+  ]);
+  await fixture.db.insert(goals).values([
+    { userId: USER, title: "Trip", targetCents: 500_000, savedCents: 125_000 },
+    { userId: OTHER, title: "Car", targetCents: 900_000, savedCents: 1_000 },
+  ]);
+});
+
+describe("buildChatChart", () => {
+  it("draws only the asking user's goals", async () => {
+    const chart = await buildChatChart(USER, { kind: "goal_progress" }, "en");
+    expect(chart.shape).toEqual({
+      type: "bullets",
+      items: [{ key: expect.any(String), label: "Trip", value: 125_000, target: 500_000 }],
+    });
+  });
+
+  it("has nothing to draw for a category the user doesn't have", async () => {
+    const chart = await buildChatChart(USER, { kind: "category_trend", category: "Nope" }, "es");
+    expect(chart.shape).toBeNull();
+  });
+});
+
+describe("messagesWithCharts", () => {
+  it("redraws a stored chart from today's data and says so", async () => {
+    const [user, reply] = await messagesWithCharts(
+      USER,
+      [
+        { role: "user", content: `Show ${chartMarker({ kind: "goal_progress" })}` },
+        { role: "assistant", content: `Here.\n\n${chartMarker({ kind: "goal_progress" })}` },
+      ],
+      "en",
+    );
+    // A user's text is never read for markers.
+    expect(user?.parts).toHaveLength(1);
+    expect(user?.parts[0]?.type).toBe("text");
+    expect(reply?.parts.map((p) => p.type)).toEqual(["text", "chart"]);
+    const chart = reply?.parts[1];
+    expect(chart?.type === "chart" && chart.chart.redrawn).toBe(true);
+  });
+});
+
+describe("chartTool", () => {
+  it("shows at most two charts a turn, and sends the model no figures", async () => {
+    const t = chartTool(USER, "en");
+    const run = () =>
+      t.execute?.({ kind: "goal_progress" }, { toolCallId: "x", messages: [] } as never);
+    const first = await run();
+    await run();
+    const third = await run();
+    expect(first && "shape" in first && first.shape).not.toBeNull();
+    expect(third && "refused" in third && third.refused).toBe("limit");
+
+    const out = await t.toModelOutput?.({ output: first, input: {}, toolCallId: "x" } as never);
+    expect(out).toEqual({
+      type: "json",
+      value: { kind: "goal_progress", shown: true, items: 1, partial: false },
+    });
+    expect(JSON.stringify(out)).not.toContain("125000");
+  });
+});
+
+describe("spending trend", () => {
+  it("draws spending as a positive amount next to income", async () => {
+    const { accounts, institutions, requisitions, transactions } = await import("@/db/schema");
+    const [inst] = await fixture.db
+      .insert(institutions)
+      .values({ providerInstitutionId: "INST", name: "Bank", logoUrl: null, country: "ES" })
+      .returning({ id: institutions.id });
+    const [req] = await fixture.db
+      .insert(requisitions)
+      .values({
+        userId: USER,
+        institutionId: inst!.id,
+        providerRequisitionId: "ENC",
+        status: "linked",
+        reference: "ref",
+        link: null,
+      })
+      .returning({ id: requisitions.id });
+    const [acc] = await fixture.db
+      .insert(accounts)
+      .values({
+        userId: USER,
+        requisitionId: req!.id,
+        providerAccountId: "ENC",
+        ibanLast4: "1234",
+        name: "Checking",
+        ownerName: null,
+        balanceCents: 0,
+        currency: "EUR",
+      })
+      .returning({ id: accounts.id });
+    const tx = (externalId: string, amountCents: number) => ({
+      userId: USER,
+      accountId: acc!.id,
+      externalId,
+      bookingDate: new Date(),
+      amountCents,
+      currency: "EUR",
+      merchantName: externalId,
+      rawDescription: externalId,
+      categoryId: null,
+      needsReview: false,
+    });
+    await fixture.db.insert(transactions).values([tx("Pay", 200_000), tx("Rent", -50_000)]);
+    const chart = await buildChatChart(USER, { kind: "spending_trend", months: 2 }, "en");
+    expect(chart.shape?.type === "bars" && chart.shape.values.at(-1)).toEqual([200_000, 50_000]);
+  });
+});

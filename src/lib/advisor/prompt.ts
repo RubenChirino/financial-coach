@@ -1,5 +1,6 @@
 import "server-only";
 
+import { describeChartMarkers } from "./chart-spec";
 import type { AdvisorContext } from "./context";
 
 const SYSTEM_ES = `Eres un coach financiero personal experto, cercano y honesto.
@@ -67,10 +68,22 @@ Investing & growth boundaries:
  * holds nothing per-request (the snapshot is dated by day), so consecutive
  * turns send the same prefix and a provider's prompt cache can serve it.
  */
-export function buildSystemPrompt(language: "es" | "en", ctx: AdvisorContext): string {
+const CHARTS_ES = `
+- Tienes la herramienta "show_chart": muestra al usuario un gráfico de sus propios datos debajo de tu respuesta. Úsala cuando un gráfico responda mejor que las cifras en texto (evolución, reparto, comparación con presupuestos u objetivos), como mucho dos por respuesta y nunca para lo que una frase resuelve. No ves las cifras del gráfico: coméntalo con las del snapshot.`;
+
+const CHARTS_EN = `
+- You have the "show_chart" tool: it shows the user a chart of their own data under your reply. Use it when a picture answers better than figures in text (a trend, a breakdown, spending against budgets or goals), at most twice per reply and never for what one sentence covers. You don't see the chart's figures: talk about it with the snapshot's.`;
+
+export function buildSystemPrompt(
+  language: "es" | "en",
+  ctx: AdvisorContext,
+  opts: { charts?: boolean } = {},
+): string {
   // Every snapshot amount is in the user's home currency (`ctx.currency`).
   const currency = ctx.currency === "EUR" ? "euros" : ctx.currency;
-  const base = (language === "en" ? SYSTEM_EN : SYSTEM_ES).replaceAll("{CURRENCY}", currency);
+  const rules = language === "en" ? SYSTEM_EN : SYSTEM_ES;
+  const charts = opts.charts ? (language === "en" ? CHARTS_EN : CHARTS_ES) : "";
+  const base = `${rules}${charts}`.replaceAll("{CURRENCY}", currency);
   const json = JSON.stringify(ctx);
   return `${base}\n\nUSER_FINANCIAL_SNAPSHOT (JSON, as of ${ctx.generatedAt}):\n${json}`;
 }
@@ -92,8 +105,9 @@ export function chatHistory<M extends { role: string; content: string }>(
   );
   const recent = turns.slice(-max);
   const start = recent.findIndex((m) => m.role === "user");
+  // A stored reply's charts reach the model as a note of what was shown.
   return (start === -1 ? [] : recent.slice(start)).map((m) => ({
     role: m.role,
-    content: m.content,
+    content: m.role === "assistant" ? describeChartMarkers(m.content) : m.content,
   }));
 }

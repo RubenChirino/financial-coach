@@ -903,7 +903,37 @@
       "suggestion3": "Which subscriptions could I cancel?",
       "encrypted": "End-to-end encrypted · local by default",
       "conversationsHeading": "Recent chats",
-      "tabsLabel": "Coach sections"
+      "tabsLabel": "Coach sections",
+      "charts": {
+        "loading": "Drawing a chart…",
+        "asOfToday": "As of today",
+        "empty": "There isn't enough data for this chart yet.",
+        "noCategory": "No category with that name.",
+        "partial": "Some amounts are left out: they have no exchange rate yet.",
+        "title": {
+          "spending_trend": "Income and spending by month",
+          "category_breakdown": "This month by category",
+          "category_trend": "{category} by month",
+          "budget_status": "Budgets this month",
+          "subscriptions": "Subscriptions by monthly cost",
+          "forecast": "Income and spending ahead",
+          "goal_progress": "Savings goals",
+          "net_worth": "Net worth"
+        },
+        "series": {
+          "in": "Income",
+          "out": "Spending",
+          "spent": "Spent"
+        },
+        "table": {
+          "month": "Month",
+          "projected": "{month} (projected)",
+          "item": "Item",
+          "amount": "Amount",
+          "target": "Target",
+          "date": "Date"
+        }
+      }
     }
   },
   "settings": {
