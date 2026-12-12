@@ -141,7 +141,7 @@ describe("SpendingCard", () => {
     ]);
     expect(partial).toContain("Spending in GBP, USD is left out");
     expect(partial).toContain("At least €50 over budget");
-    expect(partial).toContain("so what's left is unknown".replace("'", "&#x27;"));
+    expect(partial).toContain("so what's left is unknown".replaceAll("'", "&#x27;"));
 
     const none = card([
       { key: "a", name: "Rent", spentCents: 0, budgetCents: null, unconverted: ["GBP"] },
