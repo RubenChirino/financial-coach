@@ -123,3 +123,39 @@ describe("currentWeights", () => {
     });
   });
 });
+
+describe("tilts", () => {
+  it("replaces the set when a tilt fund moves by the threshold inside its sleeve", () => {
+    const current = [
+      rec(1, "core_equity", 5_500),
+      rec(2, "fixed_income", 3_000),
+      rec(3, "real_assets", 700),
+    ];
+    // Same sleeve weights: 3 points move from the anchor to a new tilt fund.
+    const next = plan("llm", [
+      [1, "core_equity", 5_500 - SLEEVE_MOVE_BPS],
+      [9, "core_equity", SLEEVE_MOVE_BPS],
+      [2, "fixed_income", 3_000],
+      [3, "real_assets", 700],
+    ]);
+    expect(decideStability(current, next, new Set())).toEqual({
+      action: "replace",
+      reason: "tilt_moved",
+      movedBps: SLEEVE_MOVE_BPS,
+    });
+  });
+
+  it("ignores a swap between anchors and small tilt changes", () => {
+    const current = [
+      rec(1, "core_equity", 5_000),
+      rec(9, "core_equity", 500),
+      rec(2, "fixed_income", 3_000),
+    ];
+    const next = plan("llm", [
+      [4, "core_equity", 4_900],
+      [9, "core_equity", 600],
+      [2, "fixed_income", 3_000],
+    ]);
+    expect(decideStability(current, next, new Set()).action).toBe("keep");
+  });
+});

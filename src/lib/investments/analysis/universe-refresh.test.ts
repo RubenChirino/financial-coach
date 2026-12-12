@@ -80,6 +80,44 @@ describe("rotationOrder", () => {
     ]);
   });
 
+  it("doesn't let an optional tilt go before a staler satellite", () => {
+    const order = rotationOrder(
+      [
+        item({
+          listingId: 1,
+          securityId: 1,
+          symbol: "TILT.XETRA",
+          exposureKey: "eq_world_quality",
+          priceDay: "2026-12-05",
+        }),
+        item({
+          listingId: 2,
+          securityId: 2,
+          symbol: "SHORT.XETRA",
+          sleeve: "fixed_income",
+          exposureKey: "bond_eur_gov_short",
+          priceDay: "2026-12-01",
+        }),
+        item({
+          listingId: 3,
+          securityId: 3,
+          symbol: "V.US",
+          sleeve: "satellite",
+          exposureKey: "single_stock",
+          priceDay: "2026-12-03",
+        }),
+        item({ listingId: 4, securityId: 4, symbol: "ANCHOR.XETRA", priceDay: "2026-12-10" }),
+      ],
+      "EUR",
+    );
+    expect(order.map((o) => o.symbol)).toEqual([
+      "SHORT.XETRA",
+      "V.US",
+      "TILT.XETRA",
+      "ANCHOR.XETRA",
+    ]);
+  });
+
   it("reaches every listing within the week on a small plan, however many core funds there are", () => {
     // More core funds than calls a day: ordered by sleeve first, satellites never got one.
     const items = Array.from({ length: 56 }, (_, i) =>

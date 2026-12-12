@@ -2446,6 +2446,7 @@
           "first": "primer plan",
           "invalid_instrument": "un instrumento dejó de ser recomendable",
           "sleeve_moved": "una parte se movió 3 puntos o más",
+          "tilt_moved": "un fondo complementario (regional, de factor o de bonos) se movió 3 puntos o más",
           "model_review": "el modelo cambió una elección"
         },
         "alertKinds": {
