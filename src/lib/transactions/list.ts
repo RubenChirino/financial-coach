@@ -194,7 +194,10 @@ export async function getTransactionTotals(opts: TransactionScope): Promise<Tran
       .where(and(...transactionConditions(opts)))
       .groupBy(transactions.currency),
   ]);
-  const currencies = rows.map((r) => r.currency);
+  // A currency with only transfers adds nothing: no rate to fetch for it.
+  const currencies = rows
+    .filter((r) => Number(r.inCents) !== 0 || Number(r.outCents) !== 0)
+    .map((r) => r.currency);
   await ensureFxRates(currencies, home);
   const rates = await homeRates(currencies, home);
   const sums = rows.map((r) => ({

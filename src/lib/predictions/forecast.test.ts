@@ -284,6 +284,17 @@ describe("getSpendingForecast", () => {
     expect((await getSpendingForecast({ userId: USER })).unconverted).toEqual(["GBP"]);
   });
 
+  it("keeps a deposit that rounds to nothing a month out of the payments", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    await fixture.db
+      .insert(recurringSubscriptions)
+      .values({ ...sub("Tinyco", -1, "EUR"), seriesKey: "+tinyco", frequencyDays: 90 });
+    const f = await getSpendingForecast({ userId: USER });
+    expect(f.inputs.recurringSubscriptions.map((r) => r.merchant)).not.toContain("Tinyco");
+  });
+
   it("only treats a merchant as recurring in its series' currency", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(APRIL_15);
@@ -342,7 +353,8 @@ describe("getSpendingForecast", () => {
       externalId: "other-transfer",
       bookingDate: new Date(Date.UTC(2026, 3, 10, 12)),
       amountCents: -999,
-      currency: "EUR",
+      // Cloudbox's own currency, so only the transfer rule keeps it here.
+      currency: "USD",
       merchantName: "Cloudbox",
       rawDescription: "Cloudbox",
       transferGroupId: "own-accounts",

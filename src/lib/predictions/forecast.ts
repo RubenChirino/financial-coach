@@ -495,7 +495,8 @@ function recurringInHome(rows: readonly SubscriptionInHome[]) {
       else unknownCurrency++;
       continue;
     }
-    if (monthlyEquiv < 0) {
+    // Direction from the stored average: a tiny deposit can round to -0 a month.
+    if (s.averageAmountCents < 0) {
       inCents += -monthlyEquiv;
       inflows.push({
         source: s.merchantName,
@@ -536,7 +537,8 @@ async function inAccount(
   accountId: number,
   subs: readonly SubscriptionRow[],
 ): Promise<SubscriptionRow[]> {
-  if (subs.length === 0) return [];
+  // Paused ones add nothing to a forecast: no need to read the history.
+  if (!subs.some((s) => s.isActive)) return [];
   const direction = sql<number>`case when ${transactions.amountCents} < 0 then -1 else 1 end`;
   const rows = await db
     .select({
@@ -576,8 +578,9 @@ async function inAccount(
   return subs.filter((s) => {
     const key = seriesKeyFor(s.merchantName, -s.averageAmountCents);
     if (key === null) return false;
-    const last =
-      (s.currency && latest.get(`${key} ${s.currency.toUpperCase()}`)) || latest.get(key);
+    // A series in a known currency goes by its own payments only; a payment in
+    // another currency is another series.
+    const last = s.currency ? latest.get(`${key} ${s.currency.toUpperCase()}`) : latest.get(key);
     return last?.accountId === accountId;
   });
 }
