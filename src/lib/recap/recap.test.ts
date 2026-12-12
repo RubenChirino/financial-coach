@@ -69,5 +69,8 @@ describe("netWorthOver", () => {
     expect(netWorthOver("2026-10", points, "2026-01-01")).toBeNull(); // starts before the points
     const gap = points.map((p, i) => ({ ...p, complete: i !== 10 }));
     expect(netWorthOver("2026-11", gap, "2026-10-01")).toBeNull();
+    // November 10 missing, both ends there.
+    const hole = points.filter((p) => p.date !== "2026-11-10");
+    expect(netWorthOver("2026-11", hole, "2026-10-01")).toBeNull();
   });
 });

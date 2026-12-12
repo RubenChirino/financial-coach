@@ -65,6 +65,13 @@ export function netWorthOver(
   const first = days[0];
   const last = days[days.length - 1];
   if (first?.date !== from || last?.date !== to || days.some((p) => !p.complete)) return null;
+  // Every day, one apart: the chart gets values only, so a missing day would
+  // join its neighbours without showing.
+  const DAY_MS = 86_400_000;
+  const stepped = days.every(
+    (p, i) => i === 0 || Date.parse(p.date) - Date.parse(days[i - 1]?.date ?? "") === DAY_MS,
+  );
+  if (!stepped) return null;
   return {
     startCents: first.netCents,
     endCents: last.netCents,

@@ -1330,7 +1330,8 @@
     "noIncomeTitle": "Todavía no hay un ingreso estable",
     "monthsSeen": "Visto en {count, plural, one {# mes} other {# meses}}",
     "historyHint": "Lo que quedó cada mes.",
-    "historySub": "Entraron <income></income> · Salieron <expense></expense>"
+    "historySub": "Entraron <income></income> · Salieron <expense></expense>",
+    "expenseRange": "(probable: <low></low> a <high></high>)"
   },
   "opportunities": {
     "title": "Oportunidades",
@@ -2571,7 +2572,9 @@
     "timelineLabel": "Cuándo se paga cada deuda",
     "month": "Mes",
     "total": "Total",
-    "today": "Hoy"
+    "today": "Hoy",
+    "debtFreeIncluded": "Sin las deudas incluidas en",
+    "chartLabelIncluded": "Lo que te queda por pagar de las deudas incluidas"
   },
   "charts": {
     "showData": "Ver datos",

@@ -56,6 +56,10 @@
     user-select: none;
     transition: filter var(--dur-2) var(--ease-tide);
   }
+  /* A bar whose length is an amount: only the empty track is left. */
+  html[data-privacy="on"] .sensitive-shape {
+    visibility: hidden;
+  }
 
   /*
    * Reduced motion. The prefs script sets data-motion from the user's choice,

@@ -1330,7 +1330,8 @@
     "noIncomeTitle": "No steady income found yet",
     "monthsSeen": "Seen in {count, plural, one {# month} other {# months}}",
     "historyHint": "What was left over each month.",
-    "historySub": "<income></income> in · <expense></expense> out"
+    "historySub": "<income></income> in · <expense></expense> out",
+    "expenseRange": "(likely <low></low> to <high></high>)"
   },
   "opportunities": {
     "title": "Opportunities",
@@ -2571,7 +2572,9 @@
     "timelineLabel": "When each debt is paid",
     "month": "Month",
     "total": "Total",
-    "today": "Today"
+    "today": "Today",
+    "debtFreeIncluded": "Free of the debts included by",
+    "chartLabelIncluded": "What you still owe on the debts included"
   },
   "charts": {
     "showData": "Show data",

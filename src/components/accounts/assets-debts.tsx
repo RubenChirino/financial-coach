@@ -100,7 +100,10 @@ function Bar({ label, value, children }: { label: string; value: ReactNode; chil
         <span className="font-semibold text-ink-1">{value}</span>
       </div>
       <div aria-hidden className="mt-1.5 h-3 overflow-hidden rounded-full bg-glass-2">
-        <div className="flex h-full origin-left animate-grow-x gap-0.5">{children}</div>
+        {/* Its widths are the balances: hidden with them. */}
+        <div className="sensitive-shape flex h-full origin-left animate-grow-x gap-0.5">
+          {children}
+        </div>
       </div>
     </div>
   );
