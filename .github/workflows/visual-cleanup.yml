@@ -1,0 +1,80 @@
+name: Visual cleanup
+
+# A closed PR's screenshots are no longer needed: its folder is removed from
+# the `ci-screenshots` branch (see scripts/ci/visual-report.mjs).
+#
+# Every closed PR's folder goes, not only the one that just closed: a visual
+# job can finish after its PR closes and push images nothing else removes.
+#
+# The branch is then rewritten as one commit holding only the open PRs'
+# folders, so the deleted images leave the repository's history too instead
+# of piling up in it. A lease keeps this from dropping images another PR
+# pushed meanwhile: if the branch moved, it starts again from the new tip.
+
+on:
+  pull_request:
+    types: [closed]
+
+concurrency:
+  group: ci-screenshots
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  cleanup:
+    # A fork's PR has no screenshots, and its token can't push.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Remove the closed PRs' screenshots
+        run: |
+          shopt -s nullglob
+
+          if ! git ls-remote --exit-code --heads origin ci-screenshots > /dev/null; then
+            echo "No screenshots branch: nothing to remove."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          for attempt in 1 2 3 4; do
+            git fetch --quiet --depth=1 origin ci-screenshots
+            tip=$(git rev-parse FETCH_HEAD)
+            git checkout --quiet --force --detach "$tip"
+
+            # Listed after the branch is read, so every folder read belongs to
+            # a PR this list knows about. A failed listing stops the job here.
+            open=$(gh pr list --state open --limit 1000 --json number --jq '.[].number')
+
+            closed=()
+            for folder in pr-*/; do
+              folder=${folder%/}
+              grep --quiet --line-regexp "${folder#pr-}" <<< "$open" || closed+=("$folder")
+            done
+
+            if [ ${#closed[@]} -eq 0 ]; then
+              echo "No closed PR has screenshots."
+              exit 0
+            fi
+
+            git rm -r --quiet "${closed[@]}"
+            tree=$(git write-tree)
+            fresh=$(git commit-tree "$tree" -m "Screenshots of the open pull requests")
+
+            if git push --quiet --force-with-lease="refs/heads/ci-screenshots:$tip" origin "$fresh:refs/heads/ci-screenshots"; then
+              echo "Removed ${closed[*]}."
+              exit 0
+            fi
+            echo "The branch moved; trying again."
+          done
+
+          echo "::warning::Could not remove ${closed[*]}; they go with the next cleanup."

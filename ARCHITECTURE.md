@@ -1355,7 +1355,8 @@ The testing strategy is a pyramid weighted toward the layers where bugs *hurt*:
 - Tests run in Vitest's node environment (no DOM): server code, the proxy
   (on real `NextRequest` objects) and the service worker's policy.
 - **End-to-end** flows are checked in a browser against a production build on a
-  scratch database; there is no automated browser suite yet.
+  scratch database. The one automated browser suite is the **visual review**
+  below (Playwright, [`e2e/visual`](e2e/visual/README.md)).
 - A shared in-memory DB fixture ([`src/test/db-fixture.ts`](src/test/db-fixture.ts))
   lets data-layer tests run against a real (ephemeral) SQLite instance.
 
@@ -1365,6 +1366,14 @@ typecheck → test → `pnpm audit` → build on every push and PR, plus a dedic
 updates. A pre-commit hook ([`.githooks/pre-commit`](.githooks/pre-commit)) runs
 gitleaks, lint and typecheck in hardened, network-less containers
 ([`compose.hooks.yaml`](compose.hooks.yaml)) so a secret never reaches a commit.
+
+**Visual review.** For every PR that can change how pages look, the `visual`
+job photographs each page on the PR's base and on the branch (desktop and
+phone, on one copy of the fictional showcase seed) and writes the pairs that
+differ, with a pixel diff, into the PR's description. The images live on the
+`ci-screenshots` branch, removed when the PR closes. A changed page never fails
+the job; it shows the reviewer what changed. How it works and how to add a page:
+[`e2e/visual/README.md`](e2e/visual/README.md).
 The lockfile is committed; supply-chain risk is treated as a first-class threat ([§7](#7-security-architecture)).
 
 > **Decision — Biome over ESLint + Prettier.** Two tools (lint + format) with
