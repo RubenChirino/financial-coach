@@ -28,6 +28,7 @@ import {
   useState,
   useTransition,
 } from "react";
+import { ChatChart, ChatChartSkeleton } from "@/components/advisor/chat-chart";
 import { ChatMessageContent, chatBubbleClass } from "@/components/advisor/chat-message";
 import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
@@ -47,17 +48,39 @@ import {
   grantCloudLlmConsentAction,
   type ProviderState,
 } from "@/lib/advisor/actions";
+import type { ChatChartPayload, ChatPart } from "@/lib/advisor/chart-spec";
 import type { ConversationSummary } from "@/lib/advisor/conversations";
 import type { ChatContextSnapshot } from "@/lib/advisor/digest";
+import { intlLocaleFor } from "@/lib/i18n/intl";
 import { cn } from "@/lib/utils";
 import { adoptConversation, initialChatSlot, nextChatSlot, resetChatSlot } from "./chat-slot";
 
-/** Concatenate the text parts of a v5 `UIMessage` back into a plain string. */
-function messageText(m: UIMessage): string {
-  return m.parts
-    .filter((p): p is { type: "text"; text: string } => p.type === "text")
-    .map((p) => p.text)
-    .join("");
+type Segment =
+  | { type: "text"; key: string; text: string }
+  | { type: "chart"; key: string; chart: ChatChartPayload | null };
+
+/**
+ * A message as it is drawn: runs of text as one bubble each, and every chart
+ * the coach showed (null while it loads) where it showed it. A chart that
+ * failed, or past the turn's limit, draws nothing.
+ */
+function segmentsOf(m: UIMessage): Segment[] {
+  const out: Segment[] = [];
+  m.parts.forEach((p, i) => {
+    if (p.type === "text") {
+      const last = out[out.length - 1];
+      if (last?.type === "text") last.text += p.text;
+      else out.push({ type: "text", key: `t${i}`, text: p.text });
+    } else if (p.type === "tool-show_chart" && "state" in p) {
+      if (p.state === "output-available") {
+        const chart = p.output as ChatChartPayload;
+        if (!chart.refused) out.push({ type: "chart", key: `c${i}`, chart });
+      } else if (p.state === "input-streaming" || p.state === "input-available") {
+        out.push({ type: "chart", key: `c${i}`, chart: null });
+      }
+    }
+  });
+  return out.filter((s) => s.type === "chart" || s.text.trim() !== "");
 }
 
 interface Labels {
@@ -88,7 +111,7 @@ interface Props {
   locale: "es" | "en";
   conversations: ConversationSummary[];
   activeConversationId: number | null;
-  initialMessages: { id: string; role: "system" | "user" | "assistant"; content: string }[];
+  initialMessages: { id: string; role: "system" | "user" | "assistant"; parts: ChatPart[] }[];
   providerState: ProviderState;
   /** Guests can't chat (the route answers 403 `guestReadOnly`), so they never see the consent dialog. */
   isGuest: boolean;
@@ -152,6 +175,7 @@ export function AdvisorChat(props: Props) {
 
 function AdvisorChatView(props: ViewProps) {
   const tChat = useTranslations("advisor.chat");
+  const intlLocale = intlLocaleFor(props.locale);
   const tCommon = useTranslations("common");
   const router = useRouter();
   const confirm = useConfirm();
@@ -237,7 +261,18 @@ function AdvisorChatView(props: ViewProps) {
       .map((m) => ({
         id: m.id,
         role: m.role as "user" | "assistant",
-        parts: [{ type: "text" as const, text: m.content }],
+        // A stored chart becomes the tool part a live reply would have had.
+        parts: m.parts.map((p, i) =>
+          p.type === "text"
+            ? { type: "text" as const, text: p.text }
+            : {
+                type: "tool-show_chart" as const,
+                toolCallId: `${m.id}-${i}`,
+                state: "output-available" as const,
+                input: p.chart.spec,
+                output: p.chart,
+              },
+        ),
       })),
     onError() {
       const code = lastErrorCodeRef.current;
@@ -418,17 +453,39 @@ function AdvisorChatView(props: ViewProps) {
               <p className="max-w-sm text-subhead text-ink-2">{props.labels.empty}</p>
             </div>
           ) : (
-            chat.messages.map((m) => (
-              <div
-                key={m.id}
-                className={cn("flex gap-2.5", m.role === "user" ? "justify-end" : "justify-start")}
-              >
-                {m.role !== "user" ? <CoachAvatar small /> : null}
-                <div className={chatBubbleClass(m.role)}>
-                  <ChatMessageContent content={messageText(m)} role={m.role} />
+            chat.messages.map((m) => {
+              const segments = segmentsOf(m);
+              if (segments.length === 0) return null;
+              return (
+                <div
+                  key={m.id}
+                  className={cn(
+                    "flex gap-2.5",
+                    m.role === "user" ? "justify-end" : "justify-start",
+                  )}
+                >
+                  {m.role !== "user" ? <CoachAvatar small /> : null}
+                  <div
+                    className={cn(
+                      "flex min-w-0 flex-1 flex-col gap-2",
+                      m.role === "user" ? "items-end" : "items-start",
+                    )}
+                  >
+                    {segments.map((s) =>
+                      s.type === "text" ? (
+                        <div key={s.key} className={chatBubbleClass(m.role)}>
+                          <ChatMessageContent content={s.text} role={m.role} />
+                        </div>
+                      ) : s.chart ? (
+                        <ChatChart key={s.key} chart={s.chart} intlLocale={intlLocale} />
+                      ) : (
+                        <ChatChartSkeleton key={s.key} label={tChat("charts.loading")} />
+                      ),
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
           {isStreaming && chat.messages[chat.messages.length - 1]?.role === "user" ? (
             <div className="flex gap-2.5">

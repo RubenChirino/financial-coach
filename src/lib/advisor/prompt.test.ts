@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { redact } from "@/lib/redact";
+import { chartMarker } from "./chart-spec";
 import type { AdvisorContext } from "./context";
 import { buildSystemPrompt, chatHistory } from "./prompt";
 
@@ -190,5 +191,12 @@ describe("chatHistory", () => {
     expect(chatHistory(msgs, 4)).toEqual([m("user", "q2"), m("assistant", "a2"), m("user", "q3")]);
     expect(chatHistory(msgs)).toHaveLength(5);
     expect(chatHistory([m("assistant", "hi")])).toEqual([]);
+  });
+
+  it("turns a reply's stored charts into a note of what was shown", () => {
+    const reply = `Here.\n\n${chartMarker({ kind: "net_worth", months: 6 })}`;
+    expect(chatHistory([m("user", "q"), m("assistant", reply)])[1]).toEqual(
+      m("assistant", "Here.\n\n(chart shown: net_worth)"),
+    );
   });
 });

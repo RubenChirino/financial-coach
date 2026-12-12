@@ -1,3 +1,4 @@
+import { tool } from "ai";
 import { convertArrayToReadableStream, MockLanguageModelV4 } from "ai/test";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -48,6 +49,8 @@ interface Captured {
 const captured: Captured[] = [];
 /** What the mock model answers, given the prompt text it received. */
 let reply: (prompt: string) => string = () => "";
+/** Streamed steps to answer with, one per model call, before the default "ok". */
+let toolCalls: { toolName: string; input: object }[] = [];
 
 const USAGE = {
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
@@ -115,6 +118,25 @@ function mockModel(provider: string, modelId: string) {
         providerOptions,
         reasoning,
       });
+      const call = toolCalls.shift();
+      if (call) {
+        return {
+          stream: convertArrayToReadableStream([
+            { type: "stream-start", warnings: [] },
+            {
+              type: "tool-call",
+              toolCallId: `call-${captured.length}`,
+              toolName: call.toolName,
+              input: JSON.stringify(call.input),
+            },
+            {
+              type: "finish",
+              finishReason: { unified: "tool-calls", raw: undefined },
+              usage: USAGE,
+            },
+          ]),
+        };
+      }
       return {
         stream: convertArrayToReadableStream([
           { type: "stream-start", warnings: [] },
@@ -160,6 +182,7 @@ const {
   resolveModelForUser,
   strictContextFetch,
 } = await import("./gateway");
+const { supportsTools } = await import("./provider");
 const { categorizePendingBatch } = await import("@/lib/categorize");
 const { parseCsvWithAi } = await import("@/lib/import/ai-mapper");
 const { generateCity } = await import("@/lib/travels/city");
@@ -317,6 +340,7 @@ function answerAll(categorySlug: string, confidence: number) {
 beforeEach(() => {
   captured.length = 0;
   reply = () => "";
+  toolCalls = [];
   testEnv.AUTH_MODE = "local";
 });
 
@@ -564,6 +588,58 @@ describe("gateway output cap", () => {
       // No cap set: the provider's own limit applies.
       ["anthropic", undefined, "none"],
     ]);
+  });
+});
+
+describe("gateway tools", () => {
+  it("runs the tool and answers after it, within the step limit", async () => {
+    const shown: unknown[] = [];
+    const tools = {
+      show: tool({
+        inputSchema: z.object({ kind: z.string() }),
+        execute: async (input) => {
+          shown.push(input);
+          return { ok: true };
+        },
+      }),
+    };
+    const chat = await resolveModelForUser(USERS.local, "chat");
+    toolCalls = [{ toolName: "show", input: { kind: "a" } }];
+    const result = chat.streamText({
+      instructions: "s",
+      messages: [{ role: "user", content: "hi" }],
+      tools,
+      maxSteps: 3,
+    });
+    expect(await result.text).toBe("ok");
+    expect(shown).toEqual([{ kind: "a" }]);
+    expect(captured).toHaveLength(2);
+
+    // A model that keeps calling the tool stops at the limit.
+    captured.length = 0;
+    toolCalls = Array.from({ length: 5 }, () => ({ toolName: "show", input: { kind: "b" } }));
+    await (await resolveModelForUser(USERS.local, "chat"))
+      .streamText({
+        instructions: "s",
+        messages: [{ role: "user", content: "hi" }],
+        tools,
+        maxSteps: 3,
+      })
+      .consumeStream();
+    expect(captured).toHaveLength(3);
+  });
+
+  it("offers tools to every cloud model and to local families that call them", () => {
+    expect(
+      supportsTools({ provider: "anthropic", model: "claude-haiku-5-5", isLocal: false }),
+    ).toBe(true);
+    expect(
+      supportsTools({ provider: "ollama", model: "qwen2.5:14b-instruct-q4_K_M", isLocal: true }),
+    ).toBe(true);
+    expect(supportsTools({ provider: "ollama", model: "llama3.1:8b", isLocal: true })).toBe(true);
+    expect(supportsTools({ provider: "ollama", model: "gemma3:12b", isLocal: true })).toBe(false);
+    // A prefix of a family's name is not that family.
+    expect(supportsTools({ provider: "ollama", model: "llama3:8b", isLocal: true })).toBe(false);
   });
 });
 
