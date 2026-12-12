@@ -70,6 +70,9 @@ describe("visualChanges", () => {
       visualChanges([
         "src/components/ui/button.tsx",
         "src/app/(app)/page.tsx",
+        "src/app/fonts.ts",
+        "src/app/fonts/inter-latin-opsz-normal.woff2",
+        "src/app/fonts/OFL.txt",
         "src/app/api/health/route.ts",
         "src/styles/tides/base.css",
         "src/messages/en.json",
@@ -82,6 +85,8 @@ describe("visualChanges", () => {
     ).toEqual([
       "src/components/ui/button.tsx",
       "src/app/(app)/page.tsx",
+      "src/app/fonts.ts",
+      "src/app/fonts/inter-latin-opsz-normal.woff2",
       "src/styles/tides/base.css",
       "src/messages/en.json",
       "pnpm-lock.yaml",
@@ -146,6 +151,35 @@ describe("classify", () => {
       { name: "travels-desktop", actual: "/out/travels-desktop-new.png" },
     ]);
     expect(found.broken).toEqual([{ name: "settings", error: "Timed out" }]);
+  });
+
+  it("counts an error outside any test as not photographed", () => {
+    const stopped = {
+      ...report([["home", "passed", []]]),
+      errors: [{ message: "\u001b[31mError: the web server exited early\u001b[39m\nmore" }],
+    };
+    expect(classify(stopped).broken).toEqual([
+      { name: "the run itself", error: "Error: the web server exited early" },
+    ]);
+  });
+
+  it("counts a screen the run never got to as not photographed", () => {
+    const skipped = report([
+      ["home", "passed", []],
+      ["goals", "skipped", []],
+    ]);
+    const visualTest = { projectName: "visual", results: [] };
+    skipped.suites.push({
+      title: "visual.spec.ts",
+      specs: [{ title: "budgets", tests: [visualTest] }],
+    });
+    expect(classify(skipped).broken.map(({ name }) => name)).toEqual(["goals", "budgets"]);
+  });
+
+  it("doesn't take a report without screens for a match", () => {
+    expect(classify({ suites: [] }).broken).toEqual([
+      { name: "the run itself", error: "no screen was photographed" },
+    ]);
   });
 });
 

@@ -8,6 +8,7 @@
 const VISUAL_PATHS = [
   /^src\/components\//,
   /^src\/app\/.*\.(tsx|css)$/,
+  /^src\/app\/fonts(\.ts|\/.*\.woff2)$/,
   /^src\/styles\//,
   // What the pages say is what they look like, too.
   /^src\/messages\//,
@@ -54,7 +55,9 @@ export function visualChanges(paths) {
 /**
  * What the branch's run found, from Playwright's JSON report: screens that
  * differ from the base (with their images), screens the base doesn't have,
- * and screens that could not be photographed at all.
+ * and screens that could not be photographed at all. A run that stopped
+ * halfway (the server died, say) still writes a report, so an error outside
+ * any test and a screen without a result count as not photographed too.
  *
  * @param {any} report  Playwright's JSON report of the `visual` project
  * @returns {Comparison}
@@ -70,13 +73,24 @@ export function classify(report) {
         if (test.projectName !== "visual") continue;
         found.total += 1;
         const result = test.results?.at(-1);
-        if (result) sort(found, result, spec.title);
+        // "skipped" is a test the run never got to: none here skips itself.
+        if (!result || result.status === "skipped") {
+          found.broken.push({ name: spec.title, error: "the run stopped before this screen" });
+        } else {
+          sort(found, result, spec.title);
+        }
       }
     }
     for (const child of suite.suites ?? []) walk(child);
   };
 
   for (const suite of report.suites ?? []) walk(suite);
+  for (const error of report.errors ?? []) {
+    found.broken.push({ name: "the run itself", error: firstLine(error.message) });
+  }
+  if (found.total === 0 && found.broken.length === 0) {
+    found.broken.push({ name: "the run itself", error: "no screen was photographed" });
+  }
   return found;
 }
 
@@ -102,7 +116,7 @@ function sort(found, result, title) {
     found.added.push({ name, actual: images.new });
     return;
   }
-  if (result.status === "passed" || result.status === "skipped") return;
+  if (result.status === "passed") return;
   if (images.expected && images.actual) {
     // A page whose height changed has no diff image: the pair says it all.
     found.changed.push({
@@ -113,11 +127,18 @@ function sort(found, result, title) {
     });
     return;
   }
-  const error = String(result.errors?.[0]?.message ?? result.error?.message ?? "unknown error");
+  found.broken.push({
+    name,
+    error: firstLine(result.errors?.[0]?.message ?? result.error?.message),
+  });
+}
+
+/** An error's first line, as plain text. @param {unknown} message */
+function firstLine(message) {
   // Playwright colours its messages for a terminal: drop the colour codes.
   // biome-ignore lint/suspicious/noControlCharactersInRegex: ESC starts each colour code
-  const plain = error.replace(/\u001b\[[0-9;]*m/g, "");
-  found.broken.push({ name, error: plain.split("\n")[0] ?? "" });
+  const plain = String(message ?? "unknown error").replace(/\u001b\[[0-9;]*m/g, "");
+  return plain.split("\n")[0] ?? "";
 }
 
 /** `home-desktop` from `home-desktop-actual.png`. @param {{ name?: string }[]} attachments */

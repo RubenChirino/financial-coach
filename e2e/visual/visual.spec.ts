@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
+import { createClient } from "@libsql/client";
 import { expect, type Page, test } from "@playwright/test";
+import en from "../../src/messages/en.json";
 import { PAGES } from "./pages";
 
 /**
@@ -26,15 +28,40 @@ const NOW = process.env.E2E_NOW
   ? new Date(process.env.E2E_NOW)
   : new Date(`${new Date().toISOString().slice(0, 10)}T12:00:00Z`);
 
+/**
+ * The session was opened by `setup`, before the base was built and
+ * photographed, and the app ends one after 15 minutes without a request. Each
+ * side runs on its own copy of the database, so each starts by marking the
+ * session as used just now.
+ */
+test.beforeAll(async () => {
+  const db = createClient({ url: `file:${process.env.E2E_DB}`, timeout: 5000 });
+  await db.execute({ sql: "UPDATE sessions SET last_activity_at = ?", args: [Date.now()] });
+  db.close();
+});
+
 async function photograph(page: Page, path: string, name: string) {
   const info = test.info();
   await page.clock.setFixedTime(NOW);
-  await page.goto(path);
+  const status = (await page.goto(path))?.status() ?? 0;
+  // BEFORE, and the base has no such page: it is left without a photograph,
+  // so the branch shows its own as new. On the branch a 404 is a failure.
+  if (info.config.updateSnapshots === "all" && status === 404) {
+    info.annotations.push({ type: "new page", description: `the base has no ${path}` });
+    return;
+  }
+  expect(status, `${path} answered ${status}`).toBe(200);
   // Signed out (the lock screen) is a broken run, not a page to compare.
   expect(new URL(page.url()).pathname, "the session was lost").not.toMatch(/^\/(lock|onboarding)/);
   await expect(page.locator("main").first()).toBeVisible();
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready);
+  // A page that throws shows the app's error screen inside the shell, with a
+  // `main` like any other page: a failure, not a change to show.
+  await expect(
+    page.getByRole("heading", { name: en.common.pageErrorTitle }),
+    `${path} shows the error screen`,
+  ).toHaveCount(0);
 
   const options = {
     fullPage: true,

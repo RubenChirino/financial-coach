@@ -3,8 +3,11 @@ name: Visual cleanup
 # A closed PR's screenshots are no longer needed: its folder is removed from
 # the `ci-screenshots` branch (see scripts/ci/visual-report.mjs).
 #
-# Every closed PR's folder goes, not only the one that just closed: a visual
-# job can finish after its PR closes and push images nothing else removes.
+# Every closed PR's folder goes, not only the one that just closed. And it
+# runs again after each CI run of a PR: a visual job can finish after its PR
+# closes and push images the first cleanup was too early for.
+# (GitHub starts `workflow_run` only from the default branch's copy of this
+# file, and checks out that branch: no PR's code runs with this token.)
 #
 # The branch is then rewritten as one commit holding only the open PRs'
 # folders, so the deleted images leave the repository's history too instead
@@ -14,6 +17,9 @@ name: Visual cleanup
 on:
   pull_request:
     types: [closed]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
 
 concurrency:
   group: ci-screenshots
@@ -26,7 +32,10 @@ permissions:
 jobs:
   cleanup:
     # A fork's PR has no screenshots, and its token can't push.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository ||
+      (github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:

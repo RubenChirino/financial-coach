@@ -18,24 +18,10 @@
  */
 
 import { execFileSync } from "node:child_process";
-import {
-  appendFileSync,
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { appendFileSync, readFileSync } from "node:fs";
 
-import {
-  classify,
-  SCREENSHOTS_VERCEL_CONFIG,
-  SECTION_START,
-  visualSection,
-  withSection,
-} from "./visual.mjs";
+import { classify, SECTION_START, visualSection, withSection } from "./visual.mjs";
+import { publishScreenshots } from "./visual-upload.mjs";
 
 const BRANCH = "ci-screenshots";
 
@@ -102,62 +88,22 @@ function git(...command) {
 }
 
 /**
- * Commits the images to the screenshots branch, under `pr-<n>/<sha>/`, and
- * returns where each one is served from. Another PR's job may push in between:
- * the folders never overlap, so a rebase always applies, and it is retried.
+ * Puts the images on the screenshots branch, under `pr-<n>/<sha>/`, and
+ * returns where each one is served from.
  *
  * @param {Map<string, string>} files  local path → name in the PR's folder
  * @returns {Map<string, string>} local path → URL
  */
 function upload(files) {
   const folder = `pr-${pullNumber}/${sha.slice(0, 7)}`;
-  const dir = mkdtempSync(join(tmpdir(), "screenshots-"));
-  const remote = `https://github.com/${repo}.git`;
-
-  let exists = true;
-  try {
-    git(
-      "fetch",
-      "--quiet",
-      "--depth=1",
-      remote,
-      `+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}`,
-    );
-  } catch {
-    exists = false;
-  }
-  if (exists) git("worktree", "add", "--quiet", "--detach", dir, `origin/${BRANCH}`);
-  else git("worktree", "add", "--quiet", "--orphan", "-b", BRANCH, dir);
-
-  mkdirSync(join(dir, folder), { recursive: true });
-  for (const [from, name] of files) copyFileSync(from, join(dir, folder, name));
-  // Written every time, so a branch created again from nothing has it too.
-  writeFileSync(join(dir, "vercel.json"), SCREENSHOTS_VERCEL_CONFIG);
-
-  const inTree = (/** @type {string[]} */ ...command) => git("-C", dir, ...command);
-  inTree("add", "--all");
-  inTree(
-    "-c",
-    "user.name=github-actions[bot]",
-    "-c",
-    "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-    "commit",
-    "--quiet",
-    "-m",
-    `Screenshots for #${pullNumber} at ${sha.slice(0, 7)}`,
-  );
-
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      inTree("push", "--quiet", remote, `HEAD:refs/heads/${BRANCH}`);
-      break;
-    } catch (error) {
-      if (attempt === 4) throw error;
-      inTree("fetch", "--quiet", remote, BRANCH);
-      inTree("rebase", "--quiet", "FETCH_HEAD");
-    }
-  }
-
+  publishScreenshots({
+    git,
+    remote: `https://github.com/${repo}.git`,
+    branch: BRANCH,
+    folder,
+    files,
+    message: `Screenshots for #${pullNumber} at ${sha.slice(0, 7)}`,
+  });
   return new Map(
     [...files].map(([from, name]) => [
       from,

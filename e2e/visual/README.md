@@ -21,7 +21,7 @@ The `visual` job in `.github/workflows/ci.yml`:
 5. Uploads the images that differ to the `ci-screenshots` branch (one folder
    per PR) and writes the section into the PR's description
    (`scripts/ci/visual-report.mjs`). `visual-cleanup.yml` removes a PR's
-   images when it closes.
+   images when it closes, and again if a late job adds some.
 
 Both sides read the same data and the same clock, with motion reduced and
 animations off, so a page that didn't change gives the same pixels. If
@@ -29,13 +29,14 @@ something on a page is live (a relative time, say), add `data-visual-mask` to
 it and it is covered in both photographs.
 
 A changed page doesn't fail the job: the images are the answer. The job
-fails only when a side can't be built or photographed; the traces are in
-the job's `visual-review` artifact.
+fails only when a side can't be built or photographed (the app's error
+screen and a run that stopped halfway count as that); the traces are in the
+job's `visual-review` artifact.
 
 ## Adding a page
 
-Add it to `PAGES` in `pages.ts`. The first PR that does so shows it as
-"new"; from then on it is compared.
+Add it to `PAGES` in `pages.ts`. If the base has no such page (it answers
+404), the PR shows it as "new"; from then on it is compared.
 
 ## Notes
 
