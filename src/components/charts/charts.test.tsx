@@ -111,6 +111,24 @@ describe("Bars", () => {
     );
   const zeroLine = (out: string) => out.match(/<span data-zero-line=""[^>]*style="([^"]*)"/)?.[1];
 
+  it("hatches estimates and makes room for their likely range", () => {
+    const out = html(
+      <Bars
+        categories={[
+          { key: "n", label: "Nov" },
+          { key: "d", label: "Dec" },
+        ]}
+        series={[{ key: "out", label: "Out", tone: "hub" }]}
+        values={[[100], [100]]}
+        projectedFrom={1}
+        ranges={[[], [[50, 200]]]}
+      />,
+    );
+    expect(out.match(/repeating-linear-gradient/g)).toHaveLength(1);
+    expect(out.match(/data-range=""[^>]*style="([^"]*)"/)?.[1]).toBe("bottom:25%;height:75%");
+    expect(out).toContain("bottom:0%;height:50%");
+  });
+
   it("draws a zero line where zero falls when values go negative", () => {
     // Range −300..300: zero sits halfway up.
     expect(

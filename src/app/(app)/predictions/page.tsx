@@ -1,18 +1,35 @@
-import { TrendingUp } from "lucide-react";
+import { TrendingUp, TriangleAlert, Wallet } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { EmptyState } from "@/components/empty-state";
-import { PredAmount } from "@/components/predictions/amount";
+import type { ReactNode } from "react";
+import { BarList } from "@/components/charts/bar-list";
+import { Bars } from "@/components/charts/bars";
+import { ChartFrame } from "@/components/charts/chart-frame";
+import { Waterfall } from "@/components/charts/waterfall";
+import { HeroAmount } from "@/components/money/hero-amount";
+import { Money } from "@/components/money/money";
+import { Monogram } from "@/components/money/monogram";
 import { TourButton } from "@/components/tour-button";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { GlassCard } from "@/components/ui/glass-card";
+import { GroupCard } from "@/components/ui/group-card";
+import { ListRow } from "@/components/ui/list-row";
+import { PillLinks } from "@/components/ui/pill-tabs";
 import { getCurrentSession } from "@/lib/auth/session";
 import { listAccountsWithInstitutions } from "@/lib/dashboard/summary";
+import { intlLocaleFor } from "@/lib/i18n/intl";
 import { getLocale } from "@/lib/i18n/locale";
+import { forecastBand } from "@/lib/predictions/band";
 import { getSpendingForecast, type SpendingForecast } from "@/lib/predictions/forecast";
+import { getTour } from "@/lib/tours";
 import { RecalculateButton } from "./recalculate-button";
 
 export const dynamic = "force-dynamic";
+
+const HORIZON_MONTHS = 3;
 
 export default async function PredictionsPage({
   searchParams,
@@ -22,525 +39,450 @@ export default async function PredictionsPage({
   const session = await getCurrentSession();
   if (!session) redirect("/lock");
 
-  const [t, tNav, locale, accounts] = await Promise.all([
+  const [t, locale, accounts, params] = await Promise.all([
     getTranslations("predictions"),
-    getTranslations("nav"),
     getLocale(),
     listAccountsWithInstitutions(session.userId),
+    searchParams,
   ]);
+  const intlLocale = intlLocaleFor(locale);
+  const requested = Number.parseInt(params.accountId ?? "", 10);
+  const selected = accounts.find((a) => a.id === requested) ?? null;
 
-  const intlLocale = locale === "en" ? "en-US" : "es-ES";
-  const params = await searchParams;
-  const requested = params.accountId ? Number.parseInt(params.accountId, 10) : null;
-  const selectedAccount =
-    requested && Number.isFinite(requested)
-      ? (accounts.find((a) => a.id === requested) ?? null)
-      : null;
-
-  // Multi-account UX: until the user picks one, show the account picker
-  // instead of an aggregated forecast — different accounts often have
-  // wildly different income/spend patterns and averaging them is misleading.
-  const showAccountPicker = accounts.length >= 2 && selectedAccount === null;
-
-  const fmtMonth = (yyyymm: string): string => {
-    const [y, m] = yyyymm.split("-").map((p) => Number.parseInt(p, 10));
-    if (!y || !m) return yyyymm;
-    return new Intl.DateTimeFormat(intlLocale, { month: "long", year: "numeric" }).format(
-      new Date(Date.UTC(y, m - 1, 1)),
-    );
-  };
-
-  if (showAccountPicker) {
+  // With several accounts, ask for one instead of adding them up: they often
+  // have very different income and spending, and an average would mislead.
+  if (accounts.length >= 2 && !selected) {
     return (
-      <div className="mx-auto max-w-3xl space-y-4">
-        <header>
-          <h1 className="text-2xl font-semibold tracking-tight">{t("heading")}</h1>
-          <p className="mt-0.5 text-[12.5px] text-[color:var(--text-tertiary)]">
-            {t("accountSelectorLabel")}
-          </p>
-        </header>
-        <ul className="space-y-2">
-          {accounts.map((acc) => (
-            <li key={acc.id}>
-              <Link
-                href={`/predictions?accountId=${acc.id}`}
-                className="flex items-center justify-between gap-3 rounded-lg border border-[color:var(--border-default)] bg-[color:var(--bg-elevated)] p-4 transition-colors hover:bg-[color:var(--brand-primary-soft)]"
-              >
-                <div className="min-w-0">
-                  <div className="truncate text-[14px] font-medium">{acc.accountName}</div>
-                  <div className="text-[11.5px] text-[color:var(--text-tertiary)]">
-                    {acc.institutionName}
-                    {acc.ibanLast4 ? ` · ••${acc.ibanLast4}` : ""}
-                  </div>
-                </div>
-                <div className="tnum text-[13.5px] font-medium">
-                  <PredAmount
-                    cents={acc.balanceCents}
-                    currency={acc.currency}
-                    intlLocale={intlLocale}
-                  />
-                </div>
-              </Link>
-            </li>
-          ))}
-        </ul>
+      <div className="mx-auto max-w-2xl">
+        <GroupCard title={t("pickTitle")} subtitle={t("pickHint")} heading="h2">
+          <ul className="m-0 list-none p-0">
+            {accounts.map((a) => (
+              <li key={a.id}>
+                <ListRow
+                  href={`/predictions?accountId=${a.id}`}
+                  leading={<Monogram name={a.accountName} size="sm" shape="square" />}
+                  title={a.accountName}
+                  subtitle={`${a.institutionName}${a.ibanLast4 ? ` · ••${a.ibanLast4}` : ""}`}
+                  value={
+                    <Money cents={a.balanceCents} currency={a.currency} intlLocale={intlLocale} />
+                  }
+                />
+              </li>
+            ))}
+          </ul>
+        </GroupCard>
       </div>
     );
   }
 
   // After the picker, which doesn't use it: it can wait on an exchange-rate sync.
-  const forecast = await getSpendingForecast({
-    userId: session.userId,
-    horizonMonths: 3,
-    accountId: selectedAccount?.id,
-  });
-
-  if (forecast.inputs.trailingMonths === 0) {
-    return (
-      <div className="mx-auto max-w-4xl">
-        <EmptyState
-          Icon={TrendingUp}
-          title={t("emptyTitle")}
-          description={t("emptyHint")}
-          action={
-            <Button asChild>
-              <Link href="/import">{tNav("import")}</Link>
-            </Button>
-          }
-        />
-        {/* There may be history, all of it in a currency without a rate. */}
-        <IncompleteNotes forecast={forecast} t={t} />
-      </div>
-    );
-  }
-
-  const cumulativePositive = forecast.cumulativeNetCents >= 0;
-  const detectedFixedIncomeCents =
-    forecast.inputs.recurringMonthlyInCents + forecast.inputs.habitualMonthlyInCents;
-  const fixedIncomeCents =
-    detectedFixedIncomeCents > 0
-      ? detectedFixedIncomeCents
-      : (forecast.months[0]?.projectedIncomeCents ?? 0);
-  const incomeIsDetected = detectedFixedIncomeCents > 0;
+  const [forecast, tour, tNav] = await Promise.all([
+    getSpendingForecast({
+      userId: session.userId,
+      horizonMonths: HORIZON_MONTHS,
+      accountId: selected?.id,
+    }),
+    getTour("predictions", [
+      {},
+      { element: "#pred-cumulative", side: "bottom" },
+      { element: "#pred-inputs", side: "top" },
+    ]),
+    getTranslations("nav"),
+  ]);
+  const pills =
+    accounts.length >= 2 ? (
+      <PillLinks
+        label={t("accountSelectorLabel")}
+        items={accounts.map((a) => ({
+          href: `/predictions?accountId=${a.id}`,
+          label: a.accountName,
+          active: a.id === selected?.id,
+        }))}
+      />
+    ) : null;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{t("heading")}</h1>
-          <p className="mt-0.5 text-[12.5px] text-[color:var(--text-tertiary)]">{t("explainer")}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <RecalculateButton />
-          <TourButton
-            label={locale === "es" ? "¿Cómo funciona?" : "How it works"}
-            prevBtnText="←"
-            nextBtnText="→"
-            doneBtnText="✓"
-            steps={[
-              {
-                title: locale === "es" ? "¿Qué son las Predicciones?" : "What are Predictions?",
-                description:
-                  locale === "es"
-                    ? "Esta página proyecta tus ingresos, gastos y ahorro para los próximos meses usando tus transacciones históricas. No usamos IA — los números vienen directamente de tus datos."
-                    : "This page projects your income, spending, and savings for the next few months using your historical transactions. No AI is involved — the numbers come straight from your data.",
-              },
-              {
-                element: "#pred-cumulative",
-                title:
-                  locale === "es" ? "Ahorro acumulado previsto" : "Projected cumulative savings",
-                description:
-                  locale === "es"
-                    ? "La suma total de lo que esperamos que ahorres (o pierdas) en el horizonte de predicción. Verde = estás en camino de ahorrar; rojo = el gasto supera al ingreso."
-                    : "The total sum of what we expect you to save (or lose) over the forecast window. Green = on track to save; red = spending exceeds income.",
-                side: "bottom",
-              },
-              {
-                element: "#pred-inputs",
-                title: locale === "es" ? "Ingresos y gastos fijos" : "Fixed income & spending",
-                description:
-                  locale === "es"
-                    ? "Separamos lo predecible (nómina, suscripciones, gasto habitual en supermercado) de lo variable. Cuanto mayor sea la parte fija, más fiable es la previsión."
-                    : "We split the predictable part (payroll, subscriptions, habitual grocery spend) from the variable. The bigger the fixed share, the more reliable the projection.",
-                side: "top",
-              },
-            ]}
-          />
-        </div>
-      </header>
-
-      {selectedAccount ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[color:var(--border-default)] bg-[color:var(--bg-elevated)] px-4 py-3">
-          <div>
-            <div className="text-[11px] font-medium uppercase tracking-wide text-[color:var(--text-tertiary)]">
-              {t("accountSelectorLabel")}
-            </div>
-            <div className="text-[13.5px] font-medium">{selectedAccount.accountName}</div>
-          </div>
-          {accounts.length >= 2 ? (
-            <Link
-              href="/predictions"
-              className="text-[12px] font-medium text-[color:var(--brand-primary)] hover:underline"
-            >
-              {t("accountSelectorAll")}
-            </Link>
-          ) : null}
-        </div>
-      ) : null}
-
-      {/* Headline cumulative */}
-      <section
-        id="pred-cumulative"
-        className="rounded-lg border border-[color:var(--border-default)] bg-[color:var(--bg-elevated)] p-5"
-      >
-        <div className="text-[11px] font-medium uppercase tracking-wide text-[color:var(--text-tertiary)]">
-          {t("cumulativeLabel", { months: forecast.months.length })}
-        </div>
-        <div
-          className={`mt-1 text-3xl font-semibold tabular-nums ${
-            cumulativePositive
-              ? "text-emerald-600 dark:text-emerald-400"
-              : "text-red-600 dark:text-red-400"
-          }`}
-        >
-          <PredAmount
-            cents={forecast.cumulativeNetCents}
-            currency={forecast.currency}
-            intlLocale={intlLocale}
-            prefix={cumulativePositive ? "+" : ""}
-          />
-        </div>
-        <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[color:var(--border-default)] px-2 py-0.5 text-[11px] text-[color:var(--text-secondary)]">
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              forecast.confidence === "high"
-                ? "bg-emerald-500"
-                : forecast.confidence === "medium"
-                  ? "bg-amber-500"
-                  : "bg-red-500"
-            }`}
-          />
-          {t(`confidence_${forecast.confidence}` as never)}
-          <span className="text-[color:var(--text-tertiary)]">
-            · {t("basedOnMonths", { months: forecast.inputs.trailingMonths })}
-          </span>
-        </div>
-        <IncompleteNotes forecast={forecast} t={t} />
-      </section>
-
-      {/* Per-month projections */}
-      <section id="pred-months" className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        {forecast.months.map((m) => {
-          const positive = m.projectedNetCents >= 0;
-          return (
-            <div
-              key={m.month}
-              className="rounded-lg border border-[color:var(--border-default)] bg-[color:var(--bg-elevated)] p-4"
-            >
-              <div className="text-[12px] font-medium uppercase tracking-wide text-[color:var(--text-tertiary)]">
-                {fmtMonth(m.month)}
-              </div>
-              <div
-                className={`mt-1 text-xl font-semibold tabular-nums ${
-                  positive
-                    ? "text-emerald-600 dark:text-emerald-400"
-                    : "text-red-600 dark:text-red-400"
-                }`}
-              >
-                <PredAmount
-                  cents={m.projectedNetCents}
-                  currency={forecast.currency}
-                  intlLocale={intlLocale}
-                  prefix={positive ? "+" : ""}
-                />
-              </div>
-              <dl className="mt-3 space-y-1 text-[12px]">
-                <div className="flex items-center justify-between">
-                  <dt className="text-[color:var(--text-tertiary)]">{t("incomeLine")}</dt>
-                  <dd className="tabular-nums text-emerald-600 dark:text-emerald-400">
-                    <PredAmount
-                      cents={m.projectedIncomeCents}
-                      currency={forecast.currency}
-                      intlLocale={intlLocale}
-                      prefix="+"
-                    />
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between">
-                  <dt className="text-[color:var(--text-tertiary)]">{t("expenseLine")}</dt>
-                  <dd className="tabular-nums text-red-600 dark:text-red-400">
-                    <PredAmount
-                      cents={m.projectedExpenseCents}
-                      currency={forecast.currency}
-                      intlLocale={intlLocale}
-                      prefix="−"
-                    />
-                  </dd>
-                </div>
-              </dl>
-            </div>
-          );
-        })}
-      </section>
-
-      {/* Methodology / inputs */}
-      <section
-        id="pred-inputs"
-        className="rounded-lg border border-[color:var(--border-default)] bg-[color:var(--bg-elevated)] p-5"
-      >
-        <h2 className="text-base font-semibold tracking-tight">{t("inputsTitle")}</h2>
-        <p className="mt-0.5 text-[12.5px] text-[color:var(--text-tertiary)]">{t("inputsHint")}</p>
-
-        <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 text-[13px] sm:grid-cols-2">
-          <InputRow
-            label={t("inputFixedIncome")}
-            amount={
-              <PredAmount
-                cents={fixedIncomeCents}
-                currency={forecast.currency}
-                intlLocale={intlLocale}
-                prefix="+"
-              />
+    <div className="mx-auto max-w-6xl space-y-5">
+      {pills}
+      {forecast.inputs.trailingMonths === 0 ? (
+        <>
+          <EmptyState
+            Icon={TrendingUp}
+            title={t("emptyTitle")}
+            description={t("emptyHint")}
+            action={
+              <Button asChild>
+                <Link href="/import">{tNav("import")}</Link>
+              </Button>
             }
-            valueColor="text-emerald-600 dark:text-emerald-400"
           />
-          <InputRow
-            label={t("inputAvgIncome")}
-            amount={
-              <PredAmount
-                cents={forecast.inputs.avgMonthlyIncomeCents}
-                currency={forecast.currency}
-                intlLocale={intlLocale}
-                prefix="+"
-              />
-            }
-            valueColor="text-emerald-600 dark:text-emerald-400"
-          />
-          <InputRow
-            label={t("inputRecurringOut")}
-            amount={
-              <PredAmount
-                cents={forecast.inputs.recurringMonthlyOutCents}
-                currency={forecast.currency}
-                intlLocale={intlLocale}
-                prefix="−"
-              />
-            }
-            valueColor="text-red-600 dark:text-red-400"
-          />
-          <InputRow
-            label={t("inputHabitualOut")}
-            amount={
-              <PredAmount
-                cents={forecast.inputs.habitualMonthlyOutCents}
-                currency={forecast.currency}
-                intlLocale={intlLocale}
-                prefix="−"
-              />
-            }
-            valueColor="text-red-600 dark:text-red-400"
-          />
-          <InputRow
-            label={t("inputVariableOut")}
-            amount={
-              <PredAmount
-                cents={forecast.inputs.variableMonthlyExpenseCents}
-                currency={forecast.currency}
-                intlLocale={intlLocale}
-                prefix="−"
-              />
-            }
-            valueColor="text-[color:var(--text-secondary)]"
-          />
-          <InputRow
-            label={t("inputAvgExpense")}
-            amount={
-              <PredAmount
-                cents={forecast.inputs.avgMonthlyExpenseCents}
-                currency={forecast.currency}
-                intlLocale={intlLocale}
-                prefix="−"
-              />
-            }
-            valueColor="text-[color:var(--text-secondary)]"
-          />
-        </dl>
-
-        {incomeIsDetected ? (
-          <div className="mt-5 border-t border-[color:var(--border-default)] pt-4">
-            <h3 className="text-[12px] font-medium uppercase tracking-wide text-[color:var(--text-tertiary)]">
-              {t("topRecurringInflowsTitle")}
-            </h3>
-            <ul className="mt-2 space-y-1.5">
-              {forecast.inputs.recurringInflows.map((s) => (
-                <li key={`r-${s.source}`} className="flex items-center justify-between text-[13px]">
-                  <span className="truncate">{s.source}</span>
-                  <span className="tabular-nums text-emerald-600 dark:text-emerald-400">
-                    <PredAmount
-                      cents={s.monthlyEquivCents}
-                      currency={forecast.currency}
-                      intlLocale={intlLocale}
-                      prefix="+"
-                      suffix={t("monthlySuffix")}
-                    />
-                  </span>
-                </li>
-              ))}
-              {forecast.inputs.habitualIncomes.map((s) => (
-                <li key={`h-${s.source}`} className="flex items-center justify-between text-[13px]">
-                  <span className="truncate">{s.source}</span>
-                  <span className="flex items-center gap-2">
-                    <span className="text-[11px] text-[color:var(--text-tertiary)]">
-                      {t("monthsSeenSuffix", { n: s.monthsSeen })}
-                    </span>
-                    <span className="tabular-nums text-emerald-600 dark:text-emerald-400">
-                      <PredAmount
-                        cents={s.monthlyMedianCents}
-                        currency={forecast.currency}
-                        intlLocale={intlLocale}
-                        prefix="+"
-                        suffix={t("monthlySuffix")}
-                      />
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : (
-          <div className="mt-5 border-t border-[color:var(--border-default)] pt-4">
-            <p className="text-[12px] text-[color:var(--text-tertiary)]">
-              {t("noRecurringIncomeDetected")}
-            </p>
-          </div>
-        )}
-
-        {forecast.inputs.recurringSubscriptions.length > 0 ? (
-          <div className="mt-5 border-t border-[color:var(--border-default)] pt-4">
-            <h3 className="text-[12px] font-medium uppercase tracking-wide text-[color:var(--text-tertiary)]">
-              {t("topRecurringTitle")}
-            </h3>
-            <ul className="mt-2 space-y-1.5">
-              {forecast.inputs.recurringSubscriptions.map((s) => (
-                <li key={s.merchant} className="flex items-center justify-between text-[13px]">
-                  <span className="truncate">{s.merchant}</span>
-                  <span className="tabular-nums text-[color:var(--text-secondary)]">
-                    <PredAmount
-                      cents={s.monthlyEquivCents}
-                      currency={forecast.currency}
-                      intlLocale={intlLocale}
-                      suffix={t("monthlySuffix")}
-                    />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-
-        {forecast.inputs.habitualMerchants.length > 0 ? (
-          <div className="mt-5 border-t border-[color:var(--border-default)] pt-4">
-            <h3 className="text-[12px] font-medium uppercase tracking-wide text-[color:var(--text-tertiary)]">
-              {t("topHabitualTitle")}
-            </h3>
-            <p className="mt-0.5 text-[11.5px] text-[color:var(--text-tertiary)]">
-              {t("habitualHint")}
-            </p>
-            <ul className="mt-2 space-y-1.5">
-              {forecast.inputs.habitualMerchants.map((h) => (
-                <li key={h.merchant} className="flex items-center justify-between text-[13px]">
-                  <span className="truncate">{h.merchant}</span>
-                  <span className="flex items-center gap-2">
-                    <span className="text-[11px] text-[color:var(--text-tertiary)]">
-                      {t("monthsSeenSuffix", { n: h.monthsSeen })}
-                    </span>
-                    <span className="tabular-nums text-[color:var(--text-secondary)]">
-                      <PredAmount
-                        cents={h.monthlyMedianCents}
-                        currency={forecast.currency}
-                        intlLocale={intlLocale}
-                        suffix={t("monthlySuffix")}
-                      />
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </section>
-
-      {/* History strip */}
-      {forecast.inputs.history.length > 0 ? (
-        <section
-          id="pred-history"
-          className="rounded-lg border border-[color:var(--border-default)] bg-[color:var(--bg-elevated)] p-5"
-        >
-          <h2 className="text-base font-semibold tracking-tight">{t("historyTitle")}</h2>
-          <ul className="mt-3 space-y-2">
-            {forecast.inputs.history.map((m) => (
-              <li
-                key={m.month}
-                className="flex items-center justify-between gap-3 border-b border-[color:var(--border-default)]/40 pb-2 last:border-b-0 last:pb-0"
-              >
-                <span className="text-[13px] font-medium">{fmtMonth(m.month)}</span>
-                <div className="flex items-center gap-4 text-[12px] tabular-nums">
-                  <span className="text-emerald-600 dark:text-emerald-400">
-                    <PredAmount
-                      cents={m.incomeCents}
-                      currency={forecast.currency}
-                      intlLocale={intlLocale}
-                      prefix="+"
-                    />
-                  </span>
-                  <span className="text-red-600 dark:text-red-400">
-                    <PredAmount
-                      cents={m.expenseCents}
-                      currency={forecast.currency}
-                      intlLocale={intlLocale}
-                      prefix="−"
-                    />
-                  </span>
-                  <span
-                    className={`font-medium ${
-                      m.netCents >= 0
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-red-600 dark:text-red-400"
-                    }`}
-                  >
-                    <PredAmount
-                      cents={m.netCents}
-                      currency={forecast.currency}
-                      intlLocale={intlLocale}
-                      prefix={m.netCents >= 0 ? "+" : ""}
-                    />
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      <p className="text-[11.5px] text-[color:var(--text-tertiary)]">{t("disclaimer")}</p>
+          {/* There may be history, all of it in a currency without a rate. */}
+          <IncompleteNotes forecast={forecast} t={t} />
+        </>
+      ) : (
+        <Forecast
+          forecast={forecast}
+          intlLocale={intlLocale}
+          t={t}
+          actions={
+            <>
+              {/* Recalculating writes, so guests can't. */}
+              {session.isGuest ? null : <RecalculateButton />}
+              <TourButton {...tour} />
+            </>
+          }
+        />
+      )}
     </div>
   );
 }
 
-function InputRow({
-  label,
-  amount,
-  valueColor,
+type Translator = Awaited<ReturnType<typeof getTranslations<"predictions">>>;
+
+const CONFIDENCE_TONE = { high: "gain", medium: "warn", low: "loss" } as const;
+
+function Forecast({
+  forecast,
+  intlLocale,
+  t,
+  actions,
 }: {
-  label: string;
-  amount: React.ReactNode;
-  valueColor: string;
+  forecast: SpendingForecast;
+  intlLocale: string;
+  t: Translator;
+  actions: ReactNode;
 }) {
+  const { inputs, months, currency } = forecast;
+  const band = forecastBand(inputs.history, months);
+  const last = band?.at(-1);
+  const monthName = (yyyymm: string, format: "short" | "month" | "long") =>
+    new Intl.DateTimeFormat(intlLocale, {
+      month: format === "short" ? "short" : "long",
+      ...(format === "long" ? { year: "numeric" } : {}),
+      timeZone: "UTC",
+    }).format(new Date(`${yyyymm}-01T00:00:00Z`));
+  const money = (cents: number, options: { round?: boolean; sign?: boolean } = {}) => (
+    <Money
+      cents={cents}
+      currency={currency}
+      intlLocale={intlLocale}
+      round={options.round}
+      signDisplay={options.sign ? "exceptZero" : undefined}
+    />
+  );
+  const perMonth = (cents: number) => (
+    <Money cents={cents} currency={currency} intlLocale={intlLocale} suffix={t("monthlySuffix")} />
+  );
+  const next = months[0];
+  const income = next?.projectedIncomeCents ?? 0;
+  const incomeIsDetected = inputs.recurringMonthlyInCents + inputs.habitualMonthlyInCents > 0;
+
   return (
-    <div className="flex items-center justify-between">
-      <dt className="text-[color:var(--text-tertiary)]">{label}</dt>
-      <dd className={`tabular-nums font-medium ${valueColor}`}>{amount}</dd>
-    </div>
+    <>
+      <section
+        id="pred-cumulative"
+        aria-labelledby="pred-cumulative-title"
+        className="flex flex-wrap items-start justify-between gap-4"
+      >
+        <div className="min-w-0">
+          <h2 id="pred-cumulative-title" className="text-callout font-medium text-ink-2">
+            {t(forecast.cumulativeNetCents >= 0 ? "cumulativeSaved" : "cumulativeShort", {
+              months: months.length,
+            })}
+          </h2>
+          <HeroAmount
+            cents={Math.abs(forecast.cumulativeNetCents)}
+            currency={currency}
+            intlLocale={intlLocale}
+            className={forecast.cumulativeNetCents < 0 ? "text-loss" : undefined}
+          />
+          {last ? (
+            <p className="mt-1 text-callout text-ink-2">
+              {t.rich("likelyRange", {
+                low: () => money(last.cumulativeLowCents, { round: true }),
+                high: () => money(last.cumulativeHighCents, { round: true }),
+              })}
+            </p>
+          ) : null}
+          <p className="mt-2 flex flex-wrap items-center gap-2 text-subhead text-ink-3">
+            <Badge tone={CONFIDENCE_TONE[forecast.confidence]}>
+              {t(`confidence_${forecast.confidence}`)}
+            </Badge>
+            {t("basedOnMonths", { months: inputs.trailingMonths })}
+          </p>
+          <IncompleteNotes forecast={forecast} t={t} />
+        </div>
+        <div className="flex items-center gap-2">{actions}</div>
+      </section>
+
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+        <GlassCard asChild>
+          <section id="pred-months">
+            <ChartFrame
+              title={t("chartTitle")}
+              showTitle
+              summary={t.rich("chartSummary", {
+                income: () => money(income),
+                expense: () => money(next?.projectedExpenseCents ?? 0),
+              })}
+              table={{
+                columns: [t("month"), t("incomeLine"), t("expenseLine"), t("netLine")],
+                rows: [
+                  ...inputs.history.map((m) => ({
+                    key: m.month,
+                    cells: [
+                      monthName(m.month, "long"),
+                      money(m.incomeCents),
+                      money(m.expenseCents),
+                      money(m.netCents, { sign: true }),
+                    ],
+                  })),
+                  ...months.map((m) => ({
+                    key: m.month,
+                    cells: [
+                      t("projectedMonth", { month: monthName(m.month, "long") }),
+                      money(m.projectedIncomeCents),
+                      money(m.projectedExpenseCents),
+                      money(m.projectedNetCents, { sign: true }),
+                    ],
+                  })),
+                ],
+              }}
+            >
+              <Bars
+                height={200}
+                categories={[...inputs.history, ...months].map((m) => ({
+                  key: m.month,
+                  label: monthName(m.month, "short"),
+                }))}
+                series={[
+                  { key: "in", label: t("incomeLine"), tone: "gain" },
+                  { key: "out", label: t("expenseLine"), tone: "hub" },
+                ]}
+                values={[
+                  ...inputs.history.map((m) => [m.incomeCents, m.expenseCents]),
+                  ...months.map((m) => [m.projectedIncomeCents, m.projectedExpenseCents]),
+                ]}
+                projectedFrom={inputs.history.length}
+                ranges={[
+                  ...inputs.history.map(() => []),
+                  ...months.map((_, i) => {
+                    const b = band?.[i];
+                    return [null, b ? ([b.expenseLowCents, b.expenseHighCents] as const) : null];
+                  }),
+                ]}
+              />
+              <p className="mt-2 text-caption text-ink-3">
+                {t(band ? "chartNoteBand" : "chartNote", {
+                  month: monthName(forecast.generatedAt.slice(0, 7), "month"),
+                })}
+              </p>
+            </ChartFrame>
+          </section>
+        </GlassCard>
+
+        <GlassCard asChild>
+          <section id="pred-inputs" aria-labelledby="pred-inputs-title">
+            <h2 id="pred-inputs-title" className="text-headline">
+              {t("inputsTitle")}
+            </h2>
+            <p className="mt-1 mb-4 text-callout text-ink-2">{t("inputsHint")}</p>
+            <ChartFrame
+              title={t("inputsTitle")}
+              table={{
+                columns: [t("piece"), t("amount")],
+                rows: [
+                  {
+                    key: "in",
+                    cells: [
+                      t(incomeIsDetected ? "inputFixedIncome" : "inputIncome"),
+                      money(income),
+                    ],
+                  },
+                  {
+                    key: "recurring",
+                    cells: [t("inputRecurringOut"), money(-inputs.recurringMonthlyOutCents)],
+                  },
+                  {
+                    key: "habitual",
+                    cells: [t("inputHabitualOut"), money(-inputs.habitualMonthlyOutCents)],
+                  },
+                  {
+                    key: "variable",
+                    cells: [t("inputVariableOut"), money(-inputs.variableMonthlyExpenseCents)],
+                  },
+                  { key: "left", cells: [t("netLine"), money(next?.projectedNetCents ?? 0)] },
+                  {
+                    key: "avg-in",
+                    cells: [t("inputAvgIncome"), money(inputs.avgMonthlyIncomeCents)],
+                  },
+                  {
+                    key: "avg-out",
+                    cells: [t("inputAvgExpense"), money(inputs.avgMonthlyExpenseCents)],
+                  },
+                ],
+              }}
+            >
+              <Waterfall
+                steps={[
+                  {
+                    key: "in",
+                    value: income,
+                    label: t("short.income"),
+                    display: money(income, { round: true }),
+                  },
+                  {
+                    key: "recurring",
+                    value: -inputs.recurringMonthlyOutCents,
+                    label: t("short.recurring"),
+                    display: money(inputs.recurringMonthlyOutCents, { round: true }),
+                  },
+                  {
+                    key: "habitual",
+                    value: -inputs.habitualMonthlyOutCents,
+                    label: t("short.habitual"),
+                    display: money(inputs.habitualMonthlyOutCents, { round: true }),
+                  },
+                  {
+                    key: "variable",
+                    value: -inputs.variableMonthlyExpenseCents,
+                    label: t("short.variable"),
+                    display: money(inputs.variableMonthlyExpenseCents, { round: true }),
+                  },
+                  {
+                    key: "left",
+                    value: 0,
+                    total: true,
+                    label: t("short.left"),
+                    display: money(next?.projectedNetCents ?? 0, { round: true }),
+                  },
+                ]}
+              />
+            </ChartFrame>
+            <p className="mt-3 text-subhead text-ink-2">
+              {t.rich("averages", {
+                income: () => money(inputs.avgMonthlyIncomeCents, { round: true }),
+                expense: () => money(inputs.avgMonthlyExpenseCents, { round: true }),
+              })}
+            </p>
+          </section>
+        </GlassCard>
+      </div>
+
+      {/* Two columns of their own, so a short card leaves no hole under it. */}
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4">
+          <Payments
+            title={t("topRecurringTitle")}
+            hint={t("recurringHint")}
+            items={inputs.recurringSubscriptions.map((s) => ({
+              key: s.merchant,
+              label: s.merchant,
+              value: s.monthlyEquivCents,
+              display: perMonth(s.monthlyEquivCents),
+            }))}
+          />
+          <GlassCard asChild>
+            <section id="pred-history" aria-labelledby="pred-history-title">
+              <h2 id="pred-history-title" className="text-headline">
+                {t("historyTitle")}
+              </h2>
+              <p className="mt-1 mb-4 text-callout text-ink-2">{t("historyHint")}</p>
+              <ChartFrame title={t("historyTitle")} readable>
+                <BarList
+                  items={inputs.history.toReversed().map((m) => ({
+                    key: m.month,
+                    label: monthName(m.month, "long"),
+                    value: m.netCents,
+                    tone: m.netCents >= 0 ? "gain" : "loss",
+                    display: money(m.netCents, { sign: true }),
+                    sub: t.rich("historySub", {
+                      income: () => money(m.incomeCents),
+                      expense: () => money(m.expenseCents),
+                    }),
+                  }))}
+                />
+              </ChartFrame>
+            </section>
+          </GlassCard>
+        </div>
+        <div className="grid grid-cols-1 gap-4">
+          <Payments
+            title={t("topHabitualTitle")}
+            hint={t("habitualHint")}
+            items={inputs.habitualMerchants.map((h) => ({
+              key: h.merchant,
+              label: h.merchant,
+              value: h.monthlyMedianCents,
+              display: perMonth(h.monthlyMedianCents),
+              sub: t("monthsSeen", { count: h.monthsSeen }),
+            }))}
+          />
+          {incomeIsDetected ? (
+            <Payments
+              title={t("topRecurringInflowsTitle")}
+              hint={t("incomeHint")}
+              tone="gain"
+              items={[
+                ...inputs.recurringInflows.map((s) => ({
+                  key: `r-${s.source}`,
+                  label: s.source,
+                  value: s.monthlyEquivCents,
+                  display: perMonth(s.monthlyEquivCents),
+                })),
+                ...inputs.habitualIncomes.map((s) => ({
+                  key: `h-${s.source}`,
+                  label: s.source,
+                  value: s.monthlyMedianCents,
+                  display: perMonth(s.monthlyMedianCents),
+                  sub: t("monthsSeen", { count: s.monthsSeen }),
+                })),
+              ]}
+            />
+          ) : (
+            <GlassCard asChild>
+              <section>
+                <h2 className="text-headline">{t("topRecurringInflowsTitle")}</h2>
+                <EmptyState
+                  compact
+                  Icon={Wallet}
+                  title={t("noIncomeTitle")}
+                  description={t("noRecurringIncomeDetected")}
+                />
+              </section>
+            </GlassCard>
+          )}
+        </div>
+      </div>
+
+      <p className="text-subhead text-ink-3">{t("disclaimer")}</p>
+    </>
+  );
+}
+
+/** Who gets paid (or pays) every month, the largest first. Nothing when there's no one. */
+function Payments({
+  title,
+  hint,
+  tone,
+  items,
+}: {
+  title: string;
+  hint: string;
+  tone?: "gain";
+  items: Parameters<typeof BarList>[0]["items"];
+}) {
+  if (items.length === 0) return null;
+  return (
+    <GlassCard asChild>
+      <section>
+        <h2 className="text-headline">{title}</h2>
+        <p className="mt-1 mb-4 text-callout text-ink-2">{hint}</p>
+        <ChartFrame title={title} readable>
+          <BarList items={items} tone={tone} />
+        </ChartFrame>
+      </section>
+    </GlassCard>
   );
 }
 
@@ -550,20 +492,20 @@ function IncompleteNotes({
   t,
 }: {
   forecast: Pick<SpendingForecast, "unconverted" | "unknownCurrencySubscriptions">;
-  t: Awaited<ReturnType<typeof getTranslations<"predictions">>>;
+  t: Translator;
 }) {
-  return (
-    <>
-      {forecast.unconverted.length > 0 ? (
-        <p className="mt-2 text-caption text-warn">
-          {t("unconverted", { currencies: forecast.unconverted.join(", ") })}
-        </p>
-      ) : null}
-      {forecast.unknownCurrencySubscriptions > 0 ? (
-        <p className="mt-2 text-caption text-warn">
-          {t("unknownCurrency", { count: forecast.unknownCurrencySubscriptions })}
-        </p>
-      ) : null}
-    </>
-  );
+  const notes = [
+    forecast.unconverted.length > 0
+      ? t("unconverted", { currencies: forecast.unconverted.join(", ") })
+      : null,
+    forecast.unknownCurrencySubscriptions > 0
+      ? t("unknownCurrency", { count: forecast.unknownCurrencySubscriptions })
+      : null,
+  ].filter((n) => n !== null);
+  return notes.map((n) => (
+    <p key={n} className="mt-2 flex items-start gap-2 text-subhead text-ink-2">
+      <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warn" />
+      {n}
+    </p>
+  ));
 }

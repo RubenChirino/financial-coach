@@ -548,7 +548,8 @@
     "heatmapFull": "Has elegido {count} días, el máximo. Quita alguno para elegir otro.",
     "heatmapPartial": "Parcial",
     "heatmapPartialHint": "con importes sin tipo de cambio todavía",
-    "ruleHistoryFailed": "La regla se ha guardado y se aplicará a los nuevos movimientos, pero no se han podido actualizar los anteriores. Vuelve a guardarla para intentarlo otra vez."
+    "ruleHistoryFailed": "La regla se ha guardado y se aplicará a los nuevos movimientos, pero no se han podido actualizar los anteriores. Vuelve a guardarla para intentarlo otra vez.",
+    "searchRetry": "Reintentar"
   },
   "categories": {
     "title": "Presupuestos",
@@ -1247,9 +1248,7 @@
   },
   "predictions": {
     "title": "Predicciones",
-    "subtitle": "Gasto, ingresos y ahorro previstos.",
-    "heading": "Predicciones",
-    "explainer": "Proyectamos los próximos meses a partir de tu actividad reciente. Las cifras vienen directamente de tus datos — sin caja negra.",
+    "subtitle": "Cómo podrían ser los próximos meses, a partir de los últimos tuyos.",
     "emptyTitle": "Aún no hay datos suficientes",
     "emptyHint": "Importa o sincroniza al menos un mes de transacciones para ver una previsión.",
     "unconverted": "Esta previsión deja fuera los importes en {currencies}: aún no hay tipo de cambio, así que está incompleta.",
@@ -1266,66 +1265,84 @@
     "recalcDoneDetail": "Todo se recalculó con tus datos más recientes ({count, plural, =0 {ningún cargo recurrente} one {# cargo recurrente} other {# cargos recurrentes}} detectados).",
     "recalcGuestNudge": "El modo invitado es de solo lectura — inicia sesión para recalcular.",
     "recalcClose": "Cerrar",
-    "cumulativeLabel": "Proyectado para los próximos {months} meses",
     "confidence_high": "Confianza alta",
     "confidence_medium": "Confianza media",
     "confidence_low": "Confianza baja",
-    "basedOnMonths": "basado en {months} mes(es) de historial",
+    "basedOnMonths": "A partir de {months, plural, one {tu último mes} other {tus últimos # meses}}",
     "incomeLine": "Ingresos",
-    "expenseLine": "Gasto",
+    "expenseLine": "Gastos",
     "inputsTitle": "Cómo lo calculamos",
-    "inputsHint": "Estas son las piezas que componen la proyección.",
+    "inputsHint": "Un mes normal de los que vienen, pieza a pieza.",
     "inputAvgIncome": "Ingreso medio mensual",
     "inputAvgExpense": "Gasto medio mensual",
-    "inputRecurringOut": "Salidas recurrentes mensuales",
-    "inputVariableOut": "Gasto variable mensual",
-    "topRecurringTitle": "Principales suscripciones",
+    "inputRecurringOut": "Suscripciones y recibos fijos",
+    "inputVariableOut": "Todo lo demás",
+    "topRecurringTitle": "Recibos fijos",
     "historyTitle": "Meses recientes",
     "disclaimer": "Estas proyecciones asumen que tu patrón reciente continuará. Cambios grandes (nuevo trabajo, mudanza, hijo) moverán los números.",
     "inputFixedIncome": "Ingresos fijos mensuales",
-    "inputHabitualOut": "Gastos habituales mensuales",
-    "topRecurringInflowsTitle": "Ingresos recurrentes detectados",
-    "topHabitualTitle": "Comercios habituales",
-    "habitualHint": "Comercios donde cada cargo varía pero el total del mes se mantiene en un rango predecible — por ejemplo el supermercado.",
+    "inputHabitualOut": "Tiendas y sitios habituales",
+    "topRecurringInflowsTitle": "Ingresos con los que contar",
+    "topHabitualTitle": "Donde vuelves siempre",
+    "habitualHint": "Cada compra es distinta, pero al mes suma casi lo mismo: el supermercado, por ejemplo.",
     "noRecurringIncomeDetected": "Todavía no hemos detectado un ingreso mensual estable. Cuando registremos 3 transferencias tipo nómina, aparecerán aquí como ingreso fijo en vez de un promedio.",
     "monthlySuffix": "/mes",
-    "monthsSeenSuffix": "{n} mes",
     "accountSelectorLabel": "Cuenta",
-    "accountSelectorAll": "Todas las cuentas"
+    "pickTitle": "Elige una cuenta",
+    "pickHint": "Cada una tiene sus ingresos y gastos, así que cada una tiene su previsión.",
+    "cumulativeSaved": "Podrías ahorrar en {months, plural, one {el próximo mes} other {los próximos # meses}}",
+    "cumulativeShort": "Te podría faltar en {months, plural, one {el próximo mes} other {los próximos # meses}}",
+    "likelyRange": "Lo más probable: entre <low></low> y <high></high>.",
+    "chartTitle": "Ingresos y gastos, mes a mes",
+    "chartSummary": "Cada mes que viene: entran unos <income></income> y salen unos <expense></expense>.",
+    "chartNote": "Los meses rayados son estimaciones. Falta {month} porque aún no ha terminado.",
+    "chartNoteBand": "Los meses rayados son estimaciones, y la línea sobre el gasto indica dónde caerían la mayoría. Falta {month} porque aún no ha terminado.",
+    "month": "Mes",
+    "netLine": "Queda",
+    "projectedMonth": "{month} (estimación)",
+    "piece": "Parte",
+    "amount": "Importe",
+    "inputIncome": "Ingresos mensuales habituales",
+    "short": {
+      "income": "Ingresos",
+      "recurring": "Fijos",
+      "habitual": "Rutina",
+      "variable": "El resto",
+      "left": "Queda"
+    },
+    "averages": "Últimamente, de media, entran <income></income> y salen <expense></expense> al mes.",
+    "recurringHint": "El mismo cargo una y otra vez: suscripciones, alquiler, seguros.",
+    "incomeHint": "Lo que te entra todos los meses.",
+    "noIncomeTitle": "Todavía no hay un ingreso estable",
+    "monthsSeen": "Visto en {count, plural, one {# mes} other {# meses}}",
+    "historyHint": "Lo que quedó cada mes.",
+    "historySub": "Entraron <income></income> · Salieron <expense></expense>"
   },
   "opportunities": {
     "title": "Oportunidades",
-    "subtitle": "Ideas concretas de ahorro y tu perfil inversor.",
-    "heading": "Crecimiento y Oportunidades",
-    "explainer": "Cada oportunidad se calcula a partir de tus números reales. Mostramos ahorros concretos, proyecciones de objetivos y referencias de fondo de emergencia — nunca productos de inversión específicos.",
-    "opportunitiesTitle": "Tus principales oportunidades",
-    "noOpportunities": "Nada destacable ahora mismo. ¡Sigue así!",
+    "subtitle": "Dónde podrías ahorrar, qué viene por delante y tu perfil inversor.",
+    "opportunitiesTitle": "Por dónde empezar",
+    "noOpportunities": "Nada que destacar ahora mismo. ¡Sigue así!",
     "forecastIncomplete": "Las proyecciones de objetivos, ahorro y fondo de emergencia están ocultas por ahora: parte de tu historial o de tus cargos recurrentes está en una moneda sin tipo de cambio todavía, así que la previsión está incompleta.",
     "forecastUnknownCurrency": "Las proyecciones de objetivos, ahorro y fondo de emergencia están ocultas por ahora: no se conoce la moneda de un cargo recurrente. Volverán cuando aparezcan de nuevo sus cargos, por ejemplo al importarlos o sincronizarlos.",
     "noDataTitle": "Todavía no hay números con los que trabajar",
     "noDataBody": "Las oportunidades se calculan a partir de tus movimientos reales — ahorros detectados, proyecciones de objetivos y fondo de emergencia. Conecta un banco o importa un extracto y aparecerán aquí.",
-    "viewLabel": "Abrir",
-    "subOverlapTitle": "{n} suscripciones en {category}",
-    "subOverlapBody": "Cancelar la más barata ahorra unos {amount}/mes.",
-    "overspendTitle": "{category} está {pct}% por encima del presupuesto",
-    "overspendTitleAtLeast": "{category} está al menos {pct}% por encima del presupuesto",
-    "overspendBody": "Volver al presupuesto te ahorraría unos {amount} este mes.",
-    "overspendBodyAtLeast": "Volver al presupuesto te ahorraría al menos {amount} este mes. Parte del gasto aún no tiene tipo de cambio y no se cuenta.",
-    "goalProjectionTitle": "{goal} llegará a fecha {date}",
-    "goalProjectionWithDeadline": "Necesitas unos {amount}/mes más para llegar a tu meta de {date}.",
-    "goalProjectionOpenEnded": "Ahorrando {amount}/mes a tu ritmo actual lo conseguirás.",
-    "goalProjectionStalled": "Objetivo estancado — el gasto actual iguala o supera al ingreso, así que la cantidad ahorrada no crece.",
-    "savingsRunwayTitle": "Próximos {months} meses",
-    "savingsRunwayBody": "Con la trayectoria actual ahorrarás unos {amount} en total. Sirve para el siguiente trozo de tu objetivo principal o para reforzar tu fondo de emergencia.",
-    "savingsRunwayDeficit": "Con la trayectoria actual te faltarían unos {amount}. Recortar gasto variable o pausar un cargo recurrente te devuelve a verde.",
-    "emergencyTitle": "Objetivo de fondo de emergencia",
-    "emergencyBody": "Regla habitual: mantén entre 3 y 6 meses de gasto líquido. En tu caso son entre {three} y {six}.",
+    "subOverlapTitle": "{count} suscripciones en {category}",
+    "subOverlapBody": "Lo que ahorras si dejas la más barata.",
+    "overspendTitle": "{category}: {pct} % de más",
+    "overspendTitleAtLeast": "{category}: al menos {pct} % de más",
+    "overspendBody": "Lo que ahorras si vuelves a tu presupuesto.",
+    "overspendBodyAtLeast": "Lo que ahorras, como mínimo, si vuelves a tu presupuesto. Parte del gasto aún no tiene tipo de cambio y no se cuenta.",
+    "goalProjectionStalled": "A fin de mes no te queda nada, así que este objetivo no crece.",
+    "savingsRunwayTitle": "{months, plural, one {El próximo mes} other {Los próximos # meses}}",
+    "savingsRunwayBody": "Si todo sigue igual, ahorrarías unos <amount></amount>.",
+    "savingsRunwayDeficit": "Si todo sigue igual, te faltarían unos <amount></amount>.",
+    "emergencyTitle": "Tu fondo de emergencia",
+    "emergencyBody": "Lo habitual es tener a mano entre tres y seis meses de gastos. En tu caso, entre <three></three> y <six></six>.",
     "profileTitle": "Perfil inversor",
-    "profileSubtitle": "Ayuda al Coach IA a personalizar tu plan. Se queda en este dispositivo.",
-    "profileIntro": "Marca la opción más cercana a tu situación. No se comparte con nadie — solo personaliza las respuestas del Coach IA.",
+    "profileIntro": "Elige lo que mejor te encaje. Adapta las respuestas del coach y el plan que te corresponde en Invertir.",
     "profileSave": "Guardar perfil",
-    "profileSaving": "Guardando…",
-    "profileSaved": "Guardado",
+    "profileSaved": "Perfil guardado",
     "profileError": "No se pudo guardar el perfil. Inténtalo de nuevo.",
     "profileNoteLabel": "Nota corta para ti (opcional)",
     "profileNotePlaceholder": "ej. \"Quiero retirarme antes de los 55, priorizo FIRE\". Se queda aquí y no se envía a la IA.",
@@ -1363,7 +1380,15 @@
     "goalEducation": "Educación",
     "goalFreedom": "Independencia financiera",
     "goalOther": "Otra cosa",
-    "disclaimer": "Estas sugerencias son orientación educativa, no asesoramiento de inversión. Nunca recomendamos acciones, fondos ni productos financieros específicos. Para decisiones sobre productos concretos consulta a un asesor financiero regulado."
+    "disclaimer": "Estas sugerencias son orientación educativa, no asesoramiento de inversión. Nunca recomendamos acciones, fondos ni productos financieros específicos. Para decisiones sobre productos concretos consulta a un asesor financiero regulado.",
+    "upTo": "Podrías ahorrar al mes hasta",
+    "upToNone": "Dónde podrías ahorrar",
+    "upToSub": "{count, plural, one {En un sitio} other {En # sitios}}, con los números de este mes",
+    "outlookTitle": "Lo que viene",
+    "goalReaches": "Si pusieras todo lo que te queda cada mes (<amount></amount>), llegarías en {date}.",
+    "goalShort": "Para llegar en {date} necesitas <amount></amount> al mes más de lo que te queda.",
+    "profileUnsaved": "Son respuestas de ejemplo hasta que guardes las tuyas.",
+    "profileGuest": "El modo invitado es de solo lectura: inicia sesión para guardar tu perfil."
   },
   "investments": {
     "title": "Inversiones",
@@ -2498,6 +2523,38 @@
       "4": {
         "title": "Datos de ejemplo",
         "body": "¿Solo estás mirando? Carga movimientos inventados para ver cómo funciona todo."
+      }
+    },
+    "predictions": {
+      "1": {
+        "title": "¿Qué son las predicciones?",
+        "body": "Una estimación de tus ingresos, gastos y ahorro en los próximos meses, a partir de tus movimientos. Sin IA."
+      },
+      "2": {
+        "title": "Lo que podrías ahorrar",
+        "body": "Todo lo que te dejarían los próximos meses, sumado. En rojo, gastarías más de lo que entra."
+      },
+      "3": {
+        "title": "De dónde sale",
+        "body": "Tus ingresos, menos lo que se repite cada mes, los sitios a los que vuelves y el resto. Cuanto más se repite, mejor es la estimación."
+      }
+    },
+    "opportunities": {
+      "1": {
+        "title": "Dos partes",
+        "body": "Sitios donde podrías ahorrar, calculados con tus datos, y un perfil inversor que adapta las respuestas del coach."
+      },
+      "2": {
+        "title": "Dónde podrías ahorrar",
+        "body": "Cuanto más larga la barra, más ahorrarías al mes. Toca una para ir a arreglarlo."
+      },
+      "3": {
+        "title": "Tu perfil inversor",
+        "body": "Seis preguntas rápidas. El coach usa las respuestas para adaptar sus consejos. Tu nota nunca se envía a la IA."
+      },
+      "4": {
+        "title": "Conviene saberlo",
+        "body": "Son ideas para planificar, no asesoramiento financiero, y nunca nombran un producto."
       }
     }
   }

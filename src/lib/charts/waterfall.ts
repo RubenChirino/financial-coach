@@ -34,7 +34,7 @@ export function waterfall(steps: readonly WaterfallStep[]): {
     running += s.value;
     min = Math.min(min, start, running);
     max = Math.max(max, start, running);
-    return { key: s.key, start, end: running, kind: s.value >= 0 ? "up" : "down" };
+    return { key: s.key, start, end: running, kind: s.value > 0 ? "up" : "down" };
   });
   return { bars, min, max };
 }

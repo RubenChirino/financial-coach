@@ -86,12 +86,15 @@ export function groupByDay(rows: readonly TransactionRow[]) {
  */
 function useSearch(query: TransactionQuery) {
   const [term, setTerm] = useState(query.q);
-  const [found, setFound] = useState<(SearchResult & { key: string }) | null>(null);
+  const [found, setFound] = useState<(SearchResult & { key: string; round: number }) | null>(null);
   const [failed, setFailed] = useState(false);
+  // Counted, to ask again for the same search: after an edit, or a retry.
+  const [round, setRound] = useState(0);
   const [seenQ, setSeenQ] = useState(query.q);
   if (seenQ !== query.q) {
     setSeenQ(query.q);
-    if (query.q) setTerm(query.q);
+    // The URL's term changed (Back, a link): it wins, unless one was typed since.
+    if (query.q || term === seenQ) setTerm(query.q);
   }
   const typed = term !== query.q;
   const key = transactionsHref({ ...query, heatmapYear: undefined, q: term });
@@ -114,7 +117,7 @@ function useSearch(query: TransactionQuery) {
     searchTransactionsAction(JSON.parse(filters)).then(
       (res) => {
         if (stale) return;
-        if (res) setFound({ ...res, key });
+        if (res) setFound({ ...res, key, round });
         else setFailed(true);
       },
       () => {
@@ -124,7 +127,7 @@ function useSearch(query: TransactionQuery) {
     return () => {
       stale = true;
     };
-  }, [typed, key, filters]);
+  }, [typed, key, filters, round]);
 
   return {
     term,
@@ -133,6 +136,8 @@ function useSearch(query: TransactionQuery) {
     /** Null while it is loading, and when the page's own listing is the one. */
     found: typed && found?.key === key ? found : null,
     setFound,
+    /** Runs the search again, as it is. */
+    again: () => setRound((r) => r + 1),
     searching: typed && found?.key !== key && !failed,
     failed: typed && failed,
   };
@@ -150,7 +155,7 @@ export function TransactionsView(props: TransactionsViewProps) {
   const t = useTranslations("transactions");
   const router = useRouter();
 
-  const { term, setTerm, key, found, setFound, searching, failed } = useSearch(query);
+  const { term, setTerm, key, found, setFound, again, searching, failed } = useSearch(query);
   const rows = found?.rows ?? props.rows;
   const filterTotals = found?.totals ?? props.filterTotals;
   // The month cards are about every transaction, not about a search.
@@ -166,7 +171,7 @@ export function TransactionsView(props: TransactionsViewProps) {
 
   // Other filters make another listing: drop the pages of the old one. Counted,
   // so going back to the same filters isn't taken for never having left.
-  const listing = `${key} ${found !== null}`;
+  const listing = `${key} ${found?.round ?? "page"}`;
   const [shown, setShown] = useState({ listing, term, count: 0 });
   if (shown.listing !== listing) {
     setShown({ listing, term, count: shown.count + 1 });
@@ -197,7 +202,9 @@ export function TransactionsView(props: TransactionsViewProps) {
 
   // The search box and the two lists narrow only the rows loaded so far.
   // Without them, the server's totals cover the whole listing.
-  const narrowed = bank !== "all" || category !== "all" || q !== term.toLowerCase();
+  // A search that failed narrows the loaded rows too: the page's own totals
+  // and pages aren't about it.
+  const narrowed = failed || bank !== "all" || category !== "all" || q !== term.toLowerCase();
   const partial = narrowed && cursor !== null;
   const totals: HomeTotals = narrowed
     ? totalsInHome(sumsByCurrency(filtered), filterTotals.rates, filterTotals.currency)
@@ -261,6 +268,9 @@ export function TransactionsView(props: TransactionsViewProps) {
         .filter((r) => !query.review || r.needsReview);
     setExtraRows(patch);
     setFound((prev) => prev && { ...prev, rows: patch(prev.rows) });
+    // Rows can leave a search (reviewed, or now a transfer), and its totals
+    // with them: ask the server again rather than adding up the loaded rows.
+    if (found && (query.review || "transferGroupId" in change)) again();
   }
 
   const list = (
@@ -293,9 +303,12 @@ export function TransactionsView(props: TransactionsViewProps) {
         }
       />
       {failed ? (
-        <p role="alert" className="text-subhead text-loss">
-          {t("searchError")}
-        </p>
+        <div role="alert" className="flex flex-wrap items-center gap-3 text-subhead text-loss">
+          <p className="m-0">{t("searchError")}</p>
+          <Button size="sm" variant="glass" onClick={again}>
+            {t("searchRetry")}
+          </Button>
+        </div>
       ) : null}
       {days.length === 0 ? (
         <EmptyState

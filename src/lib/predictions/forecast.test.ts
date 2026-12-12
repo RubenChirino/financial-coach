@@ -18,7 +18,7 @@ const {
 } = await import("@/db/schema");
 const { eq } = await import("drizzle-orm");
 const { getSpendingForecast, isCompleteForecast, summarizeForecast } = await import("./forecast");
-const { buildOpportunities } = await import("@/lib/opportunities/opportunities");
+const { buildOpportunities, savingsTotal } = await import("@/lib/opportunities/opportunities");
 
 // Home is EUR. 1 EUR = 1.25 USD, so $1 = €0.80; no GBP rate is stored.
 const USER = 1;
@@ -121,32 +121,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const labels = {
-  subOverlapTitle: "",
-  subOverlapBody: "",
-  overspendTitle: "{category} {pct}%",
-  overspendTitleAtLeast: "{category} at least {pct}%",
-  overspendBody: "{amount}",
-  overspendBodyAtLeast: "at least {amount}",
-  goalProjectionTitle: "{goal} by {date}",
-  goalProjectionBodyWithDeadline: "",
-  goalProjectionBodyOpenEnded: "{amount}",
-  goalProjectionStalled: "",
-  savingsRunwayTitle: "{months}",
-  savingsRunwayBody: "{amount}",
-  savingsRunwayDeficit: "{amount}",
-  emergencyTitle: "",
-  emergencyBody: "{three} {six}",
-  noOpportunities: "",
-};
-const opportunitiesOf = () =>
-  buildOpportunities({
-    userId: USER,
-    labels,
-    fmt: (cents) => String(cents),
-    fmtMonth: (d) => d.toISOString().slice(0, 7),
-  });
-
 describe("getSpendingForecast", () => {
   it("works in the home currency, converting each currency's sums", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -202,15 +176,19 @@ describe("getSpendingForecast", () => {
     expect(summary).not.toHaveProperty("unconverted");
     expect(summary).not.toHaveProperty("unknownCurrencySubscriptions");
 
-    const { opportunities, forecastGaps } = await opportunitiesOf();
+    const { currency, outlook, forecastGaps } = await buildOpportunities(USER);
+    expect(currency).toBe("EUR");
     expect(forecastGaps).toEqual({ missingRate: false, unknownCurrency: false });
-    expect(opportunities.map((o) => o.kind)).toEqual([
+    expect(outlook.map((o) => o.kind)).toEqual([
       "savings_runway",
       "goal_projection",
       "emergency_gap",
     ]);
-    expect(opportunities[0]?.body).toBe(String(3 * 208_200));
-    expect(opportunities[2]?.body).toBe(`${3 * 31_800} ${6 * 31_800}`);
+    expect(outlook[0]).toMatchObject({ months: 3, totalCents: 3 * 208_200 });
+    expect(outlook[2]).toMatchObject({
+      threeMonthsCents: 3 * 31_800,
+      sixMonthsCents: 6 * 31_800,
+    });
   });
 
   it("leaves out a currency without a rate, and says the forecast is incomplete", async () => {
@@ -245,16 +223,10 @@ describe("getSpendingForecast", () => {
     });
 
     // The opportunities built on the forecast are held back, and the page is told why.
-    const { opportunities, forecastGaps } = await opportunitiesOf();
+    const { outlook, forecastGaps } = await buildOpportunities(USER);
     expect(forecastGaps).toEqual({ missingRate: true, unknownCurrency: true });
-    expect(
-      opportunities.filter((o) =>
-        ["savings_runway", "goal_projection", "emergency_gap"].includes(o.kind),
-      ),
-    ).toEqual([]);
+    expect(outlook).toEqual([]);
   });
-
-  const PROJECTIONS = ["savings_runway", "goal_projection", "emergency_gap"];
 
   it("holds the projections back when only an exchange rate is missing", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -265,9 +237,9 @@ describe("getSpendingForecast", () => {
     const f = await getSpendingForecast({ userId: USER, horizonMonths: 3 });
     expect([f.unconverted, f.unknownCurrencySubscriptions]).toEqual([["GBP"], 0]);
     expect(isCompleteForecast(f)).toBe(false);
-    const { opportunities, forecastGaps } = await opportunitiesOf();
+    const { outlook, forecastGaps } = await buildOpportunities(USER);
     expect(forecastGaps).toEqual({ missingRate: true, unknownCurrency: false });
-    expect(opportunities.filter((o) => PROJECTIONS.includes(o.kind))).toEqual([]);
+    expect(outlook).toEqual([]);
   });
 
   it("holds the projections back when only a charge's currency is unknown", async () => {
@@ -279,9 +251,9 @@ describe("getSpendingForecast", () => {
     const f = await getSpendingForecast({ userId: USER, horizonMonths: 3 });
     expect([f.unconverted, f.unknownCurrencySubscriptions]).toEqual([[], 1]);
     expect(isCompleteForecast(f)).toBe(false);
-    const { opportunities, forecastGaps } = await opportunitiesOf();
+    const { outlook, forecastGaps } = await buildOpportunities(USER);
     expect(forecastGaps).toEqual({ missingRate: false, unknownCurrency: true });
-    expect(opportunities.filter((o) => PROJECTIONS.includes(o.kind))).toEqual([]);
+    expect(outlook).toEqual([]);
   });
 
   it("counts recurring deposits once, and says when one has no rate", async () => {
@@ -388,6 +360,41 @@ describe("getSpendingForecast", () => {
     expect(await of()).toEqual([["Gym", "Cloudbox"], 1]);
   });
 
+  it("finds overlapping subscriptions, and counts each category's saving once", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    const [tv] = await fixture.db
+      .insert(categories)
+      .values({ slug: "tv", nameEs: "Tele", nameEn: "TV", icon: "x", color: "#000" })
+      .returning({ id: categories.id });
+    const inTv = (name: string, cents: number) => ({
+      ...sub(name, cents, "EUR"),
+      categoryId: tv!.id,
+    });
+    await fixture.db.insert(recurringSubscriptions).values([inTv("A", 1_500), inTv("B", 900)]);
+    const { savings, upToCents } = await buildOpportunities(USER);
+    expect(savings).toEqual([
+      {
+        kind: "subscription_overlap",
+        categoryId: tv!.id,
+        category: { nameEn: "TV", nameEs: "Tele" },
+        count: 2,
+        monthlyCents: 900,
+      },
+    ]);
+    expect(upToCents).toBe(900);
+
+    const over = { categoryId: tv!.id, category: { nameEn: "TV", nameEs: "Tele" }, pct: 5 };
+    expect(
+      savingsTotal([
+        ...savings,
+        { ...over, kind: "category_overspend", atLeast: false, monthlyCents: 400 },
+        { ...over, kind: "category_overspend", atLeast: false, monthlyCents: 50, categoryId: -1 },
+      ]),
+    ).toBe(950);
+  });
+
   it("says the overspend is a minimum when some spending has no rate", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(APRIL_15);
@@ -407,16 +414,16 @@ describe("getSpendingForecast", () => {
         .where(eq(transactions.merchantName, "Pub"));
     };
     const overspend = async () =>
-      (await opportunitiesOf()).opportunities
-        .filter((o) => o.kind === "category_overspend")
-        .map((o) => [o.title, o.body]);
+      (await buildOpportunities(USER)).savings
+        .filter((s) => s.kind === "category_overspend")
+        .map((s) => [s.category.nameEs, s.pct, s.monthlyCents, s.atLeast]);
 
     await spend(-12_000, "EUR"); // €120 of €100
-    expect(await overspend()).toEqual([["Pubs 20%", "2000"]]);
+    expect(await overspend()).toEqual([["Bares", 20, 2_000, false]]);
     // The forecast ignores the current month, so it can't catch this one.
     await spend(-10_000, "GBP");
-    expect((await opportunitiesOf()).forecastGaps.missingRate).toBe(false);
-    expect(await overspend()).toEqual([["Pubs at least 20%", "at least 2000"]]);
+    expect((await buildOpportunities(USER)).forecastGaps.missingRate).toBe(false);
+    expect(await overspend()).toEqual([["Bares", 20, 2_000, true]]);
   });
 
   it("doesn't count a month with nothing convertible as a month without money", async () => {
