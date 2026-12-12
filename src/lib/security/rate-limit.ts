@@ -4,8 +4,8 @@ import "server-only";
  * Tiny in-process rate limiter for PIN-unlock attempts.
  *
  * Why a Map instead of a DB column:
- *  - The app is single-user and runs on `127.0.0.1` (or the user's own
- *    machine), so distributed coordination isn't needed.
+ *  - The app runs on `127.0.0.1` (or the user's own machine) as one process,
+ *    so distributed coordination isn't needed.
  *  - Keeping the counter in memory means a process restart resets it. That's
  *    fine: an attacker capable of restarting the Node process to clear their
  *    own backoff has already won (they're root on the box). The lockout is a
@@ -32,6 +32,15 @@ interface AttemptState {
 // Index 0..3 → free retries, 4 → 5s, 5 → 15s, 6 → 30s, 7 → 60s, 8+ → 5min.
 const BACKOFF_MS = [0, 0, 0, 0, 5_000, 15_000, 30_000, 60_000, 300_000];
 
+/**
+ * Looser schedule for a bucket shared by several people's attempts (the
+ * install-wide PIN bucket): more free failures, then the same escalation.
+ * It stops someone from multiplying their guesses by trying every person.
+ */
+export const SHARED_BACKOFF_MS = [
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5_000, 15_000, 30_000, 60_000, 300_000,
+] as const;
+
 const state = new Map<string, AttemptState>();
 
 export interface RateLimitResult {
@@ -50,8 +59,8 @@ function now(): number {
   return Date.now();
 }
 
-function backoffFor(failures: number): number {
-  return BACKOFF_MS[Math.min(failures, BACKOFF_MS.length - 1)] ?? 300_000;
+function backoffFor(failures: number, schedule: readonly number[]): number {
+  return schedule[Math.min(failures, schedule.length - 1)] ?? 300_000;
 }
 
 /**
@@ -60,8 +69,8 @@ function backoffFor(failures: number): number {
  *   const decision = checkAttempt("pin-unlock");
  *   if (!decision.allowed) return { ok: false, error: "lockedOut" };
  *
- * The bucket key is just a string — we use the constant `"pin-unlock"` for
- * the single-user app. If multi-user support is ever added, key by user ID.
+ * The bucket key is just a string: PIN unlock uses one per person
+ * (`pin-unlock:<id>`) plus one for the whole install (`pin-unlock:*`).
  */
 export function checkAttempt(bucket: string): RateLimitDecision {
   const s = state.get(bucket);
@@ -75,12 +84,12 @@ export function checkAttempt(bucket: string): RateLimitDecision {
  * Record a failed attempt. Increments the failure counter and pushes the
  * `nextAllowedAt` timestamp out by the schedule above.
  */
-export function recordFailure(bucket: string): void {
+export function recordFailure(bucket: string, schedule: readonly number[] = BACKOFF_MS): void {
   const prev = state.get(bucket) ?? { failures: 0, nextAllowedAt: 0 };
   const failures = prev.failures + 1;
   state.set(bucket, {
     failures,
-    nextAllowedAt: now() + backoffFor(failures),
+    nextAllowedAt: now() + backoffFor(failures, schedule),
   });
 }
 

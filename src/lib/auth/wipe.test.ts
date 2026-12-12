@@ -169,7 +169,7 @@ describe("wipeLocalInstallation", () => {
       "CREATE TRIGGER fail_wipe BEFORE DELETE ON users BEGIN SELECT RAISE(ABORT, 'boom'); END",
     );
     try {
-      await expect(wipeLocalInstallation(USER)).rejects.toThrow(/boom/);
+      await expect(wipeLocalInstallation()).rejects.toThrow(/boom/);
     } finally {
       await fixture.client.execute("DROP TRIGGER fail_wipe");
     }
@@ -178,7 +178,7 @@ describe("wipeLocalInstallation", () => {
   });
 
   it("empties every user table and keeps the system taxonomy and built-in rules", async () => {
-    await wipeLocalInstallation(USER);
+    await wipeLocalInstallation();
     expect((await nonEmptyTables()).filter((t) => !KEPT.has(t))).toEqual([]);
     const cats = await fixture.db
       .select({ slug: categories.slug, isSystem: categories.isSystem })

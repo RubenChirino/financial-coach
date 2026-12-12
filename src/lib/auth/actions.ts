@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { users } from "@/db/schema";
-import { CryptoError, generateDataKey, generateSalt } from "@/lib/crypto";
+import { CryptoError } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { isLocale, type Locale } from "@/lib/i18n/config";
 import { setLocale } from "@/lib/i18n/locale";
@@ -15,10 +15,18 @@ import {
   consumeQuota,
   recordFailure,
   recordSuccess,
+  SHARED_BACKOFF_MS,
 } from "@/lib/security/rate-limit";
-import { SESSION_COOKIE } from "./constants";
+import { PROFILE_COOKIE, SESSION_COOKIE } from "./constants";
 import { pinKeySource, resolveDataKey } from "./keys";
-import { checkPin, pinVerifier, upgradePinVerifier } from "./pin";
+import {
+  getPersonForUnlock,
+  isUniqueViolation,
+  listPeople,
+  PersonNameSchema,
+  provisionPinUser,
+} from "./people";
+import { checkPin, upgradePinVerifier } from "./pin";
 import { upgradeLegacyCiphertextsOnce } from "./reencrypt";
 import {
   clearSessionCookie,
@@ -28,7 +36,7 @@ import {
   getCurrentSession,
   setSessionCookie,
 } from "./session";
-import { getUser, userExists } from "./user";
+import { userExists } from "./user";
 
 /**
  * PIN policy (updated 2026-04-20 for Phase 7c):
@@ -63,6 +71,7 @@ export async function setupPinAction(formData: FormData): Promise<ActionResult> 
   const pin = String(formData.get("pin") ?? "");
   const confirm = String(formData.get("confirm") ?? "");
   const language = String(formData.get("language") ?? "es");
+  const rawName = formData.get("name");
 
   if (!isLocale(language)) return { ok: false, error: "invalidLanguage" };
   const parsed = PinSetupSchema.safeParse(pin);
@@ -70,81 +79,98 @@ export async function setupPinAction(formData: FormData): Promise<ActionResult> 
     return { ok: false, error: parsed.error.issues[0]?.message ?? "invalid" };
   }
   if (pin !== confirm) return { ok: false, error: "mismatch" };
+  let name: string | null = null;
+  if (typeof rawName === "string" && rawName.trim() !== "") {
+    const parsedName = PersonNameSchema.safeParse(rawName);
+    if (!parsedName.success) {
+      return { ok: false, error: parsedName.error.issues[0]?.message ?? "nameInvalid" };
+    }
+    name = parsedName.data;
+  }
 
+  // First run only. Later people are added by the owner (`./people-actions.ts`).
   if (await userExists()) return { ok: false, error: "alreadySetup" };
 
-  const pinSalt = generateSalt();
-  const encryptionSalt = generateSalt();
-  const pinHash = pinVerifier(pin, pinSalt);
-
-  const inserted = await db
-    .insert(users)
-    .values({
-      pinHash,
-      pinSalt,
-      encryptionSalt,
+  let created: { userId: number; encryptionKey: Buffer };
+  try {
+    created = await provisionPinUser({
+      name,
+      pin,
       language: language as Locale,
-      currency: "EUR",
-      llmProvider: "ollama",
-      llmModel: "qwen2.5:14b-instruct-q4_K_M",
-    })
-    .returning({ id: users.id });
+      role: "owner",
+      mustChangePin: false,
+    });
+  } catch (err) {
+    // Two first-run requests at once: the one-owner index lets only one in.
+    if (isUniqueViolation(err)) return { ok: false, error: "alreadySetup" };
+    throw err;
+  }
 
-  const userId = inserted[0]?.id;
-  if (!userId) return { ok: false, error: "insertFailed" };
-
-  // A new user gets a random data key, wrapped under their PIN's KEK.
-  const encryptionKey = await resolveDataKey({
-    ...pinKeySource({ id: userId, encryptionSalt, wrappedDek: null }, pin),
-    initialKey: generateDataKey,
-  });
-  const token = await createSession(userId, encryptionKey);
+  const token = await createSession(created.userId, created.encryptionKey);
   await setSessionCookie(token);
+  await setProfileCookie(created.userId);
   await setLocale(language);
 
   return { ok: true };
 }
 
 /**
- * Bucket name for the PIN-unlock rate limiter. Single-user app → single
- * bucket. If this ever becomes multi-user, key by user id instead.
+ * PIN-unlock rate limiting: a bucket per person, so one person's typos never
+ * lock out another, and one for the whole install with a looser schedule, so
+ * trying every person doesn't multiply anyone's guesses.
  */
-const PIN_UNLOCK_BUCKET = "pin-unlock";
+const PIN_UNLOCK_ALL = "pin-unlock:*";
+const pinUnlockBucket = (userId: number) => `pin-unlock:${userId}`;
 
-export async function unlockWithPinAction(formData: FormData): Promise<ActionResult> {
-  // Backoff gate: refuse to even hash the candidate PIN if the bucket is
-  // locked out. This prevents an attacker from chewing CPU on PBKDF2 in a
-  // tight loop — the wall-clock barrier is the actual brute-force defense
-  // for a 4-digit PIN (10k combo space).
-  const decision = checkAttempt(PIN_UNLOCK_BUCKET);
-  if (!decision.allowed) {
-    return { ok: false, error: "lockedOut" };
+export interface UnlockResult extends ActionResult {
+  /** The PIN was chosen by the owner: choose your own before going on. */
+  mustChangePin?: boolean;
+}
+
+/** Which person is unlocking: the form's `profileId`, or the only person there is. */
+async function unlockTarget(raw: FormDataEntryValue | null): Promise<number | "pick" | null> {
+  if (typeof raw === "string" && raw !== "") {
+    return /^\d{1,9}$/.test(raw) ? Number(raw) : null;
   }
+  const people = await listPeople();
+  if (people.length === 1) return people[0]?.id ?? null;
+  return people.length === 0 ? null : "pick";
+}
+
+export async function unlockWithPinAction(formData: FormData): Promise<UnlockResult> {
+  if (env().AUTH_MODE === "oauth") return { ok: false, error: "notAvailable" };
+
+  // Backoff gate: refuse to even hash the candidate PIN while locked out. This
+  // keeps an attacker from chewing CPU on scrypt in a tight loop — the
+  // wall-clock barrier is the actual brute-force defense for a 4-digit PIN.
+  if (!checkAttempt(PIN_UNLOCK_ALL).allowed) return { ok: false, error: "lockedOut" };
+
+  if (!(await userExists())) return { ok: false, error: "notSetup" };
+  const target = await unlockTarget(formData.get("profileId"));
+  if (target === "pick") return { ok: false, error: "pickPerson" };
+
+  // An unknown id, a guest or an OAuth row fails exactly like a wrong PIN, and
+  // only counts against the shared bucket (no per-id state for made-up ids).
+  const fail = (bucket?: string): UnlockResult => {
+    if (bucket) recordFailure(bucket);
+    recordFailure(PIN_UNLOCK_ALL, SHARED_BACKOFF_MS);
+    return { ok: false, error: "wrongPin" };
+  };
+
+  const user = target === null ? null : await getPersonForUnlock(target);
+  if (!user?.pinHash || !user.pinSalt) return fail();
+
+  const bucket = pinUnlockBucket(user.id);
+  if (!checkAttempt(bucket).allowed) return { ok: false, error: "lockedOut" };
 
   const pin = String(formData.get("pin") ?? "");
-  const parsed = PinUnlockSchema.safeParse(pin);
-  if (!parsed.success) {
-    recordFailure(PIN_UNLOCK_BUCKET);
-    return { ok: false, error: "wrongPin" };
-  }
-
-  const user = await getUser();
-  if (!user) return { ok: false, error: "notSetup" };
-
-  // OAuth-only users have no PIN — bail with the same generic "wrongPin"
-  // error to avoid leaking which auth mode the user signed up under.
-  if (!user.pinHash || !user.pinSalt) {
-    recordFailure(PIN_UNLOCK_BUCKET);
-    return { ok: false, error: "wrongPin" };
-  }
+  if (!PinUnlockSchema.safeParse(pin).success) return fail(bucket);
 
   const check = checkPin(pin, user.pinSalt, user.pinHash);
-  if (!check.ok) {
-    recordFailure(PIN_UNLOCK_BUCKET);
-    return { ok: false, error: "wrongPin" };
-  }
+  if (!check.ok) return fail(bucket);
 
-  recordSuccess(PIN_UNLOCK_BUCKET);
+  recordSuccess(bucket);
+  recordSuccess(PIN_UNLOCK_ALL);
 
   // A legacy (unpeppered) verifier, or one under the previous APP_SECRET:
   // replace it now that the PIN is proven.
@@ -163,8 +189,22 @@ export async function unlockWithPinAction(formData: FormData): Promise<ActionRes
   await upgradeLegacyCiphertextsOnce(user.id, encryptionKey);
   const token = await createSession(user.id, encryptionKey);
   await setSessionCookie(token);
+  await setProfileCookie(user.id);
+  // Each person reads the app in their own language.
+  if (isLocale(user.language)) await setLocale(user.language);
 
-  return { ok: true };
+  return user.mustChangePin ? { ok: true, mustChangePin: true } : { ok: true };
+}
+
+async function setProfileCookie(userId: number): Promise<void> {
+  const store = await cookies();
+  store.set(PROFILE_COOKIE, String(userId), {
+    httpOnly: true,
+    sameSite: "strict",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: 60 * 60 * 24 * 365,
+    path: "/",
+  });
 }
 
 export async function lockAction(): Promise<void> {

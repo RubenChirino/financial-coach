@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import { type NextRequest, NextResponse } from "next/server";
 import { localDbPath } from "@/db/client";
 import { currentAppSubkey } from "@/lib/auth/app-keys";
+import { isOwner } from "@/lib/auth/people";
 import { getCurrentSession } from "@/lib/auth/session";
 import { ENCRYPTED_BACKUP_EXT, encryptBackupFile } from "@/lib/backup/envelope";
 import { tempSnapshotPath, vacuumInto } from "@/lib/backup/snapshot";
@@ -38,17 +39,22 @@ export async function GET(req: NextRequest) {
   if (!session) return new NextResponse("unauthorized", { status: 401 });
 
   // This endpoint downloads the ENTIRE database file — every user's rows, not
-  // just the caller's. It is a single-user / self-hosted operator tool. In
+  // just the caller's. It is a self-hosted operator tool (local mode, owner only). In
   // multi-user (oauth) mode it would be a cross-user data breach, and a guest
   // must never be able to exfiltrate the database. Disable it for both.
   if (env().AUTH_MODE === "oauth" || session.isGuest) {
     return new NextResponse(
       JSON.stringify({
         error: "not_available",
-        message: "Whole-database backup is only available in single-user (local) mode.",
+        message: "Whole-database backup is only available in local mode, to the owner.",
       }),
       { status: 403, headers: { "content-type": "application/json" } },
     );
+  }
+  // It holds (or replaces) every person's data on the install, so only the
+  // owner may use it; members manage just their own profile.
+  if (!(await isOwner(session.userId))) {
+    return NextResponse.json({ error: "owner_only" }, { status: 403 });
   }
 
   if (!localDbPath) {

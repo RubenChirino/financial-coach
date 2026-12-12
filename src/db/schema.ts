@@ -54,6 +54,10 @@ export const encryptedText = customType<{ data: string; driverData: string }>({
 const timestamp = (name: string) =>
   integer(name, { mode: "timestamp_ms" }).notNull().default(sql`(unixepoch() * 1000)`);
 
+/** A person's role on a local install; see `users.role`. */
+export const USER_ROLES = ["owner", "member"] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
 /** What a money account is for; see `accounts.purpose`. */
 export const ACCOUNT_PURPOSES = ["spending", "emergency", "savings"] as const;
 export type AccountPurpose = (typeof ACCOUNT_PURPOSES)[number];
@@ -116,6 +120,19 @@ export const users = sqliteTable(
     // cookie is session-only so it's gone when the browser closes.
     isGuest: integer("is_guest", { mode: "boolean" }).notNull().default(false),
     /**
+     * Local (PIN) mode can hold several people on one install. The first one
+     * is the `owner`: only they add, rename, reset or remove people, take or
+     * restore the whole-database backup and wipe the install. Everyone else
+     * is a `member`. At most one owner (partial unique index below). OAuth
+     * users are all `member`; the role means nothing in that mode.
+     */
+    role: text("role", { enum: USER_ROLES }).notNull().default("member"),
+    /**
+     * Set when someone else chose this person's PIN (the owner adding them or
+     * resetting it): the next unlock asks them to choose their own first.
+     */
+    mustChangePin: integer("must_change_pin", { mode: "boolean" }).notNull().default(false),
+    /**
      * Opt-in to the periodic email digest of insights. Off by default — email
      * is the only feature that sends user-derived content off the box, so it's
      * strictly opt-in and only delivered when an email + RESEND_API_KEY exist.
@@ -130,7 +147,15 @@ export const users = sqliteTable(
     createdAt: timestamp("created_at"),
     updatedAt: timestamp("updated_at"),
   },
-  (t) => [uniqueIndex("users_email_idx").on(t.email)],
+  (t) => [
+    uniqueIndex("users_email_idx").on(t.email),
+    uniqueIndex("users_one_owner_idx").on(t.role).where(sql`${t.role} = 'owner'`),
+    // Two people with one name would be indistinguishable on the lock screen.
+    // PIN users only: OAuth display names come from the provider and may repeat.
+    uniqueIndex("users_person_name_idx")
+      .on(sql`lower(${t.name})`)
+      .where(sql`${t.pinHash} is not null and ${t.isGuest} = 0 and ${t.name} is not null`),
+  ],
 );
 
 /**
