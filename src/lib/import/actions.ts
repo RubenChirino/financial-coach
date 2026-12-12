@@ -8,7 +8,7 @@ import { llmRefusalCode, resolveModelForUser } from "@/lib/llm/gateway";
 import { type CsvMappingSpec, parseCsvWithAi, parseCsvWithSpec } from "./ai-mapper";
 import { type ParseCsvResult, parseCsv } from "./csv";
 import { type ExcelToCsvResult, excelToCsv } from "./excel";
-import { ensureImportedAccount, importParsedRows } from "./ingest";
+import { ensureImportedAccount, ensureManualAccount, importParsedRows } from "./ingest";
 import { findRememberedMapping, rememberMapping } from "./mappings";
 import { extractAccountMetadata } from "./metadata";
 
@@ -180,13 +180,22 @@ async function runImport(text: string, opts: RunImportOptions = {}): Promise<Imp
     // banks like Santander put them above the transaction rows. Falls back to
     // null fields for files that don't expose any of this.
     const meta = extractAccountMetadata(text);
-    const { accountRowId } = await ensureImportedAccount({
-      userId: session.userId,
-      encryptionKey: session.encryptionKey,
-      iban: meta.iban,
-      currency: meta.currency,
-    });
     const currency = meta.currency ?? parsed.rows[0]?.currency;
+    // No IBAN: the same per-currency account a manual entry would use, so a
+    // file in EUR never lands in (and relabels) an account kept in USD.
+    const { accountRowId } =
+      !meta.iban && currency
+        ? await ensureManualAccount({
+            userId: session.userId,
+            encryptionKey: session.encryptionKey,
+            currency,
+          })
+        : await ensureImportedAccount({
+            userId: session.userId,
+            encryptionKey: session.encryptionKey,
+            iban: meta.iban,
+            currency: meta.currency,
+          });
     const ingest = await importParsedRows(parsed.rows, {
       userId: session.userId,
       accountRowId,
