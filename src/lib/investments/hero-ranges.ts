@@ -9,15 +9,33 @@ import type { RangeSeries } from "./value-series";
  * the hero shows no change rather than one that counts deposits as gains.
  * Client-safe and pure.
  */
-export function heroRanges(ranges: readonly RangeSeries[]): Partial<Record<RangeKey, HeroSeries>> {
+export function heroRanges(
+  ranges: readonly RangeSeries[],
+  { withChange = true }: { withChange?: boolean } = {},
+): Partial<Record<RangeKey, HeroSeries>> {
   const out: Partial<Record<RangeKey, HeroSeries>> = {};
   for (const r of ranges) {
     if (r.points.length < 2) continue;
     out[r.range] = {
       points: r.points.map((p) => ({ date: p.day, value: p.valueCents })),
       compare: r.points.map((p) => p.costCents),
-      change: r.change ? { cents: r.change.gainCents, ratio: r.change.pct } : null,
+      change: withChange && r.change ? { cents: r.change.gainCents, ratio: r.change.pct } : null,
     };
   }
   return out;
+}
+
+/**
+ * The portfolio's figure today: its value, or with an unpriced holding the
+ * priced holdings' value plus the unpriced ones' cost, which the note beside
+ * it explains. Never a chart endpoint.
+ */
+export function portfolioFigure(portfolio: {
+  totals: { valueCents: number | null };
+  holdings: readonly { valueCents: number | null; costCents: number }[];
+}): number {
+  return (
+    portfolio.totals.valueCents ??
+    portfolio.holdings.reduce((sum, h) => sum + (h.valueCents ?? h.costCents), 0)
+  );
 }

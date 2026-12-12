@@ -15,7 +15,7 @@ import { Money } from "@/components/money/money";
 import { IconButton } from "@/components/ui/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { formatSignedPct } from "@/lib/format/percent";
-import { heroRanges } from "@/lib/investments/hero-ranges";
+import { heroRanges, portfolioFigure } from "@/lib/investments/hero-ranges";
 import type { PortfolioView, XirrState } from "@/lib/investments/portfolio";
 import type { PortfolioValueSeries } from "@/lib/investments/value-series-data";
 import { cn } from "@/lib/utils";
@@ -48,13 +48,15 @@ export function PortfolioHero({
   const t = useTranslations("investments.ui.hero");
   const home = portfolio.homeCurrency;
   const { totals, dayChange } = portfolio;
-  const ranges = useMemo(() => heroRanges(series?.ranges ?? []), [series]);
+  // The series reads the portfolio again: if a quote moved in between, its
+  // returns belong to another valuation than the figure, so none is shown.
+  const sameValuation = series?.valueCents === totals.valueCents;
+  const ranges = useMemo(
+    () => heroRanges(series?.ranges ?? [], { withChange: sameValuation }),
+    [series, sameValuation],
+  );
   const drawn = Object.keys(ranges).length > 0;
-  // An unpriced holding has no value: its cost stands in (and the note says
-  // so), while priced holdings keep their value.
-  const figure =
-    totals.valueCents ??
-    portfolio.holdings.reduce((sum, h) => sum + (h.valueCents ?? h.costCents), 0);
+  const figure = portfolioFigure(portfolio);
   const note = seriesNote(series, totals.valueCents === null);
 
   const head = (

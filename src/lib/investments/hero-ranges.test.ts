@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { heroRanges } from "./hero-ranges";
+import { heroRanges, portfolioFigure } from "./hero-ranges";
 
 describe("heroRanges", () => {
   it("draws value over cost, and keeps each range's own change", () => {
@@ -43,5 +43,41 @@ describe("heroRanges", () => {
       },
     ]);
     expect(out["3M"]?.change).toBeNull();
+  });
+});
+
+describe("heroRanges from another valuation", () => {
+  it("keeps the lines but drops each range's change", () => {
+    const out = heroRanges(
+      [
+        {
+          range: "1M",
+          points: [
+            { day: "2026-11-11", valueCents: 1_000, costCents: 900 },
+            { day: "2026-12-11", valueCents: 2_100, costCents: 1_900 },
+          ],
+          change: { gainCents: 100, pct: 0.05 },
+        },
+      ],
+      { withChange: false },
+    );
+    expect(out["1M"]?.points).toHaveLength(2);
+    expect(out["1M"]?.change).toBeNull();
+  });
+});
+
+describe("portfolioFigure", () => {
+  const h = (valueCents: number | null, costCents: number) => ({ valueCents, costCents });
+
+  it("is the value when everything is priced", () => {
+    expect(
+      portfolioFigure({ totals: { valueCents: 5_000 }, holdings: [h(3_000, 1), h(2_000, 1)] }),
+    ).toBe(5_000);
+  });
+
+  it("puts cost in for the unpriced holdings only", () => {
+    const holdings = [h(3_000, 2_500), h(null, 1_200)];
+    expect(portfolioFigure({ totals: { valueCents: null }, holdings })).toBe(4_200);
+    expect(portfolioFigure({ totals: { valueCents: null }, holdings: [h(null, 700)] })).toBe(700);
   });
 });

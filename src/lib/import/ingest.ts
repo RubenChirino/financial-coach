@@ -1,9 +1,9 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { and, asc, eq, isNull, or, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNull, or, type SQL, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { accounts, importBatches, requisitions } from "@/db/schema";
+import { accounts, importBatches, requisitions, transactions } from "@/db/schema";
 import { accountNumberDigest, normalizeAccountNumber } from "@/lib/accounts/link";
 import { IMPORTED_INSTITUTION_GCID, IMPORTED_REFERENCE } from "@/lib/accounts/local-institutions";
 import { decryptField, encryptField, FIELD } from "@/lib/crypto";
@@ -165,6 +165,11 @@ export async function ensureImportedAccount(opts: {
  * Transactions · USD"). Both entry points use it, so neither relabels the
  * other's account. An account's balance is the sum of its rows, so it only
  * ever holds rows in its own currency.
+ *
+ * Except where it already doesn't: before currencies had accounts of their
+ * own, every file without an IBAN went to the shared one. A currency already
+ * there stays there, so importing such a file again finds its rows (they are
+ * matched per account) instead of adding them twice elsewhere.
  */
 export async function ensureManualAccount(opts: {
   userId: number;
@@ -179,6 +184,18 @@ export async function ensureManualAccount(opts: {
     .where(and(eq(accounts.userId, opts.userId), eq(accounts.id, shared.accountRowId)))
     .limit(1);
   if ((row?.currency ?? "EUR").toUpperCase() === currency) return shared;
+  const [legacy] = await db
+    .select({ id: transactions.id })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.userId, opts.userId),
+        eq(transactions.accountId, shared.accountRowId),
+        eq(sql`upper(${transactions.currency})`, currency),
+      ),
+    )
+    .limit(1);
+  if (legacy) return shared;
 
   const name = `Imported Transactions · ${currency}`;
   const where = and(

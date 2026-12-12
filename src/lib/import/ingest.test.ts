@@ -153,6 +153,31 @@ describe("manual entries keep each account in one currency", () => {
   });
 });
 
+describe("files imported before currencies had their own account", () => {
+  const USER = 44;
+
+  beforeAll(async () => {
+    await fixture.db.insert(users).values({ id: USER, encryptionSalt: "legacy" });
+  });
+
+  it("imports a USD file again into the shared account that already has its rows", async () => {
+    const usd = [0, 1, 2].map((i) => row(i, { currency: "USD", merchant: `Diner ${i}` }));
+    // How it went before: a USD file, then a EUR one, both in the shared account.
+    const shared = await ensureImportedAccount({ userId: USER, encryptionKey: KEY });
+    await importParsedRows(usd, { userId: USER, accountRowId: shared.accountRowId });
+    await importParsedRows([row(9)], { userId: USER, accountRowId: shared.accountRowId });
+
+    const again = await ensureManualAccount({ userId: USER, encryptionKey: KEY, currency: "USD" });
+    expect(again.accountRowId).toBe(shared.accountRowId);
+    const res = await importParsedRows(usd, { userId: USER, accountRowId: again.accountRowId });
+    expect(res.inserted).toBe(0);
+    expect(await countFor(USER)).toBe(4);
+    // A currency it never had still gets its own account.
+    const gbp = await ensureManualAccount({ userId: USER, encryptionKey: KEY, currency: "GBP" });
+    expect(gbp.accountRowId).not.toBe(shared.accountRowId);
+  });
+});
+
 describe("imported accounts keep no plaintext IBAN", () => {
   const IBAN = "ES9121000418450200051332";
   const OTHER = "ES7921000813610123456789";

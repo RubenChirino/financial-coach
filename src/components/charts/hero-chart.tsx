@@ -328,7 +328,9 @@ export function HeroChart({
     else if (e.key === "Escape") next = null;
     else return;
     e.preventDefault();
-    setIndex(next === n - 1 ? null : next);
+    // The last point stays a point: with a pinned figure, rest (null, after
+    // Escape, blur or the pointer leaving) shows something else.
+    setIndex(next);
   };
 
   if (n < 2) return null;
