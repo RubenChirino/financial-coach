@@ -985,6 +985,7 @@
           "spending_trend": "Ingresos y gastos por mes",
           "category_breakdown": "Este mes por categoría",
           "category_trend": "{category} por mes",
+          "category_trend_none": "Una categoría por mes",
           "budget_status": "Presupuestos de este mes",
           "subscriptions": "Suscripciones por coste mensual",
           "forecast": "Ingresos y gastos previstos",

@@ -91,6 +91,15 @@ export function chartMarker(spec: ChartSpec): string {
   return `${PREFIX}${JSON.stringify(spec)}]]`;
 }
 
+/**
+ * Marker text the model wrote itself (quoting one, say) is not a chart: a word
+ * joiner between the brackets keeps it from ever parsing as one. It is
+ * invisible, and taken out again when the text is shown.
+ */
+const LITERAL = "[\u2060[fc-chart:";
+const escapeLiteralMarkers = (text: string) => text.replaceAll(PREFIX, LITERAL);
+const unescapeLiteralMarkers = (text: string) => text.replaceAll(LITERAL, PREFIX);
+
 /** A message's parts as the page hands them to the chat. */
 export type ChatPart = { type: "text"; text: string } | { type: "chart"; chart: ChatChartPayload };
 
@@ -102,13 +111,13 @@ export function splitChartMarkers(content: string): StoredPart[] {
   let at = 0;
   for (const m of content.matchAll(MARKER)) {
     const index = m.index ?? 0;
-    const text = content.slice(at, index);
+    const text = unescapeLiteralMarkers(content.slice(at, index));
     if (text.trim()) parts.push({ type: "text", text });
     at = index + m[0].length;
     const spec = parseSpec(m[1] ?? "");
     if (spec) parts.push({ type: "chart", spec });
   }
-  const rest = content.slice(at);
+  const rest = unescapeLiteralMarkers(content.slice(at));
   if (rest.trim() || parts.length === 0) parts.push({ type: "text", text: rest });
   return parts;
 }
@@ -145,7 +154,9 @@ export function shapeSize(shape: ChartShape | null): number {
 
 /**
  * A reply as stored: each step's text, and a marker where it showed a chart.
- * Only `show_chart` calls whose chart was drawn leave a marker.
+ * Only `show_chart` calls whose own result drew a chart leave a marker (matched
+ * by call id: two identical calls can have one drawn and one refused). Marker
+ * text in the model's own words is escaped, so it never turns into a chart.
  */
 export function contentFromSteps(
   steps: readonly {
@@ -169,7 +180,7 @@ export function contentFromSteps(
         .map((r) => r.toolCallId),
     );
     for (const part of step.content) {
-      if (part.type === "text" && part.text) out += part.text;
+      if (part.type === "text" && part.text) out += escapeLiteralMarkers(part.text);
       else if (part.type === "tool-call" && part.toolName === "show_chart") {
         const spec = chartSpecSchema.safeParse(part.input);
         if (spec.success && part.toolCallId !== undefined && drawn.has(part.toolCallId)) {

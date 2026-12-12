@@ -38,6 +38,9 @@ const OLLAMA_TOOL_FAMILIES = ["qwen2.5", "qwen3", "llama3.1", "llama3.2", "llama
 export function supportsTools(info: ProviderInfo): boolean {
   if (info.provider !== "ollama") return true;
   const name = info.model.toLowerCase();
+  // Vision variants of these families (llama3.2-vision) have no tool support,
+  // and Ollama rejects every request that carries tools for them.
+  if (name.includes("vision")) return false;
   return OLLAMA_TOOL_FAMILIES.some(
     (f) => name === f || name.startsWith(`${f}:`) || name.startsWith(`${f}-`),
   );

@@ -105,12 +105,12 @@ async function shapeFor(
       };
     }
     case "category_breakdown": {
-      const [home, rows] = await Promise.all([
-        homeCurrencyOf(userId),
-        // Every category: one whose currency has no rate counts zero here and
-        // would be cut by the limit, taking its "left out" note with it.
-        getTopCategoriesThisMonth(userId, ALL_CATEGORIES),
-      ]);
+      // One read of the home currency: the amounts are converted to it and
+      // labelled with it, even if it changes meanwhile.
+      const home = await homeCurrencyOf(userId);
+      // Every category: one whose currency has no rate counts zero here and
+      // would be cut by the limit, taking its "left out" note with it.
+      const rows = await getTopCategoriesThisMonth(userId, ALL_CATEGORIES, 0, { home });
       const items = rows
         .filter((r) => r.spentCents > 0)
         .slice(0, MAX_ITEMS)
@@ -122,16 +122,14 @@ async function shapeFor(
       };
     }
     case "category_trend": {
-      const [home, categories] = await Promise.all([
-        homeCurrencyOf(userId),
-        listCategoriesWithSpend(userId),
-      ]);
+      const home = await homeCurrencyOf(userId);
+      const categories = await listCategoriesWithSpend(userId, new Date(), home);
       const wanted = fold(spec.category ?? "");
       const match = wanted
         ? categories.find((c) => fold(c.nameEs) === wanted || fold(c.nameEn) === wanted)
         : undefined;
       if (!match) return { currency: home, unconverted: [], shape: null };
-      const history = await getCategoryHistory(userId, match.id, { months });
+      const history = await getCategoryHistory(userId, match.id, { months, home });
       const any = history.some((m) => m.spentCents > 0);
       return {
         currency: home,
@@ -147,10 +145,8 @@ async function shapeFor(
       };
     }
     case "budget_status": {
-      const [home, categories] = await Promise.all([
-        homeCurrencyOf(userId),
-        listCategoriesWithSpend(userId),
-      ]);
+      const home = await homeCurrencyOf(userId);
+      const categories = await listCategoriesWithSpend(userId, new Date(), home);
       const budgeted = categories
         .filter((c) => c.budgetMonthlyCents !== null && c.budgetMonthlyCents > 0)
         .sort(
