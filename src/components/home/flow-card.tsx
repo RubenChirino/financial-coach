@@ -4,6 +4,7 @@ import { ChartFrame } from "@/components/charts/chart-frame";
 import { Money } from "@/components/money/money";
 import { GlassCard } from "@/components/ui/glass-card";
 import type { MonthFlowPoint } from "@/lib/dashboard/summary";
+import { flowAverages } from "@/lib/home/flow";
 
 /** Six months of income above the line and spending below it. */
 export function FlowCard({
@@ -22,9 +23,7 @@ export function FlowCard({
   const money = (cents: number) => (
     <Money cents={cents} currency={currency} intlLocale={intlLocale} />
   );
-  const active = months.filter((m) => m.incomeCents !== 0 || m.expenseCents !== 0);
-  const average = (pick: (m: MonthFlowPoint) => number) =>
-    active.length === 0 ? 0 : Math.round(active.reduce((s, m) => s + pick(m), 0) / active.length);
+  const average = flowAverages(months);
   return (
     <GlassCard asChild className="flex flex-col gap-4">
       <section aria-labelledby="home-flow">
@@ -36,10 +35,10 @@ export function FlowCard({
         </div>
         <ChartFrame
           title={t("title")}
-          empty={active.length === 0}
+          empty={average === null}
           summary={t.rich("summary", {
-            income: () => money(average((m) => m.incomeCents)),
-            spent: () => money(average((m) => m.expenseCents)),
+            income: () => money(average?.incomeCents ?? 0),
+            spent: () => money(average?.expenseCents ?? 0),
           })}
           table={{
             columns: [t("month"), t("income"), t("spent"), t("net")],

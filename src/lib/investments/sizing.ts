@@ -105,6 +105,9 @@ export interface SizingInputs {
   contributionFixedCents: number | null;
 }
 
+/** What the history still decides, the one to type first leading. */
+export type HistoryEstimate = "spending" | "income" | "emergency_months";
+
 export interface Sizing {
   guard: SizingGuard | null;
   /** Only cheap debts: investing can go ahead, keeping their payments. */
@@ -114,8 +117,15 @@ export interface Sizing {
   byPurpose: Record<AccountPurpose, number>;
   unconvertedAccounts: number;
   monthsOfData: number;
-  /** Months left out of the spending estimate; the card says so. */
+  /** Months left out of the history, as in `SizingInputs`. */
   monthsUnconverted: number;
+  /**
+   * With months left out, the first estimate that rests on the rest of the
+   * history; whoever shows these figures says so. Null when no month is left
+   * out or all three are typed: the emergency months depend on how steady
+   * income was, even with both amounts typed.
+   */
+  incompleteEstimate: HistoryEstimate | null;
   avgMonthlyExpenseCents: number;
   /** The spending above is the one the user typed. */
   expenseOverridden: boolean;
@@ -218,6 +228,16 @@ function monthlySurplus(input: SizingInputs, expense: number): number | null {
   return Math.round(input.avgMonthlyIncomeCents) - expense;
 }
 
+function incompleteEstimate(
+  input: SizingInputs,
+  emergencyOverridden: boolean,
+): HistoryEstimate | null {
+  if (input.monthsUnconverted === 0) return null;
+  if (overrideOf(input.monthlyExpenseOverrideCents) === null) return "spending";
+  if (overrideOf(input.monthlyIncomeOverrideCents) === null) return "income";
+  return emergencyOverridden ? null : "emergency_months";
+}
+
 export function computeSizing(input: SizingInputs): Sizing {
   const em = emergencyMonths(input);
   const typedExpense = overrideOf(input.monthlyExpenseOverrideCents);
@@ -262,6 +282,7 @@ export function computeSizing(input: SizingInputs): Sizing {
     unconvertedAccounts: input.unconvertedAccounts,
     monthsOfData: input.monthsOfData,
     monthsUnconverted: input.monthsUnconverted,
+    incompleteEstimate: incompleteEstimate(input, em.overridden),
     avgMonthlyExpenseCents: expense,
     expenseOverridden: typedExpense !== null,
     incomeOverridden: overrideOf(input.monthlyIncomeOverrideCents) !== null,

@@ -214,10 +214,6 @@
       "subscriptions": "Subscriptions",
       "allTransactions": "All transactions"
     },
-    "insights": {
-      "title": "For you",
-      "dismiss": "Dismiss"
-    },
     "month": {
       "title": "This month",
       "income": "Income",
@@ -283,6 +279,8 @@
       "portfolioSub": "From Investments",
       "manual": "Added by hand",
       "trendNote": "Lines and percentages show the last 30 days.",
+      "partial": "Incomplete",
+      "unconverted": "{count, plural, one {# account has no exchange rate yet and isn't in this total.} other {# accounts have no exchange rate yet and aren't in this total.}}",
       "cushion": "{count, plural, =1 {{months} month of spending covered} other {{months} months of spending covered}}",
       "cushionHint": "3 to 6 months is the usual advice."
     },
@@ -301,6 +299,112 @@
       "all": "View all",
       "empty": "No recent transactions.",
       "uncategorized": "Uncategorized"
+    },
+    "stories": {
+      "table": {
+        "what": "What",
+        "amount": "Amount",
+        "date": "Date"
+      },
+      "budget": {
+        "title": "Spent against your budget",
+        "spent": "Spent",
+        "budget": "Budget",
+        "pace": "Even pace by today",
+        "of": "<spent></spent> of <budget></budget>",
+        "paceTitle": "Day by day",
+        "thisMonth": "This month",
+        "monthBefore": "Month before"
+      },
+      "saved": {
+        "title": "Where the month stands",
+        "income": "Income",
+        "spent": "Spent",
+        "left": "Left over"
+      },
+      "goal": {
+        "title": "How much of the goal is saved"
+      },
+      "balance": {
+        "title": "Balance over the last month",
+        "line": "The dotted line is <amount></amount>."
+      },
+      "charges": {
+        "title": "Latest charges"
+      },
+      "review": {
+        "title": "Transactions reviewed",
+        "done": "{pct} reviewed",
+        "label": "reviewed"
+      },
+      "drift": {
+        "title": "Your portfolio against the plan",
+        "now": "Now",
+        "target": "Target",
+        "of": "{now}, target {target}",
+        "groups": {
+          "equity": "Equity",
+          "fixed_income": "Fixed income",
+          "real_assets": "Real assets"
+        }
+      }
+    }
+  },
+  "stories": {
+    "title": "For you",
+    "seeAll": "See all",
+    "seeAllDescription": "Everything that needs a look. What you dismiss stays hidden for 30 days.",
+    "dismiss": "Dismiss",
+    "previous": "Previous",
+    "next": "Next",
+    "pause": "Pause",
+    "play": "Play",
+    "close": "Close",
+    "slide": "slide",
+    "position": "{n} of {total}"
+  },
+  "recap": {
+    "title": "{month} recap",
+    "label": "{month}",
+    "saved": {
+      "positive": "You had <amount></amount> left over",
+      "negative": "You spent <amount></amount> more than came in",
+      "note": "<income></income> came in and <spent></spent> went out.",
+      "chart": "Where the money went",
+      "income": "Income",
+      "rest": "The rest",
+      "left": "Left over"
+    },
+    "top": {
+      "label": "Top categories",
+      "headline": "{name} took the most",
+      "new": "New",
+      "note": "The arrows compare with the month before."
+    },
+    "pace": {
+      "label": "Against the month before",
+      "less": "You spent <amount></amount> less than the month before",
+      "more": "You spent <amount></amount> more than the month before",
+      "same": "You spent the same as the month before",
+      "note": "<now></now> against <before></before>."
+    },
+    "netWorth": {
+      "label": "Net worth",
+      "up": "Your net worth grew to <amount></amount>",
+      "down": "Your net worth ended at <amount></amount>",
+      "same": "Your net worth stayed at <amount></amount>"
+    },
+    "day": {
+      "label": "Biggest spending day",
+      "headline": "{date}: <amount></amount>",
+      "chart": "Spending each day",
+      "day": "Day",
+      "amount": "Amount"
+    },
+    "subscriptions": {
+      "label": "Your subscriptions today",
+      "headline": "{count, plural, one {# subscription costs} other {# subscriptions cost}} you <amount></amount> a month",
+      "note": "That's about <amount></amount> a year."
     }
   },
   "transactions": {
@@ -502,7 +606,8 @@
     "dueToday": "Today",
     "dueTomorrow": "Tomorrow",
     "dueInDays": "in {days, plural, one {# day} other {# days}}",
-    "monthlyEquivalent": "<amt></amt>/mo"
+    "monthlyEquivalent": "<amt></amt>/mo",
+    "currencyUnknown": "Currency unknown"
   },
   "travels": {
     "title": "Travels",
@@ -1794,6 +1899,7 @@
           "unconverted": "{count, plural, one {One account} other {# accounts}} in another currency couldn't be converted, so {count, plural, one {it isn't} other {they aren't}} counted.",
           "monthsUnconverted": "{count, plural, one {One month} other {# months}} with amounts in a currency without an exchange rate {count, plural, one {is} other {are}} left out of the spending estimate, so it may be low. Enter your monthly spending under Adjust if it is.",
           "monthsUnconvertedIncome": "{count, plural, one {One month} other {# months}} with amounts in a currency without an exchange rate {count, plural, one {is} other {are}} left out of the income estimate, so it may be off. Enter your monthly income under Adjust if it is.",
+          "monthsUnconvertedEmergency": "{count, plural, one {One month} other {# months}} with amounts in a currency without an exchange rate {count, plural, one {is} other {are}} left out when checking how steady your income is, so the emergency fund may need more or fewer months. If so, set the months under Adjust.",
           "debt": "Your debts cost less than 6% a year, so investing can go ahead alongside their payments.",
           "invested": "You already have <amount></amount> invested; the orders cover the whole portfolio, not just the new money.",
           "liquidByPurpose": "Day-to-day <spending></spending> · emergency fund <emergency></emergency> · savings <savings></savings>.",

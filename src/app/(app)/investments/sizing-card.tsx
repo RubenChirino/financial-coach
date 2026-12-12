@@ -25,6 +25,7 @@ import {
   DEFAULT_CONTRIBUTION_BPS,
   DEFAULT_MAX_DEPLOY_BPS,
   EMERGENCY_BASE_MONTHS,
+  type HistoryEstimate,
   MAX_EMERGENCY_MONTHS,
   MIN_MONTHS_OF_DATA,
   type Sizing,
@@ -35,6 +36,12 @@ import { ActionButton, Field, FormError, Notice, useErrorText } from "./fields";
 import { fmtPct } from "./format";
 
 /** How much to invest now and each month, with the math shown. */
+
+const INCOMPLETE_TEXT = {
+  spending: "monthsUnconverted",
+  income: "monthsUnconvertedIncome",
+  emergency_months: "monthsUnconvertedEmergency",
+} as const satisfies Record<HistoryEstimate, string>;
 
 interface CardProps {
   sizing: Sizing;
@@ -152,13 +159,10 @@ export function SizingCard({
             {t("unconverted", { count: s.unconvertedAccounts })}
           </p>
         ) : null}
-        {/* With both typed, nothing is estimated from the history. */}
-        {s.monthsUnconverted > 0 && !(s.expenseOverridden && s.incomeOverridden) ? (
+        {s.incompleteEstimate !== null ? (
           <p className="flex items-start gap-1.5 text-caption text-ink-3">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            {t(s.expenseOverridden ? "monthsUnconvertedIncome" : "monthsUnconverted", {
-              count: s.monthsUnconverted,
-            })}
+            {t(INCOMPLETE_TEXT[s.incompleteEstimate], { count: s.monthsUnconverted })}
           </p>
         ) : null}
         {s.debtNotice ? (

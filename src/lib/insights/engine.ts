@@ -271,7 +271,7 @@ async function ruleGoalNear(ctx: RuleContext): Promise<Hit[]> {
  * `seriesKeyFor` as detection groups them ("Cloudbox" and "CLOUDBOX" are one
  * series). One row per merchant name from SQL.
  */
-async function outflowSeriesNames(userId: number): Promise<Map<string, Set<string>>> {
+export async function outflowSeriesNames(userId: number): Promise<Map<string, Set<string>>> {
   const rows = await db
     .selectDistinct({ merchant: sql<string>`${transactions.merchantName}` })
     .from(transactions)

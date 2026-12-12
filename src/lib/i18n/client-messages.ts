@@ -20,6 +20,7 @@ export const CLIENT_MESSAGE_PATHS: readonly string[] = [
   "predictions",
   "settings",
   "shell",
+  "stories",
   "transactions",
   "travels",
   ...HEADING_KEYS,

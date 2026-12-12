@@ -117,11 +117,13 @@ export interface CumulativeSpend {
 /**
  * Running spend for each day of the month at `offset` (0 = this month), in
  * the home currency: the pace lines that compare this month with the last.
+ * `categoryId` narrows it to one category.
  */
 export async function getDailyCumulativeSpend(
   userId: number,
   offset = 0,
   now: Date = new Date(),
+  opts: { categoryId?: number } = {},
 ): Promise<CumulativeSpend> {
   const { start, end, label } = monthRange(offset, now);
   const dayOfMonth = sql<number>`cast(strftime('%d', ${transactions.bookingDate} / 1000, 'unixepoch') as integer)`;
@@ -132,7 +134,12 @@ export async function getDailyCumulativeSpend(
       cents: sql<number>`coalesce(sum(-${transactions.amountCents}), 0)`,
     })
     .from(transactions)
-    .where(spendIn(userId, start, end))
+    .where(
+      and(
+        spendIn(userId, start, end),
+        opts.categoryId === undefined ? undefined : eq(transactions.categoryId, opts.categoryId),
+      ),
+    )
     .groupBy(dayOfMonth, transactions.currency);
 
   const sums = rows.map((r) => ({
