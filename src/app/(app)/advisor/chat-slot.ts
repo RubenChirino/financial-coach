@@ -31,12 +31,15 @@ export function adoptConversation(slot: ChatSlot, key: string, id: number): Chat
 }
 
 /**
- * A fresh, empty mount for "New conversation". Explicit, because until the
- * page catches up with the conversation this mount created it still reports
- * no active conversation, the same as `c=new`, and `nextChatSlot` alone would
- * keep the old transcript.
+ * A fresh, empty mount for "New conversation", while the page reports no
+ * active conversation (`pageActiveId`). Until the page catches up with the
+ * conversation this mount created, it reports none, the same as `c=new`, and
+ * `nextChatSlot` alone would keep the old transcript. With an active
+ * conversation the slot stays: the navigation to `c=new` remounts, and a
+ * reset now would be reconciled straight back onto that conversation.
  */
-export function resetChatSlot(slot: ChatSlot): ChatSlot {
+export function resetChatSlot(slot: ChatSlot, pageActiveId: number | null): ChatSlot {
+  if (pageActiveId != null) return slot;
   const generation = slot.generation + 1;
   return { activeId: null, adoptedId: null, key: `new:${generation}`, generation };
 }

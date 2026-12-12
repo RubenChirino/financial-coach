@@ -57,7 +57,7 @@ describe("chat slot", () => {
     // active conversation, the same as `c=new`, so only the reset remounts.
     const adopted = adoptConversation(initialChatSlot(null), "new:0", 12);
     expect(nextChatSlot(adopted, null)).toBe(adopted);
-    const reset = resetChatSlot(adopted);
+    const reset = resetChatSlot(adopted, null);
     expect(reset.key).not.toBe(adopted.key);
     expect(reset.adoptedId).toBeNull();
     // The page then arrives at `c=new`: same mount.
@@ -65,9 +65,17 @@ describe("chat slot", () => {
   });
 
   it("ignores a reply from a mount that was already replaced", () => {
-    const reset = resetChatSlot(initialChatSlot(null));
+    const reset = resetChatSlot(initialChatSlot(null), null);
     expect(adoptConversation(reset, "new:0", 12)).toBe(reset);
     // So a late refresh onto 12 remounts instead of showing it in the fresh chat.
     expect(nextChatSlot(reset, 12).key).not.toBe(reset.key);
+  });
+
+  it("leaves an active conversation to the navigation instead of resetting early", () => {
+    // Reconciled against the page's conversation 7, an early reset would just
+    // remount on 7, where a question could still be sent before `c=new` lands.
+    const slot = initialChatSlot(7);
+    expect(resetChatSlot(slot, 7)).toBe(slot);
+    expect(nextChatSlot(slot, null).key).not.toBe(slot.key);
   });
 });

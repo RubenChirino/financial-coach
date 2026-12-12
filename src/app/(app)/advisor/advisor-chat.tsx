@@ -17,7 +17,15 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { ChatMessageContent, chatBubbleClass } from "@/components/advisor/chat-message";
 import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
@@ -98,19 +106,26 @@ export function AdvisorChat(props: Props) {
   const [slot, setSlot] = useState(() => initialChatSlot(props.activeConversationId));
   const current = nextChatSlot(slot, props.activeConversationId);
   if (current !== slot) setSlot(current);
-  // The mounted view's key, read by replies that arrive after a reset.
+  // The mounted view's key, read by replies that arrive after a reset. Set
+  // after each commit, not while rendering: a discarded render must not leave
+  // a key that never mounted.
   const keyRef = useRef(current.key);
-  keyRef.current = current.key;
+  useLayoutEffect(() => {
+    keyRef.current = current.key;
+  });
   const onConversationCreated = useCallback((chatId: string, id: number) => {
     if (chatId !== keyRef.current) return false;
     setSlot((s) => adoptConversation(s, chatId, id));
     return true;
   }, []);
+  const pageActiveId = props.activeConversationId;
   const onNewConversation = useCallback(() => {
-    // No mount owns replies until the reset renders.
+    // With an active conversation the navigation to `c=new` remounts.
+    if (pageActiveId != null) return;
+    // No mount owns replies until the reset commits.
     keyRef.current = "";
-    setSlot(resetChatSlot);
-  }, []);
+    setSlot((s) => resetChatSlot(s, pageActiveId));
+  }, [pageActiveId]);
   return (
     <AdvisorChatView
       key={current.key}
