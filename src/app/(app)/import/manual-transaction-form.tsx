@@ -51,7 +51,11 @@ export function ManualTransactionForm({
   const [type, setType] = useState<TransactionType>("expense");
   const [date, setDate] = useState(today);
   const [amount, setAmount] = useState("");
-  const [currency, setCurrency] = useState(homeCurrency);
+  // The home currency when the list has it; a stored code it lacks would be
+  // refused on save without the select showing it.
+  const [currency, setCurrency] = useState(() =>
+    TRANSACTION_CURRENCIES.includes(homeCurrency) ? homeCurrency : "EUR",
+  );
   const [merchant, setMerchant] = useState("");
   const [description, setDescription] = useState("");
   const [categoryId, setCategoryId] = useState<number | null>(null);
@@ -59,6 +63,10 @@ export function ManualTransactionForm({
   const [added, setAdded] = useState(false);
   const [error, setError] = useState<ErrorKey | null>(null);
 
+  /** A field edited after a failed check: its own error goes, others stay. */
+  const edited = (key: ErrorKey) => {
+    if (error === key) setError(null);
+  };
   const invalid = (key: ErrorKey) =>
     error === key ? { "aria-invalid": true, "aria-describedby": "manual-tx-error" } : {};
 
@@ -90,100 +98,109 @@ export function ManualTransactionForm({
         return;
       }
       setAdded(true);
-      // Only what was sent: the next one may already be half typed.
-      const clear = (sent: string) => (now: string) => (now === sent ? "" : now);
-      setAmount(clear(amount));
-      setMerchant(clear(merchant));
-      setDescription(clear(description));
-      setCategoryId((now) => (now === categoryId ? null : now));
+      setAmount("");
+      setMerchant("");
+      setDescription("");
+      setCategoryId(null);
       router.refresh();
     });
   }
 
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-      <SegmentedControl
-        label={t("manualType")}
-        value={type}
-        onChange={setType}
-        options={[
-          { value: "expense", label: t("manualTypeExpense") },
-          { value: "income", label: t("manualTypeIncome") },
-        ]}
-        className="self-start"
-      />
-      <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-3">
-        <Field id="manual-tx-date" label={t("manualDateLabel")} className="max-sm:col-span-2">
-          <Input
-            id="manual-tx-date"
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            {...invalid("manualErrorInvalidDate")}
-          />
-        </Field>
-        <Field id="manual-tx-amount" label={t("manualAmountLabel")}>
-          <Input
-            id="manual-tx-amount"
-            type="number"
-            inputMode="decimal"
-            min="0.01"
-            step="0.01"
-            placeholder="0.00"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            className="tnum"
-            {...invalid("manualErrorInvalidAmount")}
-          />
-        </Field>
-        <Field id="manual-tx-currency" label={t("manualCurrencyLabel")}>
+      {/* Locked while saving: the fields cleared afterwards are the ones sent. */}
+      <fieldset disabled={pending} className="contents">
+        <SegmentedControl
+          label={t("manualType")}
+          value={type}
+          onChange={setType}
+          options={[
+            { value: "expense", label: t("manualTypeExpense") },
+            { value: "income", label: t("manualTypeIncome") },
+          ]}
+          className="self-start"
+        />
+        <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-3">
+          <Field id="manual-tx-date" label={t("manualDateLabel")} className="max-sm:col-span-2">
+            <Input
+              id="manual-tx-date"
+              type="date"
+              value={date}
+              onChange={(e) => {
+                setDate(e.target.value);
+                edited("manualErrorInvalidDate");
+              }}
+              {...invalid("manualErrorInvalidDate")}
+            />
+          </Field>
+          <Field id="manual-tx-amount" label={t("manualAmountLabel")}>
+            <Input
+              id="manual-tx-amount"
+              type="number"
+              inputMode="decimal"
+              min="0.01"
+              step="0.01"
+              placeholder="0.00"
+              value={amount}
+              onChange={(e) => {
+                setAmount(e.target.value);
+                edited("manualErrorInvalidAmount");
+              }}
+              className="tnum"
+              {...invalid("manualErrorInvalidAmount")}
+            />
+          </Field>
+          <Field id="manual-tx-currency" label={t("manualCurrencyLabel")}>
+            <Select
+              id="manual-tx-currency"
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
+            >
+              {currencyOptions.map((o) => (
+                <option key={o.code} value={o.code}>
+                  {o.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+        <div className="grid items-end gap-3 sm:grid-cols-2">
+          <Field id="manual-tx-description" label={t("manualDescriptionLabel")}>
+            <Input
+              id="manual-tx-description"
+              placeholder={t("manualDescriptionPlaceholder")}
+              value={description}
+              onChange={(e) => {
+                setDescription(e.target.value);
+                edited("manualErrorMissingDescription");
+              }}
+              {...invalid("manualErrorMissingDescription")}
+            />
+          </Field>
+          <Field id="manual-tx-merchant" label={t("manualMerchantLabel")}>
+            <Input
+              id="manual-tx-merchant"
+              placeholder={t("manualMerchantPlaceholder")}
+              value={merchant}
+              onChange={(e) => setMerchant(e.target.value)}
+            />
+          </Field>
+        </div>
+        <Field id="manual-tx-category" label={t("manualCategoryLabel")}>
           <Select
-            id="manual-tx-currency"
-            value={currency}
-            onChange={(e) => setCurrency(e.target.value)}
+            id="manual-tx-category"
+            value={categoryId ?? ""}
+            onChange={(e) => setCategoryId(e.target.value ? Number(e.target.value) : null)}
           >
-            {currencyOptions.map((o) => (
-              <option key={o.code} value={o.code}>
-                {o.label}
+            <option value="">{t("manualCategoryNone")}</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {locale === "es" ? c.nameEs : c.nameEn}
               </option>
             ))}
           </Select>
         </Field>
-      </div>
-      <div className="grid items-end gap-3 sm:grid-cols-2">
-        <Field id="manual-tx-description" label={t("manualDescriptionLabel")}>
-          <Input
-            id="manual-tx-description"
-            placeholder={t("manualDescriptionPlaceholder")}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            {...invalid("manualErrorMissingDescription")}
-          />
-        </Field>
-        <Field id="manual-tx-merchant" label={t("manualMerchantLabel")}>
-          <Input
-            id="manual-tx-merchant"
-            placeholder={t("manualMerchantPlaceholder")}
-            value={merchant}
-            onChange={(e) => setMerchant(e.target.value)}
-          />
-        </Field>
-      </div>
-      <Field id="manual-tx-category" label={t("manualCategoryLabel")}>
-        <Select
-          id="manual-tx-category"
-          value={categoryId ?? ""}
-          onChange={(e) => setCategoryId(e.target.value ? Number(e.target.value) : null)}
-        >
-          <option value="">{t("manualCategoryNone")}</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {locale === "es" ? c.nameEs : c.nameEn}
-            </option>
-          ))}
-        </Select>
-      </Field>
-
+      </fieldset>
       {error ? (
         <p
           id="manual-tx-error"

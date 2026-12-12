@@ -1249,7 +1249,8 @@
       "missingTitle": "Please enter a name.",
       "invalidTarget": "Enter a target above zero, like 1500.",
       "hint": "Say how much you want and, if you like, by when.",
-      "invalidSaved": "Enter what you have saved, like 250, or leave it empty."
+      "invalidSaved": "Enter what you have saved, like 250, or leave it empty.",
+      "invalidDeadline": "Finish the date, or clear it for no deadline."
     },
     "paceEven": "What they need is an estimate: what is left of each goal spread evenly until its date, as if you saved for all of them at once.",
     "paceUnavailable": "They need <needed></needed> a month. What you usually have left can't be worked out right now.",

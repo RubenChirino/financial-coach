@@ -1249,7 +1249,8 @@
       "missingTitle": "Por favor, introduce un nombre.",
       "invalidTarget": "Escribe un importe mayor que cero, como 1500.",
       "hint": "Di cuánto quieres y, si te apetece, para cuándo.",
-      "invalidSaved": "Escribe lo que llevas ahorrado, como 250, o déjalo vacío."
+      "invalidSaved": "Escribe lo que llevas ahorrado, como 250, o déjalo vacío.",
+      "invalidDeadline": "Termina la fecha, o bórrala para no poner fecha límite."
     },
     "paceEven": "Lo necesario es aproximado: reparte lo que falta de cada meta por igual hasta su fecha, como si ahorraras para todas a la vez.",
     "paceUnavailable": "Necesitan <needed></needed> al mes. Ahora mismo no se puede calcular lo que te suele sobrar.",

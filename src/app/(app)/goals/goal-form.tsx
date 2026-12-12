@@ -23,7 +23,7 @@ import { toInputNumber } from "@/lib/investments/input";
 
 const EMOJIS = ["🎯", "🏠", "✈️", "🚗", "💍", "📚", "🎓", "🏖️", "💰", "🎸", "🐶", "🌱"];
 
-type FieldError = "missingTitle" | "invalidTarget" | "invalidSaved";
+type FieldError = "missingTitle" | "invalidTarget" | "invalidSaved" | "invalidDeadline";
 
 /** The form's fields as an action input, or the first thing that's wrong. */
 function readForm(fd: FormData): { input: CreateGoalInput } | { error: FieldError } {
@@ -72,10 +72,20 @@ export function GoalForm({
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
-    const read = readForm(new FormData(form));
+    // A half-typed date reads as "", which would save as no deadline at all.
+    const deadline = form.elements.namedItem("deadline");
+    const read =
+      deadline instanceof HTMLInputElement && deadline.validity.badInput
+        ? ({ error: "invalidDeadline" } as const)
+        : readForm(new FormData(form));
     if ("error" in read) {
       setError(read.error);
-      const field = { missingTitle: "title", invalidTarget: "target", invalidSaved: "saved" };
+      const field = {
+        missingTitle: "title",
+        invalidTarget: "target",
+        invalidSaved: "saved",
+        invalidDeadline: "deadline",
+      };
       form.querySelector<HTMLElement>(`[name="${field[read.error]}"]`)?.focus();
       return;
     }
@@ -183,6 +193,7 @@ export function GoalForm({
               name="deadline"
               type="date"
               defaultValue={goal?.deadline?.toISOString().slice(0, 10) ?? ""}
+              {...invalid("invalidDeadline")}
             />
           </Field>
 
