@@ -36,6 +36,8 @@ interface Props {
   canWrite: boolean;
   /** The value, its chart and the quick actions. */
   hero: ReactNode;
+  /** The hero's quick actions, shown alone while there's no ledger. */
+  actions?: ReactNode;
   /** Cards beside the holdings: currency mix, brokers. */
   aside?: ReactNode;
   onFirstBuy: () => void;
@@ -49,6 +51,7 @@ export function PortfolioTab({
   intlLocale,
   canWrite,
   hero,
+  actions,
   aside,
   onFirstBuy,
   onOpen,
@@ -61,19 +64,23 @@ export function PortfolioTab({
 
   if (!portfolio.hasTransactions) {
     return (
-      <EmptyState
-        Icon={ChartCandlestick}
-        title={t("emptyTitle")}
-        description={t("emptyBody")}
-        action={
-          canWrite ? (
-            <Button onClick={onFirstBuy}>
-              <Plus aria-hidden />
-              {t("firstBuy")}
-            </Button>
-          ) : undefined
-        }
-      />
+      <div className="flex flex-col gap-4">
+        {/* The hero needs a ledger; its menu (brokers, settings) doesn't. */}
+        {actions}
+        <EmptyState
+          Icon={ChartCandlestick}
+          title={t("emptyTitle")}
+          description={t("emptyBody")}
+          action={
+            canWrite ? (
+              <Button onClick={onFirstBuy}>
+                <Plus aria-hidden />
+                {t("firstBuy")}
+              </Button>
+            ) : undefined
+          }
+        />
+      </div>
     );
   }
 
