@@ -127,7 +127,7 @@ function RenewalRow({
               "absolute top-1/2 -translate-1/2 rounded-full bg-hub-accent",
               i === 0 ? "size-2.5" : "size-1.5 opacity-60",
             )}
-            style={{ left: `${((at - now) / 86_400_000 / days) * 100}%` }}
+            style={{ left: `${Math.max(0, ((at - now) / 86_400_000 / days) * 100)}%` }}
           />
         ))}
       </div>

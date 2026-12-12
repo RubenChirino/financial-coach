@@ -122,13 +122,15 @@ export async function getUpcomingRenewals(
   const withinDays = Math.max(1, Math.min(opts?.withinDays ?? 35, 95));
   const subs = await listRecurringSubscriptions(userId);
   const now = opts?.now?.getTime() ?? Date.now();
+  const today = Math.floor(now / DAY_MS) * DAY_MS;
   const until = now + withinDays * DAY_MS;
   const out: UpcomingRenewal[] = [];
   for (const s of subs) {
     if (!s.isActive || s.frequencyDays <= 0) continue;
     const cycleMs = s.frequencyDays * DAY_MS;
     let next = s.lastSeenAt.getTime() + cycleMs;
-    while (next < now) next += cycleMs;
+    // Bank dates are midnight: a charge due today isn't past until tomorrow.
+    while (next < today) next += cycleMs;
     if (next > until) continue;
     const chargesAt: number[] = [];
     for (let at = next; at <= until; at += cycleMs) chargesAt.push(at);
@@ -139,7 +141,7 @@ export async function getUpcomingRenewals(
       currency: s.currency,
       frequencyDays: s.frequencyDays,
       nextChargeAt: new Date(next),
-      daysUntil: Math.floor(next / DAY_MS) - Math.floor(now / DAY_MS),
+      daysUntil: Math.floor((next - today) / DAY_MS),
       chargesAt,
       categoryColor: s.categoryColor,
       categoryIcon: s.categoryIcon,

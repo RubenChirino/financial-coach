@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
@@ -75,6 +76,27 @@ describe("getUpcomingRenewals", () => {
     const day = (ms: number) => Math.floor(ms / 86_400_000);
     expect(seen?.daysUntil).toBe(day(charge) - day(now.getTime()));
     expect(seen?.chargesAt[0]).toBe(charge);
+  });
+
+  it("keeps a charge booked at midnight due all day, then moves to the next", async () => {
+    await addSub({ merchant: "Midnight", amountCents: 900, frequencyDays: 30, lastSeenDaysAgo: 0 });
+    const midnight = Date.UTC(2026, 10, 12);
+    await fixture.db
+      .update(recurringSubscriptions)
+      .set({ lastSeenAt: new Date(midnight) })
+      .where(eq(recurringSubscriptions.merchantName, "Midnight"));
+    const due = async (now: number) =>
+      (await getUpcomingRenewals(USER, { withinDays: 35, now: new Date(now) })).find(
+        (r) => r.merchantName === "Midnight",
+      );
+    const charge = midnight + 30 * DAY;
+    const today = await due(charge + 18 * 3_600_000);
+    expect([today?.daysUntil, today?.nextChargeAt.getTime()]).toEqual([0, charge]);
+    const tomorrow = await due(charge + DAY);
+    expect([tomorrow?.daysUntil, tomorrow?.nextChargeAt.getTime()]).toEqual([
+      29,
+      charge + 30 * DAY,
+    ]);
   });
 
   it("excludes inactive subscriptions and those outside the window", async () => {
