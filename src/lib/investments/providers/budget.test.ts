@@ -93,6 +93,25 @@ describe("budgeted", () => {
   });
 });
 
+describe("small plans", () => {
+  it("flags a daily limit of 1,000 or less, and nests budgets instead of stacking them", async () => {
+    const free = await budgeted(
+      fakeProvider({ used: 0, dailyLimit: 20, extra: 0, day: "2026-12-12" }).p,
+      NOW,
+    );
+    expect(free.budget?.smallPlan).toBe(true);
+    const again = await budgeted(free.provider, NOW);
+    expect(again.budget).toBe(free.budget);
+    expect(again.provider).toBe(free.provider);
+    const paid = await budgeted(
+      fakeProvider({ used: 0, dailyLimit: 100_000, extra: 0, day: "2026-12-12" }).p,
+      NOW,
+    );
+    expect(paid.budget?.smallPlan).toBe(false);
+    expect(new CallBudget(5).smallPlan).toBe(false);
+  });
+});
+
 describe("refreshRank", () => {
   it("puts holdings and core sleeves before proxies and satellites", () => {
     const order = [
@@ -101,6 +120,7 @@ describe("refreshRank", () => {
       { sleeve: "real_assets", held: false },
       { sleeve: "core_equity", held: false },
       { sleeve: "satellite", held: true },
+      { sleeve: "core_equity", held: false, secondary: true },
     ].sort((a, b) => refreshRank(a) - refreshRank(b));
     expect(order.map((o) => `${o.sleeve}:${o.held}`)).toEqual([
       "satellite:true",
@@ -108,6 +128,7 @@ describe("refreshRank", () => {
       "real_assets:false",
       "null:false",
       "satellite:false",
+      "core_equity:false",
     ]);
   });
 });

@@ -3,15 +3,19 @@ import { addDays } from "../exchanges";
 /**
  * How current the analysis' market data is. Pure.
  *
- * An instrument whose latest price is more than a few calendar days old
- * (a long weekend plus a holiday) has numbers that describe another market:
- * the analysis leaves it out of the candidates instead of reasoning on it,
- * and says how many instruments that left out. Instruments the user holds
- * are never left out; their age is reported.
+ * An instrument whose latest price is more than a week old has numbers that
+ * describe another market: the analysis leaves it out of the candidates
+ * instead of reasoning on it, and says how many it left out. Instruments the
+ * user holds are never left out.
  */
 
-/** Calendar days a price may be old and still count as current. */
-export const MAX_DATA_AGE_DAYS = 5;
+/**
+ * Calendar days a price may be old and still count as current: a week, so a
+ * small plan's rotation (`analysis/universe-refresh.ts`) keeps the universe
+ * usable. The statistics span months and years; a few days' lag barely moves
+ * them, while a month-old price would.
+ */
+export const MAX_DATA_AGE_DAYS = 7;
 /** Stale symbols listed in a run's record (the count is always complete). */
 const MAX_LISTED = 20;
 

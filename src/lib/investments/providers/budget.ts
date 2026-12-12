@@ -27,11 +27,28 @@ export const CALL_COST = {
 export const RESERVE_SHARE = 0.1;
 /** Never fewer calls than this in reserve (Free: 2 of 20). */
 export const MIN_RESERVE = 2;
+/**
+ * A daily limit at or under this is a small plan (EODHD Free: 20). There,
+ * delayed quotes would spend the day on a few symbols, so none are fetched
+ * (holdings are valued at the last close), daily bars are fetched only once
+ * a new session has closed, and the rest of the universe is refreshed in
+ * rotation, stalest first (`refresh.ts`).
+ */
+export const SMALL_PLAN_LIMIT = 1_000;
 
 export class CallBudget {
   private spent = 0;
 
-  constructor(private remaining: number) {}
+  constructor(
+    private remaining: number,
+    /** The provider's daily limit; null when unknown. */
+    readonly dailyLimit: number | null = null,
+  ) {}
+
+  /** A plan too small for quotes and daily refreshes of everything. */
+  get smallPlan(): boolean {
+    return this.dailyLimit !== null && this.dailyLimit <= SMALL_PLAN_LIMIT;
+  }
 
   get left(): number {
     return this.remaining;
@@ -70,9 +87,16 @@ export function callsAvailable(usage: ProviderUsage | null, todayUtc: string): n
   return Math.max(0, usage.dailyLimit + usage.extra - used - reserve);
 }
 
+const budgets = new WeakMap<MarketDataProvider, CallBudget>();
+
+/** The budget a provider from `withBudget` charges; null for a plain provider. */
+export function budgetOf(provider: MarketDataProvider): CallBudget | null {
+  return budgets.get(provider) ?? null;
+}
+
 /** `provider` with every call charged to `budget` first (a refused call rejects). */
 export function withBudget(provider: MarketDataProvider, budget: CallBudget): MarketDataProvider {
-  return {
+  const wrapped: MarketDataProvider = {
     id: provider.id,
     usage: provider.usage
       ? () => (provider.usage as () => Promise<ProviderUsage | null>)()
@@ -103,6 +127,8 @@ export function withBudget(provider: MarketDataProvider, budget: CallBudget): Ma
       return provider.search(query);
     },
   };
+  budgets.set(wrapped, budget);
+  return wrapped;
 }
 
 export interface BudgetedProvider {
@@ -111,11 +137,17 @@ export interface BudgetedProvider {
   budget: CallBudget | null;
 }
 
-/** The provider for one run, wrapped in today's budget when usage is known. */
+/**
+ * The provider for one run, wrapped in today's budget when usage is known.
+ * A provider that already charges a budget is returned as it is, so nested
+ * refreshes share one budget.
+ */
 export async function budgeted(
   provider: MarketDataProvider,
   now: number,
 ): Promise<BudgetedProvider> {
+  const existing = budgetOf(provider);
+  if (existing) return { provider, budget: existing };
   let usage: ProviderUsage | null = null;
   try {
     usage = provider.usage ? await provider.usage() : null;
@@ -125,13 +157,22 @@ export async function budgeted(
   }
   const available = callsAvailable(usage, new Date(now).toISOString().slice(0, 10));
   if (available === null) return { provider, budget: null };
-  const budget = new CallBudget(available);
+  const budget = new CallBudget(available, usage?.dailyLimit ?? null);
   return { provider: withBudget(provider, budget), budget };
 }
 
-/** Refresh order for universe listings: the core sleeves first, satellites last. */
-export function refreshRank(item: { sleeve: string | null; held: boolean }): number {
+/**
+ * Refresh order for universe listings: the core sleeves first, satellites
+ * last, and a second listing of a security after every first one (it adds a
+ * venue, not new information).
+ */
+export function refreshRank(item: {
+  sleeve: string | null;
+  held: boolean;
+  secondary?: boolean;
+}): number {
   if (item.held) return 0;
+  if (item.secondary) return 5;
   if (item.sleeve === "core_equity" || item.sleeve === "fixed_income") return 1;
   if (item.sleeve === "real_assets") return 2;
   // Data proxies (indices, US-domiciled ETFs) feed the market lines and beta.

@@ -7,7 +7,7 @@ vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 const { eq } = await import("drizzle-orm");
 const { investListings, investPriceBars, investSecurities, investTransactions, users } =
   await import("@/db/schema");
-const { refreshForUser, refreshListing } = await import("./refresh");
+const { lastClosedWeekday, refreshForUser, refreshListing } = await import("./refresh");
 const { ProviderError } = await import("./providers/http");
 type MarketDataProvider = import("./providers/market-data").MarketDataProvider;
 
@@ -170,5 +170,60 @@ describe("refreshListing", () => {
     expect(
       await fixture.db.$count(investPriceBars, eq(investPriceBars.listingId, listing!.id)),
     ).toBe(2);
+  });
+
+  it("on a lean refresh, skips bars until a newer session closed, and dividends when asked", async () => {
+    const [sec] = await fixture.db
+      .insert(investSecurities)
+      .values({ name: "Lean fund", vehicle: "etf", metadataSource: "seed" })
+      .returning();
+    const [listing] = await fixture.db
+      .insert(investListings)
+      .values({
+        symbol: "LEAN.XETRA",
+        securityId: sec!.id,
+        exchange: "XETRA",
+        quoteCurrency: "EUR",
+        timezone: "Europe/Berlin",
+        status: "active",
+      })
+      .returning();
+    // NOW is Friday 2026-11-27: Thursday's bar is the newest closed session.
+    await fixture.db
+      .insert(investPriceBars)
+      .values({ listingId: listing!.id, day: "2026-11-26", close: 10 });
+    const actions: string[] = [];
+    const provider = fakeProvider({
+      async dividends(symbol) {
+        actions.push(`dividends:${symbol}`);
+        return [];
+      },
+    });
+    await refreshListing(listing!, provider, { now: NOW, lean: true, dividends: false });
+    expect(provider.calls).toEqual([]);
+    expect(actions).toEqual([]);
+
+    await fixture.db.delete(investPriceBars).where(eq(investPriceBars.listingId, listing!.id));
+    await fixture.db
+      .insert(investPriceBars)
+      .values({ listingId: listing!.id, day: "2026-11-25", close: 10 });
+    await fixture.db
+      .update(investListings)
+      .set({ historyFetchedAt: null })
+      .where(eq(investListings.id, listing!.id));
+    const [stale] = await fixture.db
+      .select()
+      .from(investListings)
+      .where(eq(investListings.id, listing!.id));
+    await refreshListing(stale!, provider, { now: NOW, lean: true });
+    expect(provider.calls).toEqual(["bars:LEAN.XETRA:2026-11-20"]);
+  });
+});
+
+describe("lastClosedWeekday", () => {
+  it("is the previous weekday, skipping the weekend", () => {
+    expect(lastClosedWeekday("2026-11-27")).toBe("2026-11-26");
+    expect(lastClosedWeekday("2026-11-30")).toBe("2026-11-27");
+    expect(lastClosedWeekday("2026-11-29")).toBe("2026-11-27");
   });
 });

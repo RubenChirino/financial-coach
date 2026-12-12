@@ -3,13 +3,7 @@ import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { db } from "@/db/client";
-import {
-  investAnalyses,
-  investJournal,
-  investListings,
-  investRecommendations,
-  users,
-} from "@/db/schema";
+import { investAnalyses, investJournal, investRecommendations, users } from "@/db/schema";
 import { env } from "@/lib/env";
 import {
   LlmBadAnswer,
@@ -32,7 +26,6 @@ import { addDays } from "../exchanges";
 import { refreshFundamentals } from "../fundamentals/refresh";
 import { loadFundamentals } from "../fundamentals/store";
 import { earningsYield, type FundamentalsView } from "../fundamentals/types";
-import { syncFxRates } from "../fx";
 import { type MacroSnapshot, macroLines, macroSnapshot } from "../macro/lines";
 import { refreshMacro } from "../macro/refresh";
 import { loadMacro } from "../macro/store";
@@ -48,10 +41,10 @@ import {
   refreshNews,
 } from "../news";
 import { collectProposals, stageProposals } from "../proposals";
-import { budgeted, refreshRank } from "../providers/budget";
+import { budgeted } from "../providers/budget";
 import { redact } from "../providers/http";
 import type { MarketDataProvider } from "../providers/market-data";
-import { hasFeed, isFatal, issueFor, refreshForUser, refreshListing } from "../refresh";
+import { refreshForUser } from "../refresh";
 import { VIX_SYMBOL } from "../review/market";
 import { loadHomeSeries } from "../series";
 import { homeCurrencyOf } from "../settings";
@@ -69,12 +62,7 @@ import {
 } from "./candidates";
 import { type CurrentRecRow, currentPlanRows } from "./current";
 import { completeness, completenessLine, type DataCompleteness, isFresh } from "./freshness";
-import {
-  type AnalysisInputs,
-  loadAnalysisInputs,
-  loadUniverse,
-  type UniverseListing,
-} from "./inputs";
+import { type AnalysisInputs, loadAnalysisInputs, type UniverseListing } from "./inputs";
 import { netOrders, ordersFor, planLines } from "./plans";
 import {
   buildPrompt,
@@ -86,6 +74,7 @@ import {
 } from "./prompt";
 import { AnalysisAnswer } from "./schema";
 import { decideStability, type StabilityDecision } from "./stability";
+import { refreshUniverse } from "./universe-refresh";
 import {
   baselinePlan,
   CASH_SYMBOL,
@@ -250,8 +239,6 @@ interface Market {
   macro: MacroSnapshot;
 }
 
-const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-
 function errorText(err: unknown): string {
   return err instanceof Error ? (err.stack ?? err.message) : String(err);
 }
@@ -279,36 +266,7 @@ async function refreshAll(
   const held = await refreshForUser(userId, { provider, now });
   if (held.issues.some((i) => FATAL_CODES.has(i.code))) return false;
   const home = await homeCurrencyOf(userId);
-  const { universe } = await loadUniverse(home, new Set(), dayOf(now));
-  const wanted = universe
-    .filter((u) => u.blocked === null || u.symbol === VIX_SYMBOL)
-    .sort((a, b) => refreshRank(a) - refreshRank(b) || a.symbol.localeCompare(b.symbol));
-  try {
-    await syncFxRates(new Set([home, ...wanted.map((u) => u.quoteCurrency)]));
-  } catch (err) {
-    console.warn("[investments] FX sync failed:", redact(String(err)));
-  }
-  if (wanted.length === 0) return true;
-  const listings = await db
-    .select()
-    .from(investListings)
-    .where(
-      inArray(
-        investListings.id,
-        wanted.map((u) => u.listingId),
-      ),
-    );
-  const order = new Map(wanted.map((u, i) => [u.listingId, i]));
-  listings.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
-  for (const listing of listings.filter(hasFeed)) {
-    try {
-      await refreshListing(listing, provider, { now });
-    } catch (err) {
-      issueFor(listing.symbol, err);
-      if (isFatal(err)) return false;
-    }
-  }
-  return true;
+  return (await refreshUniverse(provider, { now, home })).complete;
 }
 
 function signedPct(v: number): string {

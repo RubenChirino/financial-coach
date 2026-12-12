@@ -10,9 +10,11 @@ import {
   investSettings,
   investTransactions,
 } from "@/db/schema";
+import { homeCurrencyOf } from "@/lib/accounts/balances";
 import { writeBackup } from "@/lib/backup/snapshot";
 import { env } from "@/lib/env";
 import { runAnalysis, startAnalysisRow } from "../analysis/run";
+import { refreshUniverse } from "../analysis/universe-refresh";
 import { isSessionOpen } from "../exchanges";
 import { companyFeed, type NewsFeed, pruneNews, refreshNews } from "../news";
 import { budgeted } from "../providers/budget";
@@ -29,7 +31,8 @@ import { type JobOutcome, type JobRow, MAX_BACKOFF_MS, requestRun } from "./lock
  *
  *   prices         delayed quotes for held listings while their exchange is
  *                  open, and once after the close
- *   history        daily bars, splits, dividends and FX for what is held
+ *   history        daily bars, splits, dividends and FX for what is held,
+ *                  then the recommendable universe in rotation
  *   news           company headlines for the curated stocks, when anyone
  *                  holds a stock (the same fixed list for everyone)
  *   review:<id>    the user's review (rules always; the model when allowed)
@@ -87,7 +90,8 @@ function ok(intervalMs: number, now: number): JobOutcome {
   return { status: "ok", nextRunAt: now + jittered(intervalMs) };
 }
 
-const isBudgetSpent = (err: unknown) => err instanceof ProviderError && err.code === "rate_limited";
+const isBudgetCode = (code: string) => code === "rate_limited";
+const isBudgetSpent = (err: unknown) => err instanceof ProviderError && isBudgetCode(err.code);
 
 function budgetSpent(intervalMs: number, now: number): JobOutcome {
   return { status: "skipped", nextRunAt: now + jittered(intervalMs), reason: "budget" };
@@ -199,7 +203,11 @@ function pricesJob(): JobDef {
         (t) => hasFeed(t.listing) && quoteWanted(t.listing.exchange, ctx.now),
       );
       if (traded.length === 0) return ok(intervalMs, ctx.now);
-      const { provider } = await budgeted(ctx.provider, ctx.now);
+      const { provider, budget } = await budgeted(ctx.provider, ctx.now);
+      // A small plan can't afford quotes; holdings are valued at the last close.
+      if (budget?.smallPlan) {
+        return { status: "skipped", nextRunAt: ctx.now + HOUR, reason: "small_plan" };
+      }
       let saved = 0;
       try {
         saved = await refreshQuotes(
@@ -233,6 +241,15 @@ function historyJob(users: readonly number[]): JobDef {
         if (result.changed) changed.push(userId);
       }
       await escalate(changed, ctx);
+      if (provider) {
+        // What's left of the day's budget keeps the analysis' universe current, stalest first.
+        // Home currency only orders a security's listings; the first user's stands for all.
+        const home = users[0] === undefined ? "EUR" : await homeCurrencyOf(users[0]);
+        const universe = await refreshUniverse(provider, { now: ctx.now, home });
+        if (!universe.complete && universe.issues.some((i) => isBudgetCode(i.code))) {
+          return budgetSpent(HISTORY_EVERY_MS, ctx.now);
+        }
+      }
       return ok(HISTORY_EVERY_MS, ctx.now);
     },
   };

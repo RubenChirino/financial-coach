@@ -4,9 +4,10 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { type InvestListing, investListings, investTransactions, users } from "@/db/schema";
 import { marketData } from "./config";
-import { addDays } from "./exchanges";
+import { addDays, isWeekday } from "./exchanges";
 import { syncFxRates } from "./fx";
 import { latestBarDay, saveQuote, upsertBars, upsertCorporateActions } from "./market-store";
+import { budgeted, budgetOf } from "./providers/budget";
 import { ProviderError, type ProviderErrorCode, redact } from "./providers/http";
 import type { MarketDataProvider } from "./providers/market-data";
 
@@ -14,7 +15,11 @@ import type { MarketDataProvider } from "./providers/market-data";
  * Brings the market cache up to date for what a user holds: FX first, then
  * daily history, corporate actions and delayed quotes per listing. Every
  * step is skipped while its data is fresh, so calling this on page open is
- * cheap. The scheduler (later) calls the same functions.
+ * cheap. The scheduler calls the same functions.
+ *
+ * On a small plan (`providers/budget.ts`) refreshes are lean: no delayed
+ * quotes, a daily bar only once a new session has closed, and corporate
+ * actions monthly, without dividends for accumulating funds (they pay none).
  */
 
 const HISTORY_YEARS = 5;
@@ -22,6 +27,8 @@ const HISTORY_YEARS = 5;
 const OVERLAP_DAYS = 5;
 const HISTORY_MAX_AGE_MS = 12 * 3_600_000;
 const ACTIONS_MAX_AGE_MS = 7 * 86_400_000;
+/** Corporate actions of listings nobody holds, on a small plan. */
+export const LEAN_ACTIONS_MAX_AGE_MS = 30 * 86_400_000;
 const QUOTE_MAX_AGE_MS = 10 * 60_000;
 
 /** Exchanges with no provider feed (cash holdings): priced by rule, never fetched. */
@@ -77,39 +84,74 @@ export function hasFeed(listing: Pick<InvestListing, "exchange" | "status">): bo
   return listing.status !== "invalid" && !NO_FEED_EXCHANGES.has(listing.exchange);
 }
 
+/** The last weekday before `today`: the newest session whose bar is surely published. */
+export function lastClosedWeekday(today: string): string {
+  let d = addDays(today, -1);
+  while (!isWeekday(d)) d = addDays(d, -1);
+  return d;
+}
+
+export interface RefreshListingOptions {
+  now?: number;
+  force?: boolean;
+  /** Fetch bars only when a newer session has closed than the last stored one. */
+  lean?: boolean;
+  /** Ask for dividends with the splits (false for accumulating funds on a small plan). */
+  dividends?: boolean;
+  actionsMaxAgeMs?: number;
+}
+
+/** Fetches daily bars when due; true when it asked the provider. */
+async function refreshBars(
+  listing: InvestListing,
+  provider: MarketDataProvider,
+  options: RefreshListingOptions,
+  now: number,
+): Promise<boolean> {
+  if (!options.force && !isStale(listing.historyFetchedAt, HISTORY_MAX_AGE_MS, now)) return false;
+  const today = todayUtc(now);
+  const last = await latestBarDay(listing.id);
+  // Lean: the newest closed session is stored, so a fetch would bring nothing new.
+  if (!options.force && options.lean && last && last >= lastClosedWeekday(today)) return false;
+  const from = last ? addDays(last, -OVERLAP_DAYS) : addDays(today, -365 * HISTORY_YEARS);
+  const bars = await provider.dailyBars(listing.symbol, from, today);
+  if (bars.length === 0 && !last) {
+    throw new ProviderError("not_found", "the provider has no price history");
+  }
+  await upsertBars(listing.id, bars, { scale: listing.priceScale });
+  return true;
+}
+
+/** Fetches splits and dividends when due; true when it asked the provider. */
+async function refreshActions(
+  listing: InvestListing,
+  provider: MarketDataProvider,
+  options: RefreshListingOptions,
+  now: number,
+): Promise<boolean> {
+  if (NO_CORPORATE_ACTIONS.has(listing.exchange)) return false;
+  const maxAge = options.actionsMaxAgeMs ?? ACTIONS_MAX_AGE_MS;
+  if (!options.force && !isStale(listing.actionsFetchedAt, maxAge, now)) return false;
+  const splits = await provider.splits(listing.symbol);
+  const dividends =
+    options.dividends === false
+      ? []
+      : await provider.dividends(listing.symbol, addDays(todayUtc(now), -365 * HISTORY_YEARS));
+  await upsertCorporateActions(listing.id, splits, dividends);
+  return true;
+}
+
 /** Daily history and corporate actions for one listing, when stale (or `force`). */
 export async function refreshListing(
   listing: InvestListing,
   provider: MarketDataProvider,
-  options: { now?: number; force?: boolean } = {},
+  options: RefreshListingOptions = {},
 ): Promise<boolean> {
   const now = options.now ?? Date.now();
-  const today = todayUtc(now);
-  let fetched = false;
   try {
-    if (options.force || isStale(listing.historyFetchedAt, HISTORY_MAX_AGE_MS, now)) {
-      fetched = true;
-      const last = await latestBarDay(listing.id);
-      const from = last ? addDays(last, -OVERLAP_DAYS) : addDays(today, -365 * HISTORY_YEARS);
-      const bars = await provider.dailyBars(listing.symbol, from, today);
-      if (bars.length === 0 && !last) {
-        throw new ProviderError("not_found", "the provider has no price history");
-      }
-      await upsertBars(listing.id, bars, { scale: listing.priceScale });
-    }
-    if (
-      !NO_CORPORATE_ACTIONS.has(listing.exchange) &&
-      (options.force || isStale(listing.actionsFetchedAt, ACTIONS_MAX_AGE_MS, now))
-    ) {
-      fetched = true;
-      const splits = await provider.splits(listing.symbol);
-      const dividends = await provider.dividends(
-        listing.symbol,
-        addDays(today, -365 * HISTORY_YEARS),
-      );
-      await upsertCorporateActions(listing.id, splits, dividends);
-    }
-    return fetched;
+    const bars = await refreshBars(listing, provider, options, now);
+    const actions = await refreshActions(listing, provider, options, now);
+    return bars || actions;
   } catch (err) {
     if (err instanceof ProviderError && err.code === "not_found") {
       await markInvalid(listing.id, err.message);
@@ -124,6 +166,8 @@ export async function refreshQuotes(
   provider: MarketDataProvider,
   now: number = Date.now(),
 ): Promise<number> {
+  // A small plan can't afford quotes: holdings are valued at the last close.
+  if (budgetOf(provider)?.smallPlan) return 0;
   const due = listings.filter(
     (l) => hasFeed(l) && isStale(l.quoteFetchedAt, QUOTE_MAX_AGE_MS, now),
   );
@@ -159,7 +203,7 @@ async function homeCurrency(userId: number): Promise<string> {
 
 async function runRefresh(
   userId: number,
-  provider: MarketDataProvider | null,
+  base: MarketDataProvider | null,
   now: number,
 ): Promise<RefreshResult> {
   const listings = await heldListings(userId);
@@ -173,12 +217,14 @@ async function runRefresh(
     issues.push(issueFor("FX", err));
   }
 
-  if (!provider) return { mode: "manual", listings: listings.length, issues, changed };
+  if (!base) return { mode: "manual", listings: listings.length, issues, changed };
 
+  const { provider, budget } = await budgeted(base, now);
+  const lean = budget?.smallPlan ?? false;
   const invalidated = new Set<number>();
   for (const listing of listings.filter(hasFeed)) {
     try {
-      if (await refreshListing(listing, provider, { now })) changed = true;
+      if (await refreshListing(listing, provider, { now, lean })) changed = true;
     } catch (err) {
       issues.push(issueFor(listing.symbol, err));
       if (err instanceof ProviderError && err.code === "not_found") {

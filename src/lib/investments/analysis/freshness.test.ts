@@ -11,10 +11,9 @@ describe("dataAgeDays", () => {
 });
 
 describe("isFresh", () => {
-  it("allows a long weekend plus a holiday, not a week", () => {
-    // Friday's close read on the next Wednesday.
-    expect(isFresh("2026-12-04", "2026-12-09")).toBe(true);
-    expect(isFresh("2026-12-04", "2026-12-11")).toBe(false);
+  it("allows a week, not more", () => {
+    expect(isFresh("2026-12-04", "2026-12-11")).toBe(true);
+    expect(isFresh("2026-12-04", "2026-12-12")).toBe(false);
     expect(isFresh(null, "2026-12-11")).toBe(false);
   });
 });
