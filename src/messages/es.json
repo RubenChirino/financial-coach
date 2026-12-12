@@ -542,7 +542,8 @@
     "merchants": {
       "title": "Donde más gastas",
       "count": "{count, plural, one {# compra} other {# compras}}",
-      "unconverted": "Faltan los importes en {currencies}: aún no hay tipo de cambio."
+      "unconverted": "Faltan los importes en {currencies}: aún no hay tipo de cambio.",
+      "paceUnconverted": "Sin comparación con el mes anterior: el gasto en {currencies} aún no tiene tipo de cambio."
     },
     "searchError": "No pudimos buscar. Inténtalo de nuevo.",
     "heatmapFull": "Has elegido {count} días, el máximo. Quita alguno para elegir otro.",
@@ -706,7 +707,16 @@
     "cityError": "No se ha podido guardar. Inténtalo de nuevo.",
     "homeGuest": "No hay ningún viaje que mostrar en los datos de ejemplo. Inicia sesión para indicar dónde vives y encontrar los tuyos.",
     "noRateShort": "Sin tipo de cambio",
-    "tripUnconverted": "No incluye {currencies}: falta el tipo de cambio."
+    "tripUnconverted": "No incluye {currencies}: falta el tipo de cambio.",
+    "mapTitle": "Dónde has estado",
+    "mapSummary": "{count, plural, one {# país con viajes} other {# países con viajes}}",
+    "mapCountry": "País",
+    "mapTrips": "Viajes",
+    "mapDays": "Días",
+    "mapHome": "Tu país",
+    "mapFewer": "Menos viajes",
+    "mapMore": "Más",
+    "guessError": "No se pudo adivinar la ciudad. Inténtalo de nuevo."
   },
   "import": {
     "aiSpecLabel": "Ver el formato detectado",
@@ -815,7 +825,7 @@
     "rowErrorDate": "la fecha no es válida",
     "rowErrorAmount": "el importe no es válido",
     "rowErrorCurrency": "la moneda no es un código de 3 letras",
-    "rowErrorColumns": "faltan columnas",
+    "rowErrorColumns": "no tiene las cinco columnas",
     "rowErrorDescription": "no tiene comercio ni descripción",
     "formatSubtitle": "Qué necesita cada columna",
     "manualType": "Tipo",
@@ -1201,7 +1211,7 @@
     "daysLeft": "{count, plural, =0 {Hoy} one {Queda # día} other {Quedan # días}}",
     "overdue": "Fecha pasada",
     "syncProgress": "Actualizar progreso",
-    "syncDone": "{count, plural, =0 {Todo estaba al día} one {# objetivo actualizado} other {# objetivos actualizados}}",
+    "syncDone": "{count, plural, =0 {Ningún objetivo cambió} one {# objetivo actualizado} other {# objetivos actualizados}}",
     "savedTotal": "Ahorrado para tus objetivos",
     "ofTarget": "de <amount></amount>",
     "goalCount": "{count, plural, one {# objetivo} other {# objetivos}}",
@@ -1241,11 +1251,14 @@
       "missingTitle": "Por favor, introduce un nombre.",
       "invalidTarget": "Escribe un importe mayor que cero, como 1500.",
       "hint": "Di cuánto quieres y, si te apetece, para cuándo.",
-      "invalidSaved": "Escribe lo que llevas ahorrado, como 250, o déjalo vacío."
+      "invalidSaved": "Escribe lo que llevas ahorrado, como 250, o déjalo vacío.",
+      "invalidDeadline": "Termina la fecha, o bórrala para no poner fecha límite."
     },
     "paceEven": "Lo necesario es aproximado: reparte lo que falta de cada meta por igual hasta su fecha, como si ahorraras para todas a la vez.",
     "paceUnavailable": "Necesitan <needed></needed> al mes. Ahora mismo no se puede calcular lo que te suele sobrar.",
-    "paceNoRate": "Necesitan <needed></needed> al mes. Ninguno de tus últimos meses se puede usar: les falta un tipo de cambio."
+    "paceNoRate": "Necesitan <needed></needed> al mes. Ninguno de tus últimos meses se puede usar: les falta un tipo de cambio.",
+    "paceEnoughKnown": "Necesitan <needed></needed> al mes, y en los meses que se pudieron usar te sobró eso.",
+    "paceShortKnown": "Necesitan <needed></needed> al mes: <short></short> más de lo que te sobró en los meses que se pudieron usar."
   },
   "predictions": {
     "title": "Predicciones",
@@ -1317,7 +1330,8 @@
     "noIncomeTitle": "Todavía no hay un ingreso estable",
     "monthsSeen": "Visto en {count, plural, one {# mes} other {# meses}}",
     "historyHint": "Lo que quedó cada mes.",
-    "historySub": "Entraron <income></income> · Salieron <expense></expense>"
+    "historySub": "Entraron <income></income> · Salieron <expense></expense>",
+    "expenseRange": "(probable: <low></low> a <high></high>)"
   },
   "opportunities": {
     "title": "Oportunidades",
@@ -1389,7 +1403,10 @@
     "goalReaches": "Si pusieras todo lo que te queda cada mes (<amount></amount>), llegarías en {date}.",
     "goalShort": "Para llegar en {date} necesitas <amount></amount> al mes más de lo que te queda.",
     "profileUnsaved": "Son respuestas de ejemplo hasta que guardes las tuyas.",
-    "profileGuest": "El modo invitado es de solo lectura: inicia sesión para guardar tu perfil."
+    "profileGuest": "El modo invitado es de solo lectura: inicia sesión para guardar tu perfil.",
+    "goalBeyond": "Poniendo todo lo que te sobra cada mes (<amount></amount>) tardarías más de 50 años.",
+    "upToKnown": "Con lo que tiene importe conocido, podrías ahorrar cada mes al menos",
+    "subOverlapBodyPartial": "Lo que ahorras quitando la más barata de las que tienen precio conocido."
   },
   "investments": {
     "title": "Inversiones",
@@ -2413,7 +2430,7 @@
         "chart": "Valor de la cartera",
         "today": "hoy",
         "todayPartial": "hoy, sin las posiciones sin cotización en directo",
-        "costLine": "Dinero invertido",
+        "costLine": "Coste de lo que tienes",
         "info": "Qué hay en este valor",
         "infoTitle": "Lo que hay detrás",
         "unpriced": "Algunas posiciones aún no tienen precio: cuentan por lo que costaron.",
@@ -2438,7 +2455,8 @@
           "other": "Otros",
           "robo": "Sugerido en Ideas",
           "self": "Elegido por ti"
-        }
+        },
+        "sharePriced": "{pct} de lo que tiene precio"
       },
       "drift": {
         "title": "Frente a tu plan",
@@ -2447,7 +2465,8 @@
         "now": "Ahora",
         "plan": "Plan",
         "of": "plan {pct}",
-        "outside": "Fuera del plan"
+        "outside": "Fuera del plan",
+        "incomplete": "Lo que no tiene precio queda fuera de lo que pesa ahora cada parte."
       },
       "holding": {
         "loading": "Cargando…",
@@ -2553,7 +2572,9 @@
     "timelineLabel": "Cuándo se paga cada deuda",
     "month": "Mes",
     "total": "Total",
-    "today": "Hoy"
+    "today": "Hoy",
+    "debtFreeIncluded": "Sin las deudas incluidas en",
+    "chartLabelIncluded": "Lo que te queda por pagar de las deudas incluidas"
   },
   "charts": {
     "showData": "Ver datos",
@@ -2613,7 +2634,7 @@
       },
       "2": {
         "title": "Formato estándar",
-        "body": "Un archivo con estas cinco columnas se lee directamente, sin IA. Si el de tu banco es distinto, Automático lo resuelve."
+        "body": "Un archivo con cinco columnas, date, amount, currency, merchant y description, se lee directamente, sin IA. Abre esta tarjeta para ver un ejemplo. Si el de tu banco es distinto, Automático lo resuelve."
       },
       "3": {
         "title": "Elige el archivo",
@@ -2676,6 +2697,20 @@
       "5": {
         "title": "Ideas, historial y avisos",
         "body": "Ideas propone cómo invertir según tu perfil (no es asesoramiento), Historial guarda lo vendido y los impuestos, y Avisos te dice qué revisar."
+      }
+    },
+    "importGuest": {
+      "1": {
+        "title": "Trae tus datos",
+        "body": "Puedes importar movimientos de cualquier banco, aunque no lo hayas conectado. Solo necesitas un archivo CSV o Excel exportado de él."
+      },
+      "2": {
+        "title": "Formato estándar",
+        "body": "Un archivo con cinco columnas, date, amount, currency, merchant y description, se lee directamente, sin IA. Abre esta tarjeta para ver un ejemplo. Si el de tu banco es distinto, Automático lo resuelve."
+      },
+      "3": {
+        "title": "Datos de ejemplo",
+        "body": "Como invitado no puedes importar tus archivos. Carga movimientos inventados para ver cómo funciona todo."
       }
     }
   }

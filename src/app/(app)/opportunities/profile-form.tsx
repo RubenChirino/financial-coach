@@ -128,8 +128,11 @@ export function ProfileForm({
   }
 
   return (
-    <form onSubmit={onSubmit}>
-      <fieldset disabled={readOnly} className="m-0 border-0 p-0">
+    // POST, so a submit before the page is interactive can't put the answers
+    // in the URL (a form's default is GET, with the fields in the query).
+    <form method="post" onSubmit={onSubmit}>
+      {/* Locked while saving, so what shows next to "Saved" is what was saved. */}
+      <fieldset disabled={readOnly || pending} className="m-0 border-0 p-0">
         <legend className="sr-only">{t("profileTitle")}</legend>
         <div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
           {QUESTIONS.map((q) => (
@@ -168,7 +171,7 @@ export function ProfileForm({
             maxLength={500}
             defaultValue={initial?.note ?? ""}
             placeholder={t("profileNotePlaceholder")}
-            className="block w-full resize-none rounded-control border border-stroke bg-nest px-3.5 py-2.5 text-base text-ink-1 placeholder:text-ink-3 focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 md:text-callout"
+            className="block w-full resize-y rounded-control border border-stroke bg-nest px-3.5 py-2.5 text-base text-ink-1 placeholder:text-ink-3 focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 md:text-callout"
           />
         </div>
       </fieldset>

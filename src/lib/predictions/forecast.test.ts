@@ -18,7 +18,9 @@ const {
 } = await import("@/db/schema");
 const { eq } = await import("drizzle-orm");
 const { getSpendingForecast, isCompleteForecast, summarizeForecast } = await import("./forecast");
-const { buildOpportunities, savingsTotal } = await import("@/lib/opportunities/opportunities");
+const { buildOpportunities, projectGoal, savingsTotal } = await import(
+  "@/lib/opportunities/opportunities"
+);
 
 // Home is EUR. 1 EUR = 1.25 USD, so $1 = €0.80; no GBP rate is stored.
 const USER = 1;
@@ -284,6 +286,17 @@ describe("getSpendingForecast", () => {
     expect((await getSpendingForecast({ userId: USER })).unconverted).toEqual(["GBP"]);
   });
 
+  it("keeps a deposit that rounds to nothing a month out of the payments", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    await fixture.db
+      .insert(recurringSubscriptions)
+      .values({ ...sub("Tinyco", -1, "EUR"), seriesKey: "+tinyco", frequencyDays: 90 });
+    const f = await getSpendingForecast({ userId: USER });
+    expect(f.inputs.recurringSubscriptions.map((r) => r.merchant)).not.toContain("Tinyco");
+  });
+
   it("only treats a merchant as recurring in its series' currency", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(APRIL_15);
@@ -316,7 +329,8 @@ describe("getSpendingForecast", () => {
         accountId: other!.id,
         externalId: `other-${merchantName}`,
         bookingDate: new Date(Date.UTC(2026, 2, 28, 12)),
-        amountCents: -3_000,
+        // Each one's own amount: a payment far from it isn't one of its charges.
+        amountCents: merchantName === "GYM" ? -3_000 : -700,
         currency: "EUR",
         merchantName,
         rawDescription: merchantName,
@@ -342,7 +356,8 @@ describe("getSpendingForecast", () => {
       externalId: "other-transfer",
       bookingDate: new Date(Date.UTC(2026, 3, 10, 12)),
       amountCents: -999,
-      currency: "EUR",
+      // Cloudbox's own currency, so only the transfer rule keeps it here.
+      currency: "USD",
       merchantName: "Cloudbox",
       rawDescription: "Cloudbox",
       transferGroupId: "own-accounts",
@@ -360,6 +375,116 @@ describe("getSpendingForecast", () => {
     expect(await of()).toEqual([["Gym", "Cloudbox"], 1]);
   });
 
+  it("doesn't move a charge for a small purchase from the same merchant", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    const [first] = await fixture.db.select().from(accounts).where(eq(accounts.id, accountId));
+    const [other] = await fixture.db
+      .insert(accounts)
+      .values({
+        userId: USER,
+        requisitionId: first!.requisitionId,
+        providerAccountId: "enc-shop",
+        name: "Card",
+      })
+      .returning({ id: accounts.id });
+    // A €1 drink at the gym, paid with the other card after March's fee.
+    await fixture.db.insert(transactions).values({
+      userId: USER,
+      accountId: other!.id,
+      externalId: "gym-drink",
+      bookingDate: new Date(Date.UTC(2026, 3, 2, 12)),
+      amountCents: -100,
+      currency: "EUR",
+      merchantName: "Gym",
+      rawDescription: "Gym",
+      needsReview: false,
+    });
+    const merchants = async (id: number) =>
+      (
+        await getSpendingForecast({ userId: USER, accountId: id })
+      ).inputs.recurringSubscriptions.map((r) => r.merchant);
+    expect(await merchants(accountId)).toContain("Gym");
+    expect(await merchants(other!.id)).not.toContain("Gym");
+  });
+
+  it("doesn't project a paycheck that moved on the account it left", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    const [first] = await fixture.db.select().from(accounts).where(eq(accounts.id, accountId));
+    const [other] = await fixture.db
+      .insert(accounts)
+      .values({
+        userId: USER,
+        requisitionId: first!.requisitionId,
+        providerAccountId: "enc-payroll",
+        name: "Payroll account",
+      })
+      .returning({ id: accounts.id });
+    await fixture.db
+      .insert(recurringSubscriptions)
+      .values({ ...sub("Payroll", -200_000, "EUR"), seriesKey: "+payroll" });
+    // January to March on Everyday, April on the new account.
+    await fixture.db.insert(transactions).values({
+      userId: USER,
+      accountId: other!.id,
+      externalId: "payroll-april",
+      bookingDate: new Date(Date.UTC(2026, 3, 1, 12)),
+      amountCents: 200_000,
+      currency: "EUR",
+      merchantName: "Payroll",
+      rawDescription: "Payroll",
+      needsReview: false,
+    });
+    const income = async (id: number) =>
+      (await getSpendingForecast({ userId: USER, accountId: id })).months[0]?.projectedIncomeCents;
+
+    expect(await income(other!.id)).toBe(200_000);
+    // Everyday keeps Gigco's €400, not the paycheck again.
+    expect(await income(accountId)).toBe(40_000);
+    // Nor through the fallback, once nothing else is detected there.
+    await fixture.db.delete(transactions).where(eq(transactions.merchantName, "Gigco"));
+    expect(await income(accountId)).toBe(0);
+  });
+
+  it("doesn't take a series of unknown currency as a paycheck that moved", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    const [first] = await fixture.db.select().from(accounts).where(eq(accounts.id, accountId));
+    const [other] = await fixture.db
+      .insert(accounts)
+      .values({
+        userId: USER,
+        requisitionId: first!.requisitionId,
+        providerAccountId: "enc-usd",
+        name: "Dollar account",
+      })
+      .returning({ id: accounts.id });
+    // A legacy series with no currency; its latest payment, in USD, is on the
+    // other account. Everyday's EUR paychecks didn't go anywhere.
+    await fixture.db
+      .insert(recurringSubscriptions)
+      .values({ ...sub("Payroll", -200_000, null), seriesKey: "+payroll" });
+    await fixture.db.insert(transactions).values({
+      userId: USER,
+      accountId: other!.id,
+      externalId: "payroll-usd",
+      bookingDate: new Date(Date.UTC(2026, 3, 1, 12)),
+      amountCents: 150_000,
+      currency: "USD",
+      merchantName: "Payroll",
+      rawDescription: "Payroll",
+      needsReview: false,
+    });
+    const income = async (id: number) =>
+      (await getSpendingForecast({ userId: USER, accountId: id })).months[0]?.projectedIncomeCents;
+    // Its paycheck and Gigco's €400, as before the other account existed.
+    expect(await income(accountId)).toBe(240_000);
+  });
+
   it("finds overlapping subscriptions, and counts each category's saving once", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(APRIL_15);
@@ -373,7 +498,7 @@ describe("getSpendingForecast", () => {
       categoryId: tv!.id,
     });
     await fixture.db.insert(recurringSubscriptions).values([inTv("A", 1_500), inTv("B", 900)]);
-    const { savings, upToCents } = await buildOpportunities(USER);
+    const { savings, upToCents, upToPartial } = await buildOpportunities(USER);
     expect(savings).toEqual([
       {
         kind: "subscription_overlap",
@@ -381,9 +506,22 @@ describe("getSpendingForecast", () => {
         category: { nameEn: "TV", nameEs: "Tele" },
         count: 2,
         monthlyCents: 900,
+        partial: false,
       },
     ]);
     expect(upToCents).toBe(900);
+    expect(upToPartial).toBe(false);
+
+    // A third one in pounds, with no rate: not compared, and the total says so.
+    await fixture.db
+      .insert(recurringSubscriptions)
+      .values({ ...inTv("C", 700), currency: "GBP", seriesKey: "-c-gbp" });
+    const partial = await buildOpportunities(USER);
+    expect(partial.savings[0]).toMatchObject({ count: 2, monthlyCents: 900, partial: true });
+    expect(partial.upToPartial).toBe(true);
+    await fixture.db
+      .delete(recurringSubscriptions)
+      .where(eq(recurringSubscriptions.merchantName, "C"));
 
     const over = { categoryId: tv!.id, category: { nameEn: "TV", nameEs: "Tele" }, pct: 5 };
     expect(
@@ -523,5 +661,46 @@ describe("getSpendingForecast", () => {
     // £1,000 = €1,250 a month; 10 francs = €5 a month.
     expect(f.inputs.avgMonthlyIncomeCents).toBe(125_000);
     expect(f.inputs.recurringMonthlyOutCents).toBe(500);
+  });
+});
+
+describe("projectGoal", () => {
+  const APRIL = new Date("2026-04-15T12:00:00Z");
+  const goal = (leftCents: number, deadline: string | null) => ({
+    id: 1,
+    title: "Trip",
+    emoji: "✈️",
+    targetCents: leftCents,
+    savedCents: 0,
+    deadline: deadline ? new Date(`${deadline}T00:00:00Z`) : null,
+  });
+  const projection = (o: ReturnType<typeof projectGoal>) =>
+    o?.kind === "goal_projection" ? o.projection : undefined;
+
+  it("checks a deadline on the schedule it dates completion with", () => {
+    // €140 at €100 a month needs two months: June 1, after a May 29 deadline.
+    expect(projection(projectGoal(goal(14_000, "2026-05-29"), 10_000, APRIL))).toEqual({
+      reaches: false,
+      deadline: new Date("2026-05-29T00:00:00Z"),
+      monthlyCents: 4_000,
+    });
+    expect(projection(projectGoal(goal(14_000, "2026-06-03"), 10_000, APRIL))).toMatchObject({
+      reaches: true,
+      by: new Date("2026-06-01T00:00:00Z"),
+    });
+  });
+
+  it("is all short when no month starts before the deadline", () => {
+    expect(projection(projectGoal(goal(14_000, "2026-04-28"), 10_000, APRIL))).toMatchObject({
+      reaches: false,
+      monthlyCents: 14_000,
+    });
+  });
+
+  it("gives no date more than fifty years away", () => {
+    expect(projection(projectGoal(goal(5_000_000, null), 1, APRIL))).toMatchObject({
+      reaches: true,
+      by: null,
+    });
   });
 });

@@ -328,6 +328,27 @@ describe("Hero", () => {
     expect(text).toContain("Past month");
   });
 
+  it("can pin today's figure at rest, when the chart's last day isn't today", () => {
+    const text = hero(<HeroFigure current={123_00} pinCurrent />).replace(/<[^>]+>/g, " ");
+    expect(text).toContain("€123.00");
+    expect(text).not.toContain("€110.00");
+  });
+
+  it("shows no change when the range's return is unavailable", () => {
+    const text = html(
+      <HeroScrubProvider
+        ranges={{ "1M": { ...ranges["1M"], points: ranges["1M"]?.points ?? [], change: null } }}
+        defaultRange="1M"
+        currency="EUR"
+        intlLocale="en-GB"
+      >
+        <HeroFigure current={0} />
+      </HeroScrubProvider>,
+    ).replace(/<[^>]+>/g, " ");
+    expect(text).toContain("€110.00");
+    expect(text).not.toContain("+€30.00");
+  });
+
   it("is a keyboard slider that reads the date and amount", () => {
     const out = hero(<HeroChart title="Net worth" />);
     expect(out).toContain('role="slider"');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { budgetOverview, groupByBudget } from "./overview";
+import { budgetOverview, groupByBudget, stableDefault } from "./overview";
 
 const row = (
   name: string,
@@ -55,4 +55,25 @@ it("groupByBudget puts the fullest budget and the biggest spending first", () =>
   expect(names(g.budgeted)).toEqual(["over", "half"]);
   expect(names(g.unbudgeted)).toEqual(["big", "small", "foreign"]);
   expect(names(g.unused)).toEqual(["idle", "zero"]);
+});
+
+describe("stableDefault", () => {
+  const cat = (id: number, budgetMonthlyCents: number | null, spentThisMonthCents: number) => ({
+    id,
+    budgetMonthlyCents,
+    spentThisMonthCents,
+  });
+
+  it("stays on the same category when a budget save reorders the list", () => {
+    const a = cat(1, 10_000, 9_000);
+    const b = cat(2, 10_000, 8_000);
+    expect(stableDefault([a, b])?.id).toBe(1);
+    // A's budget raised to 200: B now comes first in the list, A stays open.
+    expect(stableDefault([b, { ...a, budgetMonthlyCents: 20_000 }])?.id).toBe(1);
+  });
+
+  it("breaks a tie on the lowest id, and has nothing for no rows", () => {
+    expect(stableDefault([cat(5, null, 0), cat(3, null, 0)])?.id).toBe(3);
+    expect(stableDefault([])).toBeUndefined();
+  });
 });

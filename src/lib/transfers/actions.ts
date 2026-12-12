@@ -1,11 +1,11 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db/client";
 import { transactions } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth/session";
-import { detectRecurringSubscriptions } from "@/lib/recurring/detect";
+import { detectRecurringSubscriptions, seriesKeyFor } from "@/lib/recurring/detect";
 import { detectTransfers } from "./detect";
 
 export interface TransferActionResult {
@@ -18,9 +18,24 @@ export interface TransferActionResult {
  * Recurring detection leaves transfers out, so a series can appear or vanish
  * when one changes. A failure leaves the next run to do it.
  */
-async function refreshRecurring(userId: number) {
-  await detectRecurringSubscriptions({ userId }).catch((err: unknown) =>
+/** `rebuild`: series whose charges changed, so a kept row's average is redone. */
+async function refreshRecurring(userId: number, rebuild?: ReadonlySet<string>) {
+  await detectRecurringSubscriptions({ userId, rebuild }).catch((err: unknown) =>
     console.warn("recurring detection after a transfer change failed (non-fatal)", err),
+  );
+}
+
+async function seriesOf(userId: number, ids: readonly number[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const legs = await db
+    .select({ merchant: transactions.merchantName, amountCents: transactions.amountCents })
+    .from(transactions)
+    .where(and(eq(transactions.userId, userId), inArray(transactions.id, [...ids])));
+  return new Set(
+    legs.flatMap((l) => {
+      const key = l.amountCents === 0 ? null : seriesKeyFor(l.merchant ?? "", l.amountCents);
+      return key ? [key] : [];
+    }),
   );
 }
 
@@ -77,7 +92,9 @@ export async function unlinkTransferAction(txId: number): Promise<TransferAction
       .set({ transferGroupId: null, transferManual: true, updatedAt: new Date() })
       .where(and(eq(transactions.userId, session.userId), eq(transactions.id, id)));
   }
-  await refreshRecurring(session.userId);
+  // The legs are charges again: a stopped series they belong to is rebuilt
+  // with them, even when they're older than detection looks.
+  await refreshRecurring(session.userId, await seriesOf(session.userId, ids));
   revalidateMoneyViews();
   revalidatePath("/subscriptions");
   return { ok: true };

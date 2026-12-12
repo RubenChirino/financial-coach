@@ -199,10 +199,12 @@ export async function getTopCategoriesThisMonth(
   userId: number,
   limit = 6,
   offset = 0,
+  /** A caller's own clock and home currency, so its other figures match these. */
+  at: { now?: Date; home?: string } = {},
 ): Promise<CategoryBreakdown[]> {
-  const { start, end } = monthRange(offset);
+  const { start, end } = monthRange(offset, at.now);
   const [home, rows] = await Promise.all([
-    homeCurrencyOf(userId),
+    at.home ?? homeCurrencyOf(userId),
     db
       .select(categorySpendColumns)
       .from(transactions)

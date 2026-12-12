@@ -345,8 +345,15 @@ export function InvestmentsView({
         () => toast.error({ title: errorText("unknown") }),
       )
       .finally(() => {
-        kicker.current.running = false;
+        const state = kicker.current;
+        state.running = false;
         setRefreshing(false);
+        // A holding that appeared meanwhile queued a run: this one listed the
+        // holdings before it, so go again, as the automatic refresh does.
+        if (state.again) {
+          state.again = false;
+          refreshNow();
+        }
       });
   }
 
@@ -515,6 +522,7 @@ export function InvestmentsView({
           canWrite={canWrite}
           onFirstBuy={() => openTrade("buy")}
           onOpen={openHolding}
+          actions={actions}
           hero={
             <PortfolioHero portfolio={portfolio} series={series} intlLocale={intlLocale}>
               {actions}

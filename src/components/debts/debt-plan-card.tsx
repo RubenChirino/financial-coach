@@ -21,7 +21,7 @@ import {
   payoffOrder,
   simulatePayoff,
 } from "@/lib/debts/payoff";
-import { payoffDate, payoffMonth } from "@/lib/debts/payoff-month";
+import { payoffMonth } from "@/lib/debts/payoff-month";
 import { formatRate } from "@/lib/format/percent";
 import { cn } from "@/lib/utils";
 
@@ -44,6 +44,16 @@ const toInput = (cents: number | null) => (cents === null ? "" : (cents / 100).t
 
 /** A colour per place in the payoff order; from the eighth on they share "Other". */
 const toneAt = (i: number): Tone => Math.min(i + 1, 8);
+/** Debts with a band of their own; the rest are summed into one "Other" band. */
+const OWN_BANDS = 7;
+const DAY_MS = 86_400_000;
+/**
+ * The day `months` average months after `from`: a scale in months for the
+ * timeline, whose bars measure days. Calendar months would make one payment
+ * from December 31 a bar of a single day.
+ */
+const monthsAfter = (from: string, months: number) =>
+  new Date(Date.parse(from) + Math.round(months * 30.4375) * DAY_MS).toISOString().slice(0, 10);
 
 /**
  * The debt payoff plan: when the user is debt-free, the monthly amount
@@ -82,7 +92,7 @@ export function DebtPlanCard({ view, intlLocale, readOnly }: Props) {
         </p>
       </header>
 
-      <Outcome plan={plan} intlLocale={intlLocale} money={money} />
+      <Outcome plan={plan} partial={view.unconverted > 0} intlLocale={intlLocale} money={money} />
       <AmountForm
         view={view}
         draft={draft}
@@ -105,10 +115,13 @@ type RenderMoney = (cents: number) => ReactNode;
 
 function Outcome({
   plan,
+  partial,
   intlLocale,
   money,
 }: {
   plan: PayoffPlan | null;
+  /** A debt was left out for lack of a rate: the date is for the others. */
+  partial: boolean;
   intlLocale: string;
   money: RenderMoney;
 }) {
@@ -117,7 +130,7 @@ function Outcome({
   if (plan.months === null) return <Notice tone="warn">{t("neverEnds")}</Notice>;
   return (
     <div aria-live="polite">
-      <p className="text-subhead text-ink-2">{t("debtFree")}</p>
+      <p className="text-subhead text-ink-2">{t(partial ? "debtFreeIncluded" : "debtFree")}</p>
       <p className="text-title text-ink-1">
         {payoffMonth(plan.months, intlLocale)}{" "}
         <span className="text-callout font-medium text-ink-2">
@@ -281,9 +294,16 @@ function OwedChart({
   const last = owedPoints[owedPoints.length - 1];
   if (!last || last.month === 0) return null;
   const names = new Map(view.debts.map((d) => [d.id, d.name]));
+  // One band per debt up to seven, then one for the rest: bands of the same
+  // colour couldn't be told apart. The table keeps every debt.
+  const bands = (owed: readonly number[]) =>
+    owed.length > OWN_BANDS + 1
+      ? [...owed.slice(0, OWN_BANDS), owed.slice(OWN_BANDS).reduce((s, v) => s + v, 0)]
+      : [...owed];
+  const tones = bands(plan.debts.map((_, i) => i)).map((_, i) => toneAt(i));
   return (
     <ChartFrame
-      title={t("chartLabel")}
+      title={t(view.unconverted > 0 ? "chartLabelIncluded" : "chartLabel")}
       showTitle
       table={{
         columns: [t("month"), ...plan.debts.map((d) => names.get(d.id) ?? ""), t("total")],
@@ -300,8 +320,8 @@ function OwedChart({
       {/* The last debt to be paid is the base, so each one paid comes off the top. */}
       <StackedArea
         height={140}
-        points={owedPoints.map((p) => ({ x: p.month, values: [...p.owedCents].reverse() }))}
-        tones={plan.debts.map((_, i) => toneAt(i)).reverse()}
+        points={owedPoints.map((p) => ({ x: p.month, values: bands(p.owedCents).reverse() }))}
+        tones={tones.reverse()}
       />
       <div className="mt-1.5 flex justify-between text-caption text-ink-3">
         <span>{t("today")}</span>
@@ -368,12 +388,12 @@ function DebtOrder({
           <Timeline
             intlLocale={intlLocale}
             from={today}
-            to={payoffDate(plan.months)}
+            to={monthsAfter(today, plan.months)}
             items={plan.debts.map((p, i) => ({
               key: String(p.id),
               label: byId.get(p.id)?.name ?? "",
               start: today,
-              end: payoffDate(p.months ?? plan.months ?? 0),
+              end: monthsAfter(today, p.months ?? plan.months ?? 0),
               tone: toneAt(i),
             }))}
           />

@@ -542,7 +542,8 @@
     "merchants": {
       "title": "Top merchants",
       "count": "{count, plural, one {# purchase} other {# purchases}}",
-      "unconverted": "Amounts in {currencies} are left out: no exchange rate yet."
+      "unconverted": "Amounts in {currencies} are left out: no exchange rate yet.",
+      "paceUnconverted": "No comparison with last month: spending in {currencies} has no exchange rate yet."
     },
     "searchError": "We couldn’t search. Try again.",
     "heatmapFull": "You have picked {count} days, the most you can. Take one off to pick another.",
@@ -706,7 +707,16 @@
     "cityError": "Couldn't save it. Try again.",
     "homeGuest": "There are no trips to show in the sample data. Sign in to say where you live and find your own.",
     "noRateShort": "No rate",
-    "tripUnconverted": "Leaves out {currencies}: no exchange rate."
+    "tripUnconverted": "Leaves out {currencies}: no exchange rate.",
+    "mapTitle": "Where you've been",
+    "mapSummary": "{count, plural, one {# country with trips} other {# countries with trips}}",
+    "mapCountry": "Country",
+    "mapTrips": "Trips",
+    "mapDays": "Days",
+    "mapHome": "Your country",
+    "mapFewer": "Fewer trips",
+    "mapMore": "More",
+    "guessError": "Couldn't guess the city. Try again."
   },
   "import": {
     "aiSpecLabel": "See the detected format",
@@ -815,7 +825,7 @@
     "rowErrorDate": "the date isn't valid",
     "rowErrorAmount": "the amount isn't valid",
     "rowErrorCurrency": "the currency isn't a 3-letter code",
-    "rowErrorColumns": "some columns are missing",
+    "rowErrorColumns": "it doesn't have the five columns",
     "rowErrorDescription": "it has no merchant or description",
     "formatSubtitle": "What each column needs",
     "manualType": "Type",
@@ -1201,7 +1211,7 @@
     "daysLeft": "{count, plural, =0 {Today} one {# day left} other {# days left}}",
     "overdue": "Past its date",
     "syncProgress": "Update progress",
-    "syncDone": "{count, plural, =0 {Everything was up to date} one {# goal updated} other {# goals updated}}",
+    "syncDone": "{count, plural, =0 {No goal changed} one {# goal updated} other {# goals updated}}",
     "savedTotal": "Saved towards your goals",
     "ofTarget": "of <amount></amount>",
     "goalCount": "{count, plural, one {# goal} other {# goals}}",
@@ -1241,11 +1251,14 @@
       "missingTitle": "Please enter a name.",
       "invalidTarget": "Enter a target above zero, like 1500.",
       "hint": "Say how much you want and, if you like, by when.",
-      "invalidSaved": "Enter what you have saved, like 250, or leave it empty."
+      "invalidSaved": "Enter what you have saved, like 250, or leave it empty.",
+      "invalidDeadline": "Finish the date, or clear it for no deadline."
     },
     "paceEven": "What they need is an estimate: what is left of each goal spread evenly until its date, as if you saved for all of them at once.",
     "paceUnavailable": "They need <needed></needed> a month. What you usually have left can't be worked out right now.",
-    "paceNoRate": "They need <needed></needed> a month. None of your recent months can be used: they lack an exchange rate."
+    "paceNoRate": "They need <needed></needed> a month. None of your recent months can be used: they lack an exchange rate.",
+    "paceEnoughKnown": "They need <needed></needed> a month, and in the months that could be used you had that left.",
+    "paceShortKnown": "They need <needed></needed> a month: <short></short> more than you had left in the months that could be used."
   },
   "predictions": {
     "title": "Predictions",
@@ -1317,7 +1330,8 @@
     "noIncomeTitle": "No steady income found yet",
     "monthsSeen": "Seen in {count, plural, one {# month} other {# months}}",
     "historyHint": "What was left over each month.",
-    "historySub": "<income></income> in · <expense></expense> out"
+    "historySub": "<income></income> in · <expense></expense> out",
+    "expenseRange": "(likely <low></low> to <high></high>)"
   },
   "opportunities": {
     "title": "Opportunities",
@@ -1389,7 +1403,10 @@
     "goalReaches": "Putting in everything you have left each month (<amount></amount>) would get you there by {date}.",
     "goalShort": "To make it by {date} you need <amount></amount> a month more than you have left.",
     "profileUnsaved": "These are sample answers until you save yours.",
-    "profileGuest": "Guest mode is read-only: sign in to save your profile."
+    "profileGuest": "Guest mode is read-only: sign in to save your profile.",
+    "goalBeyond": "Putting in everything you have left each month (<amount></amount>) would take more than 50 years.",
+    "upToKnown": "From what has a known amount, you could save each month at least",
+    "subOverlapBodyPartial": "What you save by dropping the cheapest of those with a known price."
   },
   "investments": {
     "title": "Investments",
@@ -2413,7 +2430,7 @@
         "chart": "Portfolio value",
         "today": "today",
         "todayPartial": "today, without holdings that have no live quote",
-        "costLine": "Money put in",
+        "costLine": "Cost of what you hold",
         "info": "What's in this value",
         "infoTitle": "What's behind it",
         "unpriced": "Some holdings have no price yet: they count at what they cost.",
@@ -2438,7 +2455,8 @@
           "other": "Other",
           "robo": "Suggested in Ideas",
           "self": "Your own picks"
-        }
+        },
+        "sharePriced": "{pct} of what has a price"
       },
       "drift": {
         "title": "Against your plan",
@@ -2447,7 +2465,8 @@
         "now": "Now",
         "plan": "Plan",
         "of": "plan {pct}",
-        "outside": "Outside the plan"
+        "outside": "Outside the plan",
+        "incomplete": "Holdings without a price are left out of what each part weighs now."
       },
       "holding": {
         "loading": "Loading…",
@@ -2553,7 +2572,9 @@
     "timelineLabel": "When each debt is paid",
     "month": "Month",
     "total": "Total",
-    "today": "Today"
+    "today": "Today",
+    "debtFreeIncluded": "Free of the debts included by",
+    "chartLabelIncluded": "What you still owe on the debts included"
   },
   "charts": {
     "showData": "Show data",
@@ -2613,7 +2634,7 @@
       },
       "2": {
         "title": "Standard format",
-        "body": "A file with these five columns is read directly, without AI. If your bank's is different, Automatic works it out."
+        "body": "A file with five columns, date, amount, currency, merchant and description, is read directly, without AI. Open this card for an example. If your bank's is different, Automatic works it out."
       },
       "3": {
         "title": "Choose the file",
@@ -2676,6 +2697,20 @@
       "5": {
         "title": "Ideas, history and alerts",
         "body": "Ideas suggests how to invest for your profile (not advice), History keeps what you sold and the tax, and Alerts tells you what to look at."
+      }
+    },
+    "importGuest": {
+      "1": {
+        "title": "Bring in your data",
+        "body": "You can import transactions from any bank, even one you haven't connected. All you need is a CSV or Excel file exported from it."
+      },
+      "2": {
+        "title": "Standard format",
+        "body": "A file with five columns, date, amount, currency, merchant and description, is read directly, without AI. Open this card for an example. If your bank's is different, Automatic works it out."
+      },
+      "3": {
+        "title": "Sample data",
+        "body": "As a guest you can't import your own files. Load made-up transactions to see how everything works."
       }
     }
   }

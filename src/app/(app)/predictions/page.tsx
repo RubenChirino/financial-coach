@@ -237,15 +237,31 @@ function Forecast({
                       money(m.netCents, { sign: true }),
                     ],
                   })),
-                  ...months.map((m) => ({
-                    key: m.month,
-                    cells: [
-                      t("projectedMonth", { month: monthName(m.month, "long") }),
-                      money(m.projectedIncomeCents),
-                      money(m.projectedExpenseCents),
-                      money(m.projectedNetCents, { sign: true }),
-                    ],
-                  })),
+                  ...months.map((m, i) => {
+                    // The likely range the whisker draws, for those who can't see it.
+                    const b = band?.[i];
+                    return {
+                      key: m.month,
+                      cells: [
+                        t("projectedMonth", { month: monthName(m.month, "long") }),
+                        money(m.projectedIncomeCents),
+                        b ? (
+                          <span key="out">
+                            {money(m.projectedExpenseCents)}{" "}
+                            <span className="text-ink-3">
+                              {t.rich("expenseRange", {
+                                low: () => money(b.expenseLowCents),
+                                high: () => money(b.expenseHighCents),
+                              })}
+                            </span>
+                          </span>
+                        ) : (
+                          money(m.projectedExpenseCents)
+                        ),
+                        money(m.projectedNetCents, { sign: true }),
+                      ],
+                    };
+                  }),
                 ],
               }}
             >

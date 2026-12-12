@@ -6,6 +6,7 @@ import { Money } from "@/components/money/money";
 import { Badge } from "@/components/ui/badge";
 import { GroupCard } from "@/components/ui/group-card";
 import { consentNotice } from "@/lib/accounts/consent";
+import { homeSubtotal } from "@/lib/accounts/subtotal";
 import type { InstitutionGroup } from "@/lib/dashboard/summary";
 import { timeAgo } from "@/lib/format/relative-time";
 import type { AccountRow as HomeAccountRow } from "@/lib/home/account-groups";
@@ -37,8 +38,10 @@ export function InstitutionCard({
   const t = useTranslations("bank");
   const isBank = g.source === "bank";
   const Icon = g.source === "manual" ? Wallet : FileUp;
-  const converted = g.accounts.map((a) => homeCents.get(a.id) ?? null);
-  const known = converted.filter((c) => c !== null);
+  const subtotal = homeSubtotal(
+    g.accounts.map((a) => a.id),
+    homeCents,
+  );
   const synced = g.lastSyncedAt
     ? t("syncedAgo", { when: timeAgo(g.lastSyncedAt, intlLocale) })
     : t("notSynced");
@@ -61,14 +64,10 @@ export function InstitutionCard({
       title={g.source === "bank" ? g.institutionName : t(`sources.${g.source}`)}
       subtitle={isBank ? synced : t("accountsCount", { count: g.accounts.length })}
       trailing={
-        known.length > 0 ? (
+        subtotal.cents !== null ? (
           <>
-            <Money
-              cents={known.reduce((s, c) => s + c, 0)}
-              currency={currency}
-              intlLocale={intlLocale}
-            />
-            {known.length < converted.length ? (
+            <Money cents={subtotal.cents} currency={currency} intlLocale={intlLocale} />
+            {subtotal.unconverted > 0 ? (
               <span className="block text-caption font-normal text-ink-3">{t("partial")}</span>
             ) : null}
           </>

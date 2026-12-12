@@ -12,8 +12,18 @@ import type { ImportBatchRow } from "@/lib/import/batches";
 import { runRecurringDetectionAction } from "@/lib/recurring/actions";
 import { deleteImportBatchAction, resetAllTransactionsAction } from "./batch-actions";
 
-/** Told how a delete went; `false` means subscriptions weren't updated after it. */
-type OnDeleted = (recurringRefreshed: boolean | undefined) => void;
+/**
+ * Told how a delete went; `false` means subscriptions weren't updated after
+ * it, and `pending` names the series the retry has to rebuild.
+ */
+type OnDeleted = (recurringRefreshed: boolean | undefined, pending?: readonly string[]) => void;
+
+interface Notice {
+  failure: number;
+  done: boolean;
+  /** Every failed refresh's series since the last successful retry. */
+  series: readonly string[];
+}
 
 export function ImportHistory({
   batches,
@@ -31,17 +41,26 @@ export function ImportHistory({
   const t = useTranslations("import");
   // Here, not in the row or the button: both disappear once their delete is done.
   // Counted: each failure gets its own notice, and a retry only settles its own.
-  const [notice, setNotice] = useState<{ failure: number; done: boolean } | null>(null);
-  const onDeleted: OnDeleted = (refreshed) =>
-    setNotice((n) =>
-      refreshed === false ? { failure: (n?.failure ?? 0) + 1, done: false } : null,
-    );
+  // A later delete whose refresh went through doesn't settle an earlier one:
+  // it rebuilt only its own series, so the warning stays until a retry works.
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const onDeleted: OnDeleted = (refreshed, pending = []) =>
+    setNotice((n) => {
+      const open = n && !n.done ? n : null;
+      if (refreshed !== false) return open;
+      return {
+        failure: (n?.failure ?? 0) + 1,
+        done: false,
+        series: [...new Set([...(open?.series ?? []), ...pending])],
+      };
+    });
   return (
     <div className="space-y-4">
       {notice ? (
         <RefreshNotice
           key={notice.failure}
           done={notice.done}
+          series={notice.series}
           onDone={() =>
             setNotice((n) => (n?.failure === notice.failure ? { ...n, done: true } : n))
           }
@@ -69,7 +88,15 @@ export function ImportHistory({
 }
 
 /** The delete went through but detection didn't run: says so and runs it again. */
-function RefreshNotice({ done, onDone }: { done: boolean; onDone: () => void }) {
+function RefreshNotice({
+  done,
+  series,
+  onDone,
+}: {
+  done: boolean;
+  series: readonly string[];
+  onDone: () => void;
+}) {
   const t = useTranslations("import");
   const [pending, start] = useTransition();
   return (
@@ -86,7 +113,7 @@ function RefreshNotice({ done, onDone }: { done: boolean; onDone: () => void }) 
           disabled={pending}
           onClick={() =>
             start(async () => {
-              const res = await runRecurringDetectionAction({ rebuildKept: true }).catch(() => ({
+              const res = await runRecurringDetectionAction({ rebuild: series }).catch(() => ({
                 ok: false,
               }));
               if (res.ok) onDone();
@@ -139,7 +166,7 @@ function BatchRow({
     setFailed(false);
     start(async () => {
       const res = await deleteImportBatchAction(batch.id).catch(() => null);
-      if (res?.ok) onDeleted?.(res.recurringRefreshed);
+      if (res?.ok) onDeleted?.(res.recurringRefreshed, res.pendingSeries);
       else setFailed(true);
     });
   }
@@ -211,7 +238,7 @@ function ResetAll({ onDeleted }: { onDeleted: OnDeleted }) {
         return;
       }
       setOutcome(res.deletedTransactions ?? 0);
-      onDeleted(res.recurringRefreshed);
+      onDeleted(res.recurringRefreshed, res.pendingSeries);
     });
   }
 

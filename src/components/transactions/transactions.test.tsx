@@ -131,8 +131,10 @@ describe("TransactionsView", () => {
     );
     expect(text).toContain("Bank · Main");
     expect(text).toContain("Results for &quot;luna&quot;");
-    expect(out).toContain('href="/transactions?review=1&amp;q=luna&amp;dates=2026-03-02"');
-    expect(out).toContain('href="/transactions?review=1&amp;q=luna&amp;accountId=7"');
+    expect(out).toContain('href="/transactions?review=1&amp;dates=2026-03-02"');
+    expect(out).toContain('href="/transactions?review=1&amp;accountId=7"');
+    // An old link's term stays in memory: no link built here puts it back.
+    expect(out).not.toContain("q=luna");
   });
 
   it("says nothing matches, with a way back, when filters leave nothing", () => {

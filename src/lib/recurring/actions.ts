@@ -7,6 +7,9 @@ import { recurringSubscriptions } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth/session";
 import { detectRecurringSubscriptions } from "./detect";
 
+/** Past this many series keys, the recovery rebuilds every kept series. */
+const MAX_REBUILD_KEYS = 10_000;
+
 export interface ActionResult {
   ok: boolean;
   error?: string;
@@ -20,17 +23,22 @@ export interface ActionResult {
  * without a manual reload.
  */
 export async function runRecurringDetectionAction(
-  opts: { rebuildKept?: boolean } = {},
+  opts: { rebuild?: readonly string[] } = {},
 ): Promise<ActionResult> {
   const session = await getCurrentSession();
   if (!session) return { ok: false, error: "unauthenticated" };
   if (session.isGuest) return { ok: false, error: "guestReadOnly" };
-  const detected = await detectRecurringSubscriptions({
-    userId: session.userId,
-    // After an undo whose refresh failed: the deleted charges' series aren't
-    // known any more, so every kept one gets its average again.
-    rebuild: opts.rebuildKept === true ? "kept" : undefined,
-  });
+  // After an undo whose refresh failed: the series its deleted charges were
+  // part of, as that undo reported them, rebuild their kept averages. Keys
+  // only pick which of this user's own series rebuild.
+  // More keys than are worth checking one by one: every kept series is
+  // rebuilt instead, so none of them is left out and the answer stays true.
+  const keys = Array.isArray(opts.rebuild)
+    ? opts.rebuild.filter((k): k is string => typeof k === "string")
+    : undefined;
+  const rebuild =
+    keys === undefined ? undefined : keys.length > MAX_REBUILD_KEYS ? "kept" : new Set(keys);
+  const detected = await detectRecurringSubscriptions({ userId: session.userId, rebuild });
   revalidatePath("/subscriptions");
   revalidatePath("/");
   return { ok: true, detected: detected.length };

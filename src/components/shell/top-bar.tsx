@@ -1,7 +1,7 @@
 "use client";
 
 import { Eye, EyeOff, Search } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { IconButton } from "@/components/ui/icon-button";
@@ -34,6 +34,11 @@ interface TopBarProps {
 export function TopBar({ hasData, insights, account, locale }: TopBarProps) {
   const t = useTranslations("shell");
   const [privacy, togglePrivacy] = usePrivacy();
+  // A search sent from here waits until its navigation lands, and is dropped
+  // when the user ends up elsewhere or leaves the app.
+  const pathname = usePathname();
+  useEffect(() => transactionSearch.arrived(pathname), [pathname]);
+  useEffect(() => () => transactionSearch.drop(), []);
   return (
     <header className="sticky top-0 z-20 flex h-(--chrome-top) items-center gap-2 px-4 chrome-glass md:gap-3 md:px-8">
       <ProfileSheet account={account} hasData={hasData} locale={locale} />

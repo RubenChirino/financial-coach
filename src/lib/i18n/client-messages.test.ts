@@ -28,12 +28,13 @@ describe("client messages", () => {
     expect([...used].filter((ns) => !covered(ns))).toEqual([]);
   });
 
+  // Ownership only: that the messages reach the components is
+  // page-messages.test.tsx's to show.
   it("has a page that hands over each page namespace, and no component outside it", () => {
     for (const ns of PAGE_MESSAGE_PATHS) {
-      const page = `src/app/(app)/${ns}/page.tsx`;
-      expect(readFileSync(page, "utf8")).toMatch(
-        new RegExp(`<PageMessages\\s+messages=\\{\\{\\s*${ns}:\\s*messages\\.${ns}\\s*\\}\\}\\s*>`),
-      );
+      const source = readFileSync(`src/app/(app)/${ns}/page.tsx`, "utf8");
+      expect(source).toContain("<PageMessages");
+      expect(source).toMatch(new RegExp(`messages\\.${ns}\\b`));
       const users = clientFiles("src").filter((f) => namespaces(f).some((n) => within(n, ns)));
       expect(users.length).toBeGreaterThan(0);
       expect(users.filter((f) => !f.startsWith(join("src", "app", "(app)", ns) + sep))).toEqual([]);

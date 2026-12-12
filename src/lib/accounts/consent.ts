@@ -19,13 +19,15 @@ export function knownConsentExpiry(
   return expiresAt;
 }
 
+import { APP_TIME_ZONE } from "@/lib/i18n/time-zone";
+
 /** How long before the end a consent is worth a warning. */
 const SOON_DAYS = 14;
 const DAY_MS = 86_400_000;
 
 export type ConsentNotice =
   | { state: "expired" }
-  /** Whole days left; 0 is today. */
+  /** Calendar days left in the zone it was asked for; 0 is today. */
   | { state: "soon"; days: number };
 
 /** What to say about a consent that ended or is about to; null when there is nothing to say. */
@@ -33,11 +35,26 @@ export function consentNotice(
   expiresAt: Date | null,
   status: string,
   now: Date = new Date(),
+  timeZone: string = APP_TIME_ZONE,
 ): ConsentNotice | null {
   if (status === "expired") return { state: "expired" };
   if (expiresAt === null) return null;
-  const left = expiresAt.getTime() - now.getTime();
-  if (left <= 0) return { state: "expired" };
-  const days = Math.floor(left / DAY_MS);
+  if (expiresAt.getTime() <= now.getTime()) return { state: "expired" };
+  // Dates, not hours: ending at 01:00 tomorrow is tomorrow, not "today".
+  const days = Math.round((dayNumber(expiresAt, timeZone) - dayNumber(now, timeZone)) / DAY_MS);
   return days <= SOON_DAYS ? { state: "soon", days } : null;
+}
+
+/** Midnight UTC of the calendar date `at` falls on in `timeZone`. */
+function dayNumber(at: Date, timeZone: string): number {
+  const [y, m, d] = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  })
+    .format(at)
+    .split("-")
+    .map(Number) as [number, number, number];
+  return Date.UTC(y, m - 1, d);
 }

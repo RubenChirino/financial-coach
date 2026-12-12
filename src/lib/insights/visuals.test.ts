@@ -19,6 +19,7 @@ const {
   users,
 } = await import("@/db/schema");
 const { getInsightVisuals } = await import("./visuals");
+const { eq } = await import("drizzle-orm");
 const { getAccountSeries } = await import("@/lib/accounts/account-series");
 
 const USER = 1;
@@ -151,12 +152,47 @@ describe("getInsightVisuals", () => {
 
     await fixture.db.insert(transactions).values([spent("f0", 0, "EUR"), spent("f1", 1, "EUR")]);
     expect((await budget())?.byDay?.previous.cumulative.at(-1)).toBe(12_000);
+    // Spending moved since the rule read €120: the lines would contradict it.
+    const moved = insight("over", "overspend", {
+      categoryId,
+      spentCents: 8_000,
+      budgetCents: 5_000,
+    });
+    const stale = (await getInsightVisuals(USER, [moved])).get("over");
+    expect(stale?.type === "budget" && stale.byDay).toBe(null);
     expect((await budget())?.atLeast).toBe(false);
     await fixture.db.insert(transactions).values(spent("f2", 1, "GBP"));
     expect(await budget()).toMatchObject({ spentCents: 12_000, byDay: null, atLeast: false });
     await fixture.db.insert(transactions).values(spent("f3", 0, "GBP"));
     expect(await budget()).toMatchObject({ spentCents: 12_000, byDay: null, atLeast: true });
     await fixture.client.execute("DELETE FROM transactions WHERE raw_description LIKE 'f%'");
+  });
+
+  it("leaves out the charges once the warned one is a transfer", async () => {
+    const [latest] = await fixture.db
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(eq(transactions.externalId, "t7"));
+    const sub = () =>
+      getInsightVisuals(USER, [
+        insight("sub", "recurring_increase", {
+          subscriptionId,
+          averageCents: 500,
+          rate: 0.5,
+          latestId: latest!.id,
+          latestCents: 800,
+        }),
+      ]);
+    expect((await sub()).get("sub")?.type).toBe("charges");
+    await fixture.db
+      .update(transactions)
+      .set({ transferGroupId: "t" })
+      .where(eq(transactions.id, latest!.id));
+    expect((await sub()).has("sub")).toBe(false);
+    await fixture.db
+      .update(transactions)
+      .set({ transferGroupId: null })
+      .where(eq(transactions.id, latest!.id));
   });
 
   it("keeps the other charts when one can't be read", async () => {

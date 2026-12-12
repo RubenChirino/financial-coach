@@ -4,6 +4,7 @@ import { and, desc, eq, inArray, lt, or, type SQL, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, categories, institutions, requisitions, transactions } from "@/db/schema";
 import { ensureFxRates, homeCurrencyOf, homeRates } from "@/lib/accounts/balances";
+import { searchPattern } from "./search-match";
 import { type HomeTotals, totalsInHome } from "./totals";
 
 export interface TransactionRow {
@@ -59,25 +60,20 @@ export interface TransactionScope extends TransactionFilters {
   userId: number;
 }
 
-/** Escape LIKE's wildcards (and the escape character itself) with a backslash. */
-function escapeLike(text: string): string {
-  return text.replace(/[\\%_]/g, (c) => `\\${c}`);
-}
-
 /** WHERE conditions for one user's transactions under the given filters. */
 function transactionConditions(opts: TransactionScope): SQL[] {
   const conds: SQL[] = [eq(transactions.userId, opts.userId)];
   if (opts.accountId) conds.push(eq(transactions.accountId, opts.accountId));
   if (opts.categoryId) conds.push(eq(transactions.categoryId, opts.categoryId));
   if (opts.needsReviewOnly) conds.push(eq(transactions.needsReview, true));
-  if (opts.query?.trim()) {
-    // `%` and `_` the user types are literal characters, as in the list's
-    // own quick search, not LIKE wildcards.
-    const pattern = `%${escapeLike(opts.query.trim().toLowerCase())}%`;
+  const pattern = searchPattern(opts.query ?? "");
+  if (pattern) {
+    // The list's quick search matches the same way (see `searchPattern`);
+    // wildcards the user types are literal characters.
     conds.push(
       or(
-        sql`lower(${transactions.merchantName}) LIKE ${pattern} ESCAPE '\\'`,
-        sql`lower(${transactions.rawDescription}) LIKE ${pattern} ESCAPE '\\'`,
+        sql`lower(${transactions.merchantName}) GLOB ${pattern.glob}`,
+        sql`lower(${transactions.rawDescription}) GLOB ${pattern.glob}`,
       ) ?? sql`1=1`,
     );
   }
@@ -190,7 +186,10 @@ export async function getTransactionTotals(opts: TransactionScope): Promise<Tran
       .where(and(...transactionConditions(opts)))
       .groupBy(transactions.currency),
   ]);
-  const currencies = rows.map((r) => r.currency);
+  // A currency with only transfers adds nothing: no rate to fetch for it.
+  const currencies = rows
+    .filter((r) => Number(r.inCents) !== 0 || Number(r.outCents) !== 0)
+    .map((r) => r.currency);
   await ensureFxRates(currencies, home);
   const rates = await homeRates(currencies, home);
   const sums = rows.map((r) => ({

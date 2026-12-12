@@ -65,3 +65,24 @@ export function groupByBudget<T extends Row>(
     unused: rest.filter((c) => !active(c)),
   };
 }
+
+/**
+ * The category open when none is picked: the one with the most spending this
+ * month, then the lowest id. Not the list's first row, which a budget save
+ * can move; spending doesn't change when a budget does.
+ */
+export function stableDefault<T extends Pick<Row, "spentThisMonthCents"> & { id: number }>(
+  rows: readonly T[],
+): T | undefined {
+  let best: T | undefined;
+  for (const r of rows) {
+    if (
+      !best ||
+      r.spentThisMonthCents > best.spentThisMonthCents ||
+      (r.spentThisMonthCents === best.spentThisMonthCents && r.id < best.id)
+    ) {
+      best = r;
+    }
+  }
+  return best;
+}

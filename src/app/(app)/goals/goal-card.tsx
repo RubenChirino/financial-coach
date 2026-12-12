@@ -89,7 +89,9 @@ export function GoalCard({
                 saved: () => (
                   <span className="font-semibold text-ink-1">{money(goal.savedCents)}</span>
                 ),
-                target: () => money(goal.targetCents, goal.targetCents % 100 === 0),
+                // As precise as the saved amount: rounded after conversion, the
+                // target could read lower than it.
+                target: () => money(goal.targetCents),
               })}
             </p>
             <div className="mt-2">

@@ -17,22 +17,25 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import type { Goal } from "@/db/schema";
+import { parseCents } from "@/lib/format/parse-cents";
 import { type CreateGoalInput, createGoalAction, updateGoalAction } from "@/lib/goals/actions";
-import { parseCents, toInputNumber } from "@/lib/investments/input";
+import { toInputNumber } from "@/lib/investments/input";
 
 const EMOJIS = ["🎯", "🏠", "✈️", "🚗", "💍", "📚", "🎓", "🏖️", "💰", "🎸", "🐶", "🌱"];
 
-type FieldError = "missingTitle" | "invalidTarget" | "invalidSaved";
+type FieldError = "missingTitle" | "invalidTarget" | "invalidSaved" | "invalidDeadline";
 
 /** The form's fields as an action input, or the first thing that's wrong. */
 function readForm(fd: FormData): { input: CreateGoalInput } | { error: FieldError } {
   const text = (name: string) => String(fd.get(name) ?? "").trim();
+  // Strict: "1,500" or "1.500" is refused, not read as 1.50 or 1.5, since
+  // this form saves without showing back the amount it understood.
   const title = text("title");
   const targetCents = parseCents(text("target"));
   const savedCents = text("saved") === "" ? 0 : parseCents(text("saved"));
   if (!title) return { error: "missingTitle" };
   if (!targetCents) return { error: "invalidTarget" };
-  if (savedCents === undefined) return { error: "invalidSaved" };
+  if (savedCents === null) return { error: "invalidSaved" };
   const deadline = text("deadline");
   return {
     input: {
@@ -69,10 +72,20 @@ export function GoalForm({
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
-    const read = readForm(new FormData(form));
+    // A half-typed date reads as "", which would save as no deadline at all.
+    const deadline = form.elements.namedItem("deadline");
+    const read =
+      deadline instanceof HTMLInputElement && deadline.validity.badInput
+        ? ({ error: "invalidDeadline" } as const)
+        : readForm(new FormData(form));
     if ("error" in read) {
       setError(read.error);
-      const field = { missingTitle: "title", invalidTarget: "target", invalidSaved: "saved" };
+      const field = {
+        missingTitle: "title",
+        invalidTarget: "target",
+        invalidSaved: "saved",
+        invalidDeadline: "deadline",
+      };
       form.querySelector<HTMLElement>(`[name="${field[read.error]}"]`)?.focus();
       return;
     }
@@ -180,6 +193,7 @@ export function GoalForm({
               name="deadline"
               type="date"
               defaultValue={goal?.deadline?.toISOString().slice(0, 10) ?? ""}
+              {...invalid("invalidDeadline")}
             />
           </Field>
 

@@ -8,7 +8,8 @@ import { llmRefusalCode, resolveModelForUser } from "@/lib/llm/gateway";
 import { type CsvMappingSpec, parseCsvWithAi, parseCsvWithSpec } from "./ai-mapper";
 import { type ParseCsvResult, parseCsv } from "./csv";
 import { type ExcelToCsvResult, excelToCsv } from "./excel";
-import { ensureImportedAccount, importParsedRows } from "./ingest";
+import { ensureImportedAccount, ensureManualAccount, importParsedRows } from "./ingest";
+import { MAX_IMPORT_BYTES } from "./limits";
 import { findRememberedMapping, rememberMapping } from "./mappings";
 import { extractAccountMetadata } from "./metadata";
 
@@ -59,7 +60,7 @@ export type ImportActionResult = ImportActionOk | ImportActionErr;
  * dwarfs any realistic personal bank export (a decade of two accounts ≈ 7k
  * rows). Higher limits would let a bad paste wedge the server action.
  */
-const MAX_CSV_BYTES = 2 * 1024 * 1024;
+const MAX_CSV_BYTES = MAX_IMPORT_BYTES;
 
 function parseAndSummarize(text: string): ParseCsvResult {
   return parseCsv(text);
@@ -180,13 +181,22 @@ async function runImport(text: string, opts: RunImportOptions = {}): Promise<Imp
     // banks like Santander put them above the transaction rows. Falls back to
     // null fields for files that don't expose any of this.
     const meta = extractAccountMetadata(text);
-    const { accountRowId } = await ensureImportedAccount({
-      userId: session.userId,
-      encryptionKey: session.encryptionKey,
-      iban: meta.iban,
-      currency: meta.currency,
-    });
     const currency = meta.currency ?? parsed.rows[0]?.currency;
+    // No IBAN: the same per-currency account a manual entry would use, so a
+    // file in EUR never lands in (and relabels) an account kept in USD.
+    const { accountRowId } =
+      !meta.iban && currency
+        ? await ensureManualAccount({
+            userId: session.userId,
+            encryptionKey: session.encryptionKey,
+            currency,
+          })
+        : await ensureImportedAccount({
+            userId: session.userId,
+            encryptionKey: session.encryptionKey,
+            iban: meta.iban,
+            currency: meta.currency,
+          });
     const ingest = await importParsedRows(parsed.rows, {
       userId: session.userId,
       accountRowId,

@@ -42,6 +42,20 @@ describe("AlertCard", () => {
     expect(html).toContain("bg-loss-soft");
     // The bullet bar: current share filled, the target as a tick.
     expect(html).toContain("--warn");
+    expect(html).toContain("width:72%");
+    expect(html).toContain("left:60%");
+  });
+
+  it("draws each drift fact from its own figures", () => {
+    const html = render({
+      ...drift,
+      facts: [
+        { code: "drift", group: "equity", currentBps: 7200, targetBps: 6000, off: true },
+        { code: "drift", group: "fixed_income", currentBps: 2500, targetBps: 4000, off: true },
+      ],
+    });
+    expect(html).toContain("width:25%");
+    expect(html).toContain("left:40%");
   });
 
   it("keeps an info alert neutral", () => {

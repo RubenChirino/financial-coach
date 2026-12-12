@@ -15,7 +15,7 @@ import { Money } from "@/components/money/money";
 import { IconButton } from "@/components/ui/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { formatSignedPct } from "@/lib/format/percent";
-import { heroRanges } from "@/lib/investments/hero-ranges";
+import { heroRanges, portfolioFigure } from "@/lib/investments/hero-ranges";
 import type { PortfolioView, XirrState } from "@/lib/investments/portfolio";
 import type { PortfolioValueSeries } from "@/lib/investments/value-series-data";
 import { cn } from "@/lib/utils";
@@ -48,10 +48,15 @@ export function PortfolioHero({
   const t = useTranslations("investments.ui.hero");
   const home = portfolio.homeCurrency;
   const { totals, dayChange } = portfolio;
-  const ranges = useMemo(() => heroRanges(series?.ranges ?? []), [series]);
+  // The series reads the portfolio again: if a quote moved in between, its
+  // returns belong to another valuation than the figure, so none is shown.
+  const sameValuation = series?.valueCents === totals.valueCents;
+  const ranges = useMemo(
+    () => heroRanges(series?.ranges ?? [], { withChange: sameValuation }),
+    [series, sameValuation],
+  );
   const drawn = Object.keys(ranges).length > 0;
-  // Unpriced holdings have no value: their cost stands in, and says so.
-  const figure = totals.valueCents ?? totals.costCents;
+  const figure = portfolioFigure(portfolio);
   const note = seriesNote(series, totals.valueCents === null);
 
   const head = (
@@ -84,7 +89,9 @@ export function PortfolioHero({
         >
           <div>
             {head}
-            <HeroFigure current={figure} />
+            {/* Today's point drops out when a holding is unpriced, so the
+                figure at rest is today's, not the last day the chart has. */}
+            <HeroFigure current={figure} pinCurrent />
             {today}
           </div>
           <div className="-mx-4 overflow-x-clip md:mx-0">

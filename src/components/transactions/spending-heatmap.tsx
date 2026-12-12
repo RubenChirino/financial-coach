@@ -94,7 +94,8 @@ export function SpendingHeatmap({
   const goYear = (year: number) =>
     startYear(() => {
       setSelected([]);
-      router.replace(transactionsHref({ ...query, heatmapYear: year, dates: [] }), {
+      // Pushed, unlike a day: Back brings the year and its picked days back.
+      router.push(transactionsHref({ ...query, heatmapYear: year, dates: [] }), {
         scroll: false,
       });
     });

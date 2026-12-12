@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { BarList } from "@/components/charts/bar-list";
 import { ChartFrame } from "@/components/charts/chart-frame";
 import { Timeline } from "@/components/charts/timeline";
+import { WorldMap } from "@/components/charts/world-map";
 import { HeroAmount } from "@/components/money/hero-amount";
 import { Money } from "@/components/money/money";
 import { NoDataState } from "@/components/no-data-state";
@@ -24,12 +25,19 @@ import { getCurrentSession } from "@/lib/auth/session";
 import { getUser } from "@/lib/auth/user";
 import { intlLocaleFor } from "@/lib/i18n/intl";
 import { getLocale } from "@/lib/i18n/locale";
+import { aggregateTravelsByCountry } from "@/lib/travels/aggregate";
 import { getCityLabels } from "@/lib/travels/city";
 import { countryName, countryOptions, flagFromCode } from "@/lib/travels/countries";
 import { listTravels, type Travel } from "@/lib/travels/detect";
 import { inferHomeLocation } from "@/lib/travels/sync";
 import { tripsInHome } from "@/lib/travels/totals";
-import { spendByPlace, type TripStats, timelineRange, tripTotals } from "@/lib/travels/trip-stats";
+import {
+  spendByPlace,
+  spendUnknown,
+  type TripStats,
+  timelineRange,
+  tripTotals,
+} from "@/lib/travels/trip-stats";
 
 export const dynamic = "force-dynamic";
 
@@ -152,6 +160,8 @@ export default async function TravelsPage({
         </Button>
       </Summary>
 
+      <VisitedMap travels={travels} homeCountry={homeCountry} locale={locale} />
+
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
         <TripTimeline
           trips={travels.map((trip) => ({ trip, label: naming(trip).title }))}
@@ -230,6 +240,8 @@ async function Summary({
 }) {
   const t = await getTranslations("travels");
   const { daysAway, spentCents, perDayCents, unconverted } = tripTotals(trips);
+  // No payment on any trip could be converted: there is no total to show.
+  const unknown = spendUnknown({ spentCents, unconverted });
   const places = spendByPlace(trips).length;
   return (
     <section aria-labelledby="trips-total" className="space-y-4">
@@ -237,20 +249,27 @@ async function Summary({
         <h2 id="trips-total" className="text-callout font-medium text-ink-2">
           {t("spentOnTrips")}
         </h2>
-        <HeroAmount cents={spentCents} currency={home} intlLocale={intlLocale} />
+        {unknown ? (
+          <p className="text-display text-ink-3">{t("noRateShort")}</p>
+        ) : (
+          <HeroAmount cents={spentCents} currency={home} intlLocale={intlLocale} />
+        )}
         <p className="mt-1 text-callout text-ink-2">
           {t("tripCount", { count: trips.length })} · {t("placeCount", { count: places })} ·{" "}
           {t("daysAwayCount", { count: daysAway })} ·{" "}
           {t.rich("perDayShort", {
-            amt: () => (
-              <Money
-                cents={perDayCents}
-                currency={home}
-                intlLocale={intlLocale}
-                round
-                className="font-semibold text-ink-1"
-              />
-            ),
+            amt: () =>
+              unknown ? (
+                <span className="font-semibold text-ink-1">{t("noRateShort")}</span>
+              ) : (
+                <Money
+                  cents={perDayCents}
+                  currency={home}
+                  intlLocale={intlLocale}
+                  round
+                  className="font-semibold text-ink-1"
+                />
+              ),
           })}
         </p>
         {unconverted.length > 0 ? (
@@ -300,12 +319,91 @@ async function TripTimeline({
             tone: "hub",
             href: `/travels?id=${encodeURIComponent(trip.tripKey)}`,
             scroll: false,
+            replace: true,
           }))}
           from={range.from}
           to={range.to}
           today={range.current ? now.toISOString().slice(0, 10) : undefined}
           todayLabel={t("today")}
           intlLocale={intlLocale}
+        />
+      </ChartFrame>
+    </GlassCard>
+  );
+}
+
+/** Every country with a trip, shaded by how many, each linking to its latest trip. */
+async function VisitedMap({
+  travels,
+  homeCountry,
+  locale,
+}: {
+  travels: Travel[];
+  homeCountry: string;
+  locale: string;
+}) {
+  const t = await getTranslations("travels");
+  const visits = aggregateTravelsByCountry(travels);
+  // The latest trip per country: `travels` comes newest first.
+  const latest = new Map<string, string>();
+  for (const trip of travels) {
+    const code = trip.countryCode.toUpperCase();
+    if (!latest.has(code)) latest.set(code, trip.tripKey);
+  }
+  const describe = (v: (typeof visits)[number]) =>
+    `${countryName(v.countryCode, locale)} · ${t("tripCount", { count: v.trips })} · ${t("days", { count: v.days })}`;
+  return (
+    <GlassCard>
+      <ChartFrame
+        title={t("mapTitle")}
+        showTitle
+        readable
+        summary={t("mapSummary", { count: visits.length })}
+        table={{
+          columns: [t("mapCountry"), t("mapTrips"), t("mapDays")],
+          // Linked here too: the map's own links are hidden from screen readers
+          // and the keyboard.
+          rows: visits.map((v) => {
+            const key = latest.get(v.countryCode.toUpperCase());
+            const name = countryName(v.countryCode, locale);
+            return {
+              key: v.countryCode,
+              cells: [
+                key ? (
+                  <Link
+                    key="country"
+                    href={`/travels?id=${encodeURIComponent(key)}`}
+                    replace
+                    scroll={false}
+                    className="underline-offset-2 hover:underline"
+                  >
+                    {name}
+                  </Link>
+                ) : (
+                  name
+                ),
+                v.trips,
+                v.days,
+              ],
+            };
+          }),
+        }}
+      >
+        <WorldMap
+          className="mt-4"
+          home={homeCountry}
+          homeLabel={t("mapHome")}
+          legend={[t("mapFewer"), t("mapMore")]}
+          countries={visits.map((v) => {
+            const key = latest.get(v.countryCode.toUpperCase());
+            return {
+              code: v.countryCode,
+              value: v.trips,
+              title: describe(v),
+              href: key ? `/travels?id=${encodeURIComponent(key)}` : undefined,
+              replace: true,
+            };
+          })}
         />
       </ChartFrame>
     </GlassCard>
@@ -341,7 +439,11 @@ async function Places({
             ),
             sub: `${t("tripCount", { count: p.trips })} · ${t("days", { count: p.days })}`,
             value: p.spentCents,
-            display: <Money cents={p.spentCents} currency={home} intlLocale={intlLocale} />,
+            display: spendUnknown(p) ? (
+              t("noRateShort")
+            ) : (
+              <Money cents={p.spentCents} currency={home} intlLocale={intlLocale} />
+            ),
           }))}
         />
       </ChartFrame>

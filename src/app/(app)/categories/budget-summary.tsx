@@ -7,7 +7,7 @@ import { HeroAmount } from "@/components/money/hero-amount";
 import { Money } from "@/components/money/money";
 import { GlassCard } from "@/components/ui/glass-card";
 import type { BudgetOverview } from "@/lib/categories/overview";
-import { savedThisMonth } from "@/lib/dashboard/saving";
+import { savedThisMonth, savingsRate } from "@/lib/dashboard/saving";
 import type { MonthSummary } from "@/lib/dashboard/summary";
 import { monthName } from "@/lib/format/month";
 import type { paceAgainst } from "@/lib/home/month";
@@ -136,7 +136,7 @@ export function MonthFigures({
     <Money cents={cents} currency={currency} intlLocale={intlLocale} round={round} />
   );
   const saved = savedThisMonth(now);
-  const rate = saved !== null && now.incomeCents > 0 ? saved / now.incomeCents : null;
+  const rate = savingsRate(now);
   const percent = new Intl.NumberFormat(intlLocale, { style: "percent" });
   return (
     <GlassCard asChild>

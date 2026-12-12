@@ -1,11 +1,11 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { and, eq, isNull, or, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNull, or, type SQL, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { accounts, importBatches, requisitions } from "@/db/schema";
+import { accounts, importBatches, requisitions, transactions } from "@/db/schema";
 import { accountNumberDigest, normalizeAccountNumber } from "@/lib/accounts/link";
-import { IMPORTED_INSTITUTION_GCID } from "@/lib/accounts/local-institutions";
+import { IMPORTED_INSTITUTION_GCID, IMPORTED_REFERENCE } from "@/lib/accounts/local-institutions";
 import { decryptField, encryptField, FIELD } from "@/lib/crypto";
 import { formatIban, maskAccountNumber } from "@/lib/format/iban";
 import { upsertInstitution } from "@/lib/ingest/institutions";
@@ -26,7 +26,6 @@ import type { ParsedCsvRow } from "./csv";
  * filters by `requisitions.status = "linked"` AND hits the API — we gate the
  * imported-path elsewhere, below.
  */
-const IMPORTED_REFERENCE = "imported-local";
 const IMPORTED_ACCOUNT_PLACEHOLDER = "imported-local-account";
 
 export interface EnsureImportedAccountResult {
@@ -160,10 +159,17 @@ export async function ensureImportedAccount(opts: {
 }
 
 /**
- * The account a manual entry in `currency` goes to: the shared imported
- * account when it is in that currency, otherwise one imported account per
- * currency ("Imported Transactions · USD"). An account's balance is the sum
- * of its rows, so it only ever holds rows in its own currency.
+ * The account rows in `currency` with no account number go to, from a manual
+ * entry or a CSV without an IBAN: the shared imported account when it is in
+ * that currency, otherwise one imported account per currency ("Imported
+ * Transactions · USD"). Both entry points use it, so neither relabels the
+ * other's account. An account's balance is the sum of its rows, so it only
+ * ever holds rows in its own currency.
+ *
+ * Except where it already doesn't: before currencies had accounts of their
+ * own, every file without an IBAN went to the shared one. A currency already
+ * there stays there, so importing such a file again finds its rows (they are
+ * matched per account) instead of adding them twice elsewhere.
  */
 export async function ensureManualAccount(opts: {
   userId: number;
@@ -178,6 +184,18 @@ export async function ensureManualAccount(opts: {
     .where(and(eq(accounts.userId, opts.userId), eq(accounts.id, shared.accountRowId)))
     .limit(1);
   if ((row?.currency ?? "EUR").toUpperCase() === currency) return shared;
+  const [legacy] = await db
+    .select({ id: transactions.id })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.userId, opts.userId),
+        eq(transactions.accountId, shared.accountRowId),
+        eq(sql`upper(${transactions.currency})`, currency),
+      ),
+    )
+    .limit(1);
+  if (legacy) return shared;
 
   const name = `Imported Transactions · ${currency}`;
   const where = and(
@@ -185,9 +203,18 @@ export async function ensureManualAccount(opts: {
     eq(accounts.requisitionId, shared.requisitionRowId),
     eq(accounts.name, name),
   );
-  const [found] = await db.select({ id: accounts.id }).from(accounts).where(where).limit(1);
-  const accountRowId =
-    found?.id ??
+  const first = async () =>
+    (
+      await db
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(where)
+        .orderBy(asc(accounts.id))
+        .limit(1)
+    )[0]?.id;
+  const found = await first();
+  const created =
+    found ??
     (
       await db
         .insert(accounts)
@@ -208,7 +235,15 @@ export async function ensureManualAccount(opts: {
         })
         .returning({ id: accounts.id })
     )[0]?.id;
-  if (!accountRowId) throw new Error("failed to ensure manual account");
+  if (!created) throw new Error("failed to ensure manual account");
+  // Two first entries at once can both miss the lookup: the oldest row wins,
+  // and a request that made a later one removes it before writing to it.
+  const accountRowId = found ?? (await first()) ?? created;
+  if (accountRowId !== created) {
+    await db
+      .delete(accounts)
+      .where(and(eq(accounts.userId, opts.userId), eq(accounts.id, created)));
+  }
   return { ...shared, accountRowId };
 }
 

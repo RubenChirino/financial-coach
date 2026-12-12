@@ -70,6 +70,11 @@ export interface DeleteResult {
    * it: subscriptions can still show deleted charges until it runs again.
    */
   recurringRefreshed: boolean;
+  /**
+   * When that failed: the series whose kept averages the run was to rebuild,
+   * for the retry to rebuild those and no others.
+   */
+  pendingSeries?: string[];
 }
 
 /**
@@ -113,13 +118,17 @@ export async function deleteImportBatch(userId: number, batchId: number): Promis
       .where(and(eq(importBatches.userId, userId), eq(importBatches.id, batchId))),
   ]);
   // The series those rows were charges of: a kept one rebuilds its average.
+  // A zero amount was never one of its charges. A transfer stays in: its
+  // average may still count it, if the refresh after it was linked failed;
+  // the rebuild itself leaves transfers out of the arithmetic.
   const touched = new Set(
     deleted.flatMap((r) => {
+      if (r.amountCents === 0) return [];
       const key = r.merchantName ? seriesKeyFor(r.merchantName, r.amountCents) : null;
       return key ? [key] : [];
     }),
   );
-  return { deleted: deleted.length, recurringRefreshed: await refreshRecurring(userId, touched) };
+  return { deleted: deleted.length, ...(await refreshRecurring(userId, touched)) };
 }
 
 /**
@@ -137,7 +146,7 @@ export async function resetAllTransactions(userId: number): Promise<DeleteResult
     db.delete(importBatches).where(eq(importBatches.userId, userId)),
     db.update(accounts).set({ balanceCents: 0 }).where(eq(accounts.userId, userId)),
   ]);
-  return { deleted: deleted.length, recurringRefreshed: await refreshRecurring(userId) };
+  return { deleted: deleted.length, ...(await refreshRecurring(userId)) };
 }
 
 /**
@@ -151,12 +160,15 @@ export async function resetAllTransactions(userId: number): Promise<DeleteResult
  * false instead of throwing: the delete has already committed, so the caller
  * says only this part is pending and offers to run it again.
  */
-async function refreshRecurring(userId: number, rebuild?: ReadonlySet<string>): Promise<boolean> {
+async function refreshRecurring(
+  userId: number,
+  rebuild: ReadonlySet<string> = new Set(),
+): Promise<Pick<DeleteResult, "recurringRefreshed" | "pendingSeries">> {
   try {
     await detectRecurringSubscriptions({ userId, rebuild });
-    return true;
+    return { recurringRefreshed: true };
   } catch (err) {
     console.warn("recurring detection after delete failed (non-fatal)", err);
-    return false;
+    return { recurringRefreshed: false, pendingSeries: [...rebuild] };
   }
 }

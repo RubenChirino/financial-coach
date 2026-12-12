@@ -110,7 +110,7 @@ async function Opportunities({
       <section aria-labelledby="opp-total" className="flex items-start justify-between gap-3">
         <div>
           <h2 id="opp-total" className="text-callout font-medium text-ink-2">
-            {t(savings.length > 0 ? "upTo" : "upToNone")}
+            {t(savings.length === 0 ? "upToNone" : data.upToPartial ? "upToKnown" : "upTo")}
           </h2>
           {savings.length > 0 ? (
             <HeroAmount cents={data.upToCents} currency={currency} intlLocale={intlLocale} />
@@ -155,7 +155,7 @@ async function Opportunities({
                     display: money(s.monthlyCents),
                     sub:
                       s.kind === "subscription_overlap"
-                        ? t("subOverlapBody")
+                        ? t(s.partial ? "subOverlapBodyPartial" : "subOverlapBody")
                         : t(s.atLeast ? "overspendBodyAtLeast" : "overspendBody"),
                   }))}
                 />
@@ -223,12 +223,15 @@ function OutlookRow({
   } else {
     const p = o.projection;
     title = o.goal.title;
-    body = p
-      ? t.rich(p.reaches ? "goalReaches" : "goalShort", {
-          amount: () => money(p.monthlyCents),
-          date: month(p.reaches ? p.by : p.deadline),
-        })
-      : t("goalProjectionStalled");
+    const date = p ? (p.reaches ? p.by : p.deadline) : null;
+    body = !p
+      ? t("goalProjectionStalled")
+      : date === null
+        ? t.rich("goalBeyond", { amount: () => money(p.monthlyCents) })
+        : t.rich(p.reaches ? "goalReaches" : "goalShort", {
+            amount: () => money(p.monthlyCents),
+            date: month(date),
+          });
   }
   return (
     <Link

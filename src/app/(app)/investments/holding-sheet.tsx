@@ -30,7 +30,8 @@ import { fmtDateTime, fmtDay, fmtPrice, fmtUnits } from "./format";
 
 const CHART_HEIGHT = 160;
 
-type Loaded = { key: string; detail: HoldingDetail } | { key: string; error: string };
+/** `list`: the holdings it was read with, so a refreshed list reads it again. */
+type Loaded = { key: string; list: unknown } & ({ detail: HoldingDetail } | { error: string });
 
 export interface HoldingActions {
   onBuy: (h: HoldingView) => void;
@@ -73,28 +74,37 @@ export function HoldingSheet({
   if (holdingKey !== null && holdingKey !== shown) setShown(holdingKey);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
 
+  // Read again whenever the page refreshes the holdings (a trade, a lot, a
+  // price): the chart, lots and markers follow the ledger.
   useEffect(() => {
     if (holdingKey === null) return;
     let stale = false;
+    const list = holdings;
     getHoldingDetailAction(holdingKey).then(
       (res) => {
         if (stale) return;
         setLoaded(
-          res.ok ? { key: holdingKey, detail: res.data } : { key: holdingKey, error: res.error },
+          res.ok
+            ? { key: holdingKey, list, detail: res.data }
+            : { key: holdingKey, list, error: res.error },
         );
       },
       () => {
-        if (!stale) setLoaded({ key: holdingKey, error: "unknown" });
+        if (!stale) setLoaded({ key: holdingKey, list, error: "unknown" });
       },
     );
     return () => {
       stale = true;
     };
-  }, [holdingKey]);
+  }, [holdingKey, holdings]);
 
   const current = loaded?.key === shown ? loaded : null;
   const detail = current && "detail" in current ? current.detail : null;
-  const holding = holdings.find((h) => h.key === shown) ?? detail?.holding ?? null;
+  // The list is the authority on what is still held: an older detail can't
+  // bring back a position sold since.
+  const fresh = current?.list === holdings;
+  const holding =
+    holdings.find((h) => h.key === shown) ?? (fresh ? (detail?.holding ?? null) : null);
   const name = holding?.name ?? detail?.listing.name ?? "";
   const symbol = holding?.symbol ?? detail?.listing.symbol ?? "";
 
@@ -276,8 +286,14 @@ function PriceChart({ detail, intlLocale }: { detail: HoldingDetail; intlLocale:
   const t = useTranslations("investments.ui.holding");
   const values = detail.prices.map((p) => p.close);
   const days = detail.prices.map((p) => p.day);
-  const marks = detail.markers.filter((m) => m.onChart && m.price !== null);
   const n = values.length;
+  // Only trades inside the plotted days: an older one would sit on the first
+  // day and stretch the scale. The table below still lists every trade.
+  const from = days[0] ?? "";
+  const to = days[n - 1] ?? "";
+  const marks = detail.markers.filter(
+    (m) => m.onChart && m.price !== null && m.day >= from && m.day <= to,
+  );
   const domain = areaLineDomain({ values: [...values, ...marks.map((m) => m.price as number)] });
   const y = plotY({ height: CHART_HEIGHT, domain });
   const first = days[0];

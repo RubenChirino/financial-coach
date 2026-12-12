@@ -7,7 +7,7 @@ const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 
 const { transactions, users } = await import("@/db/schema");
-const { eq } = await import("drizzle-orm");
+const { and, eq } = await import("drizzle-orm");
 const { parseCsv } = await import("./csv");
 const { ensureImportedAccount, ensureManualAccount, importParsedRows } = await import("./ingest");
 type ParsedCsvRow = import("./csv").ParsedCsvRow;
@@ -114,6 +114,22 @@ describe("manual entries keep each account in one currency", () => {
     await fixture.db.insert(users).values({ id: USER, encryptionSalt: "manual" });
   });
 
+  it("makes one account when two first entries in a currency arrive at once", async () => {
+    const OTHER = 43;
+    await fixture.db.insert(users).values({ id: OTHER, encryptionSalt: "race" });
+    await ensureManualAccount({ userId: OTHER, encryptionKey: KEY, currency: "EUR" });
+    const both = await Promise.all(
+      [0, 1].map(() => ensureManualAccount({ userId: OTHER, encryptionKey: KEY, currency: "CHF" })),
+    );
+    expect(both[0]?.accountRowId).toBe(both[1]?.accountRowId);
+    const { accounts } = await import("@/db/schema");
+    const chf = await fixture.db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(and(eq(accounts.userId, OTHER), eq(accounts.currency, "CHF")));
+    expect(chf).toHaveLength(1);
+  });
+
   it("puts an entry in another currency in that currency's own account", async () => {
     const { accounts } = await import("@/db/schema");
     const ensure = (currency: string) =>
@@ -134,6 +150,31 @@ describe("manual entries keep each account in one currency", () => {
       ["Imported Transactions", "EUR"],
       ["Imported Transactions · USD", "USD"],
     ]);
+  });
+});
+
+describe("files imported before currencies had their own account", () => {
+  const USER = 44;
+
+  beforeAll(async () => {
+    await fixture.db.insert(users).values({ id: USER, encryptionSalt: "legacy" });
+  });
+
+  it("imports a USD file again into the shared account that already has its rows", async () => {
+    const usd = [0, 1, 2].map((i) => row(i, { currency: "USD", merchant: `Diner ${i}` }));
+    // How it went before: a USD file, then a EUR one, both in the shared account.
+    const shared = await ensureImportedAccount({ userId: USER, encryptionKey: KEY });
+    await importParsedRows(usd, { userId: USER, accountRowId: shared.accountRowId });
+    await importParsedRows([row(9)], { userId: USER, accountRowId: shared.accountRowId });
+
+    const again = await ensureManualAccount({ userId: USER, encryptionKey: KEY, currency: "USD" });
+    expect(again.accountRowId).toBe(shared.accountRowId);
+    const res = await importParsedRows(usd, { userId: USER, accountRowId: again.accountRowId });
+    expect(res.inserted).toBe(0);
+    expect(await countFor(USER)).toBe(4);
+    // A currency it never had still gets its own account.
+    const gbp = await ensureManualAccount({ userId: USER, encryptionKey: KEY, currency: "GBP" });
+    expect(gbp.accountRowId).not.toBe(shared.accountRowId);
   });
 });
 

@@ -81,7 +81,11 @@ describe("toggleDate", () => {
   });
 
   it("stops at the most the listing takes", () => {
-    const full = Array.from({ length: MAX_DATES }, (_, i) => `2026-01-${i}`);
-    expect(toggleDate(full, "2026-02-01")).toHaveLength(MAX_DATES);
+    const full = Array.from({ length: MAX_DATES }, (_, i) => {
+      const day = new Date(Date.UTC(2026, 0, 1 + i));
+      return day.toISOString().slice(0, 10);
+    });
+    // Neither added nor swapped for one already picked.
+    expect(toggleDate(full, "2026-03-01")).toEqual(full);
   });
 });

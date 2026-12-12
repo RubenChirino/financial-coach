@@ -18,7 +18,16 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import {
+  type MouseEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { ChatMessageContent, chatBubbleClass } from "@/components/advisor/chat-message";
 import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
@@ -41,6 +50,7 @@ import {
 import type { ConversationSummary } from "@/lib/advisor/conversations";
 import type { ChatContextSnapshot } from "@/lib/advisor/digest";
 import { cn } from "@/lib/utils";
+import { adoptConversation, initialChatSlot, nextChatSlot, resetChatSlot } from "./chat-slot";
 
 /** Concatenate the text parts of a v5 `UIMessage` back into a plain string. */
 function messageText(m: UIMessage): string {
@@ -88,7 +98,59 @@ interface Props {
   suggestions: string[];
 }
 
+interface ViewProps extends Props {
+  /** `useChat` id of this mount, from its slot. */
+  chatId: string;
+  /**
+   * Called when the first reply names the conversation it created. False when
+   * this mount was already replaced, so the reply must not touch the URL.
+   */
+  onConversationCreated: (chatId: string, id: number) => boolean;
+  /** Starts an empty mount right away, before the page catches up. */
+  onNewConversation: () => void;
+}
+
+/**
+ * Remounts the chat per conversation (see `chat-slot.ts`), except when the
+ * page only catches up with the conversation the chat's first reply created:
+ * a remount then would drop a follow-up the user is already typing.
+ */
 export function AdvisorChat(props: Props) {
+  const [slot, setSlot] = useState(() => initialChatSlot(props.activeConversationId));
+  const current = nextChatSlot(slot, props.activeConversationId);
+  if (current !== slot) setSlot(current);
+  // The mounted view's key, read by replies that arrive after a reset. Set
+  // after each commit, not while rendering: a discarded render must not leave
+  // a key that never mounted.
+  const keyRef = useRef(current.key);
+  useLayoutEffect(() => {
+    keyRef.current = current.key;
+  });
+  const onConversationCreated = useCallback((chatId: string, id: number) => {
+    if (chatId !== keyRef.current) return false;
+    setSlot((s) => adoptConversation(s, chatId, id));
+    return true;
+  }, []);
+  const pageActiveId = props.activeConversationId;
+  const onNewConversation = useCallback(() => {
+    // With an active conversation the navigation to `c=new` remounts.
+    if (pageActiveId != null) return;
+    // No mount owns replies until the reset commits.
+    keyRef.current = "";
+    setSlot((s) => resetChatSlot(s, pageActiveId));
+  }, [pageActiveId]);
+  return (
+    <AdvisorChatView
+      key={current.key}
+      {...props}
+      chatId={current.key}
+      onConversationCreated={onConversationCreated}
+      onNewConversation={onNewConversation}
+    />
+  );
+}
+
+function AdvisorChatView(props: ViewProps) {
   const tChat = useTranslations("advisor.chat");
   const tCommon = useTranslations("common");
   const router = useRouter();
@@ -118,6 +180,10 @@ export function AdvisorChat(props: Props) {
   // rebuilding the transport (and tearing down the stream) on every change.
   const conversationIdRef = useRef(conversationId);
   conversationIdRef.current = conversationId;
+  const onCreatedRef = useRef(props.onConversationCreated);
+  onCreatedRef.current = props.onConversationCreated;
+  // Fixed per mount (it is this view's key), so the transport isn't rebuilt.
+  const chatId = props.chatId;
 
   const transport = useMemo(
     () =>
@@ -144,7 +210,7 @@ export function AdvisorChat(props: Props) {
           const newId = response.headers.get("X-Conversation-Id");
           if (newId && conversationIdRef.current == null) {
             const n = Number(newId);
-            if (Number.isFinite(n)) {
+            if (Number.isFinite(n) && onCreatedRef.current(chatId, n)) {
               setConversationId(n);
               const url = new URL(window.location.href);
               url.searchParams.set("c", String(n));
@@ -155,15 +221,14 @@ export function AdvisorChat(props: Props) {
           return response;
         },
       }),
-    [],
+    [chatId],
   );
 
   const chat = useChat({
-    // From the page, not from `conversationId`: that changes when the first
+    // From the slot, not from `conversationId`: that changes when the first
     // reply names the new conversation, and a new id would reset the hook
-    // mid-stream. The page remounts this component when it moves to another
-    // conversation (see its `key`).
-    id: String(props.activeConversationId ?? "new"),
+    // mid-stream. `AdvisorChat` remounts this view for another conversation.
+    id: chatId,
     transport,
     // v5 renamed `initialMessages` to `messages` and moved message text into a
     // typed `parts` array.
@@ -180,10 +245,12 @@ export function AdvisorChat(props: Props) {
       if (code === "cloudConsentRequired") return;
       setErrorMsg(code === "guestReadOnly" ? props.labels.errorGuest : props.labels.errorRequest);
     },
-    onFinish({ isError }) {
-      // A refresh can remount this chat on its new conversation, which would
-      // wipe the error message; a retry still reaches the same conversation.
-      if (!isError) router.refresh();
+    onFinish() {
+      // Also after a failed reply: the page must learn the conversation the
+      // reply created, or "New conversation" (`c=new`) wouldn't change it and
+      // the next question would go to that conversation. Catching up with it
+      // doesn't remount this view (see `chat-slot.ts`), so the error stays.
+      router.refresh();
     },
   });
 
@@ -270,7 +337,9 @@ export function AdvisorChat(props: Props) {
       if (id === conversationId) {
         setConversationId(null);
         const url = new URL(window.location.href);
-        url.searchParams.delete("c");
+        // `c=new`, not no `c`: the page would otherwise open the latest
+        // conversation and the chat would remount on it.
+        url.searchParams.set("c", "new");
         window.history.replaceState({}, "", url.toString());
         chat.setMessages([]);
       }
@@ -303,6 +372,12 @@ export function AdvisorChat(props: Props) {
       }}
       onDelete={handleDelete}
       onNavigate={() => setPanelOpen(false)}
+      onNewChat={(e) => {
+        setPanelOpen(false);
+        // A new tab or window leaves this chat as it is.
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        props.onNewConversation();
+      }}
     />
   );
 
@@ -478,6 +553,7 @@ function ChatSidebar({
   onAsk,
   onDelete,
   onNavigate,
+  onNewChat,
 }: {
   labels: Labels;
   contextRows: { Icon: typeof Landmark; label: string }[];
@@ -489,11 +565,12 @@ function ChatSidebar({
   onAsk: (text: string) => void;
   onDelete: (id: number) => void;
   onNavigate: () => void;
+  onNewChat: (e: MouseEvent) => void;
 }) {
   return (
     <div className="flex min-h-full flex-col">
       <Button asChild variant="glass" className="mb-5 w-full">
-        <Link href="/advisor?tab=chat&c=new" onClick={onNavigate}>
+        <Link href="/advisor?tab=chat&c=new" onClick={onNewChat}>
           <MessageCirclePlus className="h-4 w-4" />
           {labels.newChat}
         </Link>

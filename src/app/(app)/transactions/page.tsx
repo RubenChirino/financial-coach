@@ -27,7 +27,7 @@ import {
   listTransactions,
 } from "@/lib/transactions/list";
 import { CategorizeNowButton } from "./categorize-now-button";
-import { MonthCards } from "./month-cards";
+import { MonthCards, missingRates } from "./month-cards";
 
 export const dynamic = "force-dynamic";
 
@@ -50,7 +50,13 @@ export default async function TransactionsPage({
     dates: query.dates.length > 0 ? query.dates : undefined,
   };
 
-  const offset = await latestDataMonthOffset(userId);
+  // One clock for the month picked and the reads of it, which could otherwise
+  // fall either side of midnight at a month's end.
+  const now = new Date();
+  const offset = await latestDataMonthOffset(userId, now);
+  // The month cards are about every account, so they step aside for a search,
+  // one account or the review list. Picking days on the calendar keeps them.
+  const everything = !query.review && !query.q && !query.accountId;
   const [t, tMonth, locale, tour] = await Promise.all([
     getTranslations("transactions"),
     getTranslations("home.month"),
@@ -58,19 +64,30 @@ export default async function TransactionsPage({
     getTour("transactions", [{}, { element: "#heatmap", side: "bottom" }, {}]),
   ]);
   const intlLocale = intlLocaleFor(locale);
-  const [list, totals, stats, options, accounts, heatmap, current, previous, top] =
-    await Promise.all([
-      listTransactions(scope),
-      // In / out / net over everything these filters match, not just page one.
-      getTransactionTotals(scope),
-      getTransactionStats(userId),
-      listCategoryOptionsAction(),
-      listAccountsWithInstitutions(userId),
-      getSpendingHeatmap(userId, query.heatmapYear ?? "auto"),
-      getDailyCumulativeSpend(userId, offset),
-      getDailyCumulativeSpend(userId, offset - 1),
-      getTopMerchants(userId, { offset, limit: 5 }),
-    ]);
+  const [list, totals, stats, options, accounts, heatmap] = await Promise.all([
+    listTransactions(scope),
+    // In / out / net over everything these filters match, not just page one.
+    getTransactionTotals(scope),
+    getTransactionStats(userId),
+    listCategoryOptionsAction(),
+    listAccountsWithInstitutions(userId),
+    getSpendingHeatmap(userId, query.heatmapYear ?? "auto"),
+  ]);
+  // After the totals, which sync any missing rate the cards need too. Only
+  // when they show, and an extra: the list stands without them.
+  const cards = everything
+    ? await Promise.all([
+        getDailyCumulativeSpend(userId, offset, now),
+        getDailyCumulativeSpend(userId, offset - 1, now),
+        getTopMerchants(userId, { offset, limit: 5, now }),
+      ]).catch((err: unknown) => {
+        console.warn(
+          "[transactions] month cards skipped:",
+          err instanceof Error ? err.message : err,
+        );
+        return null;
+      })
+    : null;
 
   if (Number(stats.count) === 0) {
     return (
@@ -84,10 +101,12 @@ export default async function TransactionsPage({
     id: a.id,
     label: `${a.institutionName} · ${a.accountName}${a.ibanLast4 ? ` ··${a.ibanLast4}` : ""}`,
   }));
-  // The month cards are about every account, so they step aside for a search,
-  // one account or the review list. Picking days on the calendar keeps them.
-  const everything = !query.review && !query.q && !query.accountId;
-  const hasCards = paceAgainst(current, previous) !== null || top.merchants.length > 0;
+  const hasCards =
+    cards !== null &&
+    (paceAgainst(cards[0], cards[1]) !== null ||
+      cards[2].merchants.length > 0 ||
+      // Spending with no rate is still spending: the cards say why it isn't shown.
+      missingRates(cards).length > 0);
 
   return (
     <PullToRefresh>
@@ -129,14 +148,14 @@ export default async function TransactionsPage({
             </div>
           }
           aside={
-            everything && hasCards ? (
+            cards && hasCards ? (
               <MonthCards
-                label={offset === 0 ? tMonth("title") : monthLabel(current.month, intlLocale)}
+                label={offset === 0 ? tMonth("title") : monthLabel(cards[0].month, intlLocale)}
                 complete={offset < 0}
-                pace={{ current, previous }}
-                merchants={top.merchants}
-                unconverted={top.unconverted}
-                currency={top.currency}
+                pace={{ current: cards[0], previous: cards[1] }}
+                merchants={cards[2].merchants}
+                unconverted={cards[2].unconverted}
+                currency={cards[2].currency}
                 intlLocale={intlLocale}
               />
             ) : null

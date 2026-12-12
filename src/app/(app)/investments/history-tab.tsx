@@ -86,7 +86,7 @@ export function HistoryTab({ history, transactions, intlLocale, canWrite, onEdit
   const rows = showAll ? transactions : transactions.slice(0, SHOWN_ROWS);
 
   const realizedMonths = realizedByMonth(history.byMonth);
-  const dividendMonths = dividendsByMonth(history.dividends);
+  const dividendMonths = dividendsByMonth(history.dividends, tz);
   const monthLabel = (key: string) => monthFmt.format(Date.parse(`${key}-01T00:00:00Z`));
   const tone = (v: number) => (v > 0 ? "gain" : v < 0 ? "loss" : "ink");
 
@@ -143,10 +143,13 @@ export function HistoryTab({ history, transactions, intlLocale, canWrite, onEdit
               title={t("realizedBy")}
               table={{
                 columns: [t("month"), t("realized")],
-                rows: realizedMonths.map((m) => ({
-                  key: m.key,
-                  cells: [monthLabel(m.key), money(m.values[0] + m.values[1], true)],
-                })),
+                // Every month with a sale, not only the chart's last three years.
+                rows: [...history.byMonth]
+                  .sort((a, b) => a.key.localeCompare(b.key))
+                  .map((g) => ({
+                    key: g.key,
+                    cells: [monthLabel(g.key), money(g.realizedCents, true)],
+                  })),
               }}
             >
               <Bars

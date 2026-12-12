@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TravelTransaction } from "./detect";
-import { spendByPlace, timelineRange, tripStats, tripTotals } from "./trip-stats";
+import { spendByPlace, spendUnknown, timelineRange, tripStats, tripTotals } from "./trip-stats";
 
 const pay = (day: string, amountCents: number, currency = "EUR"): TravelTransaction => ({
   id: 1,
@@ -125,5 +125,13 @@ describe("tripTotals", () => {
 
   it("is zero with no trips", () => {
     expect(tripTotals([])).toEqual({ spentCents: 0, daysAway: 0, perDayCents: 0, unconverted: [] });
+  });
+});
+
+describe("spendUnknown", () => {
+  it("is unknown only when every payment lacked a rate", () => {
+    expect(spendUnknown({ spentCents: 0, unconverted: ["GBP"] })).toBe(true);
+    expect(spendUnknown({ spentCents: 1_200, unconverted: ["GBP"] })).toBe(false);
+    expect(spendUnknown({ spentCents: 0, unconverted: [] })).toBe(false);
   });
 });

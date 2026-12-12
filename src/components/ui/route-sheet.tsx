@@ -7,7 +7,8 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 /**
  * A sheet for what the URL says is open (`?id=`). Its content is rendered on
  * the server; closing slides it out first, then goes to `closeHref`. Give it
- * a `key` per item, so opening another one starts open.
+ * a `key` per item, so opening another one starts open. Open it with a
+ * replacing link: closing replaces too, so a push would leave an extra entry.
  */
 export function RouteSheet({
   closeHref,
