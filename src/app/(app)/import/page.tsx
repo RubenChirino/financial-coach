@@ -48,12 +48,19 @@ export default async function ImportPage() {
     listCategoryOptionsAction(),
     hasTransactions(userId),
     homeCurrencyOf(userId),
-    getTour("import", [
-      {},
-      { element: "#import-format-card", side: "bottom" },
-      { element: "#import-upload-card", side: "bottom" },
-      { element: "#import-sample-card", side: "top" },
-    ]),
+    // A guest can't upload: their tour ends on the sample data instead.
+    isGuest
+      ? getTour("importGuest", [
+          {},
+          { element: "#import-format-card", side: "bottom" },
+          { element: "#import-sample-card", side: "bottom" },
+        ])
+      : getTour("import", [
+          {},
+          { element: "#import-format-card", side: "bottom" },
+          { element: "#import-upload-card", side: "bottom" },
+          { element: "#import-sample-card", side: "top" },
+        ]),
   ]);
   // "YYYY-MM-DD" in the app's zone, so a late evening still says today.
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: APP_TIME_ZONE }).format(new Date());

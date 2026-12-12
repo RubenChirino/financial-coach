@@ -823,7 +823,7 @@
     "rowErrorDate": "the date isn't valid",
     "rowErrorAmount": "the amount isn't valid",
     "rowErrorCurrency": "the currency isn't a 3-letter code",
-    "rowErrorColumns": "some columns are missing",
+    "rowErrorColumns": "it doesn't have the five columns",
     "rowErrorDescription": "it has no merchant or description",
     "formatSubtitle": "What each column needs",
     "manualType": "Type",
@@ -2627,7 +2627,7 @@
       },
       "2": {
         "title": "Standard format",
-        "body": "A file with these five columns is read directly, without AI. If your bank's is different, Automatic works it out."
+        "body": "A file with five columns, date, amount, currency, merchant and description, is read directly, without AI. Open this card for an example. If your bank's is different, Automatic works it out."
       },
       "3": {
         "title": "Choose the file",
@@ -2690,6 +2690,20 @@
       "5": {
         "title": "Ideas, history and alerts",
         "body": "Ideas suggests how to invest for your profile (not advice), History keeps what you sold and the tax, and Alerts tells you what to look at."
+      }
+    },
+    "importGuest": {
+      "1": {
+        "title": "Bring in your data",
+        "body": "You can import transactions from any bank, even one you haven't connected. All you need is a CSV or Excel file exported from it."
+      },
+      "2": {
+        "title": "Standard format",
+        "body": "A file with five columns, date, amount, currency, merchant and description, is read directly, without AI. Open this card for an example. If your bank's is different, Automatic works it out."
+      },
+      "3": {
+        "title": "Sample data",
+        "body": "As a guest you can't import your own files. Load made-up transactions to see how everything works."
       }
     }
   }

@@ -9,6 +9,7 @@ import { type CsvMappingSpec, parseCsvWithAi, parseCsvWithSpec } from "./ai-mapp
 import { type ParseCsvResult, parseCsv } from "./csv";
 import { type ExcelToCsvResult, excelToCsv } from "./excel";
 import { ensureImportedAccount, ensureManualAccount, importParsedRows } from "./ingest";
+import { MAX_IMPORT_BYTES } from "./limits";
 import { findRememberedMapping, rememberMapping } from "./mappings";
 import { extractAccountMetadata } from "./metadata";
 
@@ -59,7 +60,7 @@ export type ImportActionResult = ImportActionOk | ImportActionErr;
  * dwarfs any realistic personal bank export (a decade of two accounts ≈ 7k
  * rows). Higher limits would let a bad paste wedge the server action.
  */
-const MAX_CSV_BYTES = 2 * 1024 * 1024;
+const MAX_CSV_BYTES = MAX_IMPORT_BYTES;
 
 function parseAndSummarize(text: string): ParseCsvResult {
   return parseCsv(text);

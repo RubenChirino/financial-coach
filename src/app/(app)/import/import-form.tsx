@@ -24,6 +24,7 @@ import {
   type ImportActionOk,
   importCsvAction,
 } from "@/lib/import/actions";
+import { MAX_IMPORT_BYTES } from "@/lib/import/limits";
 import { rowErrorKey } from "@/lib/import/row-error";
 import { cn } from "@/lib/utils";
 
@@ -85,8 +86,13 @@ export function ImportForm() {
 
   function readFile(file: File | undefined) {
     if (!file || busy) return;
-    setProblem(null);
     setResult(null);
+    // Before reading it: the server refuses it anyway, after a long wait.
+    if (file.size > MAX_IMPORT_BYTES) {
+      setProblem(explain("fileTooLarge"));
+      return;
+    }
+    setProblem(null);
     startReading(async () => {
       try {
         let content: string;
@@ -156,12 +162,20 @@ export function ImportForm() {
         <PasteBox
           value={text}
           onChange={setText}
-          onBack={() => setEditing(false)}
+          // An emptied editor is no longer that file: its name goes with it.
+          onBack={() => (text.trim() ? setEditing(false) : clear())}
           disabled={busy}
           loaded={loaded}
         />
       ) : (
-        <Dropzone onFile={readFile} reading={reading} onPaste={() => setEditing(true)} />
+        <Dropzone
+          onFile={readFile}
+          reading={reading}
+          onPaste={() => {
+            setFilename(undefined);
+            setEditing(true);
+          }}
+        />
       )}
 
       <div className="flex flex-col items-start gap-2">
