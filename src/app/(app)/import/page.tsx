@@ -265,6 +265,9 @@ export default async function ImportPage() {
               resetAll: t("historyResetAll"),
               resetAllConfirm: t("historyResetAllConfirm"),
               resetAllSuccess: t("historyResetAllSuccess"),
+              refreshFailed: t("historyRefreshFailed"),
+              refreshRetry: t("historyRefreshRetry"),
+              refreshDone: t("historyRefreshDone"),
             }}
           />
         </CardContent>

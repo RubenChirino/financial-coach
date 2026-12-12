@@ -82,6 +82,9 @@ describe("recapSlides", () => {
     expect(out).toContain("€10,500");
     expect(out).toContain("Monday 2 November: €1,000");
     expect(out).toContain("2 subscriptions cost you €25 a month");
+    // The line charts' figures, for whoever can't see them.
+    expect(out).toContain("Day November October 1 €500 €500 2 €1,500 €1,200");
+    expect(out).toContain("From €10,000.00 to €10,500.00");
   });
 
   it("leaves out what can't be worked out, and renders in Spanish", () => {
@@ -160,6 +163,7 @@ describe("InsightVisual", () => {
     expect(out).toContain("€15.99");
     expect(out).toContain("99%");
     expect(out).toContain("70%");
+    expect(out).toContain(locale === "en" ? "From €200.00 to €64.00" : "De €200.00 a €64.00");
   });
 });
 

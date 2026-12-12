@@ -54,9 +54,9 @@ export function CalendarHeatmap({
       </div>
       {/* A right-to-left scroller (visual only; the drawing is aria-hidden)
           opens on the latest weeks when the range is wider than the screen;
-          the auto start margin keeps a range that fits aligned left. */}
-      <div className="flex min-w-0 flex-1 overflow-x-auto pb-1 [direction:rtl]">
-        <div className="ms-auto shrink-0 [direction:ltr]">
+          the auto end margin keeps a range that fits aligned left. */}
+      <div className="flex min-w-0 flex-1 overflow-x-auto pb-1 [direction:rtl] [scrollbar-width:none]">
+        <div className="me-auto shrink-0 [direction:ltr]">
           <div className="relative h-5">
             {months.map((m) => (
               <span

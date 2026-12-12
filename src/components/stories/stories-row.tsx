@@ -18,7 +18,7 @@ import {
 import { dismissInsightAction } from "@/lib/insights/actions";
 import type { InsightView } from "@/lib/insights/engine";
 import { InsightIcon } from "./insight-icon";
-import type { StoryPosition } from "./nav";
+import { positionOf, type StoryPosition } from "./nav";
 import { type Story, StoryViewer } from "./story-viewer";
 
 /**
@@ -44,9 +44,7 @@ export function StoriesRow({
   const listed = insights.filter((i) => !dismissed.has(i.key));
   if (shown.length === 0) return null;
 
-  const openAt = shown.findIndex((s) => s.key === open?.key);
-  const at: StoryPosition | null =
-    open && openAt >= 0 ? { story: openAt, slide: open.slide } : null;
+  const at = positionOf(shown, open);
   const move = (to: StoryPosition | null) => {
     const story = to ? shown[to.story] : undefined;
     setOpen(to && story ? { key: story.key, slide: to.slide } : null);
@@ -94,7 +92,7 @@ export function StoriesRow({
           </Sheet>
         ) : null}
       </div>
-      <ul className="-mx-4 -mt-1 -mb-8 flex snap-x list-none gap-3 overflow-x-auto px-4 pt-1 pb-8 [scrollbar-width:none] md:mx-0 md:px-1 [&::-webkit-scrollbar]:hidden">
+      <ul className="relative -mx-4 -mt-1 -mb-8 flex snap-x list-none gap-3 overflow-x-auto px-4 pt-1 pb-8 [scrollbar-width:none] md:mx-0 md:px-1 [&::-webkit-scrollbar]:hidden">
         {shown.map((s) => (
           <li key={s.key} className="shrink-0 snap-start scroll-ml-4">
             <button

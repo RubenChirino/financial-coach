@@ -308,7 +308,8 @@ async function main() {
         merchantName: merchant,
         rawDescription: merchant ? desc(merchant) : "Movimiento",
         categoryId: slug ? catId(slug) : null,
-        categorySource: slug ? "rule" : null,
+        // Not "rule": adding a rule clears rows marked so that no rule matches.
+        categorySource: slug ? "llm" : null,
         confidence: slug ? 95 : null,
         ...extra,
       });
@@ -319,7 +320,7 @@ async function main() {
       const common = {
         transferGroupId: group,
         categoryId: catId("transfers"),
-        categorySource: "rule" as const,
+        categorySource: "llm" as const,
         rawDescription: label,
       };
       add(from, t, -cents, null, null, common);

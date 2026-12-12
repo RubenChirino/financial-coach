@@ -37,6 +37,7 @@ describe("client messages", () => {
     expect(picked.stories).toEqual(en.stories);
     expect(picked).not.toHaveProperty("insights");
     expect(picked).not.toHaveProperty("recap");
+    expect(picked).not.toHaveProperty("tours");
     expect(JSON.stringify(picked).length).toBeLessThan(JSON.stringify(en).length);
   });
 });

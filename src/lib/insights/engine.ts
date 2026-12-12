@@ -13,7 +13,7 @@ import {
   requisitions,
   transactions,
 } from "@/db/schema";
-import { converter, ensureFxRates, homeCurrencyOf } from "@/lib/accounts/balances";
+import { homeCurrencyOf, syncedHomeRates } from "@/lib/accounts/balances";
 import { savedThisMonth } from "@/lib/dashboard/saving";
 import {
   getMonthSummary,
@@ -203,6 +203,16 @@ const LOW_BALANCE_CENTS = 10_000;
  * Linked accounts under the threshold, each balance converted to the home
  * currency first. An account in a currency without a rate is skipped.
  */
+/**
+ * Units of `home` per unit of `currency`; undefined without a stored rate. A
+ * rule hands it on as `metrics.rate`, so its chart (`getInsightVisuals`)
+ * converts at the rate the text used, not at one synced in between.
+ */
+function rateInto(home: string, currency: string, rates: Readonly<Record<string, number>>) {
+  const ccy = currency.toUpperCase();
+  return ccy === home ? 1 : rates[ccy];
+}
+
 async function ruleLowBalance(ctx: RuleContext): Promise<Hit[]> {
   const rows = await db
     .select({
@@ -221,19 +231,27 @@ async function ruleLowBalance(ctx: RuleContext): Promise<Hit[]> {
       ),
     );
   const currencies = rows.map((r) => r.currency);
-  await ensureFxRates(currencies, ctx.home);
-  const convert = await converter(currencies, ctx.home);
+  const rates = await syncedHomeRates(currencies, ctx.home);
   const hits: Hit[] = [];
   for (const a of rows) {
-    const balance = convert(a.balanceCents, a.currency);
-    if (balance === null || balance >= LOW_BALANCE_CENTS) continue;
+    const rate = rateInto(ctx.home, a.currency, rates);
+    // Zero is zero at any rate; another balance can't be compared without one.
+    if (rate === undefined && a.balanceCents !== 0) continue;
+    const balance = Math.round(a.balanceCents * (rate ?? 0));
+    if (balance >= LOW_BALANCE_CENTS) continue;
     hits.push({
       key: `low_balance:${a.id}`,
       kind: "low_balance",
       severity: "warning",
       href: "/banks",
       values: { name: a.name, balance: money(balance, ctx) },
-      metrics: { accountId: a.id, balanceCents: balance, thresholdCents: LOW_BALANCE_CENTS },
+      metrics: {
+        accountId: a.id,
+        balanceCents: balance,
+        thresholdCents: LOW_BALANCE_CENTS,
+        // Absent without one, and then its chart is left out.
+        ...(rate === undefined ? {} : { rate }),
+      },
       currency: ctx.home,
     });
   }
@@ -388,8 +406,7 @@ async function ruleRecurringIncrease(ctx: RuleContext): Promise<Hit[]> {
   }
 
   const currencies = [...latestBy.values()].map((l) => l.currency);
-  await ensureFxRates(currencies, ctx.home);
-  const convert = await converter(currencies, ctx.home);
+  const rates = await syncedHomeRates(currencies, ctx.home);
 
   const hits: Hit[] = [];
   for (const s of subs) {
@@ -398,9 +415,11 @@ async function ruleRecurringIncrease(ctx: RuleContext): Promise<Hit[]> {
     const avg = s.averageAmountCents;
     // Both in the series' own currency, so the ratio needs no rate.
     if (latest.cents < avg * 1.15) continue;
-    const latestHome = convert(latest.cents, latest.currency);
-    const avgHome = convert(avg, latest.currency);
-    if (latestHome === null || avgHome === null || latestHome - avgHome < 100) continue;
+    const rate = rateInto(ctx.home, latest.currency, rates);
+    if (rate === undefined) continue;
+    const latestHome = Math.round(latest.cents * rate);
+    const avgHome = Math.round(avg * rate);
+    if (latestHome - avgHome < 100) continue;
     hits.push({
       // The charge in its own currency: a key that doesn't move with the rate.
       key: `recurring_increase:${s.id}:${latest.cents}`,
@@ -413,7 +432,7 @@ async function ruleRecurringIncrease(ctx: RuleContext): Promise<Hit[]> {
         average: money(avgHome, ctx, 2),
         pct: Math.round(((latest.cents - avg) / avg) * 100),
       },
-      metrics: { subscriptionId: s.id, latestCents: latestHome, averageCents: avgHome },
+      metrics: { subscriptionId: s.id, latestCents: latestHome, averageCents: avgHome, rate },
       currency: ctx.home,
     });
   }

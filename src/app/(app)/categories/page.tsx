@@ -93,6 +93,7 @@ function categoryRowProps(
     locale: "es" | "en";
     leftLabel: string;
     overSuffix: string;
+    atLeastLabel: string;
     noBudgetLabel: string;
   },
 ) {
@@ -112,12 +113,14 @@ function categoryRowProps(
     noBudgetLabel: ctx.noBudgetLabel,
     pct,
     over: status.kind === "over",
+    atLeast: status.kind === "over" && status.atLeast,
     // Spending in a currency without a rate is missing: what's left is unknown.
     leftUnknown: status.kind === "unknown",
     selected: c.id === ctx.selectedId,
     locale: ctx.locale,
     leftLabel: ctx.leftLabel,
     overSuffix: ctx.overSuffix,
+    atLeastLabel: ctx.atLeastLabel,
   };
 }
 
@@ -388,6 +391,7 @@ export default async function CategoriesPage({
                   locale,
                   leftLabel: t("used"),
                   overSuffix: t("overSuffix"),
+                  atLeastLabel: t("atLeast"),
                   noBudgetLabel: t("noBudget"),
                 })}
               />

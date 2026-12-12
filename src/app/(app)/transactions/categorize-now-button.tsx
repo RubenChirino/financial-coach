@@ -18,8 +18,8 @@ export function CategorizeNowButton({ label, busyLabel }: { label: string; busyL
   const running = status === "running";
 
   return (
-    <Button variant="outline" size="sm" onClick={() => start()} disabled={running}>
-      {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+    <Button variant="glass" size="sm" onClick={() => start()} disabled={running}>
+      {running ? <Loader2 className="animate-spin" aria-hidden /> : <Sparkles aria-hidden />}
       {running ? busyLabel : label}
     </Button>
   );

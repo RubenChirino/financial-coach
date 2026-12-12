@@ -106,6 +106,11 @@ describe("homePortfolio", () => {
     expect(homePortfolio(series({ status: "partial" })).historyFrom).toBe("2026-12-10");
   });
 
+  it("leaves out an exchange's day that hasn't started in UTC", () => {
+    const eve = new Date("2026-12-10T16:00:00Z");
+    expect(homePortfolio(series({}), eve).history).toEqual([{ date: "2026-12-10", cents: 200 }]);
+  });
+
   it("starts after a gap in the middle of the history", () => {
     const day = (d: string) => ({ day: d, valueCents: 100, costCents: 100 });
     const p = homePortfolio(
@@ -147,6 +152,7 @@ describe("accountGroups", () => {
       accountId: id,
       currency: "EUR",
       approximate: false,
+      mixedCurrency: false,
       knownFrom,
       points: daysBetween("2026-10-01", TODAY).map((date, i) => ({
         date,
@@ -243,14 +249,15 @@ describe("monthSteps", () => {
       categories: [
         { key: "a", label: "A", spentCents: 100 },
         { key: "b", label: "B", spentCents: 300 },
-        { key: "c", label: "C", spentCents: 200 },
+        // A category's own key can be one the other steps use.
+        { key: "income", label: "C", spentCents: 200 },
       ],
       labels,
     });
     expect(steps.map((s) => [s.key, s.value])).toEqual([
       ["income", 1_000],
-      ["b", -300],
-      ["c", -200],
+      ["category:b", -300],
+      ["category:income", -200],
       ["rest", -200],
       ["saved", 0],
     ]);

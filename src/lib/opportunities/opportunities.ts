@@ -5,11 +5,7 @@ import { db } from "@/db/client";
 import { goals } from "@/db/schema";
 import { getMonthSummary, getTopCategoriesThisMonth } from "@/lib/dashboard/summary";
 import { getSpendingForecast, isCompleteForecast } from "@/lib/predictions/forecast";
-import {
-  listSubscriptionsInHome,
-  monthlyEquivalentCents,
-  type SubscriptionInHome,
-} from "@/lib/recurring/list";
+import { listSubscriptionsInHome, type SubscriptionInHome } from "@/lib/recurring/list";
 
 /**
  * Opportunities are deterministic, data-grounded suggestions — NOT investment
@@ -146,7 +142,7 @@ function detectSubscriptionOverlap(
   // In the home currency: one that can't be converted stays out of the estimate.
   const buckets = new Map<string, SubscriptionInHome[]>();
   for (const s of subs) {
-    if (!s.isActive || s.homeAverageCents === null) continue;
+    if (!s.isActive || s.homeMonthlyCents === null) continue;
     const key = s.categoryId == null ? "uncategorized" : String(s.categoryId);
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key)?.push(s);
@@ -155,9 +151,7 @@ function detectSubscriptionOverlap(
   let best: { category: string; group: SubscriptionInHome[]; minMonthly: number } | null = null;
   for (const [key, group] of buckets) {
     if (group.length < 2 || key === "uncategorized") continue;
-    const monthlies = group.map((s) =>
-      monthlyEquivalentCents(s.homeAverageCents ?? 0, s.frequencyDays),
-    );
+    const monthlies = group.map((s) => s.homeMonthlyCents ?? 0);
     const minMonthly = Math.min(...monthlies);
     if (!best || group.length > best.group.length || minMonthly > best.minMonthly) {
       const categoryName = group[0]?.categoryNameEn ?? group[0]?.categoryNameEs ?? key;

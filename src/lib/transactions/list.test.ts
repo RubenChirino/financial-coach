@@ -228,6 +228,7 @@ describe("getTransactionTotals", () => {
       currency: "EUR",
       unconverted: [],
       rates: {},
+      count: 4,
     });
   });
 
@@ -257,6 +258,7 @@ describe("getTransactionTotals", () => {
       currency: "EUR",
       unconverted: [],
       rates: {},
+      count: 0,
     });
   });
 

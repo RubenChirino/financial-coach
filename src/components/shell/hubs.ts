@@ -67,7 +67,7 @@ export const HUBS: readonly Hub[] = [
         href: "/transactions",
         label: "nav.transactions",
         title: "transactions.title",
-        heading: "page",
+        heading: "shell",
       },
       {
         href: "/banks",

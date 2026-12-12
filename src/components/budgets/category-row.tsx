@@ -23,11 +23,13 @@ export function CategoryRow({
   noBudgetLabel,
   pct,
   over,
+  atLeast = false,
   leftUnknown = false,
   selected,
   locale: _locale,
   leftLabel,
   overSuffix,
+  atLeastLabel,
 }: {
   id: number;
   name: string;
@@ -41,12 +43,15 @@ export function CategoryRow({
   noBudgetLabel: string;
   pct: number;
   over: boolean;
+  /** Some spending has no exchange rate yet, so the amount over is a minimum. */
+  atLeast?: boolean;
   /** Some spending has no exchange rate yet, so what's left is unknown: shows "—". */
   leftUnknown?: boolean;
   selected: boolean;
   locale: "es" | "en";
   leftLabel: string;
   overSuffix: string;
+  atLeastLabel: string;
 }) {
   const router = useRouter();
   const sp = useSearchParams();
@@ -134,6 +139,7 @@ export function CategoryRow({
           >
             {over ? (
               <>
+                {atLeast ? `${atLeastLabel} ` : null}
                 <ConvertedAmount
                   cents={spentCents - (budgetCents ?? 0)}
                   currency={currency}

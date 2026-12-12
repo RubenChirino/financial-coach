@@ -304,7 +304,8 @@
       "table": {
         "what": "What",
         "amount": "Amount",
-        "date": "Date"
+        "date": "Date",
+        "day": "Day"
       },
       "budget": {
         "title": "Spent against your budget",
@@ -411,14 +412,10 @@
     "title": "Transactions",
     "empty": "No transactions yet.",
     "emptyHint": "Connect a bank to import transactions automatically.",
-    "connectBank": "Connect bank",
-    "date": "Date",
-    "merchant": "Description",
     "category": "Category",
     "account": "Account",
-    "amount": "Amount",
     "uncategorized": "Uncategorized",
-    "needsReviewBadge": "review",
+    "needsReviewBadge": "To review",
     "filterAll": "All",
     "filterReview": "To review",
     "loadMore": "Load more",
@@ -508,39 +505,42 @@
       "colCurrency": "Currency"
     },
     "searchResultsFor": "Results for \"{query}\"",
-    "countLine": "{count, plural, =0 {no transactions} one {# transaction} other {# transactions}} · {banks, plural, =0 {no accounts} one {across # account} other {across # accounts}}",
+    "countLine": "{count, plural, =0 {No transactions} one {# transaction} other {# transactions}} · {accounts, plural, =0 {no accounts} one {# account} other {# accounts}}",
     "heatmapTitle": "Spending heatmap",
-    "heatmapSubtitle": "Color shows how much you spent each day. Months in green ended with savings.",
+    "heatmapSubtitle": "Stronger colour means a day you spent more. Pick days to see only their transactions.",
     "heatmapSaved": "Saved",
     "heatmapOverspent": "Overspent",
-    "heatmapSpentOnDay": "{date}: spent {amount}",
-    "heatmapReceivedOnDay": "{date}: received {amount}",
     "heatmapNoActivity": "no activity",
-    "heatmapFuture": "Future date",
     "heatmapPrevYear": "Previous year",
     "heatmapNextYear": "Next year",
-    "monthJan": "January",
-    "monthFeb": "February",
-    "monthMar": "March",
-    "monthApr": "April",
-    "monthMay": "May",
-    "monthJun": "June",
-    "monthJul": "July",
-    "monthAug": "August",
-    "monthSep": "September",
-    "monthOct": "October",
-    "monthNov": "November",
-    "monthDec": "December",
-    "dayMon": "M",
-    "dayTue": "T",
-    "dayWed": "W",
-    "dayThu": "T",
-    "dayFri": "F",
-    "daySat": "S",
-    "daySun": "S",
-    "heatmapSelectedCount": "{n} days selected",
-    "heatmapClearSelection": "Clear",
-    "heatmapDateFilter": "Showing transactions for {n} selected day(s)"
+    "heatmapSelectedCount": "{count, plural, one {# day picked} other {# days picked}}",
+    "add": "Add",
+    "listTitle": "Transactions by day",
+    "bankFilter": "Bank",
+    "reviewFilter": "Which transactions",
+    "removeFilter": "Remove this filter",
+    "unknownAccount": "One account",
+    "showAll": "Show all transactions",
+    "scopeAll": "Everything so far",
+    "scopeFilter": "Everything these filters match",
+    "scopeLoaded": "What your search narrows to",
+    "shownOfLoaded": "{shown} of the {loaded} transactions loaded so far.",
+    "searchLoadedOnly": "{shown} of the {loaded} loaded so far match. Press Enter to search them all.",
+    "loadError": "We couldn't load more. Try again.",
+    "saveError": "We couldn't save that. Try again.",
+    "bankText": "Bank text",
+    "transferNote": "A move between your own accounts. It counts as neither income nor spending.",
+    "searchCategories": "Search categories",
+    "noCategory": "No category with that name.",
+    "ruleOfferBody": "New and past transactions from this merchant will go to {category}. The ones you set by hand stay as they are.",
+    "heatmapSpent": "spent {amount}",
+    "heatmapReceived": "received {amount}",
+    "heatmapLess": "Less",
+    "heatmapMore": "More",
+    "merchants": {
+      "title": "Top merchants",
+      "count": "{count, plural, one {# purchase} other {# purchases}}"
+    }
   },
   "categories": {
     "title": "Budgets & categories",
@@ -577,7 +577,8 @@
     "coachTipUnder": "You have {amount} left for {name} this month. Nice pace — keep it up.",
     "coachTipNoBudget": "Set a monthly budget for {name} so the coach can track your pace.",
     "coachTipIncomplete": "Part of your {name} spending this month is in {currencies}, which has no exchange rate yet, so the coach can't tell how much budget is left.",
-    "askCoach": "Ask coach"
+    "askCoach": "Ask coach",
+    "atLeast": "At least"
   },
   "subscriptions": {
     "title": "Subscriptions",
@@ -745,7 +746,10 @@
     "accountSubtitle": "No bank file? Add your accounts with a name and a balance: day-to-day, emergency fund, savings, or a debt you're paying off.",
     "accountAdd": "Add account",
     "accountAddDebt": "Add a debt",
-    "accountGuest": "Guest mode is read-only — sign in to add your own accounts."
+    "accountGuest": "Guest mode is read-only — sign in to add your own accounts.",
+    "historyRefreshFailed": "The transactions were deleted, but your subscriptions couldn't be updated and may still show some of them.",
+    "historyRefreshRetry": "Update subscriptions",
+    "historyRefreshDone": "Subscriptions updated."
   },
   "advisor": {
     "title": "AI Coach",
@@ -2333,5 +2337,22 @@
     "today": "Today",
     "target": "Target",
     "pace": "Expected by today"
+  },
+  "tours": {
+    "label": "How it works",
+    "transactions": {
+      "1": {
+        "title": "Your transactions",
+        "body": "Everything that came in and went out, by day. Search, filter by bank or category, and tap a transaction to change its category."
+      },
+      "2": {
+        "title": "Spending heatmap",
+        "body": "One square per day: the stronger the colour, the more you spent. Open it to see each month and whether it ended with savings."
+      },
+      "3": {
+        "title": "Pick your days",
+        "body": "In the open calendar, tap one or more days and the list below shows only those. Tap them again, or remove the filter above the list, to see everything."
+      }
+    }
   }
 }

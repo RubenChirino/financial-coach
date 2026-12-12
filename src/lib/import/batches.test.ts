@@ -81,7 +81,7 @@ describe("deleteImportBatch", () => {
     await seedTx(USER_A, accountA, -300, undo);
     await seedTx(USER_A, accountA, -200, undo);
 
-    expect(await deleteImportBatch(USER_A, undo)).toEqual({ deleted: 2 });
+    expect(await deleteImportBatch(USER_A, undo)).toEqual({ deleted: 2, recurringRefreshed: true });
     expect(await balanceOf(accountA)).toBe(4_000);
     expect(await txCount(USER_A)).toBe(2);
     const batches = await fixture.db.select({ id: importBatches.id }).from(importBatches);
@@ -93,7 +93,10 @@ describe("deleteImportBatch", () => {
     await seedTx(USER_B, accountB, -700, theirs);
     await fixture.db.update(accounts).set({ balanceCents: -700 }).where(eq(accounts.id, accountB));
 
-    expect(await deleteImportBatch(USER_A, theirs)).toEqual({ deleted: 0 });
+    expect(await deleteImportBatch(USER_A, theirs)).toEqual({
+      deleted: 0,
+      recurringRefreshed: true,
+    });
     expect(await txCount(USER_B)).toBe(1);
     expect(await balanceOf(accountB)).toBe(-700);
     expect(await fixture.db.select().from(importBatches)).toHaveLength(1);
@@ -151,7 +154,10 @@ describe("deleteImportBatch and recurring subscriptions", () => {
     await detectRecurringSubscriptions({ userId: USER_A });
     expect(await subs()).toEqual([{ currency: "USD", averageAmountCents: 1_000 }]);
 
-    expect(await deleteImportBatch(USER_A, usd)).toEqual({ deleted: 3 });
+    expect(await deleteImportBatch(USER_A, usd)).toEqual({
+      deleted: 3,
+      recurringRefreshed: true,
+    });
     expect(await subs()).toEqual([{ currency: "EUR", averageAmountCents: 800 }]);
   });
 
@@ -178,7 +184,7 @@ describe("resetAllTransactions", () => {
     await fixture.db.update(accounts).set({ balanceCents: -200 }).where(eq(accounts.id, accountA));
     await fixture.db.update(accounts).set({ balanceCents: -900 }).where(eq(accounts.id, accountB));
 
-    expect(await resetAllTransactions(USER_A)).toEqual({ deleted: 2 });
+    expect(await resetAllTransactions(USER_A)).toEqual({ deleted: 2, recurringRefreshed: true });
     expect(await txCount(USER_A)).toBe(0);
     expect(await balanceOf(accountA)).toBe(0);
     expect(await txCount(USER_B)).toBe(1);

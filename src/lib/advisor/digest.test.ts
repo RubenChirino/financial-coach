@@ -33,7 +33,6 @@ vi.mock("@/lib/recurring/list", () => ({
   isCompleteTotal: (t: { unconverted: string[]; unknownCurrency: number }) =>
     t.unconverted.length === 0 && t.unknownCurrency === 0,
   listSubscriptionsInHome: async () => ({ home: "EUR", rows: data.subs }),
-  monthlyEquivalentCents: (cents: number) => cents,
   subscriptionsTotalsOf: () => data.subsTotals,
 }));
 vi.mock("@/lib/transactions/list", () => ({ getTransactionStats: async () => ({ count: 50 }) }));
@@ -89,6 +88,7 @@ describe("buildDigest with a subscription that can't be converted", () => {
     averageAmountCents: 1_000,
     currency: homeAverageCents === null ? "GBP" : "EUR",
     homeAverageCents,
+    homeMonthlyCents: homeAverageCents,
     frequencyDays: 30,
     lastSeenAt: new Date(Date.now() - lastSeenDaysAgo * DAY),
     isActive: true,

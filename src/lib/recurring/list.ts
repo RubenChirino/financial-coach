@@ -24,7 +24,14 @@ export interface SubscriptionRow {
   categoryIcon: string | null;
 }
 
-export async function listRecurringSubscriptions(userId: number): Promise<SubscriptionRow[]> {
+/**
+ * The user's recurring charges. With `includeIncome`, recurring deposits too:
+ * they are stored with a negative average.
+ */
+export async function listRecurringSubscriptions(
+  userId: number,
+  { includeIncome = false }: { includeIncome?: boolean } = {},
+): Promise<SubscriptionRow[]> {
   const rows = await db
     .select({
       id: recurringSubscriptions.id,
@@ -43,13 +50,13 @@ export async function listRecurringSubscriptions(userId: number): Promise<Subscr
     .from(recurringSubscriptions)
     .leftJoin(categories, eq(categories.id, recurringSubscriptions.categoryId))
     // Subscriptions UI is for spending only — recurring inflows (payroll etc.)
-    // are stored with negative `averageAmountCents` and feed the forecast,
-    // but they don't belong in the "subscriptions" list which the user reads
-    // as "things charging me". Filter them out here.
+    // are stored with negative `averageAmountCents` and feed the forecast
+    // (`includeIncome`), but they don't belong in the "subscriptions" list
+    // which the user reads as "things charging me". Filter them out here.
     .where(
       and(
         eq(recurringSubscriptions.userId, userId),
-        gt(recurringSubscriptions.averageAmountCents, 0),
+        includeIncome ? undefined : gt(recurringSubscriptions.averageAmountCents, 0),
       ),
     )
     // Active first, then by amount-per-month descending.
@@ -133,6 +140,11 @@ export interface SubscriptionInHome extends SubscriptionRow {
    * before the currency column (whose unit is unknown).
    */
   homeAverageCents: number | null;
+  /**
+   * What it costs a month in the home currency, rounded once from the stored
+   * average; null whenever `homeAverageCents` is.
+   */
+  homeMonthlyCents: number | null;
 }
 
 /**
@@ -172,6 +184,10 @@ export function subscriptionsInHome(
     return {
       ...s,
       homeAverageCents: rate === undefined ? null : Math.round(s.averageAmountCents * rate),
+      homeMonthlyCents:
+        rate === undefined
+          ? null
+          : monthlyEquivalentCents(s.averageAmountCents * rate, s.frequencyDays),
     };
   });
 }
@@ -211,8 +227,8 @@ export function subscriptionsTotalsOf(rows: readonly SubscriptionInHome[]): Subs
   const unconverted = new Set<string>();
   let unknownCurrency = 0;
   for (const r of active) {
-    if (r.homeAverageCents !== null) {
-      total += monthlyEquivalentCents(r.homeAverageCents, r.frequencyDays);
+    if (r.homeMonthlyCents !== null) {
+      total += r.homeMonthlyCents;
     } else if (r.currency) unconverted.add(r.currency.toUpperCase());
     else unknownCurrency++;
   }

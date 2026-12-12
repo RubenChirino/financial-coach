@@ -110,6 +110,9 @@ describe("buildSystemPrompt", () => {
         expect(rule("unconverted")).toContain(`"${block}"`);
       }
       expect(rule("monthsUnconverted")).toContain('"investmentSizing"');
+      for (const estimate of ["spending", "income", "emergency_months"]) {
+        expect(rule("incompleteEstimate")).toContain(`"${estimate}"`);
+      }
     }
   });
 

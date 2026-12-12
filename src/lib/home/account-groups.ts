@@ -35,7 +35,7 @@ export interface AccountRow {
   currency: string;
   /** What it adds to the group's total, in the home currency; null without a rate. */
   homeCents: number | null;
-  /** The last 30 days; null when the records don't go back that far. */
+  /** The last 30 days; null when the records don't go back that far or can't say. */
   trend: { values: number[]; changePct: number | null } | null;
 }
 
@@ -51,7 +51,7 @@ export interface AccountGroup {
 }
 
 function trendOf(series: AccountSeries | undefined): AccountRow["trend"] {
-  if (!series) return null;
+  if (!series || series.mixedCurrency) return null;
   const points = series.points.slice(-(TREND_DAYS + 1));
   const first = points[0];
   const last = points[points.length - 1];

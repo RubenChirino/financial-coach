@@ -234,7 +234,12 @@ export async function buildAdvisorContext(opts: {
     subscriptions,
     goals: advisorGoals,
     investorProfile: profile ? summarizeProfileForLlm(profile) : null,
-    forecast: forecast ? summarizeForecast(forecast) : null,
+    // Its amounts carry no currency of their own: left out if the user changed
+    // theirs between the two reads, never labelled with the other one.
+    forecast:
+      forecast?.currency === accountsTotal.currency.toUpperCase()
+        ? summarizeForecast(forecast)
+        : null,
     investments,
   };
 }
@@ -276,7 +281,9 @@ async function selectSubscriptions(userId: number): Promise<AdvisorSubscription[
     return {
       merchant: redact(s.merchantName),
       amountPerCharge: CENTS_TO_UNITS(cents),
-      amountMonthly: CENTS_TO_UNITS(monthlyEquivalentCents(cents, s.frequencyDays)),
+      amountMonthly: CENTS_TO_UNITS(
+        s.homeMonthlyCents ?? monthlyEquivalentCents(cents, s.frequencyDays),
+      ),
       ...(s.homeAverageCents === null ? { currency: s.currency ?? "unknown" } : {}),
       frequencyDays: s.frequencyDays,
       isActive: s.isActive,

@@ -87,7 +87,12 @@ describe("insights", () => {
       actionHref: "/banks",
     });
     expect(en[0]?.body).toContain("€42");
-    expect(en[0]?.metrics).toEqual({ accountId, balanceCents: 4_200, thresholdCents: 10_000 });
+    expect(en[0]?.metrics).toEqual({
+      accountId,
+      balanceCents: 4_200,
+      thresholdCents: 10_000,
+      rate: 1,
+    });
     expect(en[0]?.currency).toBe("EUR");
     expect(en.find((i) => i.kind === "on_track")).toMatchObject({
       metrics: { savedCents: 250_000, incomeCents: 250_000, expenseCents: 0 },
@@ -306,6 +311,18 @@ describe("amounts in another currency", () => {
     );
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("warn about an empty account also without its exchange rate", async () => {
+    offline();
+    await setUp(30, 0, "JPY");
+    await setUp(31, 500, "JPY");
+    const low = async (userId: number) =>
+      (await computeInsights(userId, "en", MARCH_20)).filter((i) => i.kind === "low_balance");
+    const [empty] = await low(30);
+    expect(empty?.body).toContain("€0");
+    expect(empty?.metrics).not.toHaveProperty("rate");
+    expect(await low(31)).toEqual([]); // ¥5 can't be compared with €100
   });
 
   it("compare budgets, savings and balances in the home currency", async () => {

@@ -157,26 +157,32 @@ describe("getInsightVisuals", () => {
   });
 
   it("keeps the other charts when one can't be read", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.mocked(getAccountSeries).mockRejectedValueOnce(new Error("busy"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.mocked(getAccountSeries).mockRejectedValueOnce(new Error("params: Cloudbox"));
     const v = await getInsightVisuals(USER, [
-      insight("low", "low_balance", { accountId, thresholdCents: 10_000 }),
+      insight("low", "low_balance", { accountId, thresholdCents: 10_000, rate: 1 }),
       insight("goal", "goal_near", { savedCents: 90, targetCents: 100 }),
     ]);
     expect([...v.keys()]).toEqual(["goal"]);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("Cloudbox");
   });
 
   it("gives each kind its figures", async () => {
     const v = await getInsightVisuals(USER, [
-      insight("sub", "recurring_increase", { subscriptionId, averageCents: 1_000 }),
+      insight("sub", "recurring_increase", { subscriptionId, averageCents: 500, rate: 0.5 }),
       insight("review", "needs_review", { count: 2 }),
-      insight("low", "low_balance", { accountId, balanceCents: 5_000, thresholdCents: 10_000 }),
+      insight("low", "low_balance", {
+        accountId,
+        balanceCents: 5_000,
+        thresholdCents: 10_000,
+        rate: 1,
+      }),
       insight("goal", "goal_near", { savedCents: 90, targetCents: 100 }),
       insight("drift", "invest_alert", { alertId }),
     ]);
     const charges = v.get("sub");
     expect(charges?.type === "charges" && charges.charges.map((c) => c.cents)).toEqual([
-      1_002, 1_003, 1_004, 1_005, 1_006, 1_600,
+      501, 502, 502, 503, 503, 800,
     ]);
     expect(v.get("review")).toEqual({ type: "review", pending: 2, total: 8 });
     const balance = v.get("low");
@@ -184,6 +190,27 @@ describe("getInsightVisuals", () => {
     expect(v.get("goal")).toEqual({ type: "goal", ratio: 0.9 });
     const drift = v.get("drift");
     expect(drift?.type === "drift" && drift.lines.map((l) => l.group)).toEqual(["equity"]);
+  });
+
+  it("leaves out a balance that has no rate or can't be worked back", async () => {
+    const low = (rate?: number) =>
+      insight("low", "low_balance", {
+        accountId,
+        thresholdCents: 10_000,
+        ...(rate === undefined ? {} : { rate }),
+      });
+    expect((await getInsightVisuals(USER, [low()])).size).toBe(0);
+    await fixture.db.insert(transactions).values({
+      userId: USER,
+      accountId,
+      externalId: "abroad",
+      bookingDate: new Date(Date.now() - 2 * 86_400_000),
+      amountCents: -1_000,
+      currency: "GBP",
+      rawDescription: "abroad",
+    });
+    expect((await getInsightVisuals(USER, [low(1)])).size).toBe(0);
+    await fixture.client.execute("DELETE FROM transactions WHERE raw_description = 'abroad'");
   });
 
   it("draws nothing it doesn't have, or that belongs to someone else", async () => {

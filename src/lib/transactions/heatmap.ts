@@ -1,8 +1,10 @@
 import "server-only";
 
-import { and, eq, gte, isNull, lt } from "drizzle-orm";
+import { and, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, transactions } from "@/db/schema";
+import { ensureFxRates, homeCurrencyOf, homeRates } from "@/lib/accounts/balances";
+import { type CurrencySums, totalsInHome } from "./totals";
 
 export interface HeatmapDay {
   /** 1-indexed day of the month. */
@@ -24,11 +26,11 @@ export interface HeatmapMonth {
 
 export interface SpendingHeatmap {
   year: number;
+  /** The home currency: every amount is converted into it. */
+  currency: string;
   months: HeatmapMonth[];
-  /** Used to normalize per-day red intensity. */
-  maxDailySpendCents: number;
-  /** Used to normalize per-month green intensity. */
-  maxMonthlySavingCents: number;
+  /** Currencies left out because no exchange rate is stored for them yet. */
+  unconverted: string[];
   /** Years that have at least one transaction, ascending. Drives navigation. */
   availableYears: number[];
 }
@@ -63,6 +65,7 @@ export async function getSpendingHeatmap(
     .select({
       ts: transactions.bookingDate,
       amount: transactions.amountCents,
+      currency: transactions.currency,
     })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
@@ -76,6 +79,12 @@ export async function getSpendingHeatmap(
       ),
     );
 
+  const home = await homeCurrencyOf(userId);
+  const currencies = [...new Set(rows.map((r) => r.currency.toUpperCase()))];
+  await ensureFxRates(currencies, home);
+  const rates = await homeRates(currencies, home);
+  const unconverted = new Set<string>();
+
   const months: HeatmapMonth[] = Array.from({ length: 12 }, (_, m) => ({
     month: m,
     days: Array.from({ length: daysInMonth(year, m) }, (_, d) => ({
@@ -88,50 +97,48 @@ export async function getSpendingHeatmap(
     netCents: 0,
   }));
 
+  // Each day's money in and out is added up per currency and converted once,
+  // as the list's totals are, so small payments don't each round on their own.
+  const sums = new Map<string, { month: number; day: number; sums: CurrencySums }>();
   for (const r of rows) {
+    const currency = r.currency.toUpperCase();
     const d = new Date(r.ts);
-    const m = d.getUTCMonth();
-    const day = d.getUTCDate();
-    const month = months[m];
-    if (!month) continue;
-    const cell = month.days[day - 1];
-    if (!cell) continue;
-    if (r.amount < 0) {
-      const out = -r.amount;
-      cell.spentCents += out;
-      month.totalSpentCents += out;
-    } else {
-      cell.receivedCents += r.amount;
-      month.totalReceivedCents += r.amount;
-    }
+    const [month, day] = [d.getUTCMonth(), d.getUTCDate()];
+    const key = `${month}-${day}-${currency}`;
+    const entry = sums.get(key) ?? { month, day, sums: { currency, inCents: 0, outCents: 0 } };
+    sums.set(key, entry);
+    if (r.amount < 0) entry.sums.outCents -= r.amount;
+    else entry.sums.inCents += r.amount;
+  }
+  for (const s of sums.values()) {
+    const totals = totalsInHome([s.sums], rates, home.toUpperCase());
+    for (const c of totals.unconverted) unconverted.add(c);
+    const month = months[s.month];
+    const cell = month?.days[s.day - 1];
+    if (!month || !cell) continue;
+    cell.spentCents += totals.outCents;
+    cell.receivedCents += totals.inCents;
+    month.totalSpentCents += totals.outCents;
+    month.totalReceivedCents += totals.inCents;
   }
 
-  let maxDailySpend = 0;
-  let maxMonthlySaving = 0;
-  for (const m of months) {
-    m.netCents = m.totalReceivedCents - m.totalSpentCents;
-    if (m.netCents > maxMonthlySaving) maxMonthlySaving = m.netCents;
-    for (const d of m.days) {
-      if (d.spentCents > maxDailySpend) maxDailySpend = d.spentCents;
-    }
-  }
+  for (const m of months) m.netCents = m.totalReceivedCents - m.totalSpentCents;
 
   return {
     year,
+    currency: home.toUpperCase(),
     months,
-    maxDailySpendCents: maxDailySpend,
-    maxMonthlySavingCents: maxMonthlySaving,
+    unconverted: [...unconverted],
     availableYears,
   };
 }
 
 async function getYearsWithTransactions(userId: number): Promise<number[]> {
+  const year = sql<number>`cast(strftime('%Y', ${transactions.bookingDate} / 1000, 'unixepoch') as integer)`;
   const rows = await db
-    .select({ ts: transactions.bookingDate })
+    .selectDistinct({ year })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
     .where(eq(transactions.userId, userId));
-  const years = new Set<number>();
-  for (const r of rows) years.add(new Date(r.ts).getUTCFullYear());
-  return [...years].sort((a, b) => a - b);
+  return rows.map((r) => Number(r.year)).sort((a, b) => a - b);
 }
