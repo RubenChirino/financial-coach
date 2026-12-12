@@ -7,13 +7,17 @@ vi.mock("@/lib/investments/config", () => ({ investEnabled: () => true }));
 
 // One security held through two listings: an old one-unit lot as AAA and a
 // newer ten-unit lot as BBB. The portfolio shows it as BBB, the bigger one.
+const ledger = vi.hoisted(() => ({ fail: false }));
 vi.mock("@/lib/investments/ledger", () => ({
-  loadLedger: async () => ({
-    listings: new Map([
-      [11, { name: "Acme Corp", symbol: "AAA" }],
-      [12, { name: "Acme Corp", symbol: "BBB" }],
-    ]),
-  }),
+  loadLedger: async () => {
+    if (ledger.fail) throw new Error("no such table: invest_transactions");
+    return {
+      listings: new Map([
+        [11, { name: "Acme Corp", symbol: "AAA" }],
+        [12, { name: "Acme Corp", symbol: "BBB" }],
+      ]),
+    };
+  },
   toLedgerTxns: () => [],
 }));
 vi.mock("@/lib/investments/lots", () => ({
@@ -39,6 +43,16 @@ describe("searchCommands holdings", () => {
       expect(holdings, q).toEqual([
         expect.objectContaining({ label: "Acme Corp", hint: "BBB", id: "holding:7:sole" }),
       ]);
+    }
+  });
+
+  it("keeps the other results when Investments can't be read", async () => {
+    ledger.fail = true;
+    try {
+      const r = await searchCommands(1, "acme", "en");
+      expect(r.holdings).toEqual([]);
+    } finally {
+      ledger.fail = false;
     }
   });
 });

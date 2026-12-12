@@ -103,7 +103,8 @@ export async function searchCommands(
       .select({ id: categories.id, nameEs: categories.nameEs, nameEn: categories.nameEn })
       .from(categories)
       .limit(SCAN),
-    investEnabled() ? openHoldings(userId) : Promise.resolve([]),
+    // Investments failing (a missing migration, a bad row) leaves the rest.
+    investEnabled() ? openHoldings(userId).catch(() => []) : Promise.resolve([]),
   ]);
 
   return {
