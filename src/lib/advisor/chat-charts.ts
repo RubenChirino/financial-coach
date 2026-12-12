@@ -15,7 +15,7 @@ import {
   type SpendingForecast,
 } from "@/lib/predictions/forecast";
 import { listSubscriptionsInHome } from "@/lib/recurring/list";
-import { centsInHome } from "@/lib/transactions/totals";
+import { centsInHome, targetInHome } from "@/lib/transactions/totals";
 import {
   type ChartShape,
   type ChartSpec,
@@ -284,7 +284,7 @@ async function goalProgress(userId: number): Promise<Omit<ChatChartPayload, "spe
   const missing: string[] = [];
   const items = rows.flatMap((g) => {
     const value = centsInHome(g.savedCents, g.currency, rates, home);
-    const target = centsInHome(g.targetCents, g.currency, rates, home);
+    const target = targetInHome(g.targetCents, g.currency, rates, home);
     if (value === null || target === null) {
       missing.push(g.currency.toUpperCase());
       return [];

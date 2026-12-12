@@ -242,8 +242,12 @@ export function isCompleteTotal(t: SubscriptionsTotals): boolean {
  * still unknown) is left out of the total and reported, never added in mixed
  * units.
  */
-export async function getActiveSubscriptionsTotals(userId: number): Promise<SubscriptionsTotals> {
-  return subscriptionsTotalsOf((await listSubscriptionsInHome(userId)).rows);
+export async function getActiveSubscriptionsTotals(
+  userId: number,
+  /** The caller's, when it shows these next to figures it read by its own. */
+  homeCurrency?: string,
+): Promise<SubscriptionsTotals> {
+  return subscriptionsTotalsOf((await listSubscriptionsInHome(userId, homeCurrency)).rows);
 }
 
 /** `getActiveSubscriptionsTotals` over rows already read and converted. */

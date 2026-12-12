@@ -24,7 +24,12 @@ import {
 import { listSubscriptionsInHome, monthlyEquivalentCents } from "@/lib/recurring/list";
 import { type Redacted, redact } from "@/lib/redact";
 import { latestDataMonthOffset } from "@/lib/transactions/latest-month";
-import { type CurrencySums, centsInHome, totalsInHome } from "@/lib/transactions/totals";
+import {
+  type CurrencySums,
+  centsInHome,
+  targetInHome,
+  totalsInHome,
+} from "@/lib/transactions/totals";
 import { type AdvisorDebts, type AdvisorSizing, advisorMoney } from "./money-context";
 
 export interface AdvisorContext {
@@ -437,7 +442,7 @@ async function selectBudgets(
 
   return [...byCategory.values()].flatMap(({ row, sums }) => {
     if (row.budgetCents <= 0) return [];
-    const budgetCents = centsInHome(row.budgetCents, row.budgetCurrency, rates, home);
+    const budgetCents = targetInHome(row.budgetCents, row.budgetCurrency, rates, home);
     const totals = totalsInHome(sums, rates, home);
     return [
       {

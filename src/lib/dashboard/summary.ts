@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   type AccountPurpose,
@@ -15,7 +15,7 @@ import { converter, ensureFxRates, homeCurrencyOf, syncedHomeRates } from "@/lib
 import { knownConsentExpiry } from "@/lib/accounts/consent";
 import { IMPORTED_INSTITUTION_GCID } from "@/lib/accounts/local-institutions";
 import { monthRange } from "@/lib/dates";
-import { type CurrencySums, centsInHome, totalsInHome } from "@/lib/transactions/totals";
+import { type CurrencySums, targetInHome, totalsInHome } from "@/lib/transactions/totals";
 
 /**
  * A caller's own clock and home currency. A page reads its figures one after
@@ -149,6 +149,15 @@ export async function getMonthSummary(
   return summary;
 }
 
+/** How many budgets are set, whether or not their currency has a rate or their category spending. */
+export async function countBudgets(userId: number): Promise<number> {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(budgets)
+    .where(and(eq(budgets.userId, userId), gt(budgets.monthlyCents, 0)));
+  return Number(row?.count) || 0;
+}
+
 type CategorySpendRow = Omit<CategoryBreakdown, "unconverted" | "budgetMonthlyCents"> & {
   currency: string;
   budgetCents: number | null;
@@ -193,7 +202,7 @@ function topCategories(
       spentCents: totals.outCents,
       budgetMonthlyCents:
         row.budgetCents !== null && row.budgetCurrency !== null
-          ? centsInHome(row.budgetCents, row.budgetCurrency, rates, home)
+          ? targetInHome(row.budgetCents, row.budgetCurrency, rates, home)
           : null,
       txCount: count,
       unconverted: totals.unconverted,

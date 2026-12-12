@@ -4,6 +4,7 @@ import { Check, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Money } from "@/components/money/money";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { setCategoryBudgetAction } from "@/lib/categories/actions";
@@ -13,7 +14,8 @@ import { cn } from "@/lib/utils";
 /**
  * A category's monthly budget. Takes "42.50" or "42,50" and saves on Enter or
  * when leaving the field; empty removes the budget. Leaving it as it was saves
- * nothing, so a budget set in another currency stays in it until changed.
+ * nothing, so a budget set in another currency stays in it until changed. One
+ * that can't be converted leaves the field empty, so it has a button to go.
  */
 export function BudgetInput({
   categoryId,
@@ -56,6 +58,10 @@ export function BudgetInput({
     const cents = centsOf(value);
     if (cents === undefined) return setState("invalid");
     if (cents === sent.current) return setState("idle");
+    save(cents);
+  }
+
+  function save(cents: number | null) {
     sent.current = cents;
     const request = ++latest.current;
     const edit = edits.current;
@@ -74,6 +80,7 @@ export function BudgetInput({
     });
   }
 
+  const unconverted = setIn !== null && !budgetCents;
   const error = state === "invalid" || state === "failed";
   return (
     <div className="space-y-1.5">
@@ -131,6 +138,17 @@ export function BudgetInput({
                   })
                 : t("budgetHint")}
       </p>
+      {unconverted ? (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={pending}
+          onClick={() => save(null)}
+        >
+          {t("budgetRemove")}
+        </Button>
+      ) : null}
     </div>
   );
 }

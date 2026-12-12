@@ -1,4 +1,4 @@
-import type { GoCardlessTransaction } from "./types";
+import type { AccountBalance, GoCardlessTransaction } from "./types";
 
 /**
  * Convert GoCardless amount strings (e.g. "-12.34") to integer cents.
@@ -95,4 +95,43 @@ export function pickPrimaryBalance<T extends { balanceType: string }>(balances: 
     if (found) return found;
   }
   return balances[0] ?? null;
+}
+
+/**
+ * The balance that goes with `rows`, an account's booked transactions fetched
+ * from `since` on: what it holds once they are all in. Only a balance in the
+ * account's currency counts; null when there is none to trust.
+ *
+ * `interimBooked` is that figure as of now. `closingBooked` is the one at the
+ * end of a past period, its `referenceDate`: what was booked after it is added,
+ * and one from before `since` is no use, as some of what followed is missing.
+ * The other kinds (with pending payments, say) are a last resort.
+ */
+export function syncedBalanceCents(
+  balances: readonly AccountBalance[],
+  currency: string,
+  { rows, since }: { rows: readonly NormalizedTransaction[]; since: Date },
+): number | null {
+  const ccy = currency.toUpperCase();
+  const own = balances.filter((b) => b.balanceAmount.currency.toUpperCase() === ccy);
+  const interim = own.find((b) => b.balanceType === "interimBooked");
+  if (interim) return toCents(interim.balanceAmount.amount);
+
+  const sinceDay = since.toISOString().slice(0, 10);
+  const day = (b: AccountBalance) => b.referenceDate?.slice(0, 10);
+  const usable = own
+    .filter((b) => b.balanceType !== "closingBooked" || (day(b) ?? sinceDay) >= sinceDay)
+    .sort((a, b) => (day(b) ?? "").localeCompare(day(a) ?? ""));
+  const picked = pickPrimaryBalance(usable);
+  if (!picked) return null;
+  const cents = toCents(picked.balanceAmount.amount);
+  const closed = picked.balanceType === "closingBooked" ? day(picked) : undefined;
+  if (!closed) return cents;
+  return rows.reduce(
+    (sum, r) =>
+      r.currency.toUpperCase() === ccy && r.bookingDate.toISOString().slice(0, 10) > closed
+        ? sum + r.amountCents
+        : sum,
+    cents,
+  );
 }

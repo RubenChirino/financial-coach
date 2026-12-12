@@ -17,6 +17,7 @@ import { StackedArea } from "./stacked-area";
 import { Timeline } from "./timeline";
 import { trendTone } from "./tone";
 import { Treemap } from "./treemap";
+import { Waterfall } from "./waterfall";
 
 const html = (node: ReactNode) =>
   renderToStaticMarkup(
@@ -111,7 +112,12 @@ describe("Bars", () => {
         values={values}
       />,
     );
-  const zeroLine = (out: string) => out.match(/<span data-zero-line=""[^>]*style="([^"]*)"/)?.[1];
+  const zeroLine = (out: string) => {
+    const line = out.match(/<span data-zero-line="" class="([^"]*)" style="([^"]*)"/);
+    // Hidden with the amounts: its height is their ratio.
+    expect(line?.[1] ?? "sensitive-shape").toContain("sensitive-shape");
+    return line?.[2];
+  };
 
   it("hatches estimates and makes room for their likely range", () => {
     const out = html(
@@ -150,6 +156,14 @@ describe("Bars", () => {
         ]),
       ),
     ).toBe("bottom:25%");
+  });
+
+  it("hides a waterfall's zero line with its bars", () => {
+    const steps = [
+      { key: "in", label: "In", value: 100 },
+      { key: "out", label: "Out", value: -200 },
+    ];
+    expect(zeroLine(html(<Waterfall steps={steps} />))).toBe("bottom:50%");
   });
 
   it("has no zero line when nothing is negative", () => {

@@ -50,7 +50,11 @@ export function budgetOverview(
     perDayCents:
       status.kind === "under" ? Math.floor(status.leftCents / (daysInMonth - day + 1)) : null,
     missingBudgets: [
-      ...new Set(rows.flatMap((c) => (c.budgetSet && !hasBudget(c) ? [c.budgetSet.currency] : []))),
+      ...new Set(
+        rows.flatMap((c) =>
+          c.budgetSet && c.budgetMonthlyCents === null ? [c.budgetSet.currency] : [],
+        ),
+      ),
     ].sort(),
   };
 }

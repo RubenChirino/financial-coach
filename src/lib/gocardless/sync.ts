@@ -7,14 +7,15 @@ import { type LinkResult, linkProviderAccounts, normalizeAccountNumber } from "@
 import { syncedThrough } from "@/lib/accounts/linked";
 import { decryptField, encryptField, FIELD } from "@/lib/crypto";
 import { upsertInstitution as upsertInstitutionRow } from "@/lib/ingest/institutions";
-import {
-  type AccountIngest,
-  type IngestRow,
-  ingestTransactions,
-  syncWindowStart,
-} from "@/lib/ingest/pipeline";
+import { type AccountIngest, ingestTransactions, syncWindowStart } from "@/lib/ingest/pipeline";
 import type { GoCardlessClient } from "./client";
-import { normalizeTransaction, pickPrimaryBalance, toCents } from "./normalize";
+import {
+  type NormalizedTransaction,
+  normalizeTransaction,
+  pickPrimaryBalance,
+  syncedBalanceCents,
+  toCents,
+} from "./normalize";
 import type { Institution, Requisition } from "./types";
 
 const MAX_HISTORY_DAYS = 730;
@@ -138,20 +139,18 @@ export async function linkRequisitionAccounts(
 }
 
 /**
- * The account's balance now, or null when the bank doesn't answer with one in
- * the account's currency: the stored balance then stays as it was.
+ * The balance `fetched` led to, or null when the bank doesn't answer with one
+ * in the account's currency: the stored balance then stays as it was.
  */
 async function currentBalance(
   client: GoCardlessClient,
   providerAccountId: string,
   currency: string,
+  fetched: { rows: readonly NormalizedTransaction[]; since: Date },
 ): Promise<number | null> {
   try {
     const { balances } = await client.getAccountBalances(providerAccountId);
-    const { amount, currency: ccy } = pickPrimaryBalance(balances)?.balanceAmount ?? {};
-    return amount !== undefined && ccy?.toUpperCase() === currency.toUpperCase()
-      ? toCents(amount)
-      : null;
+    return syncedBalanceCents(balances, currency, fetched);
   } catch {
     return null;
   }
@@ -161,7 +160,7 @@ async function currentBalance(
 export async function fetchGoCardlessAccount(
   client: GoCardlessClient,
   opts: { providerAccountId: string; since: Date },
-): Promise<IngestRow[]> {
+): Promise<NormalizedTransaction[]> {
   const dateFrom = opts.since.toISOString().slice(0, 10);
   const txs = await client.getAccountTransactions(opts.providerAccountId, { dateFrom });
   return txs.transactions.booked
@@ -209,11 +208,13 @@ export async function syncGoCardlessAccounts(
       const rows = await fetchGoCardlessAccount(client, { providerAccountId, since });
       // With the new transactions goes the balance they led to. Without it,
       // the past would be worked back from a balance that doesn't hold them.
-      const cents = await currentBalance(client, providerAccountId, r.currency);
+      const readAt = new Date();
+      const cents = await currentBalance(client, providerAccountId, r.currency, { rows, since });
       parts.push({
         accountId: r.accountRowId,
         rows,
         balance: cents === null ? { mode: "keep" } : { mode: "set", cents },
+        readAt,
       });
     } catch (err) {
       failed++;

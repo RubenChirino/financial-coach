@@ -7,6 +7,7 @@ vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 const { eq } = await import("drizzle-orm");
 const {
   investAnalyses,
+  investCorporateActions,
   investFxRates,
   investListings,
   investRecommendations,
@@ -15,7 +16,7 @@ const {
 } = await import("@/db/schema");
 const ledger = await import("./ledger");
 const { getPortfolio } = await import("./portfolio");
-const { upsertBars } = await import("./market-store");
+const { upsertBars, upsertCorporateActions } = await import("./market-store");
 const { getPortfolioValueSeries } = await import("./value-series-data");
 const { getHoldingDetail, parseHoldingKey } = await import("./holding-detail");
 
@@ -331,6 +332,28 @@ describe("holding detail", () => {
       ["sell", "2026-11-16", 114, true],
     ]);
     expect(detail?.holding?.unitsE8).toBe(6 * U);
+  });
+
+  it("reads the holding again when a split is stored while it loads", async () => {
+    const market = await import("./market-store");
+    const getBars = market.getBars;
+    // A refresh stores a 2:1 split and the halved price just before the bars are read.
+    const spy = vi.spyOn(market, "getBars").mockImplementationOnce(async (id, range) => {
+      await upsertCorporateActions(
+        etfId,
+        [{ exDate: "2026-11-30", numerator: 2, denominator: 1 }],
+        [],
+      );
+      return getBars(id, range);
+    });
+    const detail = await getHoldingDetail(USER, `${etfSec}:sole`);
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy.mockRestore();
+    // The line, the trades and the position, all after the split.
+    expect(detail?.prices[0]?.close).toBeCloseTo(50, 9);
+    expect(detail?.markers.map((m) => m.price)).toEqual([50, 57]);
+    expect(detail?.holding?.unitsE8).toBe(12 * U);
+    await fixture.db.delete(investCorporateActions);
   });
 
   it("is null for a holding the user never had", async () => {

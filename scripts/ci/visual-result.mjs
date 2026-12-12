@@ -10,8 +10,9 @@
 
 import {
   closeSync,
+  constants,
   copyFileSync,
-  lstatSync,
+  fstatSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -73,7 +74,7 @@ export function writeResult(dir, { outcome, base, found }) {
  * @returns {Result}
  */
 export function readResult(dir) {
-  const raw = JSON.parse(readFileSync(regularFile(dir, "result.json"), "utf8"));
+  const raw = JSON.parse(readRegular(dir, "result.json", (file) => readFileSync(file, "utf8")));
   if (!OUTCOMES.includes(raw.outcome)) throw new Error("Unknown outcome.");
   if (!/^[0-9a-f]{40}$/.test(raw.base)) throw new Error("The base is not a commit.");
   if (raw.outcome !== "compared") return { outcome: raw.outcome, base: raw.base, found: null };
@@ -126,21 +127,48 @@ function plainText(text, max) {
     .slice(0, max);
 }
 
-/** The path of a file that is in `dir` itself, not a link out of it. @param {string} dir @param {string} name */
-function regularFile(dir, name) {
-  const path = join(dir, name);
-  if (!lstatSync(path).isFile()) throw new Error(`${name} is not a regular file.`);
-  return path;
+/**
+ * Opens a file that is in `dir` itself, not a link out of it, and reads it.
+ * Everything is checked on the open file, so what is checked is what is read
+ * even if the name points elsewhere a moment later.
+ *
+ * @template T
+ * @param {string} dir
+ * @param {string} name
+ * @param {(file: number, size: number) => T} read
+ * @returns {T}
+ */
+function readRegular(dir, name, read) {
+  // Not waiting on a pipe, which would block the open for good.
+  const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  const file = open(join(dir, name), flags, name);
+  try {
+    const stat = fstatSync(file);
+    if (!stat.isFile()) throw new Error(`${name} is not a regular file.`);
+    return read(file, stat.size);
+  } finally {
+    closeSync(file);
+  }
+}
+
+/** @param {string} path @param {number} flags @param {string} name */
+function open(path, flags, name) {
+  try {
+    return openSync(path, flags);
+  } catch (error) {
+    // What O_NOFOLLOW answers to a link.
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== "ELOOP") throw error;
+    throw new Error(`${name} is not a regular file.`);
+  }
 }
 
 /** Checks the image and returns its name. @param {string} dir @param {string} name */
 function image(dir, name) {
-  const path = regularFile(dir, name);
-  if (lstatSync(path).size > MAX_IMAGE_BYTES) throw new Error(`${name} is too big.`);
-  const head = Buffer.alloc(PNG.length);
-  const file = openSync(path, "r");
-  readSync(file, head);
-  closeSync(file);
-  if (!head.equals(PNG)) throw new Error(`${name} is not a PNG.`);
-  return name;
+  return readRegular(dir, name, (file, size) => {
+    if (size > MAX_IMAGE_BYTES) throw new Error(`${name} is too big.`);
+    const head = Buffer.alloc(PNG.length);
+    readSync(file, head);
+    if (!head.equals(PNG)) throw new Error(`${name} is not a PNG.`);
+    return name;
+  });
 }

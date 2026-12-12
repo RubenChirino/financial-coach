@@ -509,7 +509,7 @@ async function reconcile(
 const STALE = "stale snapshot";
 
 /** How many of a series' latest charges rebuild a kept row's average. */
-const REBUILD_CHARGES = 3;
+export const REBUILD_CHARGES = 3;
 
 /**
  * Updates for a kept row (one the user set a status on, whose series this run

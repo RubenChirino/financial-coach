@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeTransaction, pickPrimaryBalance, toCents } from "./normalize";
+import { normalizeTransaction, pickPrimaryBalance, syncedBalanceCents, toCents } from "./normalize";
 import type { GoCardlessTransaction } from "./types";
 
 describe("toCents", () => {
@@ -104,5 +104,61 @@ describe("pickPrimaryBalance", () => {
   });
   it("returns null on empty", () => {
     expect(pickPrimaryBalance([])).toBeNull();
+  });
+});
+
+describe("syncedBalanceCents", () => {
+  const balance = (
+    balanceType: string,
+    amount: string,
+    referenceDate?: string,
+    currency = "EUR",
+  ) => ({ balanceType, balanceAmount: { amount, currency }, referenceDate });
+  const booked = (id: string, bookingDate: string, amount: string, currency = "EUR") =>
+    normalizeTransaction(
+      { transactionId: id, bookingDate, transactionAmount: { amount, currency } },
+      "acc",
+    )!;
+  const fetched = {
+    since: new Date("2026-03-01T09:00:00Z"),
+    rows: [
+      booked("a", "2026-03-09", "-5.00"),
+      booked("b", "2026-03-10", "-20.00"),
+      booked("c", "2026-03-11", "-30.00", "USD"),
+    ],
+  };
+  const cents = (...balances: ReturnType<typeof balance>[]) =>
+    syncedBalanceCents(balances, "eur", fetched);
+
+  it("takes the booked balance as of now over the last period's", () => {
+    expect(
+      cents(balance("closingBooked", "100.00", "2026-03-09"), balance("interimBooked", "80.00")),
+    ).toBe(8_000);
+  });
+
+  it("adds what was booked after the day a closing balance is of", () => {
+    expect(cents(balance("closingBooked", "100.00", "2026-03-09"))).toBe(8_000);
+    expect(cents(balance("closingBooked", "80.00", "2026-03-11"))).toBe(8_000);
+    // The latest of two, and one without a date as it is.
+    expect(
+      cents(
+        balance("closingBooked", "105.00", "2026-03-08"),
+        balance("closingBooked", "100.00", "2026-03-09"),
+      ),
+    ).toBe(8_000);
+    expect(cents(balance("closingBooked", "80.00"))).toBe(8_000);
+  });
+
+  it("doesn't use a closing balance from before the fetched transactions", () => {
+    const old = balance("closingBooked", "500.00", "2026-02-20");
+    expect(cents(old)).toBeNull();
+    expect(cents(old, balance("expected", "79.00"))).toBe(7_900);
+  });
+
+  it("ignores balances in another currency", () => {
+    expect(cents(balance("interimBooked", "80.00", undefined, "USD"))).toBeNull();
+    expect(
+      cents(balance("interimBooked", "90.00", undefined, "USD"), balance("expected", "80.00")),
+    ).toBe(8_000);
   });
 });

@@ -92,7 +92,7 @@ export async function getHomeData(userId: number, locale: "es" | "en") {
     getSpendingStats(userId, at),
     getNeedsReviewCount(userId),
     listTransactions({ userId, limit: 6 }),
-    getActiveSubscriptionsTotals(userId),
+    getActiveSubscriptionsTotals(userId, home),
     getVisibleInsights(userId, locale),
     getDebtPlan(userId),
   ]);

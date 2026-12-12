@@ -35,6 +35,7 @@ const { syncGoCardlessAccounts } = await import("@/lib/gocardless/sync");
 const { syncTrueLayerAccounts } = await import("@/lib/truelayer/sync");
 const { seedDemoBank } = await import("@/lib/providers/demo/seed");
 const { addManualTransactionAction } = await import("@/app/(app)/import/manual-transaction-action");
+type BalanceUpdate = import("./pipeline").BalanceUpdate;
 type IngestRow = import("./pipeline").IngestRow;
 type GoCardlessClient = import("@/lib/gocardless/client").GoCardlessClient;
 type TrueLayerClient = import("@/lib/truelayer/client").TrueLayerClient;
@@ -61,6 +62,8 @@ const U = {
   transfers: 15,
   statement: 16,
   kept: 17,
+  overlap: 18,
+  mixed: 19,
 } as const;
 
 beforeAll(async () => {
@@ -464,7 +467,7 @@ const userOf = { csv: U.csv, gocardless: U.gocardless, truelayer: U.truelayer, m
 async function postIngestState(userId: number, accountId: number) {
   const rows = await accountRows(accountId);
   const [acc] = await fixture.db
-    .select({ lastSyncedAt: accounts.lastSyncedAt })
+    .select({ lastSyncedAt: accounts.lastSyncedAt, balanceCents: accounts.balanceCents })
     .from(accounts)
     .where(eq(accounts.id, accountId));
   const snapshots = await fixture.db
@@ -480,7 +483,13 @@ async function postIngestState(userId: number, accountId: number) {
     .select({ merchant: recurringSubscriptions.merchantName })
     .from(recurringSubscriptions)
     .where(eq(recurringSubscriptions.userId, userId));
-  return { rows, lastSyncedAt: acc?.lastSyncedAt ?? null, snapshots, recurring };
+  return {
+    rows,
+    lastSyncedAt: acc?.lastSyncedAt ?? null,
+    balanceCents: acc?.balanceCents,
+    snapshots,
+    recurring,
+  };
 }
 
 describe("source parity", () => {
@@ -508,6 +517,10 @@ describe("source parity", () => {
       expect(state.recurring.map((r) => r.merchant.toLowerCase())).toContain("netflix");
       expect(state.snapshots).toHaveLength(1);
       expect(state.lastSyncedAt).not.toBeNull();
+      // A bank's own figure, not what its few transactions add up to.
+      if (source === "gocardless" || source === "truelayer") {
+        expect(state.balanceCents).toBe(123_456);
+      }
     },
   );
 
@@ -543,11 +556,54 @@ describe("balances", () => {
         .where(eq(accounts.id, id))
     )[0]?.cents;
 
-  it("follow the bank on every sync", async () => {
-    for (const userId of [U.gocardless, U.truelayer]) {
-      const [acc] = await fixture.db.select().from(accounts).where(eq(accounts.userId, userId));
-      expect(acc?.balanceCents).toBe(123_456);
-    }
+  it("keep the bank's latest answer when two syncs finish in the other order", async () => {
+    const userId = U.overlap;
+    const accountId = await importedAccount(userId);
+    const synced = (readAt: string, cents: number | null) =>
+      ingestTransactions({
+        userId,
+        source: "truelayer",
+        accounts: [
+          {
+            accountId,
+            rows: [],
+            balance: cents === null ? { mode: "keep" } : { mode: "set", cents },
+            readAt: new Date(readAt),
+          },
+        ],
+      });
+    const syncedAt = async () =>
+      (await fixture.db.select().from(accounts).where(eq(accounts.id, accountId)))[0]?.lastSyncedAt;
+    await synced("2026-03-01T10:00:05Z", 9_000);
+    // Asked first, answered €100, and saved last.
+    await synced("2026-03-01T10:00:00Z", 10_000);
+    expect(await balanceOf(accountId)).toBe(9_000);
+    expect(await syncedAt()).toEqual(new Date("2026-03-01T10:00:05Z"));
+    await synced("2026-03-02T10:00:00Z", null);
+    expect(await balanceOf(accountId)).toBe(9_000);
+    await synced("2026-03-03T10:00:00Z", 8_000);
+    expect(await balanceOf(accountId)).toBe(8_000);
+  });
+
+  it("never add up two currencies in an account that holds both", async () => {
+    const userId = U.mixed;
+    const accountId = await importedAccount(userId);
+    const usd = row(1, { externalId: "usd", amountCents: -3_000, currency: "USD" });
+    const eur = row(2, { externalId: "eur", amountCents: -2_000 });
+    const run = (rows: IngestRow[], balance: BalanceUpdate) =>
+      ingestTransactions({ userId, source: "csv", accounts: [{ accountId, rows, balance }] });
+    await run([usd, eur], { mode: "set", cents: 100_000 });
+    // The same file again, its balance refused for being in the other currency.
+    await run([usd], { mode: "sum" });
+    expect(await balanceOf(accountId)).toBe(100_000);
+    // New payments move it, each only if it is in the account's currency.
+    await run([eur, { ...eur, externalId: "eur-2" }, { ...usd, externalId: "usd-2" }], {
+      mode: "sum",
+    });
+    expect(await balanceOf(accountId)).toBe(98_000);
+    await run([{ ...usd, externalId: "usd-3" }], { mode: "add" });
+    await run([{ ...eur, externalId: "eur-3" }], { mode: "add" });
+    expect(await balanceOf(accountId)).toBe(96_000);
   });
 
   it("keep a statement's figure when an entry is added by hand, once per entry", async () => {

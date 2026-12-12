@@ -423,7 +423,8 @@ export async function importParsedRows(
 
   // Prefer the export's own balance header (a real "current balance" snapshot
   // from the bank). Otherwise sum the account's rows — sensible only when the
-  // import is the user's full ledger, but the best available.
+  // import is the user's full ledger, but the best available. An account with
+  // rows in several currencies has no such sum: see `BalanceUpdate`.
   const result = await ingestTransactions({
     userId: opts.userId,
     source: "csv",

@@ -4,7 +4,7 @@ import { and, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { budgets, categories, transactions } from "@/db/schema";
 import { homeCurrencyOf, syncedHomeRates } from "@/lib/accounts/balances";
-import { type CurrencySums, centsInHome, totalsInHome } from "@/lib/transactions/totals";
+import { type CurrencySums, targetInHome, totalsInHome } from "@/lib/transactions/totals";
 
 export interface CategoryWithSpend {
   id: number;
@@ -113,7 +113,7 @@ export async function listCategoriesWithSpend(
       icon: r.icon,
       color: r.color,
       budgetMonthlyCents:
-        budgetSet && centsInHome(budgetSet.cents, budgetSet.currency, rates, home),
+        budgetSet && targetInHome(budgetSet.cents, budgetSet.currency, rates, home),
       budgetSet,
       sortOrder: r.sortOrder,
       spentThisMonthCents: totals.outCents,

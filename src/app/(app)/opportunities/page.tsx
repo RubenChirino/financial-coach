@@ -113,8 +113,9 @@ async function Opportunities({
   const gaps = [
     forecastGaps.missingRate ? t("forecastIncomplete") : null,
     forecastGaps.unknownCurrency ? t("forecastUnknownCurrency") : null,
-    // With a gap above no goal is projected, whatever its currency.
-    outlook.length > 0 && data.goalsUnconverted.length > 0
+    // With a gap above no goal is projected, whatever its currency. Without
+    // one this shows even alone: nothing else says the goal is missing.
+    !forecastGaps.missingRate && !forecastGaps.unknownCurrency && data.goalsUnconverted.length > 0
       ? t("goalsNoRate", { currencies: data.goalsUnconverted.join(", ") })
       : null,
   ].filter((g) => g !== null);

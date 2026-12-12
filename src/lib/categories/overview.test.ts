@@ -33,6 +33,9 @@ describe("budgetOverview", () => {
     const o = budgetOverview([row("a", 20_000, 5_000), pounds("b", 4_000)], 11, 30);
     expect(o).toMatchObject({ budgetCents: 20_000, spentCents: 5_000, missingBudgets: ["GBP"] });
     expect(o.status).toEqual({ kind: "under", leftCents: 15_000 });
+    // One that converts to nothing isn't missing a rate.
+    const tiny = row("c", 0, 0, [], { cents: 1, currency: "JPY" });
+    expect(budgetOverview([tiny], 11, 30).missingBudgets).toEqual([]);
     // Only that one: nothing to compare, but not "no budgets" either.
     const only = budgetOverview([pounds("b", 4_000)], 11, 30);
     expect([only.status.kind, only.missingBudgets]).toEqual(["none", ["GBP"]]);

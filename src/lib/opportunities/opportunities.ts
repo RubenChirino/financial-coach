@@ -12,7 +12,7 @@ import {
   type SpendingForecast,
 } from "@/lib/predictions/forecast";
 import { listSubscriptionsInHome, type SubscriptionInHome } from "@/lib/recurring/list";
-import { centsInHome } from "@/lib/transactions/totals";
+import { centsInHome, targetInHome } from "@/lib/transactions/totals";
 
 /**
  * Opportunities are deterministic, data-grounded suggestions — NOT investment
@@ -110,7 +110,7 @@ export async function buildOpportunities(userId: number): Promise<OpportunitiesR
   const goalsUnconverted = new Set<string>();
   // Compared with what is left over, so in its currency.
   const goalsAtHome = allGoals.flatMap((g) => {
-    const targetCents = centsInHome(g.targetCents, g.currency, rates, forecast.currency);
+    const targetCents = targetInHome(g.targetCents, g.currency, rates, forecast.currency);
     const savedCents = centsInHome(g.savedCents, g.currency, rates, forecast.currency);
     if (g.savedCents >= g.targetCents) return [];
     if (targetCents === null || savedCents === null) {

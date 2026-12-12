@@ -302,6 +302,7 @@ export async function syncTrueLayerAccounts(
       });
       // With the new transactions goes the balance they led to; when the bank
       // doesn't answer with one in the account's currency, it stays as it was.
+      const readAt = new Date();
       const balance = await client.getBalance(accessToken, tlAccountId).catch(() => null);
       parts.push({
         accountId: r.accountRowId,
@@ -310,6 +311,7 @@ export async function syncTrueLayerAccounts(
           balance?.currency?.toUpperCase() === r.currency.toUpperCase()
             ? { mode: "set", cents: decimalToCents(balance.current) }
             : { mode: "keep" },
+        readAt,
       });
     } catch (err) {
       failed++;

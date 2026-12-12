@@ -2,6 +2,7 @@ import "server-only";
 
 import { savedThisMonth } from "@/lib/dashboard/saving";
 import {
+  countBudgets,
   getAccountsTotal,
   getMonthSummary,
   getNeedsReviewCount,
@@ -310,16 +311,16 @@ export interface ChatContextSnapshot {
 }
 
 export async function getChatContextSnapshot(userId: number): Promise<ChatContextSnapshot> {
-  const [accountsTotal, txStats, topCats, subsTotals] = await Promise.all([
+  const [accountsTotal, txStats, budgetCount, subsTotals] = await Promise.all([
     getAccountsTotal(userId),
     getTransactionStats(userId),
-    getTopCategoriesThisMonth(userId, 50, 0),
+    countBudgets(userId),
     getActiveSubscriptionsTotals(userId),
   ]);
   return {
     accountCount: accountsTotal.accountCount,
     txCount: Number(txStats.count) || 0,
-    budgetCount: topCats.filter((c) => c.budgetMonthlyCents != null).length,
+    budgetCount,
     subscriptionCount: subsTotals.activeCount,
   };
 }

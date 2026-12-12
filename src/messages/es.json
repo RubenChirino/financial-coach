@@ -677,6 +677,7 @@
     "coachTipNoBudget": "Define un presupuesto mensual para {name} y el coach podrá seguir tu ritmo.",
     "coachTipIncomplete": "Parte de tu gasto en {name} este mes está en {currencies}, que aún no tiene tipo de cambio, así que el coach no puede saber cuánto presupuesto te queda.",
     "askCoach": "Preguntar al coach",
+    "budgetRemove": "Quitar presupuesto",
     "budgetSetIn": "Lo fijaste en <amount></amount>. Si lo cambias, se guardará en {currency}.",
     "budgetNoRate": "Presupuesto de <amount></amount>, sin tipo de cambio todavía",
     "budgetsNoRate": "No se cuentan los presupuestos en {currencies}: aún no hay tipo de cambio.",

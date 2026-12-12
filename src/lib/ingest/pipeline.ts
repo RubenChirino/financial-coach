@@ -63,11 +63,12 @@ export interface IngestRow {
  *  - "keep": leave it,
  *  - "set": an authoritative figure (the bank's own, a CSV export's balance header),
  *  - "sum": the running total of the account's rows (CSVs without a balance
- *    header),
+ *    header). An account that also holds rows in another currency has no such
+ *    total: its balance moves by the new rows in its own currency only,
  *  - "add": the balance there is plus each row's amount (manual entry). It may
  *    be a statement's, which its few imported rows don't add up to. Written
  *    with the rows, not in finalize, so a replay never adds twice. For a
- *    handful of rows.
+ *    handful of rows. One in another currency than the account's adds nothing.
  */
 export type BalanceUpdate =
   | { mode: "keep" }
@@ -81,6 +82,11 @@ export interface AccountIngest {
   balance?: BalanceUpdate;
   /** Updates the account's currency when set. */
   currency?: string | null;
+  /**
+   * When the bank was asked for `balance`. Two syncs can overlap and finish in
+   * the other order: the figure read first must not replace the later one.
+   */
+  readAt?: Date;
 }
 
 export interface IngestInput {
@@ -125,20 +131,30 @@ export function syncWindowStart(lastSyncedAt: Date | null, now: Date = new Date(
   return new Date(Math.max(lastSyncedAt.getTime() - SYNC_OVERLAP_DAYS * DAY_MS, floor));
 }
 
-/** Step 1. Returns each account's `relinked_through` (null unless a re-link adopted it). */
+interface OwnedAccount {
+  /** Null unless a re-link adopted it. */
+  relinkedThrough: Date | null;
+  currency: string;
+}
+
+/** Step 1. */
 async function assertOwnsAccounts(
   userId: number,
   accountIds: number[],
-): Promise<Map<number, Date | null>> {
+): Promise<Map<number, OwnedAccount>> {
   if (accountIds.length === 0) return new Map();
   const owned = await db
-    .select({ id: accounts.id, relinkedThrough: accounts.relinkedThrough })
+    .select({
+      id: accounts.id,
+      relinkedThrough: accounts.relinkedThrough,
+      currency: accounts.currency,
+    })
     .from(accounts)
     .where(and(eq(accounts.userId, userId), inArray(accounts.id, accountIds)));
-  const relinked = new Map(owned.map((r) => [r.id, r.relinkedThrough]));
-  const missing = accountIds.filter((id) => !relinked.has(id));
+  const byId = new Map(owned.map(({ id, ...account }) => [id, account]));
+  const missing = accountIds.filter((id) => !byId.has(id));
   if (missing.length > 0) throw new AccountNotOwned(missing);
-  return relinked;
+  return byId;
 }
 
 /**
@@ -246,11 +262,29 @@ async function makeCategorizer(userId: number): Promise<(row: IngestRow) => Cate
   };
 }
 
-function balanceSet(part: AccountIngest): SQL | number | undefined {
+/** No newer answer from the bank is stored: see `AccountIngest.readAt`. */
+const isLatestRead = (readAt: Date) =>
+  sql`coalesce(${accounts.lastSyncedAt}, 0) <= ${readAt.getTime()}`;
+
+/**
+ * The balance finalize stores. `currency` is the account's, and `addedCents`
+ * what this run's new rows in it add up to.
+ */
+function balanceSet(
+  part: AccountIngest,
+  { currency, addedCents }: { currency: string; addedCents: number },
+): SQL | number | undefined {
   const balance = part.balance ?? { mode: "keep" };
-  if (balance.mode === "set") return balance.cents;
+  if (balance.mode === "set") {
+    return part.readAt
+      ? sql`case when ${isLatestRead(part.readAt)} then ${balance.cents} else ${accounts.balanceCents} end`
+      : balance.cents;
+  }
   if (balance.mode === "sum") {
-    return sql`(select coalesce(sum(${transactions.amountCents}), 0) from ${transactions} where ${transactions.accountId} = ${part.accountId})`;
+    const own = sql`from ${transactions} where ${transactions.accountId} = ${part.accountId}`;
+    return sql`case when exists (select 1 ${own} and upper(${transactions.currency}) <> ${currency})
+      then ${accounts.balanceCents} + ${addedCents}
+      else (select coalesce(sum(${transactions.amountCents}), 0) ${own}) end`;
   }
   return undefined;
 }
@@ -262,6 +296,7 @@ function balanceSet(part: AccountIngest): SQL | number | undefined {
  */
 async function insertAddingToBalance(
   rows: readonly NewTransactionRow[],
+  accountCurrency: string,
 ): Promise<{ id: number; externalId: string }[]> {
   const inserted: { id: number; externalId: string }[] = [];
   for (const row of rows) {
@@ -271,10 +306,11 @@ async function insertAddingToBalance(
       .where(
         and(eq(transactions.accountId, row.accountId), eq(transactions.externalId, row.externalId)),
       );
+    const cents = row.currency?.toUpperCase() === accountCurrency ? row.amountCents : 0;
     const [, added] = await db.batch([
       db
         .update(accounts)
-        .set({ balanceCents: sql`${accounts.balanceCents} + ${row.amountCents}` })
+        .set({ balanceCents: sql`${accounts.balanceCents} + ${cents}` })
         .where(
           and(eq(accounts.userId, row.userId), eq(accounts.id, row.accountId), notExists(stored)),
         ),
@@ -293,7 +329,7 @@ async function insertAddingToBalance(
 export async function ingestTransactions(input: IngestInput): Promise<IngestResult> {
   const { userId } = input;
   const accountIds = [...new Set(input.accounts.map((a) => a.accountId))];
-  const relinkedThrough = await assertOwnsAccounts(userId, accountIds);
+  const owned = await assertOwnsAccounts(userId, accountIds);
 
   const categorize = await makeCategorizer(userId);
   const result: IngestResult = {
@@ -304,9 +340,12 @@ export async function ingestTransactions(input: IngestInput): Promise<IngestResu
     keywordMatched: 0,
   };
 
+  const balances: (SQL | number | undefined)[] = [];
   for (const part of input.accounts) {
     let rows = withOccurrenceOrdinals(part.rows);
-    const through = relinkedThrough.get(part.accountId);
+    const account = owned.get(part.accountId);
+    const currency = (part.currency ?? account?.currency ?? "EUR").toUpperCase();
+    const through = account?.relinkedThrough;
     if (through) {
       const kept = await dropRelinkOverlap(part.accountId, rows, through);
       result.duplicates += rows.length - kept.length;
@@ -334,10 +373,19 @@ export async function ingestTransactions(input: IngestInput): Promise<IngestResu
 
     const inserted =
       part.balance?.mode === "add"
-        ? await insertAddingToBalance(values)
+        ? await insertAddingToBalance(values, currency)
         : await insertTransactionsIdempotent(values);
     result.inserted += inserted.length;
     result.duplicates += values.length - inserted.length;
+    const isNew = new Set(inserted.map((r) => r.externalId));
+    const addedCents = values.reduce(
+      (sum, v) =>
+        isNew.has(v.externalId) && v.currency?.toUpperCase() === currency
+          ? sum + v.amountCents
+          : sum,
+      0,
+    );
+    balances.push(balanceSet(part, { currency, addedCents }));
     for (const r of inserted) {
       result.insertedIds.push(r.id);
       const via = viaByExternalId.get(r.externalId);
@@ -346,21 +394,29 @@ export async function ingestTransactions(input: IngestInput): Promise<IngestResu
     }
   }
 
-  await finalize(input, result);
+  await finalize(input, result, balances);
 
   await refreshDerivedData(userId, { newRows: result.inserted > 0, source: input.source });
   return result;
 }
 
 /** Step 5: everything that marks the run as done, in one atomic batch. */
-async function finalize(input: IngestInput, result: IngestResult): Promise<void> {
+async function finalize(
+  input: IngestInput,
+  result: IngestResult,
+  /** Each account's new balance, in the order of `input.accounts`. */
+  balances: readonly (SQL | number | undefined)[],
+): Promise<void> {
   const now = new Date();
-  const statements: BatchItem<"sqlite">[] = input.accounts.map((part) => {
-    const balanceCents = balanceSet(part);
+  const statements: BatchItem<"sqlite">[] = input.accounts.map((part, i) => {
+    const balanceCents = balances[i];
     return db
       .update(accounts)
       .set({
-        lastSyncedAt: now,
+        // What the bank was asked then, not now: later payments aren't in it.
+        lastSyncedAt: part.readAt
+          ? sql`max(coalesce(${accounts.lastSyncedAt}, 0), ${part.readAt.getTime()})`
+          : now,
         ...(balanceCents !== undefined ? { balanceCents } : {}),
         ...(part.currency ? { currency: part.currency } : {}),
       })

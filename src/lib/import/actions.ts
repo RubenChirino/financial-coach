@@ -185,7 +185,8 @@ async function accountsWithoutIban(
   return {
     accountRowId,
     accountByCurrency,
-    // A legacy account holding this currency among others keeps its own total.
+    // The balance of a legacy account in another currency, which holds this one
+    // too, is not this one's: the pipeline then leaves these rows out of it.
     accountBalanceCents: currency === header ? meta.balanceCents : null,
   };
 }

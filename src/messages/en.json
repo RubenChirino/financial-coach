@@ -677,6 +677,7 @@
     "coachTipNoBudget": "Set a monthly budget for {name} so the coach can track your pace.",
     "coachTipIncomplete": "Part of your {name} spending this month is in {currencies}, which has no exchange rate yet, so the coach can't tell how much budget is left.",
     "askCoach": "Ask the coach",
+    "budgetRemove": "Remove budget",
     "budgetSetIn": "You set it as <amount></amount>. If you change it, it will be saved in {currency}.",
     "budgetNoRate": "Budget of <amount></amount>, no exchange rate yet",
     "budgetsNoRate": "Budgets in {currencies} are left out: no exchange rate is available yet.",

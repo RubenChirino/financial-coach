@@ -1,11 +1,11 @@
 import "server-only";
 
 import { lttb } from "@/lib/charts/lttb";
-import { adjustedCloses, toTodayBasis } from "./adjust";
+import { adjustedCloses, type SplitLike, toTodayBasis } from "./adjust";
 import { addDays, localDay } from "./exchanges";
 import type { LedgerListing } from "./ledger";
 import type { LedgerTxn } from "./lots";
-import { getBars } from "./market-store";
+import { getBars, getCorporateActions } from "./market-store";
 import { getPortfolio, type HoldingView, loadPortfolioContext } from "./portfolio";
 import { OWNERSHIPS, type Ownership } from "./types";
 import { pricingListings } from "./value-series";
@@ -75,6 +75,9 @@ function markersOf(
   return out;
 }
 
+/** Reads before giving up on one that no refresh got into. */
+const MAX_READS = 3;
+
 export async function getHoldingDetail(
   userId: number,
   key: string,
@@ -82,8 +85,26 @@ export async function getHoldingDetail(
 ): Promise<HoldingDetail | null> {
   const parsed = parseHoldingKey(key);
   if (!parsed) return null;
+  for (let reads = 1; ; reads++) {
+    const read = await readHolding(userId, parsed, now);
+    if (!read) return null;
+    // The prices are read after the splits. If a refresh stored a split in
+    // between, they may be the ones after it: read it all again.
+    const stored = await getCorporateActions([read.detail.listing.id]);
+    const splits = stored.get(read.detail.listing.id)?.splits ?? [];
+    if (reads === MAX_READS || JSON.stringify(splits) === JSON.stringify(read.splits)) {
+      return read.detail;
+    }
+  }
+}
+
+async function readHolding(
+  userId: number,
+  parsed: { securityId: number; ownership: Ownership },
+  now: number,
+): Promise<{ detail: HoldingDetail; splits: readonly SplitLike[] } | null> {
   // One read of the ledger and its splits: prices, markers and the position
-  // are then in the same basis even if a refresh stores a split meanwhile.
+  // are all worked out in the same basis.
   const ctx = await loadPortfolioContext(userId);
   const { ledger, txns } = ctx;
   const mine = txns.filter(
@@ -113,8 +134,8 @@ export async function getHoldingDetail(
 
   const markers = markersOf(mine, ledger.listings, listing.id);
 
-  return {
-    key,
+  const detail: HoldingDetail = {
+    key: `${parsed.securityId}:${parsed.ownership}`,
     listing: {
       id: listing.id,
       symbol: listing.symbol,
@@ -131,4 +152,5 @@ export async function getHoldingDetail(
     holding:
       portfolio.holdings.find((h) => h.key === `${parsed.securityId}:${parsed.ownership}`) ?? null,
   };
+  return { detail, splits };
 }

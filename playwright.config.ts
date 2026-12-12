@@ -47,7 +47,8 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: `pnpm exec next start --port ${port}`,
+    // Loopback only: without a host, Next listens on every network interface.
+    command: `pnpm exec next start --hostname 127.0.0.1 --port ${port}`,
     cwd: process.env.E2E_APP_DIR ?? ".",
     url: `${baseURL}/api/health`,
     reuseExistingServer: false,

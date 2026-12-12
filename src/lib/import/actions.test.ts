@@ -71,6 +71,28 @@ describe("importing a file without an IBAN", () => {
     expect(batches).toHaveLength(3);
   });
 
+  it("leaves a legacy account's balance alone when the file's is in another currency", async () => {
+    await imported(file(EUR));
+    const [account] = await fixture.db.select().from(accounts).where(eq(accounts.userId, userId));
+    // From before each currency had an account: dollars in the one in euros.
+    await fixture.db
+      .update(accounts)
+      .set({ balanceCents: 100_000 })
+      .where(eq(accounts.id, account!.id));
+    await fixture.db.insert(transactions).values({
+      userId,
+      accountId: account!.id,
+      externalId: "legacy-usd",
+      bookingDate: new Date("2026-02-01T00:00:00Z"),
+      amountCents: -3_000,
+      currency: "USD",
+      rawDescription: "Old",
+    });
+    await imported(file(USD));
+    await imported(file(USD));
+    expect(await byCurrency()).toEqual([["EUR", 100_000]]);
+  });
+
   it("imports every row again when forced, in the same accounts", async () => {
     await imported(file(USD, EUR));
     const again = await importCsvAction(file(EUR, USD), "strict", undefined, true);

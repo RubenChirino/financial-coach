@@ -1,12 +1,12 @@
 import "server-only";
 
-import { and, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { transactions } from "@/db/schema";
 import { homeCurrencyOf, syncedHomeRates } from "@/lib/accounts/balances";
 import { monthRange } from "@/lib/dates";
 import { normalizeMerchant } from "@/lib/merchant";
-import { seriesKeyFor } from "@/lib/recurring/detect";
+import { REBUILD_CHARGES, seriesKeyFor } from "@/lib/recurring/detect";
 import {
   listRecurringSubscriptions,
   type SubscriptionInHome,
@@ -369,28 +369,22 @@ function recurringKeysOf(
  * Splits this account's rows by whether they are charges of a series paid
  * from another account now (a paycheck that moved). That account already
  * projects the series, so here its old charges are neither habitual nor part
- * of a typical month. Only payments of about the series' amount are its
- * charges: other purchases from the same merchant stay this account's own.
+ * of a typical month. Only payments within the series' amounts (`ranges`, from
+ * `chargeRanges`) are its charges: other purchases from the same merchant stay
+ * this account's own.
  */
 function splitMoved(
   rows: readonly HabitualRow[],
   direction: "in" | "out",
-  movedSeries: readonly SubscriptionRow[],
+  ranges: ReadonlyMap<string, readonly AmountRange[]>,
 ): { own: HabitualRow[]; moved: HabitualRow[] } {
-  const averages = new Map<string, number[]>();
-  for (const s of movedSeries) {
-    const key = seriesKeyFor(s.merchantName, -s.averageAmountCents);
-    if (!key || !s.currency) continue;
-    const k = `${key} ${s.currency.toUpperCase()}`;
-    averages.set(k, [...(averages.get(k) ?? []), Math.abs(s.averageAmountCents)]);
-  }
   const own: HabitualRow[] = [];
   const moved: HabitualRow[] = [];
   for (const r of rows) {
     const party = (r.merchant ?? r.rawDescription ?? "").trim();
     const key = party && seriesKeyFor(party, direction === "in" ? 1 : -1);
-    const series = (key && averages.get(`${key} ${r.currency.toUpperCase()}`)) || [];
-    (series.some((average) => nearAverage(r.amountCents, average)) ? moved : own).push(r);
+    const series = (key && ranges.get(`${key} ${r.currency.toUpperCase()}`)) || [];
+    (series.some((s) => r.amountCents >= s.low && r.amountCents <= s.high) ? moved : own).push(r);
   }
   return { own, moved };
 }
@@ -565,6 +559,75 @@ type Seen = { accountId: number; at: number; cents: number };
 
 const nearAverage = (cents: number, average: number) =>
   Math.abs(cents - average) <= average * SERIES_AMOUNT_BAND;
+
+/** The amounts, always positive, that a series' charges are between. */
+interface AmountRange {
+  low: number;
+  high: number;
+}
+
+/**
+ * The amounts each series is charged, by `<series key> <currency>`: about its
+ * average and, when its latest charges are known, whatever they were. The
+ * average of spread-out charges (100, 300 and 1,000) is near none of them, but
+ * it is exactly their mean, which says those are the ones it came from. With
+ * any other purchase among them it isn't, and only the average is left to go by.
+ */
+async function chargeRanges(
+  userId: number,
+  series: readonly SubscriptionRow[],
+): Promise<Map<string, AmountRange[]>> {
+  const ranges = new Map<string, AmountRange[]>();
+  const wanted = series.flatMap((s) => {
+    const key = seriesKeyFor(s.merchantName, -s.averageAmountCents);
+    return key && s.currency ? [{ ...s, key: `${key} ${s.currency.toUpperCase()}` }] : [];
+  });
+  if (wanted.length === 0) return ranges;
+  const rows = await db
+    .select({
+      merchant: transactions.merchantName,
+      currency: transactions.currency,
+      amountCents: transactions.amountCents,
+      at: transactions.bookingDate,
+    })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.userId, userId),
+        isNotNull(transactions.merchantName),
+        isNull(transactions.transferGroupId),
+        ne(transactions.amountCents, 0),
+        lte(
+          transactions.bookingDate,
+          new Date(Math.max(...wanted.map((s) => s.lastSeenAt.getTime()))),
+        ),
+      ),
+    )
+    .orderBy(desc(transactions.bookingDate));
+  const keys = new Set(wanted.map((s) => s.key));
+  const newestFirst = new Map<string, { at: number; cents: number }[]>();
+  for (const r of rows) {
+    const key = `${seriesKeyFor(r.merchant ?? "", r.amountCents)} ${r.currency.toUpperCase()}`;
+    if (keys.has(key)) {
+      append(newestFirst, key, { at: r.at.getTime(), cents: Math.abs(r.amountCents) });
+    }
+  }
+  for (const s of wanted) {
+    const average = Math.abs(s.averageAmountCents);
+    const charges = (newestFirst.get(s.key) ?? [])
+      .filter((c) => c.at <= s.lastSeenAt.getTime())
+      .slice(0, REBUILD_CHARGES)
+      .map((c) => c.cents);
+    // Stored rounded, so half a cent off is still the same mean.
+    const mean = charges.reduce((sum, c) => sum + c, 0) / charges.length;
+    const known = Math.abs(mean - average) <= 0.5 ? charges : [];
+    append(ranges, s.key, {
+      low: Math.min(average * (1 - SERIES_AMOUNT_BAND), ...known),
+      high: Math.max(average * (1 + SERIES_AMOUNT_BAND), ...known),
+    });
+  }
+  return ranges;
+}
 
 /** Adds to a key's list in place: copying it each time is slow for a long history. */
 function append<T>(lists: Map<string, T[]>, key: string, item: T) {
@@ -760,8 +823,9 @@ export async function getSpendingForecast(opts: {
         return s.currency !== null && owner !== undefined && owner !== accountId;
       })
     : [];
-  const outRows = splitMoved(habitualOutRows, "out", movedSeries);
-  const inRows = splitMoved(habitualInRows, "in", movedSeries);
+  const movedRanges = await chargeRanges(userId, movedSeries);
+  const outRows = splitMoved(habitualOutRows, "out", movedRanges);
+  const inRows = splitMoved(habitualInRows, "in", movedRanges);
   const recurringHere = owners
     ? recurringKeysOf(subscriptions.filter((s) => s.currency !== null))
     : keys;

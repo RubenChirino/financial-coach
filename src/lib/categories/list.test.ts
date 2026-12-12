@@ -15,7 +15,7 @@ const {
   users,
 } = await import("@/db/schema");
 const { listCategoriesWithSpend } = await import("./list");
-const { getTopCategoriesThisMonth } = await import("@/lib/dashboard/summary");
+const { countBudgets, getTopCategoriesThisMonth } = await import("@/lib/dashboard/summary");
 const { ne } = await import("drizzle-orm");
 const { getCategoryHistory } = await import("./history");
 
@@ -174,6 +174,20 @@ describe("listCategoriesWithSpend", () => {
       budgetMonthlyCents: 12_500,
       spentThisMonthCents: 5_000,
     });
+    await fixture.db.delete(budgets).where(ne(budgets.categoryId, travelId));
+  });
+
+  it("keeps a budget that converts to less than a cent, and counts every one set", async () => {
+    await fixture.db.insert(budgets).values([
+      // $0.01 is €0.008, and pounds have no rate.
+      { userId: USER, categoryId: emptyId, monthlyCents: 1, currency: "USD" },
+      { userId: USER, categoryId: groceriesId, monthlyCents: 10_000, currency: "GBP" },
+    ]);
+    await fixture.db.update(investFxRates).set({ rate: 400 });
+    const rows = await listCategoriesWithSpend(USER);
+    expect(rows.find((r) => r.slug === "empty")?.budgetMonthlyCents).toBe(1);
+    await fixture.db.update(investFxRates).set({ rate: 1.25 });
+    expect(await countBudgets(USER)).toBe(3);
     await fixture.db.delete(budgets).where(ne(budgets.categoryId, travelId));
   });
 

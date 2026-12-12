@@ -115,7 +115,8 @@ export function Bars({
         {lo < 0 ? (
           <span
             data-zero-line=""
-            className="pointer-events-none absolute inset-x-0 h-px bg-stroke-strong"
+            // Where it sits is the ratio of the amounts above and below it.
+            className="sensitive-shape pointer-events-none absolute inset-x-0 h-px bg-stroke-strong"
             style={{ bottom: `${zero}%` }}
           />
         ) : null}
