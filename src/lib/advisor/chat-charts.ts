@@ -255,7 +255,10 @@ async function shapeFor(
         days: months * 31,
         portfolio: portfolio.history,
       });
-      const from = latestDay(series.knownFrom, portfolio.historyFrom);
+      // The window asked for, too: with no bank accounts the series starts at
+      // the portfolio's first day, however long ago.
+      const windowFrom = new Date(Date.now() - months * 31 * 86_400_000).toISOString().slice(0, 10);
+      const from = latestDay(series.knownFrom, portfolio.historyFrom, windowFrom);
       const known = series.points.filter((p) => from === null || p.date >= from);
       const step = Math.max(1, Math.ceil(known.length / LINE_POINTS));
       const points = known

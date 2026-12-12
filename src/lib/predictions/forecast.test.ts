@@ -421,6 +421,43 @@ describe("getSpendingForecast", () => {
     expect(forecast.inputs.recurringSubscriptions.map((r) => r.merchant)).toContain("Spread");
   });
 
+  it("doesn't hand a spread-out series to another account for an unrelated purchase", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    const [first] = await fixture.db.select().from(accounts).where(eq(accounts.id, accountId));
+    const [other] = await fixture.db
+      .insert(accounts)
+      .values({
+        userId: USER,
+        requisitionId: first!.requisitionId,
+        providerAccountId: "enc-spread-card",
+        name: "Spread card",
+      })
+      .returning({ id: accounts.id });
+    await fixture.db.insert(recurringSubscriptions).values(sub("Lumpy", 2_000, "EUR"));
+    await add(-1_000, "EUR", new Date(Date.UTC(2026, 1, 20, 12)), "Lumpy");
+    await add(-3_000, "EUR", new Date(Date.UTC(2026, 2, 20, 12)), "Lumpy");
+    // A later €1 purchase from the same merchant, on another card.
+    await fixture.db.insert(transactions).values({
+      userId: USER,
+      accountId: other!.id,
+      externalId: "lumpy-snack",
+      bookingDate: new Date(Date.UTC(2026, 3, 2, 12)),
+      amountCents: -100,
+      currency: "EUR",
+      merchantName: "Lumpy",
+      rawDescription: "Lumpy",
+      needsReview: false,
+    });
+    const merchants = async (id: number) =>
+      (
+        await getSpendingForecast({ userId: USER, accountId: id })
+      ).inputs.recurringSubscriptions.map((r) => r.merchant);
+    expect(await merchants(accountId)).toContain("Lumpy");
+    expect(await merchants(other!.id)).not.toContain("Lumpy");
+  });
+
   it("doesn't project a paycheck that moved on the account it left", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(APRIL_15);

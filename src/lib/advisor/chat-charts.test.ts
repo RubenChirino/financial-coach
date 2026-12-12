@@ -227,4 +227,21 @@ describe("what a chart leaves out", () => {
     const unpriced = await buildChatChart(USER, { kind: "net_worth", months: 2 }, "en");
     expect(unpriced.unconverted.length).toBeGreaterThan(0);
   });
+
+  it("keeps a portfolio-only net worth to the window asked for", async () => {
+    // No bank accounts: the series would start at the portfolio's first day.
+    const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+    await fixture.db.insert(users).values({ id: 99, encryptionSalt: "s99" });
+    portfolio.value = {
+      valueCents: 50_000,
+      history: [400, 300, 200, 100, 30, 0].map((ago) => ({ date: day(ago), cents: 50_000 })),
+      historyKnown: true,
+      historyFrom: day(400),
+      unpriced: false,
+    };
+    const chart = await buildChatChart(99, { kind: "net_worth", months: 2 }, "en");
+    const dates = chart.shape?.type === "line" ? chart.shape.points.map((p) => p.date) : [];
+    expect(dates.length).toBeGreaterThan(0);
+    expect(dates.every((d) => d >= day(62))).toBe(true);
+  });
 });

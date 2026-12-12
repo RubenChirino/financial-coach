@@ -232,7 +232,7 @@ function DangerZone({ labels }: { labels: SecurityLabels }) {
             <button
               type="submit"
               disabled={isPending}
-              className="inline-flex items-center gap-1.5 rounded-control bg-loss px-4 py-2 text-subhead font-semibold text-white hover:bg-loss/90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-control bg-loss px-4 py-2 text-subhead font-semibold text-brand-ink hover:bg-loss/90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
               {labels.deleteAllSubmit}

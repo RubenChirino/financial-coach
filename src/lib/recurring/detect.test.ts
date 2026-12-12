@@ -782,6 +782,40 @@ describe("detectRecurringSubscriptions (DB)", () => {
       expect(await average()).toBe(1_000);
     });
 
+    it("keeps rebuild keys owed after a failed run, and the next run rebuilds them", async () => {
+      // A kept series whose stored average its charges no longer give.
+      await fixture.db.insert(recurringSubscriptions).values({
+        userId: USER,
+        merchantName: "Retrybox",
+        seriesKey: "-retrybox",
+        averageAmountCents: 5_000,
+        currency: "EUR",
+        frequencyDays: 30,
+        lastSeenAt: daysAgo(280),
+        isActive: true,
+        userStatus: "active",
+      });
+      await fixture.db
+        .insert(transactions)
+        .values([400, 370, 340, 310, 280].map((d) => charge(daysAgo(d), "Retrybox", -1_000)));
+      const average = async () =>
+        (await subs()).find((r) => r.merchantName === "Retrybox")?.averageAmountCents;
+
+      const batch = vi.spyOn(fixture.db, "batch").mockRejectedValueOnce(new Error("disk full"));
+      await expect(
+        detectRecurringSubscriptions({ userId: USER, now: NOW, rebuild: new Set(["-retrybox"]) }),
+      ).rejects.toThrow("disk full");
+      expect([...pendingRebuildFor(USER)]).toEqual(["-retrybox"]);
+      expect(pendingRebuildFor(77).size).toBe(0);
+      expect(await average()).toBe(5_000);
+
+      // The next ordinary run takes the key over, rebuilds, and clears it.
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      expect(await average()).toBe(1_000);
+      expect(pendingRebuildFor(USER).size).toBe(0);
+      batch.mockRestore();
+    });
+
     it("gives rows from before series keys their key, keeping their id", async () => {
       const [legacy] = await fixture.db
         .insert(recurringSubscriptions)
@@ -821,21 +855,5 @@ describe("detectRecurringSubscriptions (DB)", () => {
           .where(eq(recurringSubscriptions.merchantName, "Old Gym")),
       ).toEqual([]);
     });
-  });
-});
-
-describe("rebuild keys after a failed run", () => {
-  it("keeps them owed until a run for that user succeeds", async () => {
-    const batch = vi.spyOn(fixture.db, "batch").mockRejectedValueOnce(new Error("disk full"));
-    await expect(
-      detectRecurringSubscriptions({ userId: 77, now: NOW, rebuild: new Set(["gym|3000"]) }),
-    ).rejects.toThrow("disk full");
-    expect([...pendingRebuildFor(77)]).toEqual(["gym|3000"]);
-    expect(pendingRebuildFor(USER).size).toBe(0);
-
-    // The next ordinary run takes them over, and clears them once it succeeds.
-    await detectRecurringSubscriptions({ userId: 77, now: NOW });
-    expect(pendingRebuildFor(77).size).toBe(0);
-    batch.mockRestore();
   });
 });

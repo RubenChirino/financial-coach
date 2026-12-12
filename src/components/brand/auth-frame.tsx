@@ -16,7 +16,8 @@ export function AuthFrame({
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-h-dvh items-center justify-center px-4 py-10">
+    // `isolate`: a stacking context, so the backdrop's -z-10 stays above the body's fill.
+    <div className="isolate flex min-h-dvh items-center justify-center px-4 py-10">
       <AmbientBackdrop hub="neutral" />
       <main className="w-full max-w-md space-y-6 rounded-group glass p-8 shadow-float">
         <div className="flex items-center gap-3">
