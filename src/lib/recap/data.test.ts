@@ -88,4 +88,10 @@ describe("getMonthlyRecap", () => {
     expect(partial?.unconverted).toEqual(["JPY"]);
     expect(partial?.top).toEqual([]);
   });
+
+  it("is skipped when Home's months are in another currency than its own reads", async () => {
+    await spend("d", HOME, 2_000, "EUR");
+    const months = (await getMonthSummaries(USER, -5, 0)).map((m) => ({ ...m, currency: "GBP" }));
+    expect(await getMonthlyRecap(USER, "en", { months, lastOffset: 0, worth: null })).toBeNull();
+  });
 });

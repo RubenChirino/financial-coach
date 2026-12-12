@@ -40,6 +40,14 @@ export async function getMonthlyRecap(
     getDailyCumulativeSpend(userId, offset - 1),
     listSubscriptionsInHome(userId),
   ]);
+  // Home's months were read a moment earlier. Reads that ran past midnight at
+  // a month's end, or after the home currency changed, describe something
+  // else: no recap this time rather than one that mixes them.
+  const sameMonths = current.month === month.month && (!before || previous.month === before.month);
+  const sameCurrency = [current.currency, previous.currency, subs.home].every(
+    (c) => c === month.currency,
+  );
+  if (!sameMonths || !sameCurrency) return null;
   const list = (label: string) =>
     (byMonth.get(label) ?? []).map((c) => ({
       key: c.slug,
