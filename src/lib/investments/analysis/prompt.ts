@@ -22,7 +22,7 @@ export const ANALYSIS_INSTRUCTIONS = [
   "1. Answer with JSON only, matching the schema.",
   `2. Use only symbols listed in CANDIDATES, plus ${CASH_SYMBOL} for money kept uninvested.`,
   `3. \`weight\` is the percent of the whole portfolio. All weights, ${CASH_SYMBOL} included, sum to 100.`,
-  "4. Each core sleeve (core_equity, fixed_income, real_assets) holds exactly one fund. Keep the baseline fund, or swap it for another candidate of the same sleeve when the data gives a reason, and say why.",
+  "4. Each core sleeve (core_equity, fixed_income, real_assets) holds exactly one anchor fund. Keep the baseline fund, or swap it for another candidate of the same sleeve marked anchor when the data gives a reason, and say why. Core equity and fixed income may also add candidates marked tilt, within TILTS: only when the data gives a reason, and say which.",
   "5. Keep every sleeve inside its band. Satellite holdings (single stocks, thematic ETFs) are optional, at most 6, each within its cap, and their weight comes out of the equity band.",
   "6. Prefer continuity: keep the PREVIOUS picks unless the data gives a clear reason to change them, and explain any change in `continuity`.",
   "7. Back each holding with evidence: `stats` lists stat keys from that candidate's line (for example ret1y, vol1y, or for stocks roe and earnYield) and `sources` lists headline ids (for example N3) that bear on it. Use an empty list when nothing applies. Never invent numbers, links, symbols or ids.",
@@ -121,6 +121,14 @@ function capsLine(spec: TierSpec): string {
   return parts.join("; ");
 }
 
+function tiltsLine(spec: TierSpec): string {
+  const t = spec.tilts;
+  return [
+    `core_equity: up to ${t.equityFunds} tilt funds, each ≤ ${fmtPct(t.equityMaxBps)} of the portfolio; the anchor keeps ≥ ${fmtPct(t.anchorMinShare)}% of the sleeve`,
+    `fixed_income: up to ${t.bondFunds} tilt fund, ≤ ${fmtPct(t.bondMaxShare)}% of the sleeve`,
+  ].join("; ");
+}
+
 function financesLine(f: PromptFinances): string {
   const debts =
     f.debtCents > 0
@@ -143,7 +151,9 @@ function holdingsLine(rows: readonly PromptHolding[]): string {
 function candidateLine(c: Candidate): string {
   const parts = [
     c.symbol,
-    c.kind === "core" ? c.sleeve : `satellite/${c.kind}`,
+    c.kind === "core" || c.kind === "tilt"
+      ? `${c.sleeve}/${c.kind === "core" ? "anchor" : "tilt"}`
+      : `satellite/${c.kind}`,
     ...(c.exposure ? [`exposure ${c.exposure}`] : []),
     ...(c.baseline ? ["baseline"] : []),
     ...(c.held ? ["held"] : []),
@@ -176,6 +186,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     `TIER: ${input.tier} (equity/rest ${equityRest(spec)}, recommended horizon ${spec.horizonYears.min}–${spec.horizonYears.max} years)`,
     `BANDS (percent of portfolio): ${bandLine(spec)}`,
     `CAPS: ${capsLine(spec)}`,
+    `TILTS: ${tiltsLine(spec)}`,
     `INVESTOR: ${p ? `risk answer to a 20% fall=${p.riskTolerance}, horizon=${p.horizon}, age=${p.ageRange}, dependents=${p.dependents}` : "no profile"}`,
     `MONEY (rounded, ${input.home}): invested ≈ ${fmtMoney(money.investedCents)}; new money now ≈ ${fmtMoney(money.newMoneyCents)}; monthly ≈ ${fmtMoney(money.monthlyCents)}`,
     `FINANCES (rounded, ${input.home}): ${financesLine(input.finances)}`,

@@ -20,6 +20,12 @@ export const EXPOSURE_CURRENCIES: Readonly<Record<string, Readonly<Record<string
   eq_global: { USD: 6_400, EUR: 800, JPY: 500, GBP: 350, CHF: 230, other: 1_720 },
   // MSCI World-like (developed markets only).
   eq_developed: { USD: 7_200, EUR: 900, JPY: 550, GBP: 380, CHF: 250, other: 720 },
+  // MSCI World factor and size indices: about the developed-market mix.
+  eq_world_minvol: { USD: 6_300, JPY: 1_100, CHF: 600, EUR: 800, other: 1_200 },
+  eq_world_quality: { USD: 7_400, EUR: 800, CHF: 500, JPY: 400, other: 900 },
+  eq_world_value: { USD: 6_400, JPY: 900, EUR: 1_000, GBP: 600, other: 1_100 },
+  eq_world_small: { USD: 6_200, JPY: 1_100, GBP: 500, EUR: 700, other: 1_500 },
+  eq_japan: { JPY: 10_000 },
   eq_us: { USD: 10_000 },
   eq_us_tech: { USD: 10_000 },
   eq_global_tech: { USD: 8_500, other: 1_500 },
@@ -30,6 +36,7 @@ export const EXPOSURE_CURRENCIES: Readonly<Record<string, Readonly<Record<string
   eq_europe: { EUR: 5_000, GBP: 2_200, CHF: 1_500, other: 1_300 },
   eq_eurozone: { EUR: 10_000 },
   bond_eur_gov: { EUR: 10_000 },
+  bond_eur_gov_short: { EUR: 10_000 },
   bond_eur_corp: { EUR: 10_000 },
   bond_eur_infl: { EUR: 10_000 },
   bond_global_agg_eur_h: { EUR: 10_000 },

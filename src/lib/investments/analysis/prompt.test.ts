@@ -88,7 +88,7 @@ describe("buildPrompt", () => {
   it("lists every candidate with its computed stats, then the cash line", () => {
     const { prompt } = buildPrompt(input());
     const world = line(prompt, "- WRLD.XETRA");
-    expect(world).toContain("core_equity | exposure eq_global | baseline");
+    expect(world).toContain("core_equity/anchor | exposure eq_global | baseline");
     expect(world).toContain("ret1y=+12.0%");
     expect(world).toContain("ter=0.20%");
     expect(line(prompt, "- TECH.XETRA")).toContain("satellite/thematic");

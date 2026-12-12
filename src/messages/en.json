@@ -2446,6 +2446,7 @@
           "first": "first plan",
           "invalid_instrument": "an instrument stopped being recommendable",
           "sleeve_moved": "a part moved by 3 points or more",
+          "tilt_moved": "a regional or factor fund moved by 3 points or more",
           "model_review": "the model changed a pick"
         },
         "alertKinds": {
