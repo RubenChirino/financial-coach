@@ -17,7 +17,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ChatMessageContent, chatBubbleClass } from "@/components/advisor/chat-message";
 import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
@@ -30,6 +30,7 @@ import {
 import type { ConversationSummary } from "@/lib/advisor/conversations";
 import type { ChatContextSnapshot } from "@/lib/advisor/digest";
 import { cn } from "@/lib/utils";
+import { adoptConversation, initialChatSlot, nextChatSlot } from "./chat-slot";
 
 /** Concatenate the text parts of a v5 `UIMessage` back into a plain string. */
 function messageText(m: UIMessage): string {
@@ -77,7 +78,36 @@ interface Props {
   suggestions: string[];
 }
 
+interface ViewProps extends Props {
+  /** `useChat` id of this mount, from its slot. */
+  chatId: string;
+  /** Called when the first reply names the conversation it created. */
+  onConversationCreated: (id: number) => void;
+}
+
+/**
+ * Remounts the chat per conversation (see `chat-slot.ts`), except when the
+ * page only catches up with the conversation the chat's first reply created.
+ */
 export function AdvisorChat(props: Props) {
+  const [slot, setSlot] = useState(() => initialChatSlot(props.activeConversationId));
+  const current = nextChatSlot(slot, props.activeConversationId);
+  if (current !== slot) setSlot(current);
+  const onConversationCreated = useCallback(
+    (id: number) => setSlot((s) => adoptConversation(s, id)),
+    [],
+  );
+  return (
+    <AdvisorChatView
+      key={current.key}
+      {...props}
+      chatId={current.key}
+      onConversationCreated={onConversationCreated}
+    />
+  );
+}
+
+function AdvisorChatView(props: ViewProps) {
   const tChat = useTranslations("advisor.chat");
   const tCommon = useTranslations("common");
   const router = useRouter();
@@ -106,6 +136,8 @@ export function AdvisorChat(props: Props) {
   // rebuilding the transport (and tearing down the stream) on every change.
   const conversationIdRef = useRef(conversationId);
   conversationIdRef.current = conversationId;
+  const onCreatedRef = useRef(props.onConversationCreated);
+  onCreatedRef.current = props.onConversationCreated;
 
   const transport = useMemo(
     () =>
@@ -134,6 +166,7 @@ export function AdvisorChat(props: Props) {
             const n = Number(newId);
             if (Number.isFinite(n)) {
               setConversationId(n);
+              onCreatedRef.current(n);
               const url = new URL(window.location.href);
               url.searchParams.set("c", String(n));
               url.searchParams.set("tab", "chat");
@@ -147,11 +180,10 @@ export function AdvisorChat(props: Props) {
   );
 
   const chat = useChat({
-    // From the page, not from `conversationId`: that changes when the first
+    // From the slot, not from `conversationId`: that changes when the first
     // reply names the new conversation, and a new id would reset the hook
-    // mid-stream. The page remounts this component when it moves to another
-    // conversation (see its `key`).
-    id: String(props.activeConversationId ?? "new"),
+    // mid-stream. `AdvisorChat` remounts this view for another conversation.
+    id: props.chatId,
     transport,
     // v5 renamed `initialMessages` to `messages` and moved message text into a
     // typed `parts` array.
@@ -258,7 +290,9 @@ export function AdvisorChat(props: Props) {
       if (id === conversationId) {
         setConversationId(null);
         const url = new URL(window.location.href);
-        url.searchParams.delete("c");
+        // `c=new`, not no `c`: the page would otherwise open the latest
+        // conversation and the chat would remount on it.
+        url.searchParams.set("c", "new");
         window.history.replaceState({}, "", url.toString());
         chat.setMessages([]);
       }
