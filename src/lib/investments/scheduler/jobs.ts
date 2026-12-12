@@ -15,6 +15,8 @@ import { env } from "@/lib/env";
 import { runAnalysis, startAnalysisRow } from "../analysis/run";
 import { isSessionOpen } from "../exchanges";
 import { companyFeed, type NewsFeed, pruneNews, refreshNews } from "../news";
+import { budgeted } from "../providers/budget";
+import { ProviderError } from "../providers/http";
 import type { MarketDataProvider } from "../providers/market-data";
 import { hasFeed, refreshForUser, refreshQuotes } from "../refresh";
 import { runReview, severeReviewPending } from "../review/run";
@@ -35,7 +37,9 @@ import { type JobOutcome, type JobRow, MAX_BACKOFF_MS, requestRun } from "./lock
  *   backup         a weekly snapshot of the local database
  *
  * After a price or history refresh, a severe signal that hasn't been
- * reviewed makes the user's review due at once.
+ * reviewed makes the user's review due at once. Price and history runs spend
+ * provider calls within the day's budget (`providers/budget.ts`): once it is
+ * spent they skip until the next run instead of draining the quota.
  */
 
 const MINUTE = 60_000;
@@ -81,6 +85,12 @@ export function dueByRow(row: JobRow | null, now: number, intervalMs: number): b
 
 function ok(intervalMs: number, now: number): JobOutcome {
   return { status: "ok", nextRunAt: now + jittered(intervalMs) };
+}
+
+const isBudgetSpent = (err: unknown) => err instanceof ProviderError && err.code === "rate_limited";
+
+function budgetSpent(intervalMs: number, now: number): JobOutcome {
+  return { status: "skipped", nextRunAt: now + jittered(intervalMs), reason: "budget" };
 }
 
 // ---------------------------------------------------------------------------
@@ -189,11 +199,18 @@ function pricesJob(): JobDef {
         (t) => hasFeed(t.listing) && quoteWanted(t.listing.exchange, ctx.now),
       );
       if (traded.length === 0) return ok(intervalMs, ctx.now);
-      const saved = await refreshQuotes(
-        traded.map((t) => t.listing),
-        ctx.provider,
-        ctx.now,
-      );
+      const { provider } = await budgeted(ctx.provider, ctx.now);
+      let saved = 0;
+      try {
+        saved = await refreshQuotes(
+          traded.map((t) => t.listing),
+          provider,
+          ctx.now,
+        );
+      } catch (err) {
+        if (isBudgetSpent(err)) return budgetSpent(intervalMs, ctx.now);
+        throw err;
+      }
       if (saved > 0) await escalate(new Set(traded.flatMap((t) => [...t.userIds])), ctx);
       return ok(intervalMs, ctx.now);
     },
@@ -208,9 +225,11 @@ function historyJob(users: readonly number[]): JobDef {
     due: (row, now) => dueByRow(row, now, HISTORY_EVERY_MS),
     async run(ctx) {
       const changed: number[] = [];
+      const provider = ctx.provider ? (await budgeted(ctx.provider, ctx.now)).provider : null;
       for (const userId of users) {
         // FX is synced without a provider too; bars and actions need one.
-        const result = await refreshForUser(userId, { provider: ctx.provider, now: ctx.now });
+        // A spent budget comes back as an issue in the result, not a throw.
+        const result = await refreshForUser(userId, { provider, now: ctx.now });
         if (result.changed) changed.push(userId);
       }
       await escalate(changed, ctx);

@@ -1993,6 +1993,8 @@
           },
           "modelLocal": "AI model: {model}, running on this computer.",
           "modelCloud": "AI model: {model} from {provider}, in the cloud.",
+          "dataAll": "Market data: all {total} instruments have current prices.",
+          "dataPartial": "Market data: {fresh} of {total} instruments have current prices. Left out of the ideas: {stale}.",
           "done": "Analysis finished.",
           "doneSkipped": "Analysis finished without the AI model.",
           "doneFailed": "The analysis failed. The previous plans are kept.",
@@ -2140,7 +2142,12 @@
           "dd52w": "From 1-year high",
           "sma200gap": "vs 200-day average",
           "beta": "Beta",
-          "ter": "TER"
+          "ter": "TER",
+          "revGrowth": "Revenue growth",
+          "netMargin": "Net margin",
+          "roe": "Return on equity",
+          "debtEq": "Debt / equity",
+          "earnYield": "Earnings yield"
         },
         "projection": {
           "title": "Where it could be in {years} years",

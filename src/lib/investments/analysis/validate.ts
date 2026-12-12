@@ -247,7 +247,11 @@ function structureIssues(held: readonly Picked[], ctx: ValidateContext): Issue[]
 }
 
 function resolveStats(keys: readonly string[], c: Candidate, notes: ValidationNote[]): StatValue[] {
-  const available = statValues(c.stats, { terBps: c.terBps, beta: c.beta });
+  const available = statValues(c.stats, {
+    terBps: c.terBps,
+    beta: c.beta,
+    fundamentals: c.fundamentals,
+  });
   const byKey = new Map(available.map((s) => [s.key as string, s]));
   const out: StatValue[] = [];
   for (const raw of keys) {

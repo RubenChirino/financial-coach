@@ -1,3 +1,4 @@
+import type { FundamentalsView } from "../fundamentals/types";
 import type { SeriesStats } from "../stats";
 
 /**
@@ -19,6 +20,11 @@ export const STAT_KEYS = [
   "sma200gap",
   "beta",
   "ter",
+  "revGrowth",
+  "netMargin",
+  "roe",
+  "debtEq",
+  "earnYield",
 ] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
 
@@ -43,7 +49,23 @@ export const STAT_FORMAT: Readonly<Record<StatKey, StatFormat>> = {
   sma200gap: "pct",
   beta: "ratio",
   ter: "pct",
+  revGrowth: "pct",
+  netMargin: "pct",
+  roe: "pct",
+  debtEq: "ratio",
+  earnYield: "pct",
 };
+
+/** Stats shown with a sign: a change, not a level. */
+export const SIGNED_STATS: ReadonlySet<StatKey> = new Set<StatKey>([
+  "ret1m",
+  "ret6m",
+  "ret1y",
+  "ret3y",
+  "ret5y",
+  "sma200gap",
+  "revGrowth",
+]);
 
 /** The stats shown on a baseline card, where no model picked any. */
 export const DEFAULT_STATS: readonly StatKey[] = ["ret1y", "ret3y", "vol1y", "maxDD", "ter"];
@@ -55,7 +77,7 @@ export function isStatKey(value: string): value is StatKey {
 /** Every stat that has a value, in `STAT_KEYS` order. */
 export function statValues(
   stats: SeriesStats | null,
-  extra: { terBps: number | null; beta?: number | null },
+  extra: { terBps: number | null; beta?: number | null; fundamentals?: FundamentalsView | null },
 ): StatValue[] {
   const values: Record<StatKey, number | null | undefined> = {
     ret1m: stats?.returns.m1,
@@ -70,6 +92,11 @@ export function statValues(
     sma200gap: stats?.sma200Gap,
     beta: extra.beta,
     ter: extra.terBps === null ? null : extra.terBps / 10_000,
+    revGrowth: extra.fundamentals?.revenueGrowth,
+    netMargin: extra.fundamentals?.netMargin,
+    roe: extra.fundamentals?.roe,
+    debtEq: extra.fundamentals?.debtToEquity,
+    earnYield: extra.fundamentals?.earningsYield,
   };
   return STAT_KEYS.flatMap((key) => {
     const value = values[key];
@@ -82,7 +109,7 @@ export function formatStatForPrompt(stat: StatValue): string {
   const format = STAT_FORMAT[stat.key];
   if (format === "ratio") return stat.value.toFixed(2);
   const pct = (stat.value * 100).toFixed(stat.key === "ter" ? 2 : 1);
-  const showsSign = stat.key.startsWith("ret") || stat.key === "sma200gap";
+  const showsSign = SIGNED_STATS.has(stat.key);
   const signed = showsSign && stat.value >= 0 ? `+${pct}` : pct;
   return format === "pct_year" ? `${signed}%/y` : `${signed}%`;
 }

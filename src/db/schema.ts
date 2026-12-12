@@ -1096,6 +1096,47 @@ export const investFxRates = sqliteTable(
 );
 
 /**
+ * Macro series for the analysis' market picture: euro AAA yields and €STR
+ * from the ECB, US yields, breakeven inflation and credit spreads from FRED.
+ * Public data only; one row per series and observation day (monthly series
+ * use the month's first day).
+ */
+export const investMacroPoints = sqliteTable(
+  "invest_macro_points",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** Series id from `macro/series.ts` ("ea_aaa_10y", "us_hy_oas"…). */
+    series: text("series").notNull(),
+    day: text("day").notNull(),
+    /** In percent, as the source publishes it (3.2 = 3.2%). */
+    value: real("value").notNull(),
+    fetchedAt: timestamp("fetched_at"),
+  },
+  (t) => [uniqueIndex("invest_macro_points_series_day_uniq").on(t.series, t.day)],
+);
+
+/**
+ * Company fundamentals derived from public filings (SEC EDGAR for US
+ * issuers), one row per security and source, replaced on each refresh.
+ */
+export const investFundamentals = sqliteTable(
+  "invest_fundamentals",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    securityId: integer("security_id")
+      .notNull()
+      .references(() => investSecurities.id, { onDelete: "cascade" }),
+    source: text("source").notNull(),
+    /** End of the latest reporting period the metrics use, "YYYY-MM-DD". */
+    asOf: text("as_of"),
+    /** `Fundamentals` from `fundamentals/types.ts`, as JSON. */
+    metricsJson: text("metrics_json").notNull(),
+    fetchedAt: timestamp("fetched_at"),
+  },
+  (t) => [uniqueIndex("invest_fundamentals_security_source_uniq").on(t.securityId, t.source)],
+);
+
+/**
  * Headlines from the news feeds. Titles are stripped of markup and control
  * characters before insert and rendered as text only. Pruned after 90 days.
  */

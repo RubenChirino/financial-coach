@@ -1993,6 +1993,8 @@
           },
           "modelLocal": "Modelo de IA: {model}, en este ordenador.",
           "modelCloud": "Modelo de IA: {model} de {provider}, en la nube.",
+          "dataAll": "Datos de mercado: los {total} instrumentos tienen precios al día.",
+          "dataPartial": "Datos de mercado: {fresh} de {total} instrumentos tienen precios al día. Fuera de las ideas: {stale}.",
           "done": "Análisis terminado.",
           "doneSkipped": "Análisis terminado sin el modelo de IA.",
           "doneFailed": "El análisis falló. Se mantienen los planes anteriores.",
@@ -2140,7 +2142,12 @@
           "dd52w": "Desde el máximo anual",
           "sma200gap": "Frente a la media de 200 sesiones",
           "beta": "Beta",
-          "ter": "TER"
+          "ter": "TER",
+          "revGrowth": "Crecimiento de ventas",
+          "netMargin": "Margen neto",
+          "roe": "Rentabilidad sobre fondos propios",
+          "debtEq": "Deuda / fondos propios",
+          "earnYield": "Rentabilidad por beneficios"
         },
         "projection": {
           "title": "Dónde podría estar en {years} años",

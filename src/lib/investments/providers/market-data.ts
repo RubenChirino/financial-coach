@@ -62,8 +62,22 @@ export interface SymbolMatch {
   isin: string | null;
 }
 
+/** The provider's own count of today's calls (EODHD `/api/user`). */
+export interface ProviderUsage {
+  /** Calls spent on `day`. */
+  used: number;
+  /** Calls allowed per day. */
+  dailyLimit: number;
+  /** Extra purchased calls left, spent after the daily allowance. */
+  extra: number;
+  /** The day `used` counts (the provider's day, UTC); null when unknown. */
+  day: string | null;
+}
+
 export interface MarketDataProvider {
   readonly id: string;
+  /** Today's usage, when the provider reports it (free of charge). Null when it can't tell. */
+  usage?(): Promise<ProviderUsage | null>;
   /** Daily bars between two exchange-local days (inclusive), ascending. */
   dailyBars(symbol: string, fromDay: string, toDay?: string): Promise<DailyBar[]>;
   /** Intraday bars between two instants, ascending. Empty when the plan or market has none. */

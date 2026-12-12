@@ -6,6 +6,7 @@ import {
   eligible,
   type UniverseItem,
 } from "../baseline";
+import type { FundamentalsView } from "../fundamentals/types";
 import type { SeriesStats } from "../stats";
 import { TIER_SPECS } from "../tiers";
 import type { Sleeve, Tier } from "../types";
@@ -19,6 +20,9 @@ import type { Sleeve, Tier } from "../types";
  *  - The satellite, where the tier has one: satellites the user holds, then
  *    the rest ranked by risk-adjusted 12-month momentum.
  *
+ * Instruments without a current price are left out unless the user holds
+ * them: their statistics describe another market.
+ *
  * The satellite ranking uses market data and curation only, never holdings,
  * so the company news fetched for its top names reveals nothing about a
  * portfolio.
@@ -30,7 +34,17 @@ export interface CandidateSource extends UniverseItem {
   stats: SeriesStats | null;
   /** Against the tier's equity benchmark; null without enough common days. */
   beta: number | null;
+  /**
+   * Has a price from the last few days (`freshness.ts`). False leaves it out
+   * of the candidates unless the user holds it; unset counts as current.
+   */
+  fresh?: boolean;
+  /** Stocks with public filings: trailing fundamentals and the price's earnings yield. */
+  fundamentals?: FundamentalsView | null;
 }
+
+/** May be offered: current data, or something the user holds. */
+const usable = (i: Pick<CandidateSource, "fresh" | "held">) => i.fresh !== false || i.held;
 
 export interface Candidate extends CandidateSource {
   /** The sleeve it fills in this tier. */
@@ -102,7 +116,9 @@ export function selectCandidates(
     };
     add(own, { sleeve, kind: "core", baseline: true, exposure: pick.exposure });
     const alternatives = items
-      .filter((i) => i.listingId !== own.listingId && eligible(i, sleeve, pick.exposure))
+      .filter(
+        (i) => i.listingId !== own.listingId && usable(i) && eligible(i, sleeve, pick.exposure),
+      )
       .sort((a, b) => compareForBaseline(a, b, opts))
       .slice(0, CORE_ALTERNATIVES);
     for (const alt of alternatives) {
@@ -113,7 +129,9 @@ export function selectCandidates(
   if (spec.satellite.max > 0) {
     const allowed = (i: CandidateSource) =>
       satelliteKind(i) === "stock" ? spec.caps.stock !== null : spec.caps.thematic !== null;
-    const pool = items.filter((i) => i.sleeve === "satellite" && i.blocked === null && allowed(i));
+    const pool = items.filter(
+      (i) => i.sleeve === "satellite" && i.blocked === null && usable(i) && allowed(i),
+    );
     const fields = (i: CandidateSource) => ({
       sleeve: "satellite" as const,
       kind: satelliteKind(i),

@@ -10,6 +10,7 @@ import type {
   IntradayBar,
   IntradayInterval,
   MarketDataProvider,
+  ProviderUsage,
   Quote,
   SplitEvent,
   SymbolMatch,
@@ -26,6 +27,15 @@ import { Throttle, withRetry } from "./throttle";
  *  - `/splits` gives "new/old" ratios such as "4.000000/1.000000";
  *  - `/real-time` answers one object for one symbol and an array with `s=`;
  *  - the per-minute limit is 1200 requests; a spent daily quota answers 402.
+ * Checked against the docs on 2026-12-12 (api-limits, user-api, pricing):
+ *  - `/user` costs nothing and reports `apiRequests` (calls spent on
+ *    `apiRequestsDate`), `dailyRateLimit` and `extraLimit`; the counter
+ *    resets at midnight GMT;
+ *  - EOD, splits and dividends cost 1 call each, a real-time quote 1 per
+ *    symbol, search 1, intraday 5;
+ *  - Free: 20 calls a day (20 a minute); every paid plan: 100,000 a day;
+ *  - bulk last-day costs 100 calls per exchange, so per-listing calls are
+ *    cheaper for a universe of a few hundred listings, and bulk isn't used.
  * The key travels only in the `api_token` query parameter and is redacted
  * from every error.
  */
@@ -87,6 +97,13 @@ const DividendRow = z.object({
   unadjustedValue: optNum,
   currency: z.string().nullable().optional(),
   paymentDate: z.string().nullable().optional(),
+});
+
+const UserRow = z.object({
+  apiRequests: optNum,
+  apiRequestsDate: z.string().nullable().optional(),
+  dailyRateLimit: optNum,
+  extraLimit: optNum,
 });
 
 const SearchRow = z.object({
@@ -173,6 +190,18 @@ export class EodhdProvider implements MarketDataProvider {
         throw new ProviderError("bad_response", "EODHD answered with something other than JSON");
       }
     });
+  }
+
+  async usage(): Promise<ProviderUsage | null> {
+    const parsed = UserRow.safeParse(await this.get("/user"));
+    if (!parsed.success || parsed.data.dailyRateLimit === null) return null;
+    const r = parsed.data;
+    return {
+      used: Math.max(0, Math.round(r.apiRequests ?? 0)),
+      dailyLimit: Math.max(0, Math.round(r.dailyRateLimit ?? 0)),
+      extra: Math.max(0, Math.round(r.extraLimit ?? 0)),
+      day: r.apiRequestsDate && isDay(r.apiRequestsDate) ? r.apiRequestsDate : null,
+    };
   }
 
   async dailyBars(symbol: string, fromDay: string, toDay?: string): Promise<DailyBar[]> {

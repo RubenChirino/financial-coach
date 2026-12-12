@@ -376,6 +376,16 @@ const newsFetch = (async (input: RequestInfo | URL) => {
   return new Response(rss([]));
 }) as typeof fetch;
 
+/** Synthetic macro data: the ECB's 10-year euro yield only; everything else has none. */
+const dataFetch = (async (input: RequestInfo | URL) => {
+  const url = String(input);
+  if (url.includes("SR_10Y")) {
+    const day = new Date(NOW - 86_400_000).toISOString().slice(0, 10);
+    return new Response(`KEY,FREQ,TIME_PERIOD,OBS_VALUE\nYC.B.U2.X,B,${day},3.1\n`);
+  }
+  return new Response("", { status: 404 });
+}) as typeof fetch;
+
 async function analyze(
   userId: number,
   useLlm: boolean,
@@ -385,7 +395,13 @@ async function analyze(
   const { analysisId } = await startAnalysisRow(userId, "manual", now);
   await runAnalysis(
     { userId, analysisId, useLlm, now },
-    { provider: null, resolveModel, modelDigest: async () => "abc123def456", newsFetch },
+    {
+      provider: null,
+      resolveModel,
+      modelDigest: async () => "abc123def456",
+      newsFetch,
+      dataFetch,
+    },
   );
   const [row] = await fixture.db
     .select()
@@ -472,6 +488,12 @@ describe("analysis run", () => {
     const prompt = model.calls[1]!.prompt;
     expect(prompt).toContain("N1 | 2d | Stocks climb as rates ease");
     expect(prompt).toContain("HOLDINGS (percent of invested): WRLD.XETRA core_equity 100");
+    // Macro series reach the MARKET line, and the run records its data completeness.
+    expect(prompt).toContain("euro AAA government yields: 10y 3.10%");
+    const inputs = JSON.parse(row.inputsJson ?? "{}") as {
+      data?: { total: number; fresh: number };
+    };
+    expect(inputs.data?.total).toBeGreaterThan(0);
 
     const rows = await recs(user);
     const moderate = rows.filter((r) => r.tier === "moderate");
