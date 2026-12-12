@@ -20,17 +20,18 @@ export interface ActionResult {
  * without a manual reload.
  */
 export async function runRecurringDetectionAction(
-  opts: { rebuildKept?: boolean } = {},
+  opts: { rebuild?: readonly string[] } = {},
 ): Promise<ActionResult> {
   const session = await getCurrentSession();
   if (!session) return { ok: false, error: "unauthenticated" };
   if (session.isGuest) return { ok: false, error: "guestReadOnly" };
-  const detected = await detectRecurringSubscriptions({
-    userId: session.userId,
-    // After an undo whose refresh failed: the deleted charges' series aren't
-    // known any more, so every kept one gets its average again.
-    rebuild: opts.rebuildKept === true ? "kept" : undefined,
-  });
+  // After an undo whose refresh failed: the series its deleted charges were
+  // part of, as that undo reported them, rebuild their kept averages. Keys
+  // only pick which of this user's own series rebuild.
+  const rebuild = Array.isArray(opts.rebuild)
+    ? new Set(opts.rebuild.filter((k): k is string => typeof k === "string").slice(0, 10_000))
+    : undefined;
+  const detected = await detectRecurringSubscriptions({ userId: session.userId, rebuild });
   revalidatePath("/subscriptions");
   revalidatePath("/");
   return { ok: true, detected: detected.length };

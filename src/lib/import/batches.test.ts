@@ -3,6 +3,19 @@ import { createTestDb } from "@/test/db-fixture";
 
 const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
+const detection = vi.hoisted(() => ({ fail: false }));
+vi.mock("@/lib/recurring/detect", async (original) => {
+  const real = await original<typeof import("@/lib/recurring/detect")>();
+  return {
+    ...real,
+    detectRecurringSubscriptions: (
+      opts: Parameters<typeof real.detectRecurringSubscriptions>[0],
+    ) =>
+      detection.fail
+        ? Promise.reject(new Error("detection down"))
+        : real.detectRecurringSubscriptions(opts),
+  };
+});
 
 const { accounts, importBatches, recurringSubscriptions, transactions, users } = await import(
   "@/db/schema"
@@ -10,6 +23,7 @@ const { accounts, importBatches, recurringSubscriptions, transactions, users } =
 const { eq } = await import("drizzle-orm");
 const { ensureImportedAccount } = await import("./ingest");
 const { deleteImportBatch, resetAllTransactions } = await import("./batches");
+const { seriesKeyFor } = await import("@/lib/recurring/detect");
 
 const KEY = Buffer.alloc(32, 7);
 const USER_A = 1;
@@ -59,6 +73,7 @@ const txCount = async (userId: number) =>
   ).length;
 
 beforeEach(async () => {
+  detection.fail = false;
   await fixture.client.execute("DELETE FROM recurring_subscriptions");
   await fixture.client.execute("DELETE FROM transactions");
   await fixture.client.execute("DELETE FROM import_batches");
@@ -86,6 +101,24 @@ describe("deleteImportBatch", () => {
     expect(await txCount(USER_A)).toBe(2);
     const batches = await fixture.db.select({ id: importBatches.id }).from(importBatches);
     expect(batches.map((b) => b.id)).toEqual([keep]);
+  });
+
+  it("names the series to rebuild when detection fails after the delete", async () => {
+    const undo = await newBatch(USER_A);
+    await seedTx(USER_A, accountA, -999, undo);
+    await fixture.db
+      .update(transactions)
+      .set({ merchantName: "Netflix" })
+      .where(eq(transactions.importBatchId, undo));
+    detection.fail = true;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(await deleteImportBatch(USER_A, undo)).toEqual({
+      deleted: 1,
+      recurringRefreshed: false,
+      pendingSeries: [seriesKeyFor("Netflix", -999)],
+    });
+    expect(await txCount(USER_A)).toBe(0);
   });
 
   it("is scoped to the caller: another user's batch id deletes nothing", async () => {

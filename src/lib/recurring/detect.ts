@@ -205,8 +205,7 @@ interface DetectOptions {
   /**
    * Series keys whose charges were just deleted (an undo). A kept series among
    * them gets its average again from the charges that are left, even if its
-   * latest charge is still there. "kept" rebuilds every kept series: the
-   * recovery when those keys were lost with a refresh that failed.
+   * latest charge is still there. "kept" rebuilds every kept series.
    */
   rebuild?: ReadonlySet<string> | "kept";
 }
