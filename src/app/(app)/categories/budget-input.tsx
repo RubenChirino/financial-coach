@@ -33,6 +33,8 @@ export function BudgetInput({
   // failure. Each save is numbered: only the latest one's answer is shown.
   const sent = useRef<number | null | undefined>(budgetCents || null);
   const latest = useRef(0);
+  // Typing since a save was sent: its answer is about a value no longer shown.
+  const edits = useRef(0);
   const [state, setState] = useState<"idle" | "saved" | "invalid" | "failed">("idle");
   const [pending, startTransition] = useTransition();
 
@@ -49,6 +51,7 @@ export function BudgetInput({
     if (cents === sent.current) return setState("idle");
     sent.current = cents;
     const request = ++latest.current;
+    const edit = edits.current;
     startTransition(async () => {
       const ok = await setCategoryBudgetAction(categoryId, cents).then(
         (r) => r.ok,
@@ -57,7 +60,9 @@ export function BudgetInput({
       // An older answer says nothing about what the field holds now, even
       // when it was for the same amount.
       if (latest.current !== request) return;
+      // Still retryable after a failure, whatever the field holds now.
       if (!ok) sent.current = undefined;
+      if (edits.current !== edit) return;
       setState(ok ? "saved" : "failed");
     });
   }
@@ -73,6 +78,7 @@ export function BudgetInput({
           id={id}
           value={value}
           onChange={(e) => {
+            edits.current++;
             setValue(e.currentTarget.value);
             setState("idle");
           }}

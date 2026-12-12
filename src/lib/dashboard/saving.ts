@@ -11,3 +11,14 @@ export function savedThisMonth(
 ): number | null {
   return month.unconverted.length > 0 ? null : month.netCents;
 }
+
+/**
+ * The share of income saved, or null with nothing to divide by (no income)
+ * or no known saving. Negative when more went out than came in.
+ */
+export function savingsRate(
+  month: Pick<MonthSummary, "netCents" | "unconverted" | "incomeCents">,
+): number | null {
+  const saved = savedThisMonth(month);
+  return saved !== null && month.incomeCents > 0 ? saved / month.incomeCents : null;
+}

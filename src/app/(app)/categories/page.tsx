@@ -9,7 +9,7 @@ import { getDailyCumulativeSpend } from "@/lib/accounts/spending";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getCategoryHistory } from "@/lib/categories/history";
 import { type CategoryWithSpend, listCategoriesWithSpend } from "@/lib/categories/list";
-import { budgetOverview, groupByBudget } from "@/lib/categories/overview";
+import { budgetOverview, groupByBudget, stableDefault } from "@/lib/categories/overview";
 import { getMonthSummary } from "@/lib/dashboard/summary";
 import { paceAgainst } from "@/lib/home/month";
 import { intlLocaleFor } from "@/lib/i18n/intl";
@@ -56,9 +56,13 @@ export default async function CategoriesPage({
   const groups = groupByBudget(rows);
   const listed = [...groups.budgeted, ...groups.unbudgeted, ...groups.unused];
   const picked = listed.find((c) => c.id === Number(sp.id));
-  const selected = picked ?? (listed[0] as CategoryWithSpend);
+  // Not the list's first row: saving a budget reorders the list, and the open
+  // category would change under the user. Spending doesn't move on a save.
+  const selected = picked ?? (stableDefault(listed) as CategoryWithSpend);
   const [history, { rows: payments }] = await Promise.all([
-    getCategoryHistory(userId, selected.id),
+    getCategoryHistory(userId, selected.id, {
+      current: { spentCents: selected.spentThisMonthCents, unconverted: selected.unconverted },
+    }),
     listTransactions({ userId, categoryId: selected.id, limit: RECENT }),
   ]);
 

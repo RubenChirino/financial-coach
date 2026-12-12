@@ -18,11 +18,21 @@ export interface CategoryMonth {
 /**
  * One category's spending in each of the last `months` months, this one
  * included, oldest first and in the home currency. Transfers are left out.
+ * `current` is this month as already shown elsewhere on the page: it is used
+ * as is, so a rate stored in between can't make the two disagree.
  */
 export async function getCategoryHistory(
   userId: number,
   categoryId: number,
-  { months = 6, now = new Date() }: { months?: number; now?: Date } = {},
+  {
+    months = 6,
+    now = new Date(),
+    current,
+  }: {
+    months?: number;
+    now?: Date;
+    current?: Pick<CategoryMonth, "spentCents" | "unconverted">;
+  } = {},
 ): Promise<CategoryMonth[]> {
   const ranges = Array.from({ length: months }, (_, i) => monthRange(i - months + 1, now));
   const month = sql<string>`strftime('%Y-%m', ${transactions.bookingDate} / 1000, 'unixepoch')`;
@@ -51,7 +61,11 @@ export async function getCategoryHistory(
     rows.map((r) => r.currency),
     home,
   );
+  const thisMonth = ranges[ranges.length - 1]?.label;
   return ranges.map(({ label }) => {
+    if (current && label === thisMonth) {
+      return { month: label, spentCents: current.spentCents, unconverted: current.unconverted };
+    }
     const sums: CurrencySums[] = rows
       .filter((r) => r.month === label)
       .map((r) => ({ currency: r.currency, inCents: 0, outCents: Number(r.cents) || 0 }));
