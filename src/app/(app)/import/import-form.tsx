@@ -186,6 +186,8 @@ export function ImportForm() {
           label={t("modeLabel")}
           value={mode}
           onChange={setMode}
+          // The running import uses the mode it started with: the form can't say otherwise.
+          disabled={importing}
           options={[
             { value: "auto", label: t("modeAuto") },
             { value: "ai", label: t("modeAi") },

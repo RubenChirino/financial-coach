@@ -114,7 +114,7 @@ export function GoalForm({
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetContent onCloseAutoFocus={onClose}>
+      <SheetContent locked={pending} onCloseAutoFocus={onClose}>
         <SheetHeader>
           <SheetTitle>{goal ? t("editGoal") : t("newGoal")}</SheetTitle>
           <SheetDescription>{t("form.hint")}</SheetDescription>

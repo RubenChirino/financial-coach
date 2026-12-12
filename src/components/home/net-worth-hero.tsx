@@ -90,7 +90,10 @@ function Breakdown({
             </div>
             <div aria-hidden className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-glass-2">
               <div
-                className={cn("h-full rounded-full", l.cents < 0 ? "bg-loss" : "bg-hub-accent")}
+                className={cn(
+                  "sensitive-shape h-full rounded-full",
+                  l.cents < 0 ? "bg-loss" : "bg-hub-accent",
+                )}
                 style={{ width: `${(Math.abs(l.cents) / widest) * 100}%` }}
               />
             </div>

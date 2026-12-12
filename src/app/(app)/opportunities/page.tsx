@@ -62,7 +62,17 @@ export default async function OpportunitiesPage() {
           {data ? (
             <Opportunities data={data} locale={locale} tour={<TourButton {...tour} />} />
           ) : (
-            <NoDataState Icon={Lightbulb} title={t("noDataTitle")} description={t("noDataBody")} />
+            <>
+              {/* The tour still explains the profile below before there is data. */}
+              <div className="flex justify-end">
+                <TourButton {...tour} />
+              </div>
+              <NoDataState
+                Icon={Lightbulb}
+                title={t("noDataTitle")}
+                description={t("noDataBody")}
+              />
+            </>
           )}
         </div>
 

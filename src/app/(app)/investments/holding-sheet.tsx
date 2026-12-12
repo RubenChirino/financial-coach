@@ -124,7 +124,8 @@ export function HoldingSheet({
         <div className="flex flex-col gap-6">
           {holding ? (
             <Summary holding={holding} home={home} intlLocale={intlLocale} />
-          ) : current ? (
+          ) : detail ? (
+            // Only a lookup that worked can say the position was sold.
             <p className="text-callout text-ink-2">{t("closed")}</p>
           ) : null}
 
@@ -320,9 +321,11 @@ function PriceChart({ detail, intlLocale }: { detail: HoldingDetail; intlLocale:
           cells: [
             fmtDay(Date.parse(m.day), intlLocale, "UTC"),
             t(m.type),
-            m.price === null || m.currency === null
-              ? "—"
-              : fmtPrice(m.price, m.currency, intlLocale),
+            m.price === null || m.currency === null ? (
+              "—"
+            ) : (
+              <SensitiveText key="price">{fmtPrice(m.price, m.currency, intlLocale)}</SensitiveText>
+            ),
           ],
         })),
       }}
@@ -485,9 +488,14 @@ function Lots({
               </p>
               <p className="truncate text-subhead text-ink-2">
                 <SensitiveText>{fmtUnits(l.unitsE8, intlLocale)}</SensitiveText>
-                {l.entryPrice !== null
-                  ? ` · ${t("at", { price: fmtPrice(l.entryPrice, l.quoteCurrency, intlLocale) })}`
-                  : null}
+                {l.entryPrice !== null ? (
+                  <>
+                    {" · "}
+                    <SensitiveText>
+                      {t("at", { price: fmtPrice(l.entryPrice, l.quoteCurrency, intlLocale) })}
+                    </SensitiveText>
+                  </>
+                ) : null}
                 {l.fromRecommendation ? ` · ${t("fromIdeas")}` : null}
               </p>
             </div>

@@ -81,7 +81,7 @@ export function SubscriptionList({
                 {s.isActive && share > 0 ? (
                   <div aria-hidden className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-glass-2">
                     <div
-                      className="h-full origin-left animate-grow-x rounded-full bg-hub-accent"
+                      className="sensitive-shape h-full origin-left animate-grow-x rounded-full bg-hub-accent"
                       style={{ width: `${Math.min(share, 1) * 100}%` }}
                     />
                   </div>

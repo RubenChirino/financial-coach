@@ -28,6 +28,8 @@ export function asciiLower(s: string): string {
 const REGEX_SPECIAL = /[.*+?^${}()|[\]\\/]/g;
 const CLASS_SPECIAL = /[\]\\^-]/g;
 const single = (s: string) => [...s].length === 1;
+// Case pairs that toUpperCase can't give one letter for ("ß" becomes "SS").
+const OTHER_CASE: Readonly<Record<string, string>> = { ß: "ẞ" };
 
 /** The pattern for a term; null for no term, which matches everything. */
 export function searchPattern(term: string): SearchPattern | null {
@@ -36,7 +38,9 @@ export function searchPattern(term: string): SearchPattern | null {
   let glob = "";
   let regex = "";
   for (const ch of t) {
-    const forms = [ch, ch.toLowerCase(), ch.toUpperCase()].filter(single).map(asciiLower);
+    const forms = [ch, ch.toLowerCase(), ch.toUpperCase(), OTHER_CASE[ch] ?? ch]
+      .filter(single)
+      .map(asciiLower);
     const cased = [...new Set(forms)];
     if (/[A-Za-z]/.test(ch) || cased.length === 1) {
       const c = asciiLower(ch);

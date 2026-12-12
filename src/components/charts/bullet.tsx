@@ -48,7 +48,7 @@ export function Bullet({
       </div>
       {pace !== undefined ? (
         <span
-          className="absolute top-0.5 bottom-0.5 w-0 -translate-x-1/2 border-l-2 border-dashed border-ink-3"
+          className="sensitive-shape absolute top-0.5 bottom-0.5 w-0 -translate-x-1/2 border-l-2 border-dashed border-ink-3"
           style={{ left: at(pace) }}
         />
       ) : null}

@@ -175,11 +175,12 @@ function PrefRow({
   function change(next: boolean) {
     try {
       localStorage.setItem(storageKey, next ? "reduce" : "full");
+      (window as { __fcApplyPrefs?: () => void }).__fcApplyPrefs?.();
     } catch {
-      // Storage unavailable: the choice lasts until the page reloads.
+      // Storage unavailable: the choice lasts until the page reloads. The
+      // prefs routine would read the old value back, so it is not run.
       document.documentElement.setAttribute(attribute, next ? "reduce" : "full");
     }
-    (window as { __fcApplyPrefs?: () => void }).__fcApplyPrefs?.();
     setOn(read());
   }
   return (

@@ -1410,6 +1410,7 @@
     "pickHint": "Cada una tiene sus ingresos y gastos, así que cada una tiene su previsión.",
     "cumulativeSaved": "Podrías ahorrar en {months, plural, one {el próximo mes} other {los próximos # meses}}",
     "cumulativeShort": "Te podría faltar en {months, plural, one {el próximo mes} other {los próximos # meses}}",
+    "cumulativeNeutral": "Tu saldo en {months, plural, one {el próximo mes} other {los próximos # meses}}",
     "likelyRange": "Lo más probable: entre <low></low> y <high></high>.",
     "chartTitle": "Ingresos y gastos, mes a mes",
     "chartSummary": "Cada mes que viene: entran unos <income></income> y salen unos <expense></expense>.",
@@ -2151,7 +2152,10 @@
           "perYear": "{value}/año",
           "footnote": "Usa supuestos prudentes a largo plazo para cada parte de la mezcla, no rentabilidades recientes. Caso flojo y caso bueno: 1 de cada 10 resultados queda por debajo o por encima. Es un abanico de posibilidades, no una previsión ni una promesa.",
           "today": "Hoy",
-          "inYears": "En {years} años"
+          "inYears": "En {years} años",
+          "chartTitle": "Rango de resultados año a año",
+          "yearCol": "Año",
+          "yearN": "Año {n}"
         },
         "sizing": {
           "title": "Cuánto invertir",

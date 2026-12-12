@@ -17,6 +17,11 @@ describe("search matching", () => {
     expect(textMatches("Cafe", searchPattern("café"))).toBe(false);
   });
 
+  it("finds the sharp s in either case", () => {
+    expect(textMatches("STRAẞE 5", searchPattern("Straße"))).toBe(true);
+    expect(textMatches("Straße 5", searchPattern("STRAẞE"))).toBe(true);
+  });
+
   it("takes wildcards as the characters they are", () => {
     expect(textMatches("50% off", searchPattern("50%"))).toBe(true);
     expect(textMatches("a*b?[c]", searchPattern("*b?[c"))).toBe(true);

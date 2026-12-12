@@ -23,7 +23,7 @@ export interface ActionResult {
  * without a manual reload.
  */
 export async function runRecurringDetectionAction(
-  opts: { rebuild?: readonly string[] } = {},
+  opts: { rebuild?: readonly string[] | "kept" } = {},
 ): Promise<ActionResult> {
   const session = await getCurrentSession();
   if (!session) return { ok: false, error: "unauthenticated" };
@@ -33,6 +33,17 @@ export async function runRecurringDetectionAction(
   // only pick which of this user's own series rebuild.
   // More keys than are worth checking one by one: every kept series is
   // rebuilt instead, so none of them is left out and the answer stays true.
+  // "kept" asks for every kept series outright: what a long list of keys
+  // turns into, sent short so it never runs into the request size limit.
+  if (opts.rebuild === "kept") {
+    const detected = await detectRecurringSubscriptions({
+      userId: session.userId,
+      rebuild: "kept",
+    });
+    revalidatePath("/subscriptions");
+    revalidatePath("/");
+    return { ok: true, detected: detected.length };
+  }
   const keys = Array.isArray(opts.rebuild)
     ? opts.rebuild.filter((k): k is string => typeof k === "string")
     : undefined;

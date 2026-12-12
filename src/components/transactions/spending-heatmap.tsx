@@ -36,6 +36,8 @@ const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const dayOf = (year: number, month: number, day: number) => iso(Date.UTC(year, month, day));
 
 /** Where an arrow key moves from `day`, or null for any other key. */
+const NO_LEVELS: Readonly<Record<string, number>> = {};
+
 export function moveDay(day: string, key: string, first: string, last: string): string | null {
   const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[key];
   if (step === undefined) return null;
@@ -80,14 +82,21 @@ export function SpendingHeatmap({
     }
   }
 
+  // Privacy hides how much each day cost, so every day takes the same colour.
+  const [hidden] = usePrivacy();
+  const shown = hidden ? NO_LEVELS : levels;
+
   const years = [...data.availableYears, data.year, new Date().getUTCFullYear()];
   const go = (dates: readonly string[]) =>
     startTransition(() => {
       setSelected(dates);
       // Keep the year on screen: without it the calendar returns to the latest.
-      router.replace(transactionsHref({ ...query, heatmapYear: data.year, dates: [...dates] }), {
-        scroll: false,
-      });
+      router.replace(
+        transactionsHref({ ...query, q: "", heatmapYear: data.year, dates: [...dates] }),
+        {
+          scroll: false,
+        },
+      );
     });
   // The picked days go with their year: on another one they couldn't be seen
   // or taken off, and would still narrow the list.
@@ -95,7 +104,7 @@ export function SpendingHeatmap({
     startYear(() => {
       setSelected([]);
       // Pushed, unlike a day: Back brings the year and its picked days back.
-      router.push(transactionsHref({ ...query, heatmapYear: year, dates: [] }), {
+      router.push(transactionsHref({ ...query, q: "", heatmapYear: year, dates: [] }), {
         scroll: false,
       });
     });
@@ -120,7 +129,7 @@ export function SpendingHeatmap({
           <CalendarHeatmap
             from={first}
             to={last}
-            levels={levels}
+            levels={shown}
             intlLocale={intlLocale}
             selected={new Set(selected)}
           />
@@ -163,7 +172,7 @@ export function SpendingHeatmap({
         </div>
         <Months
           data={data}
-          levels={levels}
+          levels={shown}
           selected={selected}
           first={first}
           last={last}

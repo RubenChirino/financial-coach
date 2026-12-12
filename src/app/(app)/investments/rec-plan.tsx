@@ -3,6 +3,7 @@
 import { Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
+import { ChartFrame } from "@/components/charts/chart-frame";
 import { FanChart } from "@/components/charts/fan-chart";
 import { toneVar } from "@/components/charts/tone";
 import { Money } from "@/components/money/money";
@@ -290,16 +291,31 @@ export function ProjectionCard({
     <section className="glass rounded-card p-4">
       <CardTitle sub={sub}>{t("title", { years: p.years })}</CardTitle>
       {p.path.length >= 2 ? (
-        // The table below has the same numbers for screen readers.
-        <FanChart
+        <ChartFrame
           className="mt-4"
-          height={160}
-          p10={p.path.map((y) => y.nominal.p10)}
-          p50={p.path.map((y) => y.nominal.p50)}
-          p90={p.path.map((y) => y.nominal.p90)}
-          startLabel={t("today")}
-          endLabel={t("inYears", { years: p.years })}
-        />
+          title={t("chartTitle")}
+          table={{
+            columns: [t("yearCol"), t("p10"), t("p50"), t("p90")],
+            rows: p.path.map((y) => ({
+              key: String(y.year),
+              cells: [
+                y.year === 0 ? t("today") : t("yearN", { n: y.year }),
+                money(y.nominal.p10),
+                money(y.nominal.p50),
+                money(y.nominal.p90),
+              ],
+            })),
+          }}
+        >
+          <FanChart
+            height={160}
+            p10={p.path.map((y) => y.nominal.p10)}
+            p50={p.path.map((y) => y.nominal.p50)}
+            p90={p.path.map((y) => y.nominal.p90)}
+            startLabel={t("today")}
+            endLabel={t("inYears", { years: p.years })}
+          />
+        </ChartFrame>
       ) : null}
       <div className="mt-3 overflow-x-auto">
         <table className="w-full text-subhead">

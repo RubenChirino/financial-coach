@@ -69,7 +69,8 @@ describe("SeriesSummary", () => {
     const out = html(
       <SeriesSummary values={[100_00, 80_00, 140_00, 120_00]} currency="EUR" intlLocale="en-GB" />,
     );
-    const text = out.replace(/<[^>]+>/g, "");
+    // The text between the tags (split, not replaced: nothing is sanitized here).
+    const text = out.split(/<[^>]*>/).join("");
     expect(text).toContain("From €100.00");
     expect(text).toContain("to €120.00");
     expect(text).toContain("Lowest €80.00, highest €140.00.");

@@ -218,11 +218,13 @@ export default function CommandPalette({
       setFound(null);
     }
   }, [open]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: new results can leave the same index off-screen
   useEffect(() => {
     listRef.current
       ?.querySelector(`[data-index="${active}"]`)
       ?.scrollIntoView({ block: "nearest" });
-  }, [active]);
+    // Enter runs the highlighted row, so it must be in view.
+  }, [active, rows]);
 
   function runAction(action: CommandAction) {
     switch (action) {

@@ -61,6 +61,11 @@
   html[data-privacy="on"] .sensitive-shape {
     visibility: hidden;
   }
+  /* Wording that would give an amount away: one version for each state. */
+  html[data-privacy="on"] .if-public,
+  html:not([data-privacy="on"]) .if-private {
+    display: none;
+  }
 
   /*
    * Reduced motion. The prefs script sets data-motion from the user's choice,

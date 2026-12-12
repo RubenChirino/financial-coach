@@ -1410,6 +1410,7 @@
     "pickHint": "Each one has its own income and spending, so each has its own forecast.",
     "cumulativeSaved": "You could save in the next {months, plural, one {month} other {# months}}",
     "cumulativeShort": "You could be short in the next {months, plural, one {month} other {# months}}",
+    "cumulativeNeutral": "Your balance over the next {months, plural, one {month} other {# months}}",
     "likelyRange": "Most likely between <low></low> and <high></high>.",
     "chartTitle": "Income and spending, month by month",
     "chartSummary": "Each coming month: about <income></income> in and <expense></expense> out.",
@@ -2151,7 +2152,10 @@
           "perYear": "{value}/yr",
           "footnote": "Uses cautious long-run assumptions for each part of the mix, not recent returns. Weak and strong cases: 1 in 10 outcomes ends below or above them. It's a range of possibilities, not a forecast or a promise.",
           "today": "Today",
-          "inYears": "In {years} years"
+          "inYears": "In {years} years",
+          "chartTitle": "Range of outcomes year by year",
+          "yearCol": "Year",
+          "yearN": "Year {n}"
         },
         "sizing": {
           "title": "How much to invest",

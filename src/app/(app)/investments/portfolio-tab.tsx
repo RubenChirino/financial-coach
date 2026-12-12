@@ -168,7 +168,8 @@ function HoldingGroupCard({
       }
       trailing={
         <Money
-          cents={group.valueCents ?? group.costCents}
+          // Like the hero: each holding's value, or its cost while it has no price.
+          cents={group.items.reduce((sum, i) => sum + (i.valueCents ?? i.costCents), 0)}
           currency={home}
           intlLocale={intlLocale}
           className="text-callout font-semibold"

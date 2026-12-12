@@ -435,17 +435,29 @@ describe("detectRecurringSubscriptions (DB)", () => {
 
     it("sees another set of transfers with the same id sum and square sum", async () => {
       const { accountId } = await seedSkeleton();
-      // Rows 1 and 8, then 4 and 7: as many rows, and the same hash of squares
-      // the snapshot once used, so only the exact ids tell them apart.
+      // {2, 3, 5, 8} and {1, 4, 6, 7}: four rows each, both summing to 18 with
+      // squares summing to 102, so only the exact ids tell the sets apart.
+      // Each set is a monthly series of its own, half a month apart.
+      const days: Record<number, number> = {
+        2: 120,
+        3: 90,
+        5: 60,
+        8: 30,
+        1: 105,
+        4: 75,
+        6: 45,
+        7: 15,
+      };
+      const first = new Set([2, 3, 5, 8]);
       await fixture.db.insert(transactions).values(
         [1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({
           id,
           userId: USER,
           accountId,
           externalId: `sq-${id}`,
-          bookingDate: daysAgo(30 * (9 - id)),
-          // 1 and 8 cost more, 4 and 7 less: which pair is left out shows.
-          amountCents: id === 1 || id === 8 ? -1_000 : id === 4 || id === 7 ? -800 : -900,
+          bookingDate: daysAgo(days[id] as number),
+          // Whichever set is left out leaves its own average: 800 or 1,000.
+          amountCents: first.has(id) ? -1_000 : -800,
           currency: "EUR",
           merchantName: "Cloudbox",
           rawDescription: "Cloudbox",
@@ -453,7 +465,7 @@ describe("detectRecurringSubscriptions (DB)", () => {
         })),
       );
       await fixture.client.execute(
-        "UPDATE transactions SET transfer_group_id = 'g' WHERE id IN (1, 8)",
+        "UPDATE transactions SET transfer_group_id = 'g' WHERE id IN (2, 3, 5, 8)",
       );
       const batch = fixture.db.batch.bind(fixture.db);
       let calls = 0;
@@ -461,7 +473,7 @@ describe("detectRecurringSubscriptions (DB)", () => {
         calls++;
         if (calls === 2) {
           await fixture.client.execute(
-            "UPDATE transactions SET transfer_group_id = CASE WHEN id IN (4, 7) THEN 'h' END",
+            "UPDATE transactions SET transfer_group_id = CASE WHEN id IN (1, 4, 6, 7) THEN 'h' END",
           );
         }
         return batch(items);
@@ -469,9 +481,9 @@ describe("detectRecurringSubscriptions (DB)", () => {
 
       await detectRecurringSubscriptions({ userId: USER, now: NOW });
       expect(calls).toBe(4);
-      // Without 4 and 7: 1,000 twice and 900 four times.
+      // Refused once and run again: what is left is 2, 3, 5 and 8, not the stale 800.
       expect(await fixture.db.select().from(recurringSubscriptions)).toMatchObject([
-        { merchantName: "Cloudbox", averageAmountCents: 933 },
+        { merchantName: "Cloudbox", averageAmountCents: 1_000 },
       ]);
     });
 
@@ -814,6 +826,45 @@ describe("detectRecurringSubscriptions (DB)", () => {
       expect(await average()).toBe(1_000);
       expect(pendingRebuildFor(USER).size).toBe(0);
       batch.mockRestore();
+    });
+
+    it("keeps rebuild keys owed when the read works but the write fails", async () => {
+      await fixture.db.insert(recurringSubscriptions).values({
+        userId: USER,
+        merchantName: "Writebox",
+        seriesKey: "-writebox",
+        averageAmountCents: 5_000,
+        currency: "EUR",
+        frequencyDays: 30,
+        lastSeenAt: daysAgo(280),
+        isActive: true,
+        userStatus: "active",
+      });
+      await fixture.db
+        .insert(transactions)
+        .values([400, 370, 340, 310, 280].map((d) => charge(daysAgo(d), "Writebox", -1_000)));
+      const average = async () =>
+        (await subs()).find((r) => r.merchantName === "Writebox")?.averageAmountCents;
+
+      // The first batch (the read) goes through; the second (the write) fails.
+      const real = fixture.db.batch.bind(fixture.db);
+      let calls = 0;
+      const batch = vi.spyOn(fixture.db, "batch").mockImplementation((async (items: never) => {
+        calls++;
+        if (calls === 2) throw new Error("disk full");
+        return real(items);
+      }) as typeof fixture.db.batch);
+      await expect(
+        detectRecurringSubscriptions({ userId: USER, now: NOW, rebuild: new Set(["-writebox"]) }),
+      ).rejects.toThrow("disk full");
+      expect(calls).toBe(2);
+      expect([...pendingRebuildFor(USER)]).toEqual(["-writebox"]);
+      expect(await average()).toBe(5_000);
+      batch.mockRestore();
+
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      expect(await average()).toBe(1_000);
+      expect(pendingRebuildFor(USER).size).toBe(0);
     });
 
     it("gives rows from before series keys their key, keeping their id", async () => {

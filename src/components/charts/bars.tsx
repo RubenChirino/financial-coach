@@ -150,7 +150,7 @@ export function Bars({
         {target !== undefined ? (
           <span
             data-target=""
-            className="pointer-events-none absolute inset-x-0 border-t-2 border-dashed border-ink-2"
+            className="sensitive-shape pointer-events-none absolute inset-x-0 border-t-2 border-dashed border-ink-2"
             style={{ bottom: `${place(target, target, lo, flat ? 1 : hi).bottom}%` }}
           />
         ) : null}

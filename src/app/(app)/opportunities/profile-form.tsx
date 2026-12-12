@@ -2,7 +2,7 @@
 
 import { Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type FormEvent, useState, useTransition } from "react";
+import { type FormEvent, useState, useSyncExternalStore, useTransition } from "react";
 import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -101,6 +101,8 @@ const DEFAULTS: InvestorProfile = {
   note: null,
 };
 
+const noSubscribe = () => () => {};
+
 /** Six questions as segmented controls, and a private note. */
 export function ProfileForm({
   initial,
@@ -115,6 +117,12 @@ export function ProfileForm({
   const [pending, startTransition] = useTransition();
   const [failed, setFailed] = useState(false);
   const answers = initial ?? DEFAULTS;
+  // Before hydration a submit would post the answers nowhere, so the form waits.
+  const hydrated = useSyncExternalStore(
+    noSubscribe,
+    () => true,
+    () => false,
+  );
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -132,7 +140,7 @@ export function ProfileForm({
     // in the URL (a form's default is GET, with the fields in the query).
     <form method="post" onSubmit={onSubmit}>
       {/* Locked while saving, so what shows next to "Saved" is what was saved. */}
-      <fieldset disabled={readOnly || pending} className="m-0 border-0 p-0">
+      <fieldset disabled={readOnly || pending || !hydrated} className="m-0 border-0 p-0">
         <legend className="sr-only">{t("profileTitle")}</legend>
         <div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
           {QUESTIONS.map((q) => (

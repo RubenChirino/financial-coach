@@ -25,6 +25,7 @@ export function SegmentedControl<T extends string>({
   label,
   name,
   size = "md",
+  disabled = false,
   className,
 }: {
   options: readonly SegmentOption<T>[];
@@ -35,14 +36,16 @@ export function SegmentedControl<T extends string>({
   /** Form field name; one is generated when left out. */
   name?: string;
   size?: "sm" | "md";
+  disabled?: boolean;
   className?: string;
 }) {
   const auto = useId();
   const group = name ?? auto;
   return (
     <fieldset
+      disabled={disabled}
       className={cn(
-        "m-0 inline-flex min-w-0 items-center gap-0.5 rounded-full border border-stroke bg-nest p-0.5",
+        "m-0 inline-flex min-w-0 items-center gap-0.5 rounded-full border border-stroke bg-nest p-0.5 disabled:opacity-60",
         className,
       )}
     >

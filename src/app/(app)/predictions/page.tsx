@@ -23,7 +23,11 @@ import { listAccountsWithInstitutions } from "@/lib/dashboard/summary";
 import { intlLocaleFor } from "@/lib/i18n/intl";
 import { getLocale } from "@/lib/i18n/locale";
 import { forecastBand } from "@/lib/predictions/band";
-import { getSpendingForecast, type SpendingForecast } from "@/lib/predictions/forecast";
+import {
+  getSpendingForecast,
+  isCompleteForecast,
+  type SpendingForecast,
+} from "@/lib/predictions/forecast";
 import { getTour } from "@/lib/tours";
 import { RecalculateButton } from "./recalculate-button";
 
@@ -95,7 +99,10 @@ export default async function PredictionsPage({
         label={t("accountSelectorLabel")}
         items={accounts.map((a) => ({
           href: `/predictions?accountId=${a.id}`,
-          label: a.accountName,
+          // Two banks can both have a "Checking": the bank and IBAN tell them apart.
+          label: accounts.some((b) => b.id !== a.id && b.accountName === a.accountName)
+            ? `${a.accountName} · ${a.ibanLast4 ? `••${a.ibanLast4}` : a.institutionName}`
+            : a.accountName,
           active: a.id === selected?.id,
         }))}
       />
@@ -153,7 +160,8 @@ function Forecast({
   actions: ReactNode;
 }) {
   const { inputs, months, currency } = forecast;
-  const band = forecastBand(inputs.history, months);
+  // A range built from partly converted months would look surer than it is.
+  const band = isCompleteForecast(forecast) ? forecastBand(inputs.history, months) : null;
   const last = band?.at(-1);
   const monthName = (yyyymm: string, format: "short" | "month" | "long") =>
     new Intl.DateTimeFormat(intlLocale, {
@@ -186,9 +194,13 @@ function Forecast({
       >
         <div className="min-w-0">
           <h2 id="pred-cumulative-title" className="text-callout font-medium text-ink-2">
-            {t(forecast.cumulativeNetCents >= 0 ? "cumulativeSaved" : "cumulativeShort", {
-              months: months.length,
-            })}
+            {/* Saving or falling short is itself the secret: privacy swaps in a neutral heading. */}
+            <span className="if-public">
+              {t(forecast.cumulativeNetCents >= 0 ? "cumulativeSaved" : "cumulativeShort", {
+                months: months.length,
+              })}
+            </span>
+            <span className="if-private">{t("cumulativeNeutral", { months: months.length })}</span>
           </h2>
           <HeroAmount
             cents={Math.abs(forecast.cumulativeNetCents)}

@@ -38,7 +38,7 @@ export function Waterfall({
           <div key={b.key} className="relative h-full min-w-0 flex-1">
             <span
               className={cn(
-                "absolute inset-x-0 rounded-xs",
+                "sensitive-shape absolute inset-x-0 rounded-xs",
                 b.kind === "down" ? "origin-top" : "origin-bottom",
                 animate && "animate-grow-y",
               )}

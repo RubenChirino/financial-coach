@@ -102,6 +102,7 @@ export function CategorySheet({
 
   return (
     <SheetContent
+      locked={saving}
       onCloseAutoFocus={onCloseAutoFocus}
       // The category list, not the search box: on a phone that would open the keyboard.
       onOpenAutoFocus={(e) => {

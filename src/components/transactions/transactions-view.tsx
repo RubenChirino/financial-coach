@@ -246,7 +246,8 @@ export function TransactionsView(props: TransactionsViewProps) {
       ].sort((a, b) => a.localeCompare(b)),
     [allRows, bank],
   );
-  const q = search.trim().toLowerCase();
+  // As typed (only trimmed), like the term the server searched with.
+  const q = search.trim();
   const filtered = useMemo(
     () => allRows.filter((r) => rowMatches(r, bank, category, q)),
     [allRows, bank, category, q],
@@ -258,7 +259,7 @@ export function TransactionsView(props: TransactionsViewProps) {
   // A search still running, or one that failed, narrows the loaded rows too:
   // the totals and pages on screen aren't about it yet.
   const unsearched = searching || failed;
-  const narrowed = unsearched || bank !== "all" || category !== "all" || q !== term.toLowerCase();
+  const narrowed = unsearched || bank !== "all" || category !== "all" || q !== term.trim();
   const partial = narrowed && cursor !== null;
   const totals: HomeTotals = narrowed
     ? totalsInHome(sumsByCurrency(filtered), filterTotals.rates, filterTotals.currency)
@@ -440,16 +441,16 @@ export function TransactionsView(props: TransactionsViewProps) {
         partial={partial}
       />
       {props.heatmap}
-      {aside ? (
-        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+      {/* One parent whether or not the month cards show, so the list (and the
+          focused search box in it) stays mounted when they come and go. */}
+      <div className={cn("grid grid-cols-1 items-start gap-4", aside && "lg:grid-cols-12")}>
+        {aside ? (
           <div className="relative -mx-4 flex min-w-0 snap-x gap-3 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-2 md:gap-4 md:overflow-visible md:px-0 lg:sticky lg:top-[calc(var(--chrome-top)+1rem)] lg:col-span-4 lg:col-start-9 lg:row-start-1 lg:flex lg:flex-col [&>*]:min-w-[85%] [&>*]:snap-center md:[&>*]:min-w-0">
             {aside}
           </div>
-          <div className="min-w-0 lg:col-span-8 lg:row-start-1">{list}</div>
-        </div>
-      ) : (
-        list
-      )}
+        ) : null}
+        <div className={cn("min-w-0", aside && "lg:col-span-8 lg:row-start-1")}>{list}</div>
+      </div>
       <Sheet open={sheet?.open ?? false} onOpenChange={(o) => (o ? null : close())}>
         {sheet ? (
           <CategorySheet
@@ -519,7 +520,10 @@ function Totals({
               {f.bar ? (
                 <div aria-hidden className="mt-2 h-1.5 overflow-hidden rounded-full bg-glass-2">
                   <div
-                    className={cn("h-full origin-left animate-grow-x rounded-full", f.bar)}
+                    className={cn(
+                      "sensitive-shape h-full origin-left animate-grow-x rounded-full",
+                      f.bar,
+                    )}
                     style={{ width: `${(f.cents / top) * 100}%` }}
                   />
                 </div>

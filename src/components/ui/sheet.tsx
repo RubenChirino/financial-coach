@@ -31,46 +31,75 @@ export const SheetContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
     side?: keyof typeof SIDES;
     hideClose?: boolean;
+    /**
+     * Keeps the sheet open (Escape, a click outside and its close button do
+     * nothing) while a save is running, so its outcome is seen where it began.
+     */
+    locked?: boolean;
   }
->(({ side = "auto", hideClose, className, children, onCloseAutoFocus, ...props }, ref) => {
-  const focus = useReturnFocus(onCloseAutoFocus);
-  const t = useTranslations("common.a11y");
-  return (
-    <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-scrim data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
-      <DialogPrimitive.Content
-        ref={ref}
-        className={cn(
-          "fixed z-50 flex flex-col gap-4 overflow-y-auto overscroll-contain border-stroke bg-sheet px-5 pt-3 text-ink-1 shadow-float glass-blur md:px-6 md:pt-6",
-          SIDES[side],
-          className,
-        )}
-        onCloseAutoFocus={focus.onCloseAutoFocus}
-        {...props}
-      >
-        <RememberOpener opener={focus.opener} />
-        {side !== "right" ? (
-          <div
-            aria-hidden
-            className={cn(
-              "mx-auto h-1 w-10 shrink-0 rounded-full bg-ink-4",
-              side === "auto" && "md:hidden",
-            )}
-          />
-        ) : null}
-        {children}
-        {!hideClose ? (
-          <DialogPrimitive.Close
-            className="absolute top-3 right-3 flex h-9 w-9 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-glass-2 hover:text-ink-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand md:top-4 md:right-4"
-            aria-label={t("close")}
-          >
-            <X className="size-4" />
-          </DialogPrimitive.Close>
-        ) : null}
-      </DialogPrimitive.Content>
-    </DialogPrimitive.Portal>
-  );
-});
+>(
+  (
+    {
+      side = "auto",
+      hideClose,
+      locked = false,
+      className,
+      children,
+      onCloseAutoFocus,
+      onEscapeKeyDown,
+      onInteractOutside,
+      ...props
+    },
+    ref,
+  ) => {
+    const focus = useReturnFocus(onCloseAutoFocus);
+    const t = useTranslations("common.a11y");
+    return (
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-scrim data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+        <DialogPrimitive.Content
+          ref={ref}
+          className={cn(
+            "fixed z-50 flex flex-col gap-4 overflow-y-auto overscroll-contain border-stroke bg-sheet px-5 pt-3 text-ink-1 shadow-float glass-blur md:px-6 md:pt-6",
+            SIDES[side],
+            className,
+          )}
+          onCloseAutoFocus={focus.onCloseAutoFocus}
+          onEscapeKeyDown={(e) => {
+            if (locked) e.preventDefault();
+            onEscapeKeyDown?.(e);
+          }}
+          onInteractOutside={(e) => {
+            if (locked) e.preventDefault();
+            onInteractOutside?.(e);
+          }}
+          {...props}
+        >
+          <RememberOpener opener={focus.opener} />
+          {side !== "right" ? (
+            <div
+              aria-hidden
+              className={cn(
+                "mx-auto h-1 w-10 shrink-0 rounded-full bg-ink-4",
+                side === "auto" && "md:hidden",
+              )}
+            />
+          ) : null}
+          {children}
+          {!hideClose ? (
+            <DialogPrimitive.Close
+              disabled={locked}
+              className="absolute top-3 right-3 flex h-9 w-9 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-glass-2 hover:text-ink-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand md:top-4 md:right-4"
+              aria-label={t("close")}
+            >
+              <X className="size-4" />
+            </DialogPrimitive.Close>
+          ) : null}
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    );
+  },
+);
 SheetContent.displayName = "SheetContent";
 
 export function SheetHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {

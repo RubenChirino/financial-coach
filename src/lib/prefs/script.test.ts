@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { prefsScriptSource } from "./script";
+import { prefsScriptSource, scriptLiteral } from "./script";
 
 interface Env {
   stored?: Record<string, string>;
@@ -95,6 +95,39 @@ describe("prefs script", () => {
     expect(() =>
       new Function("window", "document", prefsScriptSource())(window, document),
     ).not.toThrow();
+  });
+
+  it("still follows the OS when storage can't be read", () => {
+    const attrs: Record<string, string> = {};
+    const document = {
+      documentElement: {
+        setAttribute: (name: string, value: string) => {
+          attrs[name] = value;
+        },
+      },
+    };
+    const window = {
+      localStorage: {
+        getItem: () => {
+          throw new Error("denied");
+        },
+      },
+      matchMedia: (q: string) => ({ matches: q.includes("reduced-motion"), addEventListener() {} }),
+      CSS: { supports: () => true },
+    };
+    new Function("window", "document", "CSS", prefsScriptSource())(window, document, window.CSS);
+    expect(attrs).toEqual({
+      "data-privacy": "off",
+      "data-motion": "reduce",
+      "data-transparency": "full",
+    });
+  });
+
+  it("writes values so they can't close the script tag", () => {
+    expect(scriptLiteral({ k: "</script><script>x" })).toBe(
+      '{"k":"\\u003c\\u002fscript\\u003e\\u003cscript\\u003ex"}',
+    );
+    expect(prefsScriptSource()).not.toMatch(/<\/?script/i);
   });
 
   it("follows the OS when it changes and no choice is saved", () => {

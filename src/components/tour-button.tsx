@@ -1,7 +1,7 @@
 "use client";
 
 import { HelpCircle } from "lucide-react";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { tourStore } from "@/components/shell/tour-store";
 import { IconButton } from "@/components/ui/icon-button";
 
@@ -45,11 +45,22 @@ export function TourButton({
   nextBtnText = "→",
   doneBtnText = "✓",
 }: TourButtonProps) {
+  // False once this page's button is gone: a tour asked for just before
+  // leaving must not start with the old page's steps.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   const startTour = useCallback(async () => {
     const [{ driver }] = await Promise.all([
       import("driver.js"),
       import("driver.js/dist/driver.css"),
     ]);
+    if (!mounted.current) return;
     const driverObj = driver({
       showProgress: true,
       animate: true,

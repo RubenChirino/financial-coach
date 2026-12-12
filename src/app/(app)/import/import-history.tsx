@@ -10,6 +10,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { APP_TIME_ZONE } from "@/lib/i18n/time-zone";
 import type { ImportBatchRow } from "@/lib/import/batches";
 import { runRecurringDetectionAction } from "@/lib/recurring/actions";
+import { rebuildRequest } from "@/lib/recurring/rebuild-request";
 import { deleteImportBatchAction, resetAllTransactionsAction } from "./batch-actions";
 
 /**
@@ -113,7 +114,9 @@ function RefreshNotice({
           disabled={pending}
           onClick={() =>
             start(async () => {
-              const res = await runRecurringDetectionAction({ rebuild: series }).catch(() => ({
+              const res = await runRecurringDetectionAction({
+                rebuild: rebuildRequest(series),
+              }).catch(() => ({
                 ok: false,
               }));
               if (res.ok) onDone();

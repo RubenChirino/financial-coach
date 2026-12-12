@@ -105,7 +105,8 @@ function Player({
   const [held, setHeld] = useState(false);
   const [over, setOver] = useState(false);
   const [focused, setFocused] = useState(false);
-  const press = useRef<{ x: number; y: number; time: number; at: number } | null>(null);
+  // The finger that started the gesture: a second one can't take it over.
+  const press = useRef<{ id: number; x: number; y: number; time: number; at: number } | null>(null);
   const scroller = useRef<HTMLElement>(null);
 
   const story = stories[at.story];
@@ -135,8 +136,10 @@ function Player({
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest("a, button, details")) return;
+    if (press.current) return;
     const box = e.currentTarget.getBoundingClientRect();
     press.current = {
+      id: e.pointerId,
       x: e.clientX,
       y: e.clientY,
       time: e.timeStamp,
@@ -144,14 +147,15 @@ function Player({
     };
     setHeld(true);
   };
-  const release = () => {
+  const release = (e: PointerEvent) => {
+    if (press.current?.id !== e.pointerId) return;
     press.current = null;
     setHeld(false);
   };
   const onPointerUp = (e: PointerEvent) => {
     const p = press.current;
-    release();
-    if (!p) return;
+    if (!p || p.id !== e.pointerId) return;
+    release(e);
     const gesture = gestureOf({
       dx: e.clientX - p.x,
       dy: e.clientY - p.y,

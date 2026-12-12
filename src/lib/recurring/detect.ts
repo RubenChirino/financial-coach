@@ -228,32 +228,42 @@ interface DetectOptions {
  * `lookbackDays` explicitly if that's needed.
  */
 /**
- * Series a run was asked to rebuild but failed to, by user. The next run for
- * that user rebuilds them too, whoever starts it (a sync, an import, another
- * edit), so a failed refresh after an edit is repaired by the next one. Kept
- * in memory: a restart loses them, and "kept" runs rebuild every series.
+ * Series a run was asked to rebuild but failed to, by user, each with the
+ * generation it was last owed at. The next run for that user rebuilds them
+ * too, whoever starts it (a sync, an import, another edit), so a failed
+ * refresh after an edit is repaired by the next one. A run that succeeds
+ * clears only what was owed when it started: a failure recorded while it was
+ * still writing stays owed. Kept in memory: a restart loses them, and "kept"
+ * runs rebuild every series.
  */
-const pendingRebuild = new Map<number, Set<string>>();
+const pendingRebuild = new Map<number, Map<string, number>>();
+let generation = 0;
 
 export async function detectRecurringSubscriptions(
   opts: DetectOptions,
 ): Promise<DetectedSubscription[]> {
   const { userId } = opts;
+  const startedAt = generation;
   const owed = pendingRebuild.get(userId);
   const rebuild: ReadonlySet<string> | "kept" =
-    opts.rebuild === "kept" ? "kept" : new Set([...(owed ?? []), ...(opts.rebuild ?? [])]);
+    opts.rebuild === "kept" ? "kept" : new Set([...(owed?.keys() ?? []), ...(opts.rebuild ?? [])]);
   try {
     const detected = await detectOnce({ ...opts, rebuild });
-    // Only what this run was given: keys a run started meanwhile added stay owed.
     const left = pendingRebuild.get(userId);
     if (left) {
-      if (rebuild !== "kept") for (const key of rebuild) left.delete(key);
-      if (rebuild === "kept" || left.size === 0) pendingRebuild.delete(userId);
+      for (const [key, owedAt] of left) {
+        const covered = rebuild === "kept" || rebuild.has(key);
+        if (covered && owedAt <= startedAt) left.delete(key);
+      }
+      if (left.size === 0) pendingRebuild.delete(userId);
     }
     return detected;
   } catch (err) {
     if (rebuild !== "kept" && rebuild.size > 0) {
-      pendingRebuild.set(userId, new Set([...(pendingRebuild.get(userId) ?? []), ...rebuild]));
+      generation += 1;
+      const left = pendingRebuild.get(userId) ?? new Map<string, number>();
+      for (const key of rebuild) left.set(key, generation);
+      pendingRebuild.set(userId, left);
     }
     throw err;
   }
@@ -261,12 +271,12 @@ export async function detectRecurringSubscriptions(
 
 /** Test hook: the keys still owed to a user. */
 export function pendingRebuildFor(userId: number): ReadonlySet<string> {
-  return pendingRebuild.get(userId) ?? new Set();
+  return new Set(pendingRebuild.get(userId)?.keys() ?? []);
 }
 
 async function detectOnce(opts: DetectOptions): Promise<DetectedSubscription[]> {
   const { userId } = opts;
-  const lookbackDays = opts.lookbackDays ?? 270;
+  const lookbackDays = opts.lookbackDays ?? DEFAULT_LOOKBACK_DAYS;
   const now = opts.now ?? new Date();
   const since = new Date(now.getTime() - lookbackDays * 24 * 60 * 60 * 1000);
 
@@ -304,6 +314,9 @@ async function detectOnce(opts: DetectOptions): Promise<DetectedSubscription[]> 
   }
 }
 
+/** How far back detection looks for a series' charges by default. */
+const DEFAULT_LOOKBACK_DAYS = 270;
+
 /** How many times detection re-reads after its write was refused as stale. */
 const MAX_RECONCILE_ATTEMPTS = 3;
 
@@ -311,15 +324,14 @@ const MAX_RECONCILE_ATTEMPTS = 3;
  * A fingerprint of what detection works from. The user's transactions: it
  * changes on any insert or delete, when an amount or a category is edited, and
  * when one is marked as a transfer or no longer is (row count, highest id,
- * amount total, each category weighted by its row's id and once more through
- * a square, so categories swapped between rows show too; and the ids of the
- * transfer-linked rows, listed in order: a hash of them could take one linked
- * set for another). And which subscriptions the
+ * amount total; every row's category, listed in id order, since a sum of
+ * them could take one assignment for another; and the ids of the
+ * transfer-linked rows, listed in order for the same reason). And which subscriptions the
  * user paused or resumed, since those are kept, and rebuilt, instead of
  * deleted.
  */
 function inputsSnapshot(userId: number) {
-  return sql<string>`(select count(*) || ':' || coalesce(max("id"), 0) || ':' || total("amount_cents") || ':' || coalesce(sum("id" * coalesce("category_id", 0)), 0) || ':' || coalesce(sum(((("id" * 65537 + coalesce("category_id", 0)) % 2147483647) * (("id" * 65537 + coalesce("category_id", 0)) % 2147483647)) % 2147483647), 0) from "transactions" where "user_id" = ${userId}) || ':' || (select coalesce(group_concat("id", ',' order by "id"), '') from "transactions" where "user_id" = ${userId} and "transfer_group_id" is not null) || ':' || (select coalesce(sum("id"), 0) from "recurring_subscriptions" where "user_id" = ${userId} and "user_status" is not null)`;
+  return sql<string>`(select count(*) || ':' || coalesce(max("id"), 0) || ':' || total("amount_cents")  from "transactions" where "user_id" = ${userId}) || ':' || (select coalesce(group_concat("id" || '=' || "category_id", ',' order by "id"), '') from "transactions" where "user_id" = ${userId} and "category_id" is not null) || ':' || (select coalesce(group_concat("id", ',' order by "id"), '') from "transactions" where "user_id" = ${userId} and "transfer_group_id" is not null) || ':' || (select coalesce(sum("id"), 0) from "recurring_subscriptions" where "user_id" = ${userId} and "user_status" is not null)`;
 }
 
 interface CandidateRow {
@@ -554,13 +566,14 @@ async function keptRowRebuilds(
     );
   const wanted = new Set(kept.map((k) => k.key));
   const chargesByKey = new Map<string, { date: number; amountCents: number; currency: string }[]>();
-  // Series with a charge that is now a transfer: their average may include it.
-  const lostToTransfers = new Set<string>();
+  // When each series' charges that are now transfers were booked: one could
+  // be in the stored average only if detection could still see it.
+  const transferDates = new Map<string, number[]>();
   for (const r of rows) {
     const key = seriesKeyFor(r.merchantName ?? "", r.amountCents);
     if (!key || !wanted.has(key)) continue;
     if (Number(r.transfer)) {
-      lostToTransfers.add(key);
+      transferDates.set(key, [...(transferDates.get(key) ?? []), r.bookingDate.getTime()]);
       continue;
     }
     const list = chargesByKey.get(key) ?? [];
@@ -588,7 +601,13 @@ async function keptRowRebuilds(
     const seen = own.some((c) => c.date === lastSeenAt.getTime());
     // Unchanged unless an undo took some of its charges: its average may be theirs.
     const asked = rebuild === "kept" || rebuild.has(key);
-    if (seen && own.length >= MIN_OCCURRENCES && !asked && !lostToTransfers.has(key)) {
+    // A transfer older than the window the average was last worked out over
+    // never counted in it: on its own it is no reason to rebuild.
+    const last = lastSeenAt.getTime();
+    const lostToTransfers = (transferDates.get(key) ?? []).some(
+      (d) => d <= last && d >= last - DEFAULT_LOOKBACK_DAYS * 24 * 60 * 60 * 1000,
+    );
+    if (seen && own.length >= MIN_OCCURRENCES && !asked && !lostToTransfers) {
       return [];
     }
     const latest = newestFirst.filter((c) => c.currency === currency).slice(0, REBUILD_CHARGES);
