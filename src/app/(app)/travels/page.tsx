@@ -31,7 +31,13 @@ import { countryName, countryOptions, flagFromCode } from "@/lib/travels/countri
 import { listTravels, type Travel } from "@/lib/travels/detect";
 import { inferHomeLocation } from "@/lib/travels/sync";
 import { tripsInHome } from "@/lib/travels/totals";
-import { spendByPlace, type TripStats, timelineRange, tripTotals } from "@/lib/travels/trip-stats";
+import {
+  spendByPlace,
+  spendUnknown,
+  type TripStats,
+  timelineRange,
+  tripTotals,
+} from "@/lib/travels/trip-stats";
 
 export const dynamic = "force-dynamic";
 
@@ -234,6 +240,8 @@ async function Summary({
 }) {
   const t = await getTranslations("travels");
   const { daysAway, spentCents, perDayCents, unconverted } = tripTotals(trips);
+  // No payment on any trip could be converted: there is no total to show.
+  const unknown = spendUnknown({ spentCents, unconverted });
   const places = spendByPlace(trips).length;
   return (
     <section aria-labelledby="trips-total" className="space-y-4">
@@ -241,20 +249,27 @@ async function Summary({
         <h2 id="trips-total" className="text-callout font-medium text-ink-2">
           {t("spentOnTrips")}
         </h2>
-        <HeroAmount cents={spentCents} currency={home} intlLocale={intlLocale} />
+        {unknown ? (
+          <p className="text-display text-ink-3">{t("noRateShort")}</p>
+        ) : (
+          <HeroAmount cents={spentCents} currency={home} intlLocale={intlLocale} />
+        )}
         <p className="mt-1 text-callout text-ink-2">
           {t("tripCount", { count: trips.length })} · {t("placeCount", { count: places })} ·{" "}
           {t("daysAwayCount", { count: daysAway })} ·{" "}
           {t.rich("perDayShort", {
-            amt: () => (
-              <Money
-                cents={perDayCents}
-                currency={home}
-                intlLocale={intlLocale}
-                round
-                className="font-semibold text-ink-1"
-              />
-            ),
+            amt: () =>
+              unknown ? (
+                <span className="font-semibold text-ink-1">{t("noRateShort")}</span>
+              ) : (
+                <Money
+                  cents={perDayCents}
+                  currency={home}
+                  intlLocale={intlLocale}
+                  round
+                  className="font-semibold text-ink-1"
+                />
+              ),
           })}
         </p>
         {unconverted.length > 0 ? (
@@ -345,10 +360,31 @@ async function VisitedMap({
         summary={t("mapSummary", { count: visits.length })}
         table={{
           columns: [t("mapCountry"), t("mapTrips"), t("mapDays")],
-          rows: visits.map((v) => ({
-            key: v.countryCode,
-            cells: [countryName(v.countryCode, locale), v.trips, v.days],
-          })),
+          // Linked here too: the map's own links are hidden from screen readers
+          // and the keyboard.
+          rows: visits.map((v) => {
+            const key = latest.get(v.countryCode.toUpperCase());
+            const name = countryName(v.countryCode, locale);
+            return {
+              key: v.countryCode,
+              cells: [
+                key ? (
+                  <Link
+                    key="country"
+                    href={`/travels?id=${encodeURIComponent(key)}`}
+                    scroll={false}
+                    className="underline-offset-2 hover:underline"
+                  >
+                    {name}
+                  </Link>
+                ) : (
+                  name
+                ),
+                v.trips,
+                v.days,
+              ],
+            };
+          }),
         }}
       >
         <WorldMap
@@ -400,7 +436,11 @@ async function Places({
             ),
             sub: `${t("tripCount", { count: p.trips })} · ${t("days", { count: p.days })}`,
             value: p.spentCents,
-            display: <Money cents={p.spentCents} currency={home} intlLocale={intlLocale} />,
+            display: spendUnknown(p) ? (
+              t("noRateShort")
+            ) : (
+              <Money cents={p.spentCents} currency={home} intlLocale={intlLocale} />
+            ),
           }))}
         />
       </ChartFrame>

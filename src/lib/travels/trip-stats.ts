@@ -28,6 +28,13 @@ export interface TripStats {
   daily: DaySpend[];
 }
 
+/**
+ * Every payment was in a currency with no rate: the spending isn't known, and
+ * zero would be wrong. Zero with nothing left out is a measured zero.
+ */
+export const spendUnknown = (stats: Pick<TripStats, "spentCents" | "unconverted">) =>
+  stats.unconverted.length > 0 && stats.spentCents === 0;
+
 const DAY_MS = 86_400_000;
 /** The most bars that stay readable; longer trips are summed by week. */
 const MAX_DAYS = 31;
@@ -99,6 +106,8 @@ export interface PlaceSpend {
   trips: number;
   days: number;
   spentCents: number;
+  /** Currencies left out of `spentCents`, as in `TripStats`. */
+  unconverted: string[];
 }
 
 /** Trips summed by where they went (a country, or a region at home), dearest first. */
@@ -115,10 +124,12 @@ export function spendByPlace(
       trips: 0,
       days: 0,
       spentCents: 0,
+      unconverted: [],
     };
     p.trips += 1;
     p.days += stats.days;
     p.spentCents += stats.spentCents;
+    p.unconverted = [...new Set([...p.unconverted, ...stats.unconverted])].sort();
     by.set(key, p);
   }
   return [...by.values()].sort((a, b) => b.spentCents - a.spentCents);

@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { Bars } from "@/components/charts/bars";
 import { Money } from "@/components/money/money";
 import { GlassCard } from "@/components/ui/glass-card";
-import type { TripStats } from "@/lib/travels/trip-stats";
+import { spendUnknown, type TripStats } from "@/lib/travels/trip-stats";
 import { FlagTile } from "./trip-sheet";
 
 /**
@@ -34,7 +34,7 @@ export function TripCard({
   const t = useTranslations("travels");
   const partial = stats.unconverted.length > 0;
   // Every payment in a currency with no rate: zero would be wrong.
-  const unknown = partial && stats.spentCents === 0;
+  const unknown = spendUnknown(stats);
   return (
     <GlassCard asChild interactive padding="sm">
       <Link

@@ -4,7 +4,7 @@ import { Bars } from "@/components/charts/bars";
 import { ChartFrame } from "@/components/charts/chart-frame";
 import { Money } from "@/components/money/money";
 import type { Travel } from "@/lib/travels/detect";
-import type { TripStats } from "@/lib/travels/trip-stats";
+import { spendUnknown, type TripStats } from "@/lib/travels/trip-stats";
 import { PaymentRow } from "./payment-row";
 
 /** What a trip cost, day by day, and every payment in it. */
@@ -33,6 +33,8 @@ export function TripDetail({
     month: "short",
     timeZone: "UTC",
   });
+  // Nothing could be converted: no total, per day or chart of zeros.
+  const unknown = spendUnknown(stats);
   // What was really paid abroad, next to its value at home.
   const foreign = Object.entries(stats.spentByCurrency).filter(
     ([ccy]) => ccy !== currency && !stats.unconverted.includes(ccy),
@@ -42,7 +44,7 @@ export function TripDetail({
     <div className="flex flex-col gap-6">
       <dl className="grid grid-cols-2 gap-3">
         <Stat label={t("totalSpent")}>
-          {money(stats.spentCents)}
+          {unknown ? t("noRateShort") : money(stats.spentCents)}
           {foreign.map(([ccy, cents]) => (
             <span key={ccy} className="block text-caption font-normal text-ink-3">
               {t.rich("paidIn", {
@@ -53,7 +55,9 @@ export function TripDetail({
             </span>
           ))}
         </Stat>
-        <Stat label={t("perDay")}>{money(Math.round(stats.spentCents / stats.days))}</Stat>
+        <Stat label={t("perDay")}>
+          {unknown ? t("noRateShort") : money(Math.round(stats.spentCents / stats.days))}
+        </Stat>
         <Stat label={t("daysAway")}>{stats.days}</Stat>
         <Stat label={t("paymentsLabel")}>{trip.txCount}</Stat>
       </dl>
@@ -63,28 +67,30 @@ export function TripDetail({
         </p>
       ) : null}
 
-      <ChartFrame
-        title={weekly ? t("weeklyTitle") : t("dailyTitle")}
-        showTitle
-        table={{
-          columns: [weekly ? t("week") : t("detailDate"), t("totalSpent")],
-          rows: stats.daily.map((d) => ({
-            key: d.day,
-            cells: [dayFmt.format(Date.parse(d.day)), money(d.cents)],
-          })),
-        }}
-      >
-        <Bars
-          categories={stats.daily.map((d) => ({
-            key: d.day,
-            label: dayFmt.format(Date.parse(d.day)),
-          }))}
-          series={[{ key: "spent", label: t("totalSpent"), tone: "hub" }]}
-          values={stats.daily.map((d) => [d.cents])}
-          height={110}
-          labelEvery={Math.max(1, Math.ceil(stats.daily.length / 5))}
-        />
-      </ChartFrame>
+      {unknown ? null : (
+        <ChartFrame
+          title={weekly ? t("weeklyTitle") : t("dailyTitle")}
+          showTitle
+          table={{
+            columns: [weekly ? t("week") : t("detailDate"), t("totalSpent")],
+            rows: stats.daily.map((d) => ({
+              key: d.day,
+              cells: [dayFmt.format(Date.parse(d.day)), money(d.cents)],
+            })),
+          }}
+        >
+          <Bars
+            categories={stats.daily.map((d) => ({
+              key: d.day,
+              label: dayFmt.format(Date.parse(d.day)),
+            }))}
+            series={[{ key: "spent", label: t("totalSpent"), tone: "hub" }]}
+            values={stats.daily.map((d) => [d.cents])}
+            height={110}
+            labelEvery={Math.max(1, Math.ceil(stats.daily.length / 5))}
+          />
+        </ChartFrame>
+      )}
 
       {children}
 
