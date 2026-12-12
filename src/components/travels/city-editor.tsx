@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { type CityActionResult, guessCityAction, setCityAction } from "@/lib/travels/actions";
 
-type Note = "saved" | "aiSourceNote" | "guessEmpty" | "consentNote" | "cityError";
+type Note = "saved" | "aiSourceNote" | "guessEmpty" | "consentNote" | "cityError" | "guessError";
 
 const failed = (): CityActionResult => ({ ok: false });
 
@@ -56,7 +56,7 @@ export function CityEditor({
       const res = await guessCityAction(tripKey).catch(failed);
       if (edits.current !== edit) return;
       if (!res.ok) {
-        setNote(res.error === "cloudConsentRequired" ? "consentNote" : "cityError");
+        setNote(res.error === "cloudConsentRequired" ? "consentNote" : "guessError");
         return;
       }
       if (res.city) setCity(res.city);
@@ -93,7 +93,9 @@ export function CityEditor({
           {guessing ? t("guessing") : t("guessCity")}
         </Button>
       ) : null}
-      <p id="trip-city-note" role="status" className="m-0 text-subhead text-ink-2 empty:hidden">
+      {/* Never hidden while empty: a live region that appears with its text
+          may not be announced. */}
+      <p id="trip-city-note" role="status" className="m-0 text-subhead text-ink-2">
         {note ? t(note) : null}
       </p>
     </form>

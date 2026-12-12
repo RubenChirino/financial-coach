@@ -51,8 +51,12 @@ export function HomeLocationForm({
       if (res.ok) {
         if (edits.current === edit) setNote("saved");
         router.refresh();
-      } else {
-        setNote(res.error === "guestReadOnly" ? "guestNudge" : "homeError");
+      } else if (res.error === "guestReadOnly") {
+        setNote("guestNudge");
+      } else if (edits.current === edit) {
+        // A failure is about the values sent: edited since, it would sit
+        // beside values nobody tried to save.
+        setNote("homeError");
       }
     });
   }
@@ -93,7 +97,7 @@ export function HomeLocationForm({
         {pending ? <Loader2 aria-hidden className="animate-spin" /> : null}
         {saveLabel ?? tCommon("save")}
       </Button>
-      <p role="status" className="m-0 basis-full text-subhead text-ink-2 empty:hidden">
+      <p role="status" className="m-0 basis-full text-subhead text-ink-2">
         {note ? t(note) : null}
       </p>
     </form>

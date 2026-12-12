@@ -714,7 +714,8 @@
     "mapDays": "Días",
     "mapHome": "Tu país",
     "mapFewer": "Menos viajes",
-    "mapMore": "Más"
+    "mapMore": "Más",
+    "guessError": "No se pudo adivinar la ciudad. Inténtalo de nuevo."
   },
   "import": {
     "aiSpecLabel": "Ver el formato detectado",

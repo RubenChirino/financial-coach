@@ -39,6 +39,8 @@ export function TripCard({
     <GlassCard asChild interactive padding="sm">
       <Link
         href={`/travels?id=${encodeURIComponent(tripKey)}`}
+        // The sheet closes with a replace too: one entry, not one per trip opened.
+        replace
         scroll={false}
         prefetch={false}
         data-trip={tripKey}

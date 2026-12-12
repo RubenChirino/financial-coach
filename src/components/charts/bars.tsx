@@ -65,8 +65,10 @@ export function Bars({
   const rows = categories.map((_, c) => series.map((_, s) => values[c]?.[s] ?? 0));
   const stacked = mode === "stacked" ? stackRows(rows) : null;
   const all = rows.flat();
-  const lo = stacked ? stacked.min : Math.min(0, ...all);
-  const rangeEnds = ranges?.flat().map((r) => r?.[1] ?? 0) ?? [];
+  // Both ends of every whisker and the target line sit inside the plot, for
+  // signed bars too.
+  const rangeEnds = ranges?.flat().flatMap((r) => (r ? [r[0], r[1]] : [])) ?? [];
+  const lo = Math.min(stacked ? stacked.min : Math.min(0, ...all), target ?? 0, ...rangeEnds);
   const hi = Math.max(stacked ? stacked.max : Math.max(0, ...all), target ?? 0, ...rangeEnds);
   const flat = lo === hi;
   const zero = place(0, 0, lo, flat ? 1 : hi).bottom;

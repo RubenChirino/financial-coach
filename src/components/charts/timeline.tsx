@@ -17,6 +17,8 @@ export interface TimelineItem {
   href?: string;
   /** False for a link that only changes this page: it stays where it is. */
   scroll?: boolean;
+  /** Replaces the history entry, for a link that opens a panel on this page. */
+  replace?: boolean;
 }
 
 /** Months between ticks, tried in order until the labels have room. */
@@ -48,12 +50,14 @@ function monthTicks(t0: number, end: number, intlLocale: string) {
 function Item({
   href,
   scroll,
+  replace,
   className,
   style,
   children,
 }: {
   href?: string;
   scroll?: boolean;
+  replace?: boolean;
   className: string;
   style: CSSProperties;
   children: ReactNode;
@@ -62,6 +66,7 @@ function Item({
     <Link
       href={href}
       scroll={scroll}
+      replace={replace}
       className={cn(className, "focus-visible:outline-2 focus-visible:outline-ink-1")}
       style={style}
     >
@@ -106,6 +111,7 @@ function TimelineRow({
     <Item
       href={item.href}
       scroll={item.scroll}
+      replace={item.replace}
       className={cn("absolute inset-x-0 h-6", item.href && "hover:[&>span:last-child]:underline")}
       style={{ top }}
     >

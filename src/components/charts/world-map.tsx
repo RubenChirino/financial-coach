@@ -11,6 +11,8 @@ export interface MapCountry {
   /** Tooltip, e.g. "Portugal · 3 trips · 12 days". */
   title: string;
   href?: string;
+  /** Replaces the history entry, for a link that opens a panel on this page. */
+  replace?: boolean;
 }
 
 function countryPath(
@@ -75,7 +77,7 @@ export function WorldMap({
           const shape = countryPath(s, c);
           const key = s.code ?? `${s.name}-${i}`;
           return c?.href ? (
-            <Link key={key} href={c.href} scroll={false} tabIndex={-1}>
+            <Link key={key} href={c.href} scroll={false} replace={c.replace} tabIndex={-1}>
               {shape}
             </Link>
           ) : (

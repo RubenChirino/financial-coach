@@ -319,6 +319,7 @@ async function TripTimeline({
             tone: "hub",
             href: `/travels?id=${encodeURIComponent(trip.tripKey)}`,
             scroll: false,
+            replace: true,
           }))}
           from={range.from}
           to={range.to}
@@ -372,6 +373,7 @@ async function VisitedMap({
                   <Link
                     key="country"
                     href={`/travels?id=${encodeURIComponent(key)}`}
+                    replace
                     scroll={false}
                     className="underline-offset-2 hover:underline"
                   >
@@ -399,6 +401,7 @@ async function VisitedMap({
               value: v.trips,
               title: describe(v),
               href: key ? `/travels?id=${encodeURIComponent(key)}` : undefined,
+              replace: true,
             };
           })}
         />

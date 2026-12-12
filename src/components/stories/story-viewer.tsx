@@ -4,10 +4,19 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play, X } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { HubId } from "@/components/shell/hubs";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
+import { RememberOpener, useReturnFocus } from "@/components/ui/return-focus";
 import { cn } from "@/lib/utils";
 import { gestureOf, jump, type StoryPosition, step } from "./nav";
 
@@ -48,11 +57,22 @@ export function StoryViewer({
   onMove: (to: StoryPosition | null) => void;
   onDismiss: (key: string) => void;
 }) {
+  // The tiles are plain buttons, not Radix triggers: the focus goes back by hand.
+  const { opener, onCloseAutoFocus } = useReturnFocus();
   return (
     <Dialog.Root open={at !== null} onOpenChange={(open) => !open && onMove(null)}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-scrim data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
-        {at ? <Player stories={stories} at={at} onMove={onMove} onDismiss={onDismiss} /> : null}
+        {at ? (
+          <Player
+            stories={stories}
+            at={at}
+            onMove={onMove}
+            onDismiss={onDismiss}
+            opener={opener}
+            onCloseAutoFocus={onCloseAutoFocus}
+          />
+        ) : null}
       </Dialog.Portal>
     </Dialog.Root>
   );
@@ -69,11 +89,15 @@ function Player({
   at,
   onMove,
   onDismiss,
+  opener,
+  onCloseAutoFocus,
 }: {
   stories: readonly Story[];
   at: StoryPosition;
   onMove: (to: StoryPosition | null) => void;
   onDismiss: (key: string) => void;
+  opener: RefObject<HTMLElement | null>;
+  onCloseAutoFocus: (e: Event) => void;
 }) {
   const t = useTranslations("stories");
   const content = useRef<HTMLDivElement>(null);
@@ -82,9 +106,16 @@ function Player({
   const [over, setOver] = useState(false);
   const [focused, setFocused] = useState(false);
   const press = useRef<{ x: number; y: number; time: number; at: number } | null>(null);
+  const scroller = useRef<HTMLElement>(null);
 
   const story = stories[at.story];
   const slide = story?.slides[at.slide];
+  // A new slide starts at its top, not where the last one was scrolled to.
+  const slideId = story && slide ? `${story.key}:${slide.key}` : "";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs on each new slide
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [slideId]);
   if (!story || !slide) return null;
 
   // Safe to read while rendering: the viewer only renders after a click.
@@ -136,6 +167,7 @@ function Player({
     <Dialog.Content
       ref={content}
       aria-describedby={undefined}
+      onCloseAutoFocus={onCloseAutoFocus}
       onOpenAutoFocus={(e) => {
         // On the panel, not its first button: a focused button pauses the story.
         e.preventDefault();
@@ -151,6 +183,7 @@ function Player({
       onClick={(e) => e.target === e.currentTarget && onMove(null)}
       className="fixed inset-0 z-50 flex items-center justify-center gap-4 outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
     >
+      <RememberOpener opener={opener} />
       <IconButton label={t("previous")} onClick={() => go(-1)} className={cn(NAV, "max-md:left-2")}>
         <ChevronLeft aria-hidden />
       </IconButton>
@@ -210,6 +243,7 @@ function Player({
         </header>
         {/* Keys and buttons do the same as these presses. */}
         <section
+          ref={scroller}
           aria-roledescription={t("slide")}
           aria-label={t("position", { n: at.slide + 1, total: story.slides.length })}
           aria-live={waiting || still ? "polite" : "off"}
