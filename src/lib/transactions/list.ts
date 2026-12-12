@@ -4,6 +4,7 @@ import { and, desc, eq, inArray, lt, or, type SQL, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, categories, institutions, requisitions, transactions } from "@/db/schema";
 import { ensureFxRates, homeCurrencyOf, homeRates } from "@/lib/accounts/balances";
+import { searchForms } from "./search-match";
 import { type HomeTotals, totalsInHome } from "./totals";
 
 export interface TransactionRow {
@@ -72,12 +73,15 @@ function transactionConditions(opts: TransactionScope): SQL[] {
   if (opts.needsReviewOnly) conds.push(eq(transactions.needsReview, true));
   if (opts.query?.trim()) {
     // `%` and `_` the user types are literal characters, as in the list's
-    // own quick search, not LIKE wildcards.
-    const pattern = `%${escapeLike(opts.query.trim().toLowerCase())}%`;
+    // own quick search, not LIKE wildcards. Each form of the term (see
+    // `searchForms`) in each field, as the list's quick search does.
+    const patterns = searchForms(opts.query).map((f) => `%${escapeLike(f)}%`);
     conds.push(
       or(
-        sql`lower(${transactions.merchantName}) LIKE ${pattern} ESCAPE '\\'`,
-        sql`lower(${transactions.rawDescription}) LIKE ${pattern} ESCAPE '\\'`,
+        ...patterns.flatMap((pattern) => [
+          sql`lower(${transactions.merchantName}) LIKE ${pattern} ESCAPE '\\'`,
+          sql`lower(${transactions.rawDescription}) LIKE ${pattern} ESCAPE '\\'`,
+        ]),
       ) ?? sql`1=1`,
     );
   }

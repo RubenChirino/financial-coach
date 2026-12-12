@@ -27,6 +27,7 @@ import {
 import { MAX_SEARCH, type TransactionQuery, transactionsHref } from "@/lib/transactions/filters";
 import type { TransactionCursor, TransactionRow, TransactionTotals } from "@/lib/transactions/list";
 import { transactionSearch } from "@/lib/transactions/search-box";
+import { searchForms, textMatches } from "@/lib/transactions/search-match";
 import { type HomeTotals, sumsByCurrency, totalsInHome } from "@/lib/transactions/totals";
 import { cn } from "@/lib/utils";
 import { CategorySheet } from "./category-sheet";
@@ -61,12 +62,10 @@ function rowMatches(r: TransactionRow, bank: string, category: string, q: string
   if (category !== "all" && r.categoryId !== (category === "none" ? null : Number(category))) {
     return false;
   }
-  // Field by field, like the server-side search, so both match the same rows.
-  return (
-    !q ||
-    (r.merchantName ?? "").toLowerCase().includes(q) ||
-    r.rawDescription.toLowerCase().includes(q)
-  );
+  // Field by field and with the same folding as the server-side search, so
+  // typing and pressing Enter find the same rows.
+  const forms = searchForms(q);
+  return textMatches(r.merchantName, forms) || textMatches(r.rawDescription, forms);
 }
 
 /** Rows by booking day, latest first. */
@@ -89,25 +88,43 @@ export function groupByDay(rows: readonly TransactionRow[]) {
  * fetched on its own and never written to the URL: it can be a name.
  */
 function useSearch(query: TransactionQuery) {
+  const router = useRouter();
   const [term, setTerm] = useState(query.q);
   const [found, setFound] = useState<(SearchResult & { key: string; round: number }) | null>(null);
   const [failed, setFailed] = useState(false);
   // Counted, to ask again for the same search: after an edit, or a retry.
   const [round, setRound] = useState(0);
   const [seenQ, setSeenQ] = useState(query.q);
+  // The last term sent from the top bar: chosen, even when it equals the URL's.
+  const [sent, setSent] = useState<string | null>(null);
   if (seenQ !== query.q) {
     setSeenQ(query.q);
-    // The URL's term changed (Back, a link): it wins, unless one was typed since.
-    if (query.q || term === seenQ) setTerm(query.q);
+    // The URL's term changed (Back, a link): it wins, unless one was typed or
+    // sent since.
+    if (query.q || (term === seenQ && term !== sent)) setTerm(query.q);
   }
   const typed = term !== query.q;
   const key = transactionsHref({ ...query, heatmapYear: undefined, q: term });
 
+  // An old link's `?q=` term moves into memory and out of the URL, so the
+  // links this screen builds (filters, review, the heatmap) never carry it.
+  const legacy = query.q;
+  const queryRef = useRef(query);
+  queryRef.current = query;
+  useEffect(() => {
+    if (!legacy) return;
+    setSent(legacy);
+    router.replace(transactionsHref({ ...queryRef.current, q: "" }), { scroll: false });
+  }, [legacy, router]);
+
   // A term sent from the top bar, now or while this screen was still loading.
   useEffect(() => {
     const take = () => {
-      const sent = transactionSearch.take();
-      if (sent !== null) setTerm(sent);
+      const next = transactionSearch.take();
+      if (next !== null) {
+        setTerm(next);
+        setSent(next);
+      }
     };
     take();
     return transactionSearch.subscribe(take);
@@ -160,6 +177,15 @@ export function TransactionsView(props: TransactionsViewProps) {
   const router = useRouter();
 
   const { term, setTerm, key, found, setFound, again, searching, failed } = useSearch(query);
+
+  // The page refreshed after an edit (a category, a rule over past rows,
+  // Categorize now): a typed search is about the old rows, so ask again with
+  // the same term and filters.
+  const [seenRows, setSeenRows] = useState(props.rows);
+  if (seenRows !== props.rows) {
+    setSeenRows(props.rows);
+    if (found) again();
+  }
   const rows = found?.rows ?? props.rows;
   const filterTotals = found?.totals ?? props.filterTotals;
   // The month cards are about every transaction, not about a search.
@@ -192,7 +218,12 @@ export function TransactionsView(props: TransactionsViewProps) {
     if (query.q && text !== query.q) router.replace(transactionsHref({ ...query, q: "" }));
   }
 
-  const allRows = useMemo(() => [...rows, ...extraRows], [rows, extraRows]);
+  // A refreshed first page can now hold rows loaded before as a later page
+  // (one left the review list, the next moved up): show each row once.
+  const allRows = useMemo(() => {
+    const first = new Set(rows.map((r) => r.id));
+    return [...rows, ...extraRows.filter((r) => !first.has(r.id))];
+  }, [rows, extraRows]);
   const banks = useMemo(
     () => [...new Set(allRows.map((r) => r.institutionName))].sort((a, b) => a.localeCompare(b)),
     [allRows],
@@ -323,7 +354,15 @@ export function TransactionsView(props: TransactionsViewProps) {
           action={
             filteredByUser ? (
               <Button asChild variant="glass">
-                <Link href="/transactions" onClick={() => setTerm("")}>
+                <Link
+                  href="/transactions"
+                  onClick={() => {
+                    setTerm("");
+                    setSearch("");
+                    setBank("all");
+                    setCategory("all");
+                  }}
+                >
                   {t("showAll")}
                 </Link>
               </Button>
@@ -331,11 +370,13 @@ export function TransactionsView(props: TransactionsViewProps) {
           }
         />
       ) : (
-        days.map((d) => (
+        days.map((d, i) => (
           <Day
             key={d.day}
             day={d.day}
             rows={d.rows}
+            // The next page can hold more of the oldest day on screen.
+            partial={cursor !== null && i === days.length - 1}
             rates={filterTotals.rates}
             currency={filterTotals.currency}
             locale={locale}
@@ -350,7 +391,7 @@ export function TransactionsView(props: TransactionsViewProps) {
             {loading ? <Loader2 className="animate-spin" aria-hidden /> : null}
             {loading ? t("loadingMore") : t("loadMore")}
           </Button>
-        ) : days.length > 0 ? (
+        ) : days.length > 0 && !cursor && !unsearched ? (
           <p className="text-subhead text-ink-3">{t("endOfList")}</p>
         ) : null}
         {loadFailed ? (
@@ -628,6 +669,7 @@ function Filters(props: {
 function Day({
   day,
   rows,
+  partial = false,
   rates,
   currency,
   locale,
@@ -636,6 +678,8 @@ function Day({
 }: {
   day: string;
   rows: readonly TransactionRow[];
+  /** More of this day may be on the next page: its sum would be short. */
+  partial?: boolean;
   rates: Readonly<Record<string, number>>;
   currency: string;
   locale: "es" | "en";
@@ -669,7 +713,7 @@ function Day({
       title={title}
       trailing={
         // A sum missing a currency would be wrong; a lone transfer sums to nothing.
-        net.unconverted.length === 0 && net.netCents !== 0 ? (
+        !partial && net.unconverted.length === 0 && net.netCents !== 0 ? (
           <Money
             cents={net.netCents}
             currency={net.currency}
