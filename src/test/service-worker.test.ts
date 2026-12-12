@@ -38,7 +38,12 @@ interface FakeRequest {
   mode: string;
 }
 
-function loadWorker(opts: { online: boolean; existingCaches?: Record<string, string[]> }) {
+function loadWorker(opts: {
+  online: boolean;
+  existingCaches?: Record<string, string[]>;
+  /** URLs whose precache request fails. */
+  failing?: string[];
+}) {
   const stores = new Map<string, Map<string, Response>>();
   for (const [name, urls] of Object.entries(opts.existingCaches ?? {})) {
     stores.set(name, new Map(urls.map((u) => [u, new Response(`cached ${u}`)])));
@@ -51,6 +56,7 @@ function loadWorker(opts: { online: boolean; existingCaches?: Record<string, str
     stores.set(name, store);
     return {
       add: async (url: string) => {
+        if (opts.failing?.includes(url)) throw new TypeError("Failed to fetch");
         writes.push(url);
         store.set(url, new Response(`static ${url}`));
       },
@@ -126,6 +132,22 @@ describe("service worker", () => {
       expect(url.startsWith("/api")).toBe(false);
       expect(url).toMatch(/\.(html|json|png|svg)$/);
     }
+    expect(worker.writes).toContain("/offline.html");
+  });
+
+  it("fails to install without the offline page, so the old worker and its page stay", async () => {
+    const worker = loadWorker({
+      online: true,
+      existingCaches: { "fc-static-v2": ["/offline.html"] },
+      failing: ["/offline.html"],
+    });
+    await expect(worker.dispatchLifecycle("install")).rejects.toThrow();
+    expect(worker.stores.get("fc-static-v2")?.has("/offline.html")).toBe(true);
+  });
+
+  it("installs when an icon fails to download", async () => {
+    const worker = loadWorker({ online: true, failing: ["/icons/mark.svg"] });
+    await worker.dispatchLifecycle("install");
     expect(worker.writes).toContain("/offline.html");
   });
 

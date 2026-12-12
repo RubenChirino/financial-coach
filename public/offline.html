@@ -53,7 +53,8 @@
         font-size: 14px;
         line-height: 1.5;
       }
-      img {
+      svg {
+        display: inline-block;
         width: 56px;
         height: 56px;
         margin-bottom: 20px;
@@ -73,7 +74,8 @@
   </head>
   <body>
     <main>
-      <img src="/icons/mark.svg" alt="" />
+      <!-- Inline, so it shows with no network and nothing in any cache. -->
+      <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#5ceadd"/><path d="M8 25c3.2 0 4.4-4 7.6-4s4.4 4 7.6 4c2.6 0 4-2.4 5.6-6.2L32 12" fill="none" stroke="#04201e" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M27 12h5v5" fill="none" stroke="#04201e" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <h1>You're offline</h1>
       <p>Financial Coach needs a connection to load your data.</p>
       <p lang="es">Sin conexión: Financial Coach necesita conexión para cargar tus datos.</p>
