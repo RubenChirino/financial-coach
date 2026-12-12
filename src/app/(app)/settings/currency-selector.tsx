@@ -27,10 +27,7 @@ export function CurrencySelector({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <label
-        htmlFor="currency-select"
-        className="text-sm font-medium text-[color:var(--text-primary)]"
-      >
+      <label htmlFor="currency-select" className="text-subhead font-medium text-ink-1">
         {label}
       </label>
       <select
@@ -38,7 +35,7 @@ export function CurrencySelector({
         value={current}
         onChange={onChange}
         disabled={isPending}
-        className="w-fit rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-card)] px-3 py-2 text-sm text-[color:var(--text-primary)] disabled:opacity-50"
+        className="w-fit rounded-control border border-stroke bg-glass-1 px-3 py-2 text-subhead text-ink-1 disabled:opacity-50"
       >
         {SUPPORTED_CURRENCIES.map((c) => (
           <option key={c} value={c}>
@@ -46,7 +43,7 @@ export function CurrencySelector({
           </option>
         ))}
       </select>
-      <p className="text-xs text-[color:var(--text-tertiary)]">{hintLabel}</p>
+      <p className="text-caption text-ink-3">{hintLabel}</p>
     </div>
   );
 }

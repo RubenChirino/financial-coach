@@ -82,9 +82,7 @@ export function LockForm({ redirectTo }: LockFormProps) {
   return (
     <div className="space-y-4">
       <PinDots filled={pin.length} error={!!error} />
-      <div className="h-5 text-center text-[13px] text-[color:var(--destructive)]">
-        {error ?? " "}
-      </div>
+      <div className="h-5 text-center text-subhead text-loss">{error ?? " "}</div>
 
       <PinPad
         onKey={onDigit}

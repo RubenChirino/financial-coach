@@ -77,7 +77,7 @@ export const ToastClose = React.forwardRef<
     ref={ref}
     aria-label="Close"
     className={cn(
-      "absolute right-2 top-2 rounded-md p-1 text-foreground/60 opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring",
+      "absolute right-2 top-2 rounded-chip p-1 text-ink-2 opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring",
       className,
     )}
     toast-close=""
@@ -94,7 +94,7 @@ export const ToastTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <ToastPrimitive.Title
     ref={ref}
-    className={cn("text-sm font-semibold leading-tight", className)}
+    className={cn("text-subhead font-semibold leading-tight", className)}
     {...props}
   />
 ));
@@ -106,7 +106,7 @@ export const ToastDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <ToastPrimitive.Description
     ref={ref}
-    className={cn("text-xs leading-snug opacity-90", className)}
+    className={cn("text-caption leading-snug opacity-90", className)}
     {...props}
   />
 ));
@@ -115,15 +115,10 @@ ToastDescription.displayName = ToastPrimitive.Description.displayName;
 /** Icon shown to the left of the toast text, matched to the variant. */
 export function ToastIcon({ variant }: { variant: ToastProps["variant"] }) {
   if (variant === "success") {
-    return (
-      <CheckCircle2
-        className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
-        aria-hidden
-      />
-    );
+    return <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-gain" aria-hidden />;
   }
   if (variant === "error") {
-    return <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden />;
+    return <AlertCircle className="mt-0.5 size-4 shrink-0 text-loss" aria-hidden />;
   }
-  return <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />;
+  return <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />;
 }

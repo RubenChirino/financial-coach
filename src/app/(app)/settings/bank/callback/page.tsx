@@ -93,11 +93,7 @@ function Result({
       <div className="mx-auto max-w-xl">
         <Card>
           <CardHeader>
-            <CardTitle
-              className={success ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}
-            >
-              {title}
-            </CardTitle>
+            <CardTitle className={success ? "text-gain" : "text-loss"}>{title}</CardTitle>
             <CardDescription>{description}</CardDescription>
           </CardHeader>
           <CardContent>

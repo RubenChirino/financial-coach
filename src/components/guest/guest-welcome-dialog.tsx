@@ -37,17 +37,15 @@ export function GuestWelcomeDialog({
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
       <div className="w-full max-w-md rounded-group border border-stroke bg-sheet text-ink-1 shadow-float p-6">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color:var(--brand-primary-soft)] text-[color:var(--brand-primary)]">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-card bg-brand-soft text-brand">
             <Eye className="h-5 w-5" />
           </div>
-          <h2 className="flex items-center gap-1.5 text-[16px] font-semibold">
-            <Sparkles className="h-4 w-4 text-[color:var(--brand-primary)]" />
+          <h2 className="flex items-center gap-1.5 text-headline font-semibold">
+            <Sparkles className="h-4 w-4 text-brand" />
             {labels.title}
           </h2>
         </div>
-        <p className="mt-3 text-[13.5px] leading-relaxed text-[color:var(--text-secondary)]">
-          {labels.body}
-        </p>
+        <p className="mt-3 text-subhead leading-relaxed text-ink-2">{labels.body}</p>
         <div className="mt-5 flex justify-end">
           <Button type="button" onClick={dismiss}>
             {labels.cta}

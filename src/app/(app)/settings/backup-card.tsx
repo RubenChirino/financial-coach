@@ -66,25 +66,25 @@ export function BackupCard({ labels }: { labels: Labels }) {
       <div className="flex flex-wrap items-start gap-3">
         <Button variant="outline" onClick={download} disabled={busy !== null}>
           {busy === "download" ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <Loader2 className="size-4 animate-spin" />
           ) : (
-            <Download className="h-4 w-4" />
+            <Download className="size-4" />
           )}
           {labels.downloadLabel}
         </Button>
-        <p className="text-xs text-muted-foreground max-w-md">{labels.downloadHint}</p>
+        <p className="text-caption text-ink-3 max-w-md">{labels.downloadHint}</p>
       </div>
 
       <div className="flex flex-wrap items-start gap-3">
         <Button variant="outline" onClick={() => fileRef.current?.click()} disabled={busy !== null}>
           {busy === "restore" ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <Loader2 className="size-4 animate-spin" />
           ) : (
-            <Upload className="h-4 w-4" />
+            <Upload className="size-4" />
           )}
           {labels.restoreLabel}
         </Button>
-        <p className="text-xs text-muted-foreground max-w-md">{labels.restoreHint}</p>
+        <p className="text-caption text-ink-3 max-w-md">{labels.restoreHint}</p>
         <input
           ref={fileRef}
           type="file"
@@ -97,11 +97,11 @@ export function BackupCard({ labels }: { labels: Labels }) {
 
       {message ? (
         <p
-          className="rounded-md px-3 py-2 text-[12.5px]"
+          className="rounded-chip px-3 py-2 text-subhead"
           style={{
-            background: "var(--success-soft)",
-            color: "var(--success)",
-            border: "1px solid color-mix(in srgb, var(--success) 30%, transparent)",
+            background: "var(--gain-soft)",
+            color: "var(--gain)",
+            border: "1px solid color-mix(in srgb, var(--gain) 30%, transparent)",
           }}
         >
           {message}
@@ -109,11 +109,11 @@ export function BackupCard({ labels }: { labels: Labels }) {
       ) : null}
       {error ? (
         <p
-          className="rounded-md px-3 py-2 text-[12.5px]"
+          className="rounded-chip px-3 py-2 text-subhead"
           style={{
-            background: "var(--error-soft)",
-            color: "var(--error)",
-            border: "1px solid var(--error-border)",
+            background: "var(--loss-soft)",
+            color: "var(--loss)",
+            border: "1px solid color-mix(in oklab, var(--loss) 40%, transparent)",
           }}
         >
           {error}

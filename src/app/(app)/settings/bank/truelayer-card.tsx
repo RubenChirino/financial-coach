@@ -94,14 +94,14 @@ export function TrueLayerCard({ hasCredentials }: { hasCredentials: boolean }) {
       <CardHeader className="flex-row items-start justify-between gap-4">
         <div className="flex flex-col gap-1.5">
           <CardTitle className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4" aria-hidden />
+            <KeyRound className="size-4" aria-hidden />
             {t("title")}
           </CardTitle>
           <CardDescription>{t("subtitle")}</CardDescription>
         </div>
         {hasCredentials && !editing ? (
-          <div className="flex items-center gap-2 text-sm" style={{ color: "var(--success)" }}>
-            <ShieldCheck className="h-4 w-4" aria-hidden />
+          <div className="flex items-center gap-2 text-subhead" style={{ color: "var(--gain)" }}>
+            <ShieldCheck className="size-4" aria-hidden />
             {t("configured")}
           </div>
         ) : null}
@@ -137,14 +137,14 @@ export function TrueLayerCard({ hasCredentials }: { hasCredentials: boolean }) {
                 id="tl-environment"
                 name="environment"
                 defaultValue="sandbox"
-                className="h-9 rounded-md border border-[color:var(--border-default)] bg-[color:var(--surface-card)] px-3 text-sm"
+                className="h-9 rounded-chip border border-stroke bg-glass-1 px-3 text-subhead"
               >
                 <option value="sandbox">{t("environmentSandbox")}</option>
                 <option value="live">{t("environmentLive")}</option>
               </select>
             </div>
-            <p className="text-xs text-muted-foreground">{t("storedEncrypted")}</p>
-            {error ? <p className="text-sm text-destructive">{error}</p> : null}
+            <p className="text-caption text-ink-3">{t("storedEncrypted")}</p>
+            {error ? <p className="text-subhead text-loss">{error}</p> : null}
             <div className="flex gap-2">
               <Button type="submit" disabled={isPending}>
                 {isPending ? tCommon("loading") : t("save")}
@@ -164,14 +164,14 @@ export function TrueLayerCard({ hasCredentials }: { hasCredentials: boolean }) {
         ) : (
           <div className="flex flex-col gap-3">
             <div className="grid gap-1.5">
-              <label htmlFor="tl-country" className="text-sm font-medium leading-none">
+              <label htmlFor="tl-country" className="text-subhead font-medium leading-none">
                 {t("countryLabel")}
               </label>
               <select
                 id="tl-country"
                 value={country}
                 onChange={(e) => setCountry(e.target.value)}
-                className="h-9 w-full max-w-xs rounded-md border border-[color:var(--border-default)] bg-[color:var(--surface-card)] px-3 text-sm"
+                className="h-9 w-full max-w-xs rounded-chip border border-stroke bg-glass-1 px-3 text-subhead"
               >
                 <option value="">{t("countries.all")}</option>
                 {(
@@ -197,11 +197,11 @@ export function TrueLayerCard({ hasCredentials }: { hasCredentials: boolean }) {
                   </option>
                 ))}
               </select>
-              <p className="text-[11.5px] text-muted-foreground">{t("countryHint")}</p>
+              <p className="text-caption text-ink-3">{t("countryHint")}</p>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button onClick={onConnect} disabled={isPending || linking}>
-                {linking ? <Loader2 className="h-4 w-4 animate-spin" /> : t("connect")}
+                {linking ? <Loader2 className="size-4 animate-spin" /> : t("connect")}
               </Button>
               <Button variant="outline" onClick={() => setEditing(true)}>
                 {t("replace")}
@@ -209,7 +209,7 @@ export function TrueLayerCard({ hasCredentials }: { hasCredentials: boolean }) {
               <Button variant="ghost" onClick={onDelete} disabled={isPending}>
                 {tCommon("delete")}
               </Button>
-              {error ? <p className="text-sm text-destructive">{error}</p> : null}
+              {error ? <p className="text-subhead text-loss">{error}</p> : null}
             </div>
           </div>
         )}

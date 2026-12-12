@@ -40,15 +40,15 @@ export function LinkChoicesCard({ choices }: { choices: LinkChoiceView[] }) {
   }
 
   return (
-    <Card className="border-amber-500/40">
+    <Card className="border-warn/40">
       <CardHeader>
         <CardTitle>{t("title")}</CardTitle>
         <CardDescription>{t("hint")}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {choices.map((c) => (
-          <div key={c.id} className="flex flex-col gap-3 rounded-lg border bg-card p-4">
-            <p className="text-sm">
+          <div key={c.id} className="flex flex-col gap-3 rounded-control border bg-glass-1 p-4">
+            <p className="text-subhead">
               {t("question", {
                 account: label(c.account.name, c.account.ibanLast4),
                 bank: c.institutionName,

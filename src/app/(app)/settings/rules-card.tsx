@@ -34,14 +34,14 @@ export function RulesCard() {
 
   if (rules === null) {
     return (
-      <div className="flex items-center gap-2 text-[13px] text-[color:var(--text-tertiary)]">
+      <div className="flex items-center gap-2 text-subhead text-ink-3">
         <Loader2 className="h-3.5 w-3.5 animate-spin" /> {t("rulesLoading")}
       </div>
     );
   }
 
   if (rules.length === 0) {
-    return <p className="text-[13px] text-[color:var(--text-tertiary)]">{t("rulesEmpty")}</p>;
+    return <p className="text-subhead text-ink-3">{t("rulesEmpty")}</p>;
   }
 
   return (
@@ -51,15 +51,12 @@ export function RulesCard() {
         return (
           <li
             key={r.id}
-            className="flex items-center gap-2 rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-card)] px-3 py-2 text-[13px]"
+            className="flex items-center gap-2 rounded-control border border-stroke bg-glass-1 px-3 py-2 text-subhead"
           >
             <span className="truncate font-medium">{r.matchPattern}</span>
-            <ArrowRight
-              className="h-3.5 w-3.5 shrink-0 text-[color:var(--text-tertiary)]"
-              aria-hidden
-            />
+            <ArrowRight className="h-3.5 w-3.5 shrink-0 text-ink-3" aria-hidden />
             <span
-              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-medium"
+              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-caption font-medium"
               style={{ backgroundColor: `${r.categoryColor}22`, color: r.categoryColor }}
             >
               <CategoryIcon icon={r.categoryIcon} className="h-3 w-3" strokeWidth={2} />
@@ -70,7 +67,7 @@ export function RulesCard() {
               onClick={() => remove(r.id)}
               aria-label={t("rulesDelete")}
               title={t("rulesDelete")}
-              className="ml-auto rounded-md p-1 text-[color:var(--text-tertiary)] hover:bg-[color:var(--surface-app)] hover:text-[color:var(--error)]"
+              className="ml-auto rounded-chip p-1 text-ink-3 hover:bg-nest hover:text-loss"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>

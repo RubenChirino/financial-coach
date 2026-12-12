@@ -4,9 +4,11 @@ import { Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useTransition } from "react";
+import { ProgressRing } from "@/components/charts/progress-ring";
 import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { consentLeft, consentNotice } from "@/lib/accounts/consent";
 import { type BankConnectionSummary, deleteBankConnectionAction } from "@/lib/gocardless/actions";
 
 export function ConnectionRow({
@@ -58,39 +60,75 @@ export function ConnectionRow({
 
   const statusClass =
     connection.status === "linked"
-      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+      ? "bg-gain-soft text-gain"
       : connection.status === "expired" || connection.status === "revoked"
-        ? "bg-destructive/10 text-destructive"
-        : "bg-muted text-muted-foreground";
+        ? "bg-loss-soft text-loss"
+        : "bg-glass-2 text-ink-2";
+
+  // How much of the bank's permission is left, where its end is known.
+  const left =
+    connection.status === "linked"
+      ? consentLeft(
+          new Date(connection.createdAt),
+          connection.expiresAt === null ? null : new Date(connection.expiresAt),
+        )
+      : null;
+  const notice = consentNotice(
+    connection.expiresAt === null ? null : new Date(connection.expiresAt),
+    connection.status,
+  );
 
   return (
-    <div className="flex items-center gap-4 rounded-lg border bg-card p-4">
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted">
+    <div className="flex items-center gap-4 rounded-card bg-glass-1 p-4">
+      <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-control bg-nest">
         {connection.institutionLogo ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={connection.institutionLogo} alt="" className="h-full w-full object-contain" />
+          <img src={connection.institutionLogo} alt="" className="size-full object-contain" />
         ) : (
-          <span className="text-xs font-medium text-muted-foreground">
+          <span className="text-caption font-medium text-ink-2">
             {connection.institutionName.slice(0, 2).toUpperCase()}
           </span>
         )}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <p className="truncate font-medium">{connection.institutionName}</p>
-          <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${statusClass}`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="truncate text-callout font-medium text-ink-1">
+            {connection.institutionName}
+          </p>
+          <span className={`rounded-chip px-1.5 py-0.5 text-caption font-medium ${statusClass}`}>
             {statusLabel}
           </span>
           {connection.provider === "demo" ? (
-            <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400">
+            <span className="rounded-chip bg-warn-soft px-1.5 py-0.5 text-caption font-medium text-warn">
               {demoLabel}
             </span>
           ) : null}
         </div>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-caption text-ink-3">
           {connection.accountCount} {accountsLabel} · {lastSyncLabel}: {lastSyncText}
         </p>
+        {notice ? (
+          <p className={`text-caption ${notice.state === "expired" ? "text-loss" : "text-warn"}`}>
+            {notice.state === "expired"
+              ? tBank("consent.expired")
+              : tBank("consent.soon", { days: notice.days })}
+          </p>
+        ) : null}
       </div>
+      {left ? (
+        <ProgressRing
+          value={left.share}
+          size={44}
+          thickness={4}
+          tone={notice ? "warn" : "gain"}
+          className="shrink-0"
+        >
+          <span className="text-micro font-semibold tnum text-ink-1" aria-hidden>
+            {left.days}
+          </span>
+          <span className="sr-only">{tBank("consentDaysLeft", { days: left.days })}</span>
+        </ProgressRing>
+      ) : null}
       <Button
         variant="ghost"
         size="icon"
@@ -98,7 +136,7 @@ export function ConnectionRow({
         disabled={isPending}
         aria-label={deleteLabel}
       >
-        <Trash2 className="h-4 w-4" />
+        <Trash2 className="size-4" />
       </Button>
     </div>
   );
