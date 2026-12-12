@@ -5,6 +5,7 @@ import { homeCurrencyOf } from "@/lib/accounts/balances";
 import { getSpendingStats } from "@/lib/accounts/spending";
 import { getCurrentSession } from "@/lib/auth/session";
 import { listGoalsAction } from "@/lib/goals/actions";
+import { goalTotals } from "@/lib/goals/pace";
 import { intlLocaleFor } from "@/lib/i18n/intl";
 import { getLocale } from "@/lib/i18n/locale";
 import { GoalsView } from "./goals-view";
@@ -15,24 +16,29 @@ export default async function GoalsPage() {
   const session = await getCurrentSession();
   if (!session) redirect("/lock");
 
-  const [messages, goals, locale, currency, stats] = await Promise.all([
+  const now = new Date();
+  const [messages, goals, locale, currency] = await Promise.all([
     getMessages(),
     listGoalsAction(),
     getLocale(),
     homeCurrencyOf(session.userId),
-    // The goals don't need it: without it they show, and the pace says it's unknown.
-    getSpendingStats(session.userId).catch((err: unknown) => {
-      console.warn("goals: savings estimate failed", err instanceof Error ? err.name : "error");
-      return null;
-    }),
   ]);
+  // Only the deadlines' pace uses it, so only when one is ahead. The goals
+  // don't need it: without it they show, and the pace says it's unknown.
+  const paced = goalTotals(goals, now).monthlyCents !== null;
+  const stats = paced
+    ? await getSpendingStats(session.userId).catch((err: unknown) => {
+        console.warn("goals: savings estimate failed", err instanceof Error ? err.name : "error");
+        return null;
+      })
+    : null;
 
   return (
     <PageMessages messages={{ goals: messages.goals }}>
       <div className="mx-auto max-w-6xl">
         <GoalsView
           goals={goals}
-          now={new Date()}
+          now={now}
           usual={
             stats && {
               cents: stats.monthsOfData === 0 ? null : stats.monthlySurplusCents,

@@ -1209,7 +1209,7 @@
     "daysLeft": "{count, plural, =0 {Today} one {# day left} other {# days left}}",
     "overdue": "Past its date",
     "syncProgress": "Update progress",
-    "syncDone": "{count, plural, =0 {Everything was up to date} one {# goal updated} other {# goals updated}}",
+    "syncDone": "{count, plural, =0 {No goal changed} one {# goal updated} other {# goals updated}}",
     "savedTotal": "Saved towards your goals",
     "ofTarget": "of <amount></amount>",
     "goalCount": "{count, plural, one {# goal} other {# goals}}",
@@ -1254,7 +1254,9 @@
     },
     "paceEven": "What they need is an estimate: what is left of each goal spread evenly until its date, as if you saved for all of them at once.",
     "paceUnavailable": "They need <needed></needed> a month. What you usually have left can't be worked out right now.",
-    "paceNoRate": "They need <needed></needed> a month. None of your recent months can be used: they lack an exchange rate."
+    "paceNoRate": "They need <needed></needed> a month. None of your recent months can be used: they lack an exchange rate.",
+    "paceEnoughKnown": "They need <needed></needed> a month, and in the months that could be used you had that left.",
+    "paceShortKnown": "They need <needed></needed> a month: <short></short> more than you had left in the months that could be used."
   },
   "predictions": {
     "title": "Predictions",

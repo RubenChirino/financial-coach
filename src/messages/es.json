@@ -1209,7 +1209,7 @@
     "daysLeft": "{count, plural, =0 {Hoy} one {Queda # día} other {Quedan # días}}",
     "overdue": "Fecha pasada",
     "syncProgress": "Actualizar progreso",
-    "syncDone": "{count, plural, =0 {Todo estaba al día} one {# objetivo actualizado} other {# objetivos actualizados}}",
+    "syncDone": "{count, plural, =0 {Ningún objetivo cambió} one {# objetivo actualizado} other {# objetivos actualizados}}",
     "savedTotal": "Ahorrado para tus objetivos",
     "ofTarget": "de <amount></amount>",
     "goalCount": "{count, plural, one {# objetivo} other {# objetivos}}",
@@ -1254,7 +1254,9 @@
     },
     "paceEven": "Lo necesario es aproximado: reparte lo que falta de cada meta por igual hasta su fecha, como si ahorraras para todas a la vez.",
     "paceUnavailable": "Necesitan <needed></needed> al mes. Ahora mismo no se puede calcular lo que te suele sobrar.",
-    "paceNoRate": "Necesitan <needed></needed> al mes. Ninguno de tus últimos meses se puede usar: les falta un tipo de cambio."
+    "paceNoRate": "Necesitan <needed></needed> al mes. Ninguno de tus últimos meses se puede usar: les falta un tipo de cambio.",
+    "paceEnoughKnown": "Necesitan <needed></needed> al mes, y en los meses que se pudieron usar te sobró eso.",
+    "paceShortKnown": "Necesitan <needed></needed> al mes: <short></short> más de lo que te sobró en los meses que se pudieron usar."
   },
   "predictions": {
     "title": "Predicciones",

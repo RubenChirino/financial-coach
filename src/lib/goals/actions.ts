@@ -109,15 +109,28 @@ export async function updateGoalAction(input: UpdateGoalInput): Promise<GoalActi
     if (!title) return { ok: false, error: "missingTitle" };
     if (input.targetCents <= 0) return { ok: false, error: "invalidTarget" };
 
+    const savedCents = Math.max(0, Math.min(input.savedCents, input.targetCents));
+    // Typing a new saved amount on a goal that follows a category takes it
+    // off the category: "Update progress" would overwrite it otherwise.
+    const [current] = await db
+      .select({ savedCents: goals.savedCents, categoryId: goals.categoryId })
+      .from(goals)
+      .where(and(eq(goals.id, input.id), eq(goals.userId, session.userId)))
+      .limit(1);
+    const unlink =
+      input.categoryId === undefined &&
+      current?.categoryId != null &&
+      current.savedCents !== savedCents;
+
     await db
       .update(goals)
       .set({
         title,
         emoji: input.emoji || "🎯",
         targetCents: input.targetCents,
-        savedCents: Math.max(0, Math.min(input.savedCents, input.targetCents)),
+        savedCents,
         deadline: input.deadline ? new Date(input.deadline) : null,
-        categoryId: input.categoryId,
+        categoryId: unlink ? null : input.categoryId,
         notes: input.notes?.trim() || null,
         updatedAt: new Date(),
       })

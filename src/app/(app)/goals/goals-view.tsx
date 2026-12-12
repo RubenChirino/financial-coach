@@ -127,9 +127,10 @@ function Summary({
 }) {
   const t = useTranslations("goals");
   const totals = goalTotals(goals, now);
-  // Cents when there are any, so 100.01 and 100.00 don't both read 100.
+  // With cents: shown in another currency, whole amounts could round to the
+  // same figure on both sides of a comparison.
   const money = (cents: number) => (
-    <Money cents={cents} currency={currency} intlLocale={intlLocale} round={cents % 100 === 0} />
+    <Money cents={cents} currency={currency} intlLocale={intlLocale} />
   );
   const needed = totals.monthlyCents;
   const left = usual?.cents ?? null;
@@ -166,10 +167,20 @@ function Summary({
                         : "paceUnknown",
                     { needed: () => money(needed) },
                   )
-                : t.rich(enough ? "paceEnough" : "paceShort", {
-                    needed: () => money(needed),
-                    short: () => money(needed - left),
-                  })}
+                : t.rich(
+                    // Some months left out: "usually" is about the ones that could be used.
+                    usual !== null && usual.monthsMissing > 0
+                      ? enough
+                        ? "paceEnoughKnown"
+                        : "paceShortKnown"
+                      : enough
+                        ? "paceEnough"
+                        : "paceShort",
+                    {
+                      needed: () => money(needed),
+                      short: () => money(needed - left),
+                    },
+                  )}
             </p>
             {left === null || usual === null ? (
               <p className="mt-2 text-caption text-ink-3">{t("paceEven")}</p>
