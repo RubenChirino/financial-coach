@@ -48,6 +48,7 @@ export default async function AdvisorPage({
       digestLabel={tChat("tabDigest")}
       chatLabel={tChat("tabChat")}
       preserveSearchParams={sp.c ? { c: sp.c } : undefined}
+      label={tChat("tabsLabel")}
     />
   );
 
@@ -57,30 +58,32 @@ export default async function AdvisorPage({
 
     const digest = await buildDigest(
       session.userId,
+      // Raw templates: buildDigest fills in counts and amounts itself, and
+      // formatting them here without those values fails.
       {
-        headlineSaving: tDigest("headlineSaving"),
-        headlineFlat: tDigest("headlineFlat"),
-        headlineIncomplete: tDigest("headlineIncomplete"),
-        headlineEmpty: tDigest("headlineEmpty"),
-        itemReviewTitle: tDigest("itemReviewTitle"),
-        itemReviewBody: tDigest("itemReviewBody"),
-        itemReviewAction: tDigest("itemReviewAction"),
-        itemSubsTitle: tDigest("itemSubsTitle"),
-        itemSubsBody: tDigest("itemSubsBody"),
-        itemSubsAction: tDigest("itemSubsAction"),
-        itemTopCatTitle: tDigest("itemTopCatTitle"),
-        itemTopCatBody: tDigest("itemTopCatBody"),
-        itemTopCatAction: tDigest("itemTopCatAction"),
-        itemAllGoodTitle: tDigest("itemAllGoodTitle"),
-        itemAllGoodBody: tDigest("itemAllGoodBody"),
-        itemAllGoodAction: tDigest("itemAllGoodAction"),
-        statSavings: tDigest("statSavings"),
-        statSubs: tDigest("statSubs"),
-        statAlerts: tDigest("statAlerts"),
-        statConfidence: tDigest("statConfidence"),
-        confidenceLow: tDigest("confidenceLow"),
-        confidenceMedium: tDigest("confidenceMedium"),
-        confidenceHigh: tDigest("confidenceHigh"),
+        headlineSaving: tDigest.raw("headlineSaving"),
+        headlineFlat: tDigest.raw("headlineFlat"),
+        headlineIncomplete: tDigest.raw("headlineIncomplete"),
+        headlineEmpty: tDigest.raw("headlineEmpty"),
+        itemReviewTitle: tDigest.raw("itemReviewTitle"),
+        itemReviewBody: tDigest.raw("itemReviewBody"),
+        itemReviewAction: tDigest.raw("itemReviewAction"),
+        itemSubsTitle: tDigest.raw("itemSubsTitle"),
+        itemSubsBody: tDigest.raw("itemSubsBody"),
+        itemSubsAction: tDigest.raw("itemSubsAction"),
+        itemTopCatTitle: tDigest.raw("itemTopCatTitle"),
+        itemTopCatBody: tDigest.raw("itemTopCatBody"),
+        itemTopCatAction: tDigest.raw("itemTopCatAction"),
+        itemAllGoodTitle: tDigest.raw("itemAllGoodTitle"),
+        itemAllGoodBody: tDigest.raw("itemAllGoodBody"),
+        itemAllGoodAction: tDigest.raw("itemAllGoodAction"),
+        statSavings: tDigest.raw("statSavings"),
+        statSubs: tDigest.raw("statSubs"),
+        statAlerts: tDigest.raw("statAlerts"),
+        statConfidence: tDigest.raw("statConfidence"),
+        confidenceLow: tDigest.raw("confidenceLow"),
+        confidenceMedium: tDigest.raw("confidenceMedium"),
+        confidenceHigh: tDigest.raw("confidenceHigh"),
       },
       fmt,
     );
@@ -95,9 +98,9 @@ export default async function AdvisorPage({
       <div className="mx-auto max-w-6xl">
         <header className="mb-4 flex items-center justify-between gap-2">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1>
+            <h1 className="text-display font-semibold tracking-tight text-ink-1">{t("title")}</h1>
             {env().AUTH_MODE !== "oauth" && (
-              <p className="text-xs text-muted-foreground">
+              <p className="mt-1 text-caption text-ink-3">
                 {providerState.isLocal
                   ? t("providerLocal", { model: providerState.model })
                   : t("providerCloud", {
@@ -130,13 +133,15 @@ export default async function AdvisorPage({
   }
 
   // Chat tab
-  const requestedId = sp.c ? Number(sp.c) : null;
+  // `c=new` starts an empty conversation; no `c` opens the latest one.
+  const startNew = sp.c === "new";
+  const requestedId = sp.c && !startNew ? Number(sp.c) : null;
   const safeRequested = requestedId && Number.isFinite(requestedId) ? requestedId : null;
   const [conversations, contextSnapshot] = await Promise.all([
     listConversations(session.userId),
     getChatContextSnapshot(session.userId),
   ]);
-  const activeId = safeRequested ?? conversations[0]?.id ?? null;
+  const activeId = startNew ? null : (safeRequested ?? conversations[0]?.id ?? null);
   const activeMessages = activeId ? await getConversationMessages(session.userId, activeId) : [];
 
   const context: ChatContextSnapshot = contextSnapshot;
@@ -146,8 +151,8 @@ export default async function AdvisorPage({
     <div className="mx-auto max-w-6xl">
       <header className="mb-4 flex items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1>
-          <p className="text-xs text-muted-foreground">
+          <h1 className="text-display font-semibold tracking-tight text-ink-1">{t("title")}</h1>
+          <p className="mt-1 text-caption text-ink-3">
             {providerState.isLocal
               ? t("providerLocal", { model: providerState.model })
               : t("providerCloud", {
@@ -159,6 +164,7 @@ export default async function AdvisorPage({
       </header>
       {tabs}
       <AdvisorChat
+        key={activeId ?? "new"}
         locale={locale}
         conversations={conversations}
         activeConversationId={activeId}
@@ -181,7 +187,8 @@ export default async function AdvisorPage({
           deleteChat: t("deleteChat"),
           confirmDelete: t("confirmDelete"),
           consentTitle: t("consentTitle"),
-          consentBody: t("consentBody"),
+          // Raw: the chat fills in {provider} itself.
+          consentBody: t.raw("consentBody"),
           consentAccept: t("consentAccept"),
           consentCancel: t("consentCancel"),
           errorRequest: t("errorRequest"),

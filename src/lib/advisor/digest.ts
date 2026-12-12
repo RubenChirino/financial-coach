@@ -60,12 +60,14 @@ export interface DigestItem {
   actionHref: string;
 }
 
+/** Transactions it takes for the coach's confidence to be medium, then high. */
+export const CONFIDENCE_MEDIUM = 30;
+export const CONFIDENCE_HIGH = 200;
+
 export interface DigestStat {
   key: string;
   label: string;
   value: string;
-  /** Tailwind-friendly hex/var — used for the icon swatch tint only. */
-  color: string;
   iconKey: "savings" | "subs" | "alerts" | "confidence";
   /**
    * The number behind `value`, for the stat tile's mini visual: cents a month
@@ -251,9 +253,9 @@ export async function buildDigest(
   // total transaction count, since the LLM context tier (3 months window)
   // benefits from density. Thresholds are pragmatic, not scientific.
   const confidence =
-    txStats.count < 30
+    txStats.count < CONFIDENCE_MEDIUM
       ? s.confidenceLow
-      : txStats.count < 200
+      : txStats.count < CONFIDENCE_HIGH
         ? s.confidenceMedium
         : s.confidenceHigh;
 
@@ -262,7 +264,6 @@ export async function buildDigest(
       key: "savings",
       label: s.statSavings,
       value: potentialSavingsCents > 0 ? `${fmt(potentialSavingsCents)}/mo` : "—",
-      color: "#10B981",
       iconKey: "savings",
       raw: potentialSavingsCents > 0 ? potentialSavingsCents : null,
     },
@@ -270,7 +271,6 @@ export async function buildDigest(
       key: "subs",
       label: s.statSubs,
       value: String(subs.length),
-      color: "#EC4899",
       iconKey: "subs",
       raw: subs.length,
     },
@@ -278,7 +278,6 @@ export async function buildDigest(
       key: "alerts",
       label: s.statAlerts,
       value: String(items.filter((i) => i.kind === "warning").length),
-      color: "#F59E0B",
       iconKey: "alerts",
       raw: items.filter((i) => i.kind === "warning").length,
     },
@@ -286,7 +285,6 @@ export async function buildDigest(
       key: "confidence",
       label: s.statConfidence,
       value: confidence,
-      color: "#5389FF",
       iconKey: "confidence",
       raw: Number(txStats.count) || 0,
     },

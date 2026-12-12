@@ -892,7 +892,8 @@
       "suggestion2": "Where can I save 50 €?",
       "suggestion3": "Which subscriptions could I cancel?",
       "encrypted": "End-to-end encrypted · local by default",
-      "conversationsHeading": "Recent chats"
+      "conversationsHeading": "Recent chats",
+      "tabsLabel": "Coach sections"
     }
   },
   "settings": {

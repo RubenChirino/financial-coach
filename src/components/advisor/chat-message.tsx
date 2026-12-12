@@ -42,62 +42,56 @@ export function ChatMessageContent({ content, role }: { content: string; role: s
             const isBlock = className?.includes("language-");
             if (isBlock) {
               return (
-                <code className="block whitespace-pre overflow-x-auto rounded-md bg-black/20 px-2 py-1.5 font-mono text-[12px]">
+                <code className="block whitespace-pre overflow-x-auto rounded-chip bg-nest px-2 py-1.5 font-mono text-caption">
                   {children}
                 </code>
               );
             }
             return (
-              <code className="rounded bg-black/10 px-1 py-0.5 font-mono text-[12px] dark:bg-white/10">
+              <code className="rounded-xs bg-nest px-1 py-0.5 font-mono text-caption">
                 {children}
               </code>
             );
           },
           pre: ({ children }) => (
-            <pre className="mb-2 overflow-x-auto rounded-md bg-black/20 p-2 last:mb-0">
+            <pre className="mb-2 overflow-x-auto rounded-chip bg-nest p-2 last:mb-0">
               {children}
             </pre>
           ),
           h1: ({ children }) => (
-            <h1 className="mb-1.5 mt-2 text-[15px] font-semibold first:mt-0">{children}</h1>
+            <h1 className="mb-1.5 mt-2 text-headline first:mt-0">{children}</h1>
           ),
           h2: ({ children }) => (
-            <h2 className="mb-1.5 mt-2 text-[14px] font-semibold first:mt-0">{children}</h2>
+            <h2 className="mb-1.5 mt-2 text-headline first:mt-0">{children}</h2>
           ),
           h3: ({ children }) => (
-            <h3 className="mb-1 mt-2 text-[13.5px] font-semibold first:mt-0">{children}</h3>
+            <h3 className="mb-1 mt-2 text-subhead font-semibold first:mt-0">{children}</h3>
           ),
           a: ({ children, href }) => (
             <a
               href={href}
               target="_blank"
               rel="noreferrer"
-              className="text-[color:var(--brand-primary)] underline underline-offset-2"
+              className="text-brand underline underline-offset-2"
             >
               {children}
             </a>
           ),
           blockquote: ({ children }) => (
-            <blockquote className="mb-2 border-l-2 border-[color:var(--border-default)] pl-3 italic last:mb-0">
+            <blockquote className="mb-2 border-l-2 border-stroke pl-3 italic last:mb-0">
               {children}
             </blockquote>
           ),
           table: ({ children }) => (
             <div className="mb-2 overflow-x-auto last:mb-0">
-              <table className="min-w-full text-[12.5px]">{children}</table>
+              <table className="min-w-full text-subhead">{children}</table>
             </div>
           ),
           th: ({ children }) => (
-            <th className="border-b border-[color:var(--border-default)] px-2 py-1 text-left font-semibold">
-              {children}
-            </th>
+            <th className="border-b border-stroke px-2 py-1 text-left font-semibold">{children}</th>
           ),
-          td: ({ children }) => (
-            <td className="border-b border-[color:var(--border-default)]/50 px-2 py-1">
-              {children}
-            </td>
-          ),
-          hr: () => <hr className="my-2 border-[color:var(--border-default)]" />,
+          td: ({ children }) => <td className="border-b border-stroke/50 px-2 py-1">{children}</td>,
+          hr: () => <hr className="my-2 border-stroke" />,
         }}
       >
         {content}
@@ -108,8 +102,6 @@ export function ChatMessageContent({ content, role }: { content: string; role: s
 
 export const chatBubbleClass = (role: string) =>
   cn(
-    "max-w-[85%] rounded-2xl px-4 py-2.5 text-[13.5px] leading-relaxed",
-    role === "user"
-      ? "rounded-br-sm bg-[color:var(--brand-primary)] text-brand-ink"
-      : "rounded-bl-sm bg-[color:var(--surface-app)] text-[color:var(--text-primary)]",
+    "max-w-[85%] rounded-card px-4 py-2.5 text-callout leading-relaxed",
+    role === "user" ? "rounded-br-sm bg-brand text-brand-ink" : "rounded-bl-sm bg-nest text-ink-1",
   );
