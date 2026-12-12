@@ -96,7 +96,7 @@ export function ProviderPanel({
       <div
         role="tablist"
         aria-label="Bank provider"
-        className="inline-flex rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-card)] p-1"
+        className="inline-flex rounded-control border border-stroke bg-glass-1 p-1"
       >
         {(["gocardless", "truelayer", "demo"] as const).map((id) => {
           const active = tab === id;
@@ -108,10 +108,8 @@ export function ProviderPanel({
               aria-selected={active}
               onClick={() => setTab(id)}
               className={cn(
-                "rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors",
-                active
-                  ? "bg-[color:var(--brand-primary)] text-brand-ink"
-                  : "text-[color:var(--text-secondary)] hover:bg-[color:var(--brand-primary-soft)]",
+                "rounded-chip px-3 py-1.5 text-subhead font-medium transition-colors",
+                active ? "bg-brand text-brand-ink" : "text-ink-2 hover:bg-brand-soft",
               )}
             >
               {tabs[id]}
@@ -125,29 +123,25 @@ export function ProviderPanel({
       ) : tab === "truelayer" ? (
         truelayerPanel
       ) : (
-        <div className="rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-card)] p-6">
+        <div className="rounded-control border border-stroke bg-glass-1 p-6">
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
-              <Sparkles className="h-5 w-5" strokeWidth={2} />
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-card bg-warn-soft text-warn">
+              <Sparkles className="size-5" strokeWidth={2} />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-[15px] font-semibold">{labels.demoTitle}</div>
-              <p className="mt-1 text-[13px] text-[color:var(--text-secondary)]">
-                {labels.demoSubtitle}
-              </p>
-              <p className="mt-1 text-[12px] text-[color:var(--text-tertiary)]">
-                {labels.demoHint}
-              </p>
+              <div className="text-headline">{labels.demoTitle}</div>
+              <p className="mt-1 text-subhead text-ink-2">{labels.demoSubtitle}</p>
+              <p className="mt-1 text-caption text-ink-3">{labels.demoHint}</p>
             </div>
           </div>
 
           {error ? (
             <div
-              className="mt-4 rounded-md px-3 py-2 text-[12.5px]"
+              className="mt-4 rounded-chip px-3 py-2 text-subhead"
               style={{
-                background: "var(--error-soft)",
-                color: "var(--error)",
-                border: "1px solid var(--error-border)",
+                background: "var(--loss-soft)",
+                color: "var(--loss)",
+                border: "1px solid color-mix(in oklab, var(--loss) 40%, transparent)",
               }}
             >
               {error}
@@ -155,11 +149,11 @@ export function ProviderPanel({
           ) : null}
           {message ? (
             <div
-              className="mt-4 rounded-md px-3 py-2 text-[12.5px]"
+              className="mt-4 rounded-chip px-3 py-2 text-subhead"
               style={{
-                background: "var(--success-soft)",
-                color: "var(--success)",
-                border: "1px solid color-mix(in srgb, var(--success) 30%, transparent)",
+                background: "var(--gain-soft)",
+                color: "var(--gain)",
+                border: "1px solid color-mix(in srgb, var(--gain) 30%, transparent)",
               }}
             >
               {message}
@@ -168,13 +162,13 @@ export function ProviderPanel({
 
           <div className="mt-5 flex flex-wrap items-center gap-2">
             <Button onClick={() => seed("bbva")} disabled={isPending}>
-              {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : labels.seedBbva}
+              {isPending ? <Loader2 className="size-4 animate-spin" /> : labels.seedBbva}
             </Button>
             <Button variant="outline" onClick={() => seed("santander")} disabled={isPending}>
-              {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : labels.seedSantander}
+              {isPending ? <Loader2 className="size-4 animate-spin" /> : labels.seedSantander}
             </Button>
             {hasDemoConnections ? (
-              <Button variant="ghost" onClick={wipe} disabled={isPending} className="text-rose-600">
+              <Button variant="ghost" onClick={wipe} disabled={isPending} className="text-loss">
                 {labels.wipe}
               </Button>
             ) : null}

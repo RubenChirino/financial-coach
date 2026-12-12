@@ -43,7 +43,7 @@ export function OAuthSignin({
           <SubmitButton
             icon={<GoogleMark />}
             label={labels.withGoogle}
-            className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-[color:var(--border-default)] bg-white px-4 py-2.5 text-[14px] font-medium text-gray-900 shadow-sm hover:bg-gray-50"
+            className="flex w-full items-center justify-center gap-2.5 rounded-control border border-stroke bg-white px-4 py-2.5 text-callout font-medium text-gray-900 shadow-sm hover:bg-gray-50"
           />
         </form>
       ) : null}
@@ -59,7 +59,7 @@ export function OAuthSignin({
           <SubmitButton
             icon={<MicrosoftMark />}
             label={labels.withMicrosoft}
-            className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-[color:var(--border-default)] bg-white px-4 py-2.5 text-[14px] font-medium text-gray-900 shadow-sm hover:bg-gray-50"
+            className="flex w-full items-center justify-center gap-2.5 rounded-control border border-stroke bg-white px-4 py-2.5 text-callout font-medium text-gray-900 shadow-sm hover:bg-gray-50"
           />
         </form>
       ) : null}
@@ -75,15 +75,15 @@ export function OAuthSignin({
           <SubmitButton
             icon={<GitHubMark />}
             label={labels.withGitHub}
-            className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-[color:var(--border-default)] bg-[#24292F] px-4 py-2.5 text-[14px] font-medium text-white shadow-sm hover:bg-[#2d3338]"
+            className="flex w-full items-center justify-center gap-2.5 rounded-control border border-stroke bg-[#24292F] px-4 py-2.5 text-callout font-medium text-white shadow-sm hover:bg-[#2d3338]"
           />
         </form>
       ) : null}
 
       <div className="flex items-center gap-3 pt-1">
-        <div className="h-px flex-1 bg-[color:var(--border-default)]" />
-        <span className="text-[11px] text-[color:var(--text-tertiary)]">·</span>
-        <div className="h-px flex-1 bg-[color:var(--border-default)]" />
+        <div className="h-px flex-1 bg-stroke" />
+        <span className="text-micro text-ink-3">·</span>
+        <div className="h-px flex-1 bg-stroke" />
       </div>
 
       <form
@@ -96,16 +96,12 @@ export function OAuthSignin({
         <SubmitButton
           icon={<GuestMark />}
           label={labels.guest}
-          className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-[color:var(--border-default)] bg-transparent px-4 py-2.5 text-[14px] font-medium text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-app)]"
+          className="flex w-full items-center justify-center gap-2.5 rounded-control border border-stroke bg-transparent px-4 py-2.5 text-callout font-medium text-ink-2 hover:bg-nest"
         />
-        <p className="mt-1.5 text-center text-[11px] text-[color:var(--text-tertiary)]">
-          {labels.guestHint}
-        </p>
+        <p className="mt-1.5 text-center text-micro text-ink-3">{labels.guestHint}</p>
       </form>
 
-      <p className="pt-2 text-[11px] leading-relaxed text-[color:var(--text-tertiary)]">
-        {labels.legal}
-      </p>
+      <p className="pt-2 text-micro leading-relaxed text-ink-3">{labels.legal}</p>
     </div>
   );
 }

@@ -55,7 +55,7 @@ export function PinPad({
     <div className="grid grid-cols-3 gap-3">
       {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
         <PadButton key={n} onClick={() => onKey(n)} disabled={disabled} ariaLabel={`${n}`}>
-          <span className="text-[22px] font-semibold tabular-nums">{n}</span>
+          <span className="text-title font-semibold tnum">{n}</span>
         </PadButton>
       ))}
 
@@ -66,18 +66,18 @@ export function PinPad({
           ariaLabel={biometricLabel ?? "Biometric unlock"}
           muted
         >
-          <ScanFace className="h-[20px] w-[20px]" strokeWidth={2} />
+          <ScanFace className="size-5" strokeWidth={2} />
         </PadButton>
       ) : (
         <div aria-hidden />
       )}
 
       <PadButton onClick={() => onKey(0)} disabled={disabled} ariaLabel="0">
-        <span className="text-[22px] font-semibold tabular-nums">0</span>
+        <span className="text-title font-semibold tnum">0</span>
       </PadButton>
 
       <PadButton onClick={onDelete} disabled={disabled} ariaLabel="Delete" muted>
-        <Delete className="h-[20px] w-[20px]" strokeWidth={2} />
+        <Delete className="size-5" strokeWidth={2} />
       </PadButton>
     </div>
   );
@@ -103,12 +103,11 @@ function PadButton({
       disabled={disabled}
       aria-label={ariaLabel}
       className={cn(
-        "flex h-[60px] items-center justify-center rounded-xl border border-[color:var(--border-default)] bg-[color:var(--surface-card)] text-[color:var(--text-primary)] transition-all",
-        "hover:bg-[color:var(--brand-primary-soft)] hover:border-[color:var(--brand-primary-border)] active:scale-[0.97]",
+        "flex h-15 items-center justify-center rounded-card border border-stroke bg-glass-2 text-ink-1 shadow-glass transition-[background-color,border-color,transform] duration-(--dur-1)",
+        "hover:bg-glass-3 hover:border-brand/40 active:scale-[0.97]",
         "disabled:opacity-40 disabled:pointer-events-none",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface-app)]",
-        muted &&
-          "bg-transparent border-transparent text-[color:var(--text-tertiary)] hover:bg-[color:var(--brand-primary-soft)]",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-nest",
+        muted && "border-transparent bg-transparent text-ink-3 shadow-none hover:bg-glass-2",
       )}
     >
       {children}

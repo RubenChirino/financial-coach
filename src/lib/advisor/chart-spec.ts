@@ -73,6 +73,8 @@ export interface ChatChartPayload {
   shape: ChartShape | null;
   /** Currencies left out for lack of a rate: the chart says it is partial. */
   unconverted: string[];
+  /** Net worth: some past balances are worked out from transactions, not records. */
+  estimated?: boolean;
   /** Drawn again from today's data when an old conversation was opened. */
   redrawn?: boolean;
   /** Set when the turn already showed as many charts as it may. */
@@ -147,22 +149,30 @@ export function shapeSize(shape: ChartShape | null): number {
  */
 export function contentFromSteps(
   steps: readonly {
-    content: readonly { type: string; text?: string; toolName?: string; input?: unknown }[];
-    toolResults?: readonly { toolName?: string; input?: unknown; output?: unknown }[];
+    content: readonly {
+      type: string;
+      text?: string;
+      toolName?: string;
+      toolCallId?: string;
+      input?: unknown;
+    }[];
+    toolResults?: readonly { toolName?: string; toolCallId?: string; output?: unknown }[];
   }[],
 ): string {
   let out = "";
   for (const step of steps) {
+    // By call id, not by input: three identical calls with the third refused
+    // share an input, but only two were drawn.
     const drawn = new Set(
       (step.toolResults ?? [])
         .filter((r) => r.toolName === "show_chart" && (r.output as ChatChartPayload)?.shape)
-        .map((r) => JSON.stringify(r.input)),
+        .map((r) => r.toolCallId),
     );
     for (const part of step.content) {
       if (part.type === "text" && part.text) out += part.text;
       else if (part.type === "tool-call" && part.toolName === "show_chart") {
         const spec = chartSpecSchema.safeParse(part.input);
-        if (spec.success && drawn.has(JSON.stringify(part.input))) {
+        if (spec.success && part.toolCallId !== undefined && drawn.has(part.toolCallId)) {
           out += `${out && !out.endsWith("\n") ? "\n\n" : ""}${chartMarker(spec.data)}\n\n`;
         }
       }

@@ -46,7 +46,7 @@ export function Monogram({
         TONE_CLASS[monogramTone(code || name)],
         SIZES[size],
         shape === "circle" ? "rounded-full" : "rounded-control",
-        text.length > 2 && size !== "lg" && "text-[0.625rem]",
+        text.length > 2 && size !== "lg" && "text-micro tracking-tighter",
         className,
       )}
     >

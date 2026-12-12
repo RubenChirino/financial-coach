@@ -58,3 +58,26 @@ function dayNumber(at: Date, timeZone: string): number {
     .map(Number) as [number, number, number];
   return Date.UTC(y, m - 1, d);
 }
+
+/**
+ * How much of a consent is left, for the ring on its connection: the share
+ * of the time between linking and the end that remains, and the calendar
+ * days left. Null when the end is unknown.
+ */
+export function consentLeft(
+  createdAt: Date,
+  expiresAt: Date | null,
+  now: Date = new Date(),
+  timeZone: string = APP_TIME_ZONE,
+): { share: number; days: number } | null {
+  if (expiresAt === null) return null;
+  const total = expiresAt.getTime() - createdAt.getTime();
+  const left = expiresAt.getTime() - now.getTime();
+  if (left <= 0) return { share: 0, days: 0 };
+  const share = total > 0 ? Math.min(1, left / total) : 0;
+  const days = Math.max(
+    0,
+    Math.round((dayNumber(expiresAt, timeZone) - dayNumber(now, timeZone)) / DAY_MS),
+  );
+  return { share, days };
+}

@@ -7,8 +7,9 @@ import { homeCurrencyOf } from "@/lib/accounts/balances";
 import { getCategoryHistory } from "@/lib/categories/history";
 import { listCategoriesWithSpend } from "@/lib/categories/list";
 import { getMonthSummaries, getTopCategoriesThisMonth } from "@/lib/dashboard/summary";
+import { loadHomePortfolio } from "@/lib/home/data";
 import { getUnifiedNetWorthSeries } from "@/lib/networth/unified";
-import { getSpendingForecast } from "@/lib/predictions/forecast";
+import { getSpendingForecast, isCompleteForecast } from "@/lib/predictions/forecast";
 import { listSubscriptionsInHome } from "@/lib/recurring/list";
 import {
   type ChartShape,
@@ -106,10 +107,13 @@ async function shapeFor(
     case "category_breakdown": {
       const [home, rows] = await Promise.all([
         homeCurrencyOf(userId),
-        getTopCategoriesThisMonth(userId, MAX_ITEMS),
+        // Every category: one whose currency has no rate counts zero here and
+        // would be cut by the limit, taking its "left out" note with it.
+        getTopCategoriesThisMonth(userId, ALL_CATEGORIES),
       ]);
       const items = rows
         .filter((r) => r.spentCents > 0)
+        .slice(0, MAX_ITEMS)
         .map((r) => ({ key: String(r.categoryId), label: name(r), value: r.spentCents }));
       return {
         currency: home,
@@ -204,7 +208,14 @@ async function shapeFor(
               projectedFrom: history.length,
             }
           : null;
-      return { currency: forecast.currency, unconverted: forecast.unconverted, shape };
+      // A subscription of unknown currency is left out too, with no currency to name.
+      const unconverted = isCompleteForecast(forecast)
+        ? []
+        : unique([
+            ...forecast.unconverted,
+            ...(forecast.unknownCurrencySubscriptions > 0 ? [UNKNOWN_CURRENCY] : []),
+          ]);
+      return { currency: forecast.currency, unconverted, shape };
     }
     case "goal_progress": {
       const [home, rows] = await Promise.all([
@@ -236,19 +247,33 @@ async function shapeFor(
       };
     }
     case "net_worth": {
-      const series = await getUnifiedNetWorthSeries(userId, { days: months * 31 });
-      const known = series.points.filter(
-        (p) => series.knownFrom === null || p.date >= series.knownFrom,
-      );
+      // As Home draws it: investments in, from the first day there is data and
+      // every holding had a price. Before `coveredFrom` some balances are
+      // worked out backwards, which the chart says.
+      const portfolio = await loadHomePortfolio(userId);
+      const series = await getUnifiedNetWorthSeries(userId, {
+        days: months * 31,
+        portfolio: portfolio.history,
+      });
+      // The window asked for, too: with no bank accounts the series starts at
+      // the portfolio's first day, however long ago.
+      const windowFrom = new Date(Date.now() - months * 31 * 86_400_000).toISOString().slice(0, 10);
+      const from = latestDay(series.knownFrom, portfolio.historyFrom, windowFrom);
+      const known = series.points.filter((p) => from === null || p.date >= from);
       const step = Math.max(1, Math.ceil(known.length / LINE_POINTS));
       const points = known
         .filter((_, i) => i % step === 0 || i === known.length - 1)
         .map((p) => ({ date: p.date, value: p.netCents }));
       // A day with a balance that had no rate is drawn without it.
-      const partial = known.some((p) => !p.complete);
+      const partial =
+        known.some((p) => !p.complete) || !portfolio.historyKnown || portfolio.unpriced;
       return {
         currency: series.currency,
-        unconverted: partial ? ["?"] : [],
+        unconverted: partial ? [UNKNOWN_CURRENCY] : [],
+        estimated:
+          points.length >= 2 &&
+          series.coveredFrom !== null &&
+          (points[0]?.date ?? "") < series.coveredFrom,
         shape: points.length >= 2 ? { type: "line", points } : null,
       };
     }
@@ -256,6 +281,14 @@ async function shapeFor(
 }
 
 const unique = (list: readonly string[]) => [...new Set(list)].sort();
+
+/** More than there are categories. */
+const ALL_CATEGORIES = 500;
+/** Something left out with no currency to name: only "partial" is shown. */
+const UNKNOWN_CURRENCY = "?";
+
+const latestDay = (...days: (string | null)[]) =>
+  days.reduce<string | null>((a, b) => (a === null || (b !== null && b > a) ? b : a), null);
 
 /** Case and accents aside: "cafés" finds "Cafés" and "Cafes". */
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();

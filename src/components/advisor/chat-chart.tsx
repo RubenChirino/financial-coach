@@ -68,6 +68,7 @@ export function ChatChart({ chart, intlLocale }: { chart: ChatChartPayload; intl
       {chart.unconverted.length > 0 ? (
         <p className="mt-2 text-caption text-ink-3">{t("partial")}</p>
       ) : null}
+      {chart.estimated ? <p className="mt-2 text-caption text-ink-3">{t("estimated")}</p> : null}
     </div>
   );
 }

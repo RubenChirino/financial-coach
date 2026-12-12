@@ -19,7 +19,8 @@ export interface CategoryMonth {
  * One category's spending in each of the last `months` months, this one
  * included, oldest first and in the home currency. Transfers are left out.
  * `current` is this month as already shown elsewhere on the page: it is used
- * as is, so a rate stored in between can't make the two disagree.
+ * as is, so a rate stored in between can't make the two disagree. It must
+ * come from the same `now`, so it is the same month.
  */
 export async function getCategoryHistory(
   userId: number,

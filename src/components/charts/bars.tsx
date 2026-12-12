@@ -85,7 +85,8 @@ export function Bars({
       <span
         key={key}
         className={cn(
-          "absolute inset-x-0 rounded-xs",
+          // Privacy hides the length, which is an amount; the axis stays.
+          "sensitive-shape absolute inset-x-0 rounded-xs",
           b >= a ? "origin-bottom" : "origin-top",
           animate && "animate-grow-y",
         )}
@@ -102,7 +103,7 @@ export function Bars({
     return (
       <span
         data-range=""
-        className="absolute inset-x-[20%] border-y-2 border-ink-1 before:absolute before:inset-y-0 before:left-1/2 before:w-0.5 before:-translate-x-1/2 before:bg-ink-1"
+        className="sensitive-shape absolute inset-x-[20%] border-y-2 border-ink-1 before:absolute before:inset-y-0 before:left-1/2 before:w-0.5 before:-translate-x-1/2 before:bg-ink-1"
         style={{ bottom: `${bottom}%`, height: `${h}%` }}
       />
     );

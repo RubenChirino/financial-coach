@@ -1003,7 +1003,8 @@
           "amount": "Amount",
           "target": "Target",
           "date": "Date"
-        }
+        },
+        "estimated": "Earlier balances are estimated from your transactions."
       }
     }
   },
@@ -1297,7 +1298,8 @@
       "manual": "Added by hand",
       "imported": "Imported from a file"
     },
-    "syncPartial": "{count, plural, =0 {Some accounts didn’t sync} one {# new transaction, but some accounts failed} other {# new transactions, but some accounts failed}}"
+    "syncPartial": "{count, plural, =0 {Some accounts didn’t sync} one {# new transaction, but some accounts failed} other {# new transactions, but some accounts failed}}",
+    "consentDaysLeft": "{days, plural, one {# day of bank permission left} other {# days of bank permission left}}"
   },
   "goals": {
     "title": "Goals",

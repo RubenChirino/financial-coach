@@ -106,7 +106,7 @@ function Result({
       <div className="mx-auto max-w-xl">
         <Card>
           <CardHeader>
-            <CardTitle style={{ color: success ? "var(--success)" : "var(--error)" }}>
+            <CardTitle style={{ color: success ? "var(--gain)" : "var(--loss)" }}>
               {title}
             </CardTitle>
             <CardDescription>{description}</CardDescription>

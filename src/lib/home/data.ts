@@ -34,7 +34,8 @@ const HISTORY_DAYS = 730;
 /** Six bars in the flow chart. */
 const FLOW_MONTHS = 6;
 
-async function loadPortfolio(userId: number) {
+/** The portfolio as Home counts it in net worth (also the Coach's net-worth chart). */
+export async function loadHomePortfolio(userId: number) {
   if (!investEnabled()) return NO_PORTFOLIO;
   // Every day kept: net worth adds it to the accounts day by day.
   return homePortfolio(
@@ -49,7 +50,7 @@ async function loadPortfolio(userId: number) {
  */
 export async function getHomeData(userId: number, locale: "es" | "en") {
   const [portfolio, offset] = await Promise.all([
-    loadPortfolio(userId),
+    loadHomePortfolio(userId),
     latestDataMonthOffset(userId),
   ]);
 

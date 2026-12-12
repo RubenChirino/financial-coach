@@ -23,7 +23,10 @@ export function asciiLower(s: string): string {
   return s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 }
 
-const REGEX_SPECIAL = /[.*+?^${}()|[\]\\/-]/g;
+// With the `u` flag an escape must be one the context allows: `\-` is valid
+// only inside a class, so each context has its own set.
+const REGEX_SPECIAL = /[.*+?^${}()|[\]\\/]/g;
+const CLASS_SPECIAL = /[\]\\^-]/g;
 const single = (s: string) => [...s].length === 1;
 
 /** The pattern for a term; null for no term, which matches everything. */
@@ -42,7 +45,7 @@ export function searchPattern(term: string): SearchPattern | null {
       regex += c.replace(REGEX_SPECIAL, "\\$&");
     } else {
       glob += `[${cased.join("")}]`;
-      regex += `[${cased.join("").replace(REGEX_SPECIAL, "\\$&")}]`;
+      regex += `[${cased.join("").replace(CLASS_SPECIAL, "\\$&")}]`;
     }
   }
   return { glob: `*${glob}*`, regex: new RegExp(regex, "u") };

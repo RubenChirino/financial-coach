@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import type { ReactNode } from "react";
 import { HomeLocationForm } from "@/components/travels/home-location-form";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getUser } from "@/lib/auth/user";
 import { env } from "@/lib/env";
@@ -34,165 +34,154 @@ export default async function SettingsPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1>
+        <h1 className="text-display font-semibold tracking-tight text-ink-1">{t("title")}</h1>
       </header>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("language")}</CardTitle>
-          <CardDescription>
-            {t("languageHint", { language: locale === "es" ? "Español" : "English" })}
-          </CardDescription>
-        </CardHeader>
-      </Card>
+      <SettingsGroup
+        id="language"
+        title={t("language")}
+        description={t("languageHint", { language: locale === "es" ? "Español" : "English" })}
+      />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("currency")}</CardTitle>
-          <CardDescription>{t("currencyDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <CurrencySelector
-            current={user?.currency ?? "EUR"}
-            label={t("currency")}
-            hintLabel={t("currencyHint")}
-          />
-        </CardContent>
-      </Card>
+      <SettingsGroup id="currency" title={t("currency")} description={t("currencyDescription")}>
+        <CurrencySelector
+          current={user?.currency ?? "EUR"}
+          label={t("currency")}
+          hintLabel={t("currencyHint")}
+        />
+      </SettingsGroup>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{tTravels("homeTitle")}</CardTitle>
-          <CardDescription>{t("homeLocationDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <HomeLocationForm
-            initialCity={user?.homeCity ?? null}
-            initialCountry={user?.homeCountry ?? null}
-            countryOptions={countryOptions(locale)}
-          />
-        </CardContent>
-      </Card>
+      <SettingsGroup
+        id="home"
+        title={tTravels("homeTitle")}
+        description={t("homeLocationDescription")}
+      >
+        <HomeLocationForm
+          initialCity={user?.homeCity ?? null}
+          initialCountry={user?.homeCountry ?? null}
+          countryOptions={countryOptions(locale)}
+        />
+      </SettingsGroup>
 
       {!isOAuth && (
-        <Card id="llm">
-          <CardHeader>
-            <CardTitle>{t("llm")}</CardTitle>
-            <CardDescription>{t("llmDescription")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <LlmSelector
-              currentProvider={user?.llmProvider ?? "ollama"}
-              currentModel={user?.llmModel ?? "qwen2.5:14b-instruct-q4_K_M"}
-              available={availableProviders}
-              labels={{
-                providerLabel: t("llmProviderLabel"),
-                modelLabel: t("llmModelLabel"),
-                customModelLabel: t("llmCustomModelLabel"),
-                customModelPlaceholder: t("llmCustomModelPlaceholder"),
-                notConfigured: t("llmNotConfigured"),
-                localBadge: t("llmLocalBadge"),
-                cloudBadge: t("llmCloudBadge"),
-                save: t("llmSave"),
-                saved: t("llmSaved"),
-              }}
-            />
-          </CardContent>
-        </Card>
+        <SettingsGroup id="llm" title={t("llm")} description={t("llmDescription")}>
+          <LlmSelector
+            currentProvider={user?.llmProvider ?? "ollama"}
+            currentModel={user?.llmModel ?? "qwen2.5:14b-instruct-q4_K_M"}
+            available={availableProviders}
+            labels={{
+              providerLabel: t("llmProviderLabel"),
+              modelLabel: t("llmModelLabel"),
+              customModelLabel: t("llmCustomModelLabel"),
+              customModelPlaceholder: t("llmCustomModelPlaceholder"),
+              notConfigured: t("llmNotConfigured"),
+              localBadge: t("llmLocalBadge"),
+              cloudBadge: t("llmCloudBadge"),
+              save: t("llmSave"),
+              saved: t("llmSaved"),
+            }}
+          />
+        </SettingsGroup>
       )}
 
-      <Card>
-        <CardHeader className="flex-row items-start justify-between gap-4">
-          <div className="flex flex-col gap-1.5">
-            <CardTitle>{t("bank")}</CardTitle>
-            <CardDescription>
-              {linked > 0 ? t("bankLinkedCount", { count: linked }) : t("bankNotLinked")}
-            </CardDescription>
-          </div>
+      <SettingsGroup
+        id="bank"
+        title={t("bank")}
+        description={linked > 0 ? t("bankLinkedCount", { count: linked }) : t("bankNotLinked")}
+        action={
           <Button asChild variant="outline">
             <Link href="/settings/bank">{t("manage")}</Link>
           </Button>
-        </CardHeader>
-      </Card>
+        }
+      />
 
-      <Card id="rules">
-        <CardHeader>
-          <CardTitle>{t("rulesTitle")}</CardTitle>
-          <CardDescription>{t("rulesDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <RulesCard />
-        </CardContent>
-      </Card>
+      <SettingsGroup id="rules" title={t("rulesTitle")} description={t("rulesDescription")}>
+        <RulesCard />
+      </SettingsGroup>
 
       {user?.email ? (
-        <Card id="digest">
-          <CardHeader>
-            <CardTitle>{t("digestTitle")}</CardTitle>
-            <CardDescription>{t("digestDescription")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <DigestToggle initial={user.digestEmailOptIn} email={user.email} />
-          </CardContent>
-        </Card>
+        <SettingsGroup id="digest" title={t("digestTitle")} description={t("digestDescription")}>
+          <DigestToggle initial={user.digestEmailOptIn} email={user.email} />
+        </SettingsGroup>
       ) : null}
 
-      <Card id="backup">
-        <CardHeader>
-          <CardTitle>{t("backupTitle")}</CardTitle>
-          <CardDescription>{t("backupDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <BackupCard
-            labels={{
-              downloadLabel: t("backupDownload"),
-              downloadHint: t("backupDownloadHint"),
-              restoreLabel: t("backupRestore"),
-              restoreHint: t("backupRestoreHint"),
-              restoreStaged: t("backupRestoreStaged"),
-              restoreFailed: t("backupRestoreFailed"),
-              pickFile: t("backupPickFile"),
-            }}
-          />
-        </CardContent>
-      </Card>
+      <SettingsGroup id="backup" title={t("backupTitle")} description={t("backupDescription")}>
+        <BackupCard
+          labels={{
+            downloadLabel: t("backupDownload"),
+            downloadHint: t("backupDownloadHint"),
+            restoreLabel: t("backupRestore"),
+            restoreHint: t("backupRestoreHint"),
+            restoreStaged: t("backupRestoreStaged"),
+            restoreFailed: t("backupRestoreFailed"),
+            pickFile: t("backupPickFile"),
+          }}
+        />
+      </SettingsGroup>
 
-      <Card id="security">
-        <CardHeader>
-          <CardTitle>{t("security")}</CardTitle>
-          <CardDescription>{t("securityDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <SecurityCard
-            labels={{
-              changePinTitle: t("changePinTitle"),
-              changePinDescription: t("changePinDescription"),
-              currentPinLabel: t("currentPinLabel"),
-              newPinLabel: t("newPinLabel"),
-              confirmPinLabel: t("confirmPinLabel"),
-              changePinSubmit: t("changePinSubmit"),
-              changePinSuccess: t("changePinSuccess"),
-              dangerZone: t("dangerZone"),
-              deleteAllTitle: t("deleteAllTitle"),
-              deleteAllDescription: t("deleteAllDescription"),
-              deleteAllConfirm: t("deleteAllConfirm"),
-              deleteAllPinLabel: t("deleteAllPinLabel"),
-              deleteAllCancel: t("deleteAllCancel"),
-              deleteAllSubmit: t("deleteAllSubmit"),
-              deleteAllWarning: t("deleteAllWarning"),
-              error: {
-                invalidPin: t("errorInvalidPin"),
-                invalidNewPin: t("errorInvalidNewPin"),
-                mismatch: t("errorMismatch"),
-                samePin: t("errorSamePin"),
-                wrongPin: t("errorWrongPin"),
-                notAuthenticated: t("errorNotAuthenticated"),
-                generic: t("errorGeneric"),
-              },
-            }}
-          />
-        </CardContent>
-      </Card>
+      <SettingsGroup id="security" title={t("security")} description={t("securityDescription")}>
+        <SecurityCard
+          labels={{
+            changePinTitle: t("changePinTitle"),
+            changePinDescription: t("changePinDescription"),
+            currentPinLabel: t("currentPinLabel"),
+            newPinLabel: t("newPinLabel"),
+            confirmPinLabel: t("confirmPinLabel"),
+            changePinSubmit: t("changePinSubmit"),
+            changePinSuccess: t("changePinSuccess"),
+            dangerZone: t("dangerZone"),
+            deleteAllTitle: t("deleteAllTitle"),
+            deleteAllDescription: t("deleteAllDescription"),
+            deleteAllConfirm: t("deleteAllConfirm"),
+            deleteAllPinLabel: t("deleteAllPinLabel"),
+            deleteAllCancel: t("deleteAllCancel"),
+            deleteAllSubmit: t("deleteAllSubmit"),
+            deleteAllWarning: t("deleteAllWarning"),
+            error: {
+              invalidPin: t("errorInvalidPin"),
+              invalidNewPin: t("errorInvalidNewPin"),
+              mismatch: t("errorMismatch"),
+              samePin: t("errorSamePin"),
+              wrongPin: t("errorWrongPin"),
+              notAuthenticated: t("errorNotAuthenticated"),
+              generic: t("errorGeneric"),
+            },
+          }}
+        />
+      </SettingsGroup>
     </div>
+  );
+}
+
+/**
+ * One section of Settings: a heading the page links to (`/settings#llm`, as
+ * ⌘K does), what it is for, an optional action, and its controls.
+ */
+function SettingsGroup({
+  id,
+  title,
+  description,
+  action,
+  children,
+}: {
+  id: string;
+  title: ReactNode;
+  description?: ReactNode;
+  action?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <section id={id} aria-labelledby={`${id}-title`} className="surface-group space-y-4 p-5">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0 space-y-1">
+          <h2 id={`${id}-title`} className="text-headline text-ink-1">
+            {title}
+          </h2>
+          {description ? <p className="text-subhead text-ink-2">{description}</p> : null}
+        </div>
+        {action ? <div className="shrink-0">{action}</div> : null}
+      </div>
+      {children}
+    </section>
   );
 }

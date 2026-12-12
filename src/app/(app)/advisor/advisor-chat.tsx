@@ -62,9 +62,11 @@ type Segment =
 /**
  * A message as it is drawn: runs of text as one bubble each, and every chart
  * the coach showed (null while it loads) where it showed it. A chart that
- * failed, or past the turn's limit, draws nothing.
+ * failed, or past the turn's limit, draws nothing. `live`: this message's
+ * stream is still running. A chart still waiting when it stopped (Stop, an
+ * error) will never come, so it draws nothing either.
  */
-function segmentsOf(m: UIMessage): Segment[] {
+function segmentsOf(m: UIMessage, live: boolean): Segment[] {
   const out: Segment[] = [];
   m.parts.forEach((p, i) => {
     if (p.type === "text") {
@@ -75,7 +77,7 @@ function segmentsOf(m: UIMessage): Segment[] {
       if (p.state === "output-available") {
         const chart = p.output as ChatChartPayload;
         if (!chart.refused) out.push({ type: "chart", key: `c${i}`, chart });
-      } else if (p.state === "input-streaming" || p.state === "input-available") {
+      } else if (live && (p.state === "input-streaming" || p.state === "input-available")) {
         out.push({ type: "chart", key: `c${i}`, chart: null });
       }
     }
@@ -453,8 +455,9 @@ function AdvisorChatView(props: ViewProps) {
               <p className="max-w-sm text-subhead text-ink-2">{props.labels.empty}</p>
             </div>
           ) : (
-            chat.messages.map((m) => {
-              const segments = segmentsOf(m);
+            chat.messages.map((m, i) => {
+              const live = isStreaming && i === chat.messages.length - 1;
+              const segments = segmentsOf(m, live);
               if (segments.length === 0) return null;
               return (
                 <div

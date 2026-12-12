@@ -24,10 +24,10 @@ export default async function LinkBankPage({
     <div className="mx-auto max-w-3xl space-y-6">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">{t("pickInstitution")}</h1>
-        <p className="text-sm text-muted-foreground">{t("pickInstitutionHint")}</p>
+        <p className="text-subhead text-ink-2">{t("pickInstitutionHint")}</p>
       </header>
       {!result.ok ? (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+        <div className="rounded-control border border-loss/40 bg-loss-soft p-4 text-subhead text-loss">
           {result.error}
         </div>
       ) : (
