@@ -87,8 +87,9 @@ export async function searchCommands(
         currency: accounts.currency,
       })
       .from(accounts)
-      .where(eq(accounts.userId, userId))
-      .limit(SCAN),
+      // All of them: the match runs in code (accent-insensitive), so a limit
+      // here could drop the very one asked for.
+      .where(eq(accounts.userId, userId)),
     db
       .select({
         id: goals.id,
@@ -97,8 +98,7 @@ export async function searchCommands(
         targetCents: goals.targetCents,
       })
       .from(goals)
-      .where(eq(goals.userId, userId))
-      .limit(SCAN),
+      .where(eq(goals.userId, userId)),
     db
       .select({ id: categories.id, nameEs: categories.nameEs, nameEn: categories.nameEn })
       .from(categories)

@@ -15,9 +15,13 @@ const SCORE = { exact: 100, prefix: 80, word: 60, inside: 40 } as const;
 function wordScore(word: string, text: string): number {
   if (text === word) return SCORE.exact;
   if (text.startsWith(word)) return SCORE.prefix;
-  const at = text.indexOf(word);
-  if (at === -1) return 0;
-  return /[\p{L}\p{N}]/u.test(text.charAt(at - 1)) ? SCORE.inside : SCORE.word;
+  // Any occurrence at a word start counts ("market" in "Supermarket market").
+  let found = false;
+  for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + 1)) {
+    found = true;
+    if (!/[\p{L}\p{N}]/u.test(text.charAt(at - 1))) return SCORE.word;
+  }
+  return found ? SCORE.inside : 0;
 }
 
 /**

@@ -85,6 +85,17 @@ describe("searchCommands", () => {
     expect(tx?.href).not.toContain("central");
   });
 
+  it("finds a goal past the first two hundred", async () => {
+    const many = Array.from({ length: 205 }, (_, i) => ({
+      userId: 3,
+      title: `Goal ${String(i).padStart(3, "0")}`,
+      targetCents: 1_000,
+    }));
+    await fixture.db.insert(users).values({ id: 3, encryptionSalt: "c" });
+    await fixture.db.insert(goals).values(many);
+    expect((await searchCommands(3, "Goal 204", "en")).goals[0]?.label).toBe("Goal 204");
+  });
+
   it("returns nothing for an empty query", async () => {
     const r = await searchCommands(USER, "  ", "en");
     expect(Object.values(r).flat()).toEqual([]);
