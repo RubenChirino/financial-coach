@@ -164,7 +164,6 @@ export default async function AdvisorPage({
       </header>
       {tabs}
       <AdvisorChat
-        key={activeId ?? "new"}
         locale={locale}
         conversations={conversations}
         activeConversationId={activeId}
