@@ -38,9 +38,9 @@ describe("headingFor", () => {
   });
 
   it("renders the h1 in the shell only for pages without their own", () => {
-    const inShell = ["/", "/goals", "/investments", "/transactions"];
+    const inShell = ["/", "/goals", "/investments", "/transactions", "/banks", "/subscriptions"];
     for (const path of inShell) expect(headingFor(path, true).inShell, path).toBe(true);
-    for (const path of ["/banks", "/categories", "/advisor", "/predictions"]) {
+    for (const path of ["/travels", "/categories", "/advisor", "/predictions"]) {
       expect(headingFor(path, true).inShell, path).toBe(false);
     }
   });

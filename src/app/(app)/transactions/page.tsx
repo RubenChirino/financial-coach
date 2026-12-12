@@ -134,6 +134,7 @@ export default async function TransactionsPage({
                 complete={offset < 0}
                 pace={{ current, previous }}
                 merchants={top.merchants}
+                unconverted={top.unconverted}
                 currency={top.currency}
                 intlLocale={intlLocale}
               />

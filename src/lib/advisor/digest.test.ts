@@ -89,6 +89,7 @@ describe("buildDigest with a subscription that can't be converted", () => {
     currency: homeAverageCents === null ? "GBP" : "EUR",
     homeAverageCents,
     homeMonthlyCents: homeAverageCents,
+    homeYearlyCents: homeAverageCents === null ? null : homeAverageCents * 12,
     frequencyDays: 30,
     lastSeenAt: new Date(Date.now() - lastSeenDaysAgo * DAY),
     isActive: true,

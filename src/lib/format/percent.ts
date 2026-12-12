@@ -37,3 +37,8 @@ export function formatSignedPct(
     signDisplay: unsigned ? "never" : "exceptZero",
   }).format(value);
 }
+
+/** A yearly rate from basis points, as the number alone: 1990 → "19.9", "19,9". */
+export function formatRate(bps: number, intlLocale: string): string {
+  return new Intl.NumberFormat(intlLocale, { maximumFractionDigits: 2 }).format(bps / 100);
+}

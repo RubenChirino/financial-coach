@@ -282,7 +282,8 @@
       "partial": "Incompleto",
       "unconverted": "{count, plural, one {# cuenta aún no tiene tipo de cambio y no se suma a este total.} other {# cuentas aún no tienen tipo de cambio y no se suman a este total.}}",
       "cushion": "{count, plural, =1 {{months} mes de gastos cubierto} other {{months} meses de gastos cubiertos}}",
-      "cushionHint": "Lo habitual es tener entre 3 y 6 meses."
+      "cushionHint": "Lo habitual es tener entre 3 y 6 meses.",
+      "imported": "Importada"
     },
     "coach": {
       "title": "Resumen de hoy",
@@ -315,7 +316,8 @@
         "of": "<spent></spent> de <budget></budget>",
         "paceTitle": "Día a día",
         "thisMonth": "Este mes",
-        "monthBefore": "Mes anterior"
+        "monthBefore": "Mes anterior",
+        "spentAtLeast": "Gastado, como mínimo"
       },
       "saved": {
         "title": "Cómo va el mes",
@@ -539,8 +541,13 @@
     "heatmapMore": "Más",
     "merchants": {
       "title": "Donde más gastas",
-      "count": "{count, plural, one {# compra} other {# compras}}"
-    }
+      "count": "{count, plural, one {# compra} other {# compras}}",
+      "unconverted": "Faltan los importes en {currencies}: aún no hay tipo de cambio."
+    },
+    "searchError": "No pudimos buscar. Inténtalo de nuevo.",
+    "heatmapFull": "Has elegido {count} días, el máximo. Quita alguno para elegir otro.",
+    "heatmapPartial": "Parcial",
+    "heatmapPartialHint": "con importes sin tipo de cambio todavía"
   },
   "categories": {
     "title": "Presupuestos y categorías",
@@ -595,20 +602,25 @@
     "unknownCurrency": "{count, plural, one {Una suscripción de moneda desconocida no se suma} other {# suscripciones de moneda desconocida no se suman}} a este total hasta que la detección {count, plural, one {la} other {las}} vuelva a encontrar.",
     "active": "Activas",
     "inactive": "Inactivas",
-    "pause": "Pausar",
-    "resume": "Reanudar",
     "freqWeekly": "Semanal",
     "freqBiweekly": "Quincenal",
     "freqMonthly": "Mensual",
     "freqQuarterly": "Trimestral",
     "freqYearly": "Anual",
-    "lastSeen": "última: {date}",
+    "lastSeen": "Último cargo: {date}",
     "upcomingTitle": "Próximas renovaciones",
     "dueToday": "Hoy",
     "dueTomorrow": "Mañana",
     "dueInDays": "en {days, plural, one {# día} other {# días}}",
     "monthlyEquivalent": "<amt></amt>/mes",
-    "currencyUnknown": "Moneda desconocida"
+    "currencyUnknown": "Moneda desconocida",
+    "yearlyTotal": "<amt></amt> al año",
+    "upcomingHint": "Cargos previstos en los próximos {days} días",
+    "showAllRenewals": "{count, plural, one {Ver # más} other {Ver # más}}",
+    "priceUp": "Sube un {pct} %",
+    "activeLabel": "Contar {name} como activa",
+    "activeError": "No se pudo guardar el cambio. Inténtalo de nuevo.",
+    "runError": "No se pudieron buscar suscripciones. Inténtalo de nuevo."
   },
   "travels": {
     "title": "Viajes",
@@ -942,7 +954,6 @@
     "connectionDeleted": "Conexión bancaria eliminada",
     "connectionDeleteBody": "{name} dejará de sincronizarse. Puedes reconectar cuando quieras desde Ajustes → Banco.",
     "syncAll": "Sincronizar",
-    "syncSuccess": "Sincronización completada",
     "accounts": "cuentas",
     "accountsCount": "{count, plural, one {# cuenta} other {# cuentas}}",
     "lastSynced": "Última sincronización",
@@ -1084,8 +1095,35 @@
       "minPayment": "Mín.",
       "purposeAria": "Para qué es {name}",
       "purposeError": "No se pudo cambiar para qué es esta cuenta. Inténtalo de nuevo.",
-      "edit": "Editar cuenta"
-    }
+      "edit": "Editar cuenta",
+      "menu": "Opciones de {name}"
+    },
+    "accountsTitle": "Cuentas",
+    "accountsSubtitle": "Lo que tienes y lo que debes, banco a banco.",
+    "institutions": "Por banco",
+    "partial": "Incompleto",
+    "syncedAgo": "Sincronizado {when}",
+    "notSynced": "Aún sin sincronizar",
+    "trendNote": "Las líneas y los porcentajes muestran los últimos 30 días.",
+    "syncDone": "{count, plural, =0 {Todo al día} one {# movimiento nuevo} other {# movimientos nuevos}}",
+    "syncFailed": "No se pudo sincronizar",
+    "overview": {
+      "chartTitle": "Lo que tienes y lo que debes",
+      "kind": "Tipo",
+      "amount": "Importe",
+      "assets": "Lo que tienes",
+      "debts": "Lo que debes",
+      "unconverted": "{count, plural, one {# cuenta está en una moneda sin tipo de cambio y no se suma a este total.} other {# cuentas están en una moneda sin tipo de cambio y no se suman a este total.}}"
+    },
+    "consent": {
+      "expired": "Permiso caducado: vuelve a conectar",
+      "soon": "{days, plural, =0 {El permiso caduca hoy} one {El permiso caduca en # día} other {El permiso caduca en # días}}"
+    },
+    "sources": {
+      "manual": "Añadidas a mano",
+      "imported": "Importadas de un archivo"
+    },
+    "syncPartial": "{count, plural, =0 {Algunas cuentas no se sincronizaron} one {# movimiento nuevo, pero fallaron algunas cuentas} other {# movimientos nuevos, pero fallaron algunas cuentas}}"
   },
   "goals": {
     "title": "Objetivos",
@@ -2295,13 +2333,17 @@
     "belowMinimums": "Este importe no cubre las cuotas mínimas, así que algunas deudas se retrasarán.",
     "rateUnknown": "Algunas deudas no tienen interés indicado, así que sus intereses no se cuentan. Añade el interés a la cuenta para un plan exacto.",
     "unconverted": "{count, plural, one {# deuda está en una moneda sin tipo de cambio y no se cuenta.} other {# deudas están en una moneda sin tipo de cambio y no se cuentan.}}",
-    "chartLabel": "Total que debes a lo largo del tiempo",
+    "chartLabel": "Lo que te queda por pagar",
     "order": "Orden de pago (primero el interés más alto)",
     "rateMissing": "Sin interés indicado",
     "rate": "{rate} % anual",
     "paidIn": "{count, plural, one {pagada en # mes} other {pagada en # meses}}",
     "saveError": "No se pudo guardar el importe. Inténtalo de nuevo.",
-    "saved": "Plan de pago actualizado"
+    "saved": "Plan de pago actualizado",
+    "timelineLabel": "Cuándo se paga cada deuda",
+    "month": "Mes",
+    "total": "Total",
+    "today": "Hoy"
   },
   "charts": {
     "showData": "Ver datos",

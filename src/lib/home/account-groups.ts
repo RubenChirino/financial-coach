@@ -30,6 +30,8 @@ export interface AccountRow {
   institutionLogoUrl: string | null;
   ibanLast4: string | null;
   isManual: boolean;
+  /** Created by importing a file: no bank behind it either. */
+  isImported: boolean;
   /** In the account's own currency. */
   balanceCents: number;
   currency: string;
@@ -50,7 +52,8 @@ export interface AccountGroup {
   hasPortfolio: boolean;
 }
 
-function trendOf(series: AccountSeries | undefined): AccountRow["trend"] {
+/** An account's last 30 days, or null when its records can't say. */
+export function trendOf(series: AccountSeries | undefined): AccountRow["trend"] {
   if (!series || series.mixedCurrency) return null;
   const points = series.points.slice(-(TREND_DAYS + 1));
   const first = points[0];
@@ -86,6 +89,7 @@ export function accountGroups(input: {
         institutionLogoUrl: inst.institutionLogoUrl,
         ibanLast4: a.ibanLast4,
         isManual: a.isManual,
+        isImported: inst.source === "imported",
         balanceCents: a.balanceCents,
         currency: a.currency,
         homeCents: input.homeCents.get(a.id) ?? null,

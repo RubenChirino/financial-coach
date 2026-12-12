@@ -18,9 +18,15 @@ import { PillLinks } from "@/components/ui/pill-tabs";
 import { Select } from "@/components/ui/select";
 import { Sheet } from "@/components/ui/sheet";
 import { capitalize } from "@/lib/format/month";
-import { type CategoryOption, loadMoreTransactionsAction } from "@/lib/transactions/actions";
-import { type TransactionQuery, transactionsHref } from "@/lib/transactions/filters";
+import {
+  type CategoryOption,
+  loadMoreTransactionsAction,
+  type SearchResult,
+  searchTransactionsAction,
+} from "@/lib/transactions/actions";
+import { MAX_SEARCH, type TransactionQuery, transactionsHref } from "@/lib/transactions/filters";
 import type { TransactionCursor, TransactionRow, TransactionTotals } from "@/lib/transactions/list";
+import { transactionSearch } from "@/lib/transactions/search-box";
 import { type HomeTotals, sumsByCurrency, totalsInHome } from "@/lib/transactions/totals";
 import { cn } from "@/lib/utils";
 import { CategorySheet } from "./category-sheet";
@@ -73,12 +79,84 @@ export function groupByDay(rows: readonly TransactionRow[]) {
     .map(([day, dayRows]) => ({ day, rows: dayRows }));
 }
 
+/**
+ * The term searched for across all the transactions, and what it found. A term
+ * in the URL (an old link) is the page's own listing. One typed here is
+ * fetched on its own and never written to the URL: it can be a name.
+ */
+function useSearch(query: TransactionQuery) {
+  const [term, setTerm] = useState(query.q);
+  const [found, setFound] = useState<(SearchResult & { key: string }) | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [seenQ, setSeenQ] = useState(query.q);
+  if (seenQ !== query.q) {
+    setSeenQ(query.q);
+    if (query.q) setTerm(query.q);
+  }
+  const typed = term !== query.q;
+  const key = transactionsHref({ ...query, heatmapYear: undefined, q: term });
+
+  // A term sent from the top bar, now or while this screen was still loading.
+  useEffect(() => {
+    const take = () => {
+      const sent = transactionSearch.take();
+      if (sent !== null) setTerm(sent);
+    };
+    take();
+    return transactionSearch.subscribe(take);
+  }, []);
+
+  const filters = JSON.stringify(filtersOf(query, term));
+  useEffect(() => {
+    if (!typed) return;
+    let stale = false;
+    setFailed(false);
+    searchTransactionsAction(JSON.parse(filters)).then(
+      (res) => {
+        if (stale) return;
+        if (res) setFound({ ...res, key });
+        else setFailed(true);
+      },
+      () => {
+        if (!stale) setFailed(true);
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  }, [typed, key, filters]);
+
+  return {
+    term,
+    setTerm,
+    key,
+    /** Null while it is loading, and when the page's own listing is the one. */
+    found: typed && found?.key === key ? found : null,
+    setFound,
+    searching: typed && found?.key !== key && !failed,
+    failed: typed && failed,
+  };
+}
+
+const filtersOf = (query: TransactionQuery, term: string) => ({
+  needsReviewOnly: query.review || undefined,
+  query: term || undefined,
+  accountId: query.accountId,
+  dates: query.dates.length > 0 ? query.dates : undefined,
+});
+
 export function TransactionsView(props: TransactionsViewProps) {
-  const { rows, query, filterTotals, locale, intlLocale, aside } = props;
+  const { query, locale, intlLocale } = props;
   const t = useTranslations("transactions");
   const router = useRouter();
 
-  const [search, setSearch] = useState(query.q);
+  const { term, setTerm, key, found, setFound, searching, failed } = useSearch(query);
+  const rows = found?.rows ?? props.rows;
+  const filterTotals = found?.totals ?? props.filterTotals;
+  // The month cards are about every transaction, not about a search.
+  const aside = term ? null : props.aside;
+
+  const [search, setSearch] = useState(term);
   const [bank, setBank] = useState("all");
   const [category, setCategory] = useState("all");
   const [extraRows, setExtraRows] = useState<TransactionRow[]>([]);
@@ -86,15 +164,23 @@ export function TransactionsView(props: TransactionsViewProps) {
   const [loadFailed, setLoadFailed] = useState(false);
   const [loading, startLoading] = useTransition();
 
-  // New filters in the URL make a new listing: drop the pages of the old one.
-  const listing = transactionsHref({ ...query, heatmapYear: undefined });
-  const [shown, setShown] = useState({ listing, q: query.q });
+  // Other filters make another listing: drop the pages of the old one. Counted,
+  // so going back to the same filters isn't taken for never having left.
+  const listing = `${key} ${found !== null}`;
+  const [shown, setShown] = useState({ listing, term, count: 0 });
   if (shown.listing !== listing) {
-    setShown({ listing, q: query.q });
+    setShown({ listing, term, count: shown.count + 1 });
     setExtraRows([]);
-    setCursor(props.initialNextCursor);
+    setCursor(found ? found.nextCursor : props.initialNextCursor);
     setLoadFailed(false);
-    if (shown.q !== query.q) setSearch(query.q);
+    if (shown.term !== term) setSearch(term);
+  }
+
+  /** Searches everything for `text`; "" goes back to the whole listing. */
+  function searchAll(text: string) {
+    setTerm(text);
+    setSearch(text);
+    if (query.q && text !== query.q) router.replace(transactionsHref({ ...query, q: "" }));
   }
 
   const allRows = useMemo(() => [...rows, ...extraRows], [rows, extraRows]);
@@ -111,36 +197,33 @@ export function TransactionsView(props: TransactionsViewProps) {
 
   // The search box and the two lists narrow only the rows loaded so far.
   // Without them, the server's totals cover the whole listing.
-  const narrowed = bank !== "all" || category !== "all" || q !== query.q.toLowerCase();
+  const narrowed = bank !== "all" || category !== "all" || q !== term.toLowerCase();
   const partial = narrowed && cursor !== null;
   const totals: HomeTotals = narrowed
     ? totalsInHome(sumsByCurrency(filtered), filterTotals.rates, filterTotals.currency)
     : filterTotals;
-  const urlFilters = query.review || !!query.q || !!query.accountId || query.dates.length > 0;
+  const filteredByUser = query.review || !!term || !!query.accountId || query.dates.length > 0;
 
-  const current = useRef(listing);
+  const current = useRef(shown.count);
   useEffect(() => {
-    current.current = listing;
-  }, [listing]);
+    current.current = shown.count;
+  }, [shown.count]);
 
   function loadMore() {
     if (!cursor || loading) return;
     setLoadFailed(false);
+    const startedIn = shown.count;
     startLoading(async () => {
       try {
         // The filters of the first page, not the live search box.
-        const next = await loadMoreTransactionsAction(cursor, {
-          needsReviewOnly: query.review || undefined,
-          query: query.q || undefined,
-          accountId: query.accountId,
-        });
+        const next = await loadMoreTransactionsAction(cursor, filtersOf(query, term));
         // The filters changed meanwhile: this page belongs to the old listing.
-        if (current.current !== listing) return;
+        if (current.current !== startedIn) return;
         const seen = new Set(allRows.map((r) => r.id));
         setExtraRows((prev) => [...prev, ...next.rows.filter((r) => !seen.has(r.id))]);
         setCursor(next.nextCursor);
       } catch {
-        setLoadFailed(true);
+        if (current.current === startedIn) setLoadFailed(true);
       }
     });
   }
@@ -164,19 +247,20 @@ export function TransactionsView(props: TransactionsViewProps) {
       s && (opening === undefined || s.opening === opening) ? { ...s, open: false } : s,
     );
 
-  /** The server re-sends only the first page, so later ones are patched here. */
+  /** The server re-sends only its first page, so the rest are patched here. */
   function onChanged(id: number, change: Partial<TransactionRow>) {
     const group =
       change.transferGroupId === null
         ? allRows.find((r) => r.id === id)?.transferGroupId
         : undefined;
-    setExtraRows((prev) =>
+    const patch = (prev: TransactionRow[]) =>
       prev
         .map((r) =>
           r.id === id || (group && r.transferGroupId === group) ? { ...r, ...change } : r,
         )
-        .filter((r) => !query.review || r.needsReview),
-    );
+        .filter((r) => !query.review || r.needsReview);
+    setExtraRows(patch);
+    setFound((prev) => prev && { ...prev, rows: patch(prev.rows) });
   }
 
   const list = (
@@ -190,30 +274,39 @@ export function TransactionsView(props: TransactionsViewProps) {
         query={query}
         accountLabel={props.accountLabel}
         needsReview={props.needsReview}
-        onSearchAll={() => router.push(transactionsHref({ ...query, q: search.trim() }))}
+        term={term}
+        searching={searching}
+        onSearchAll={searchAll}
         onClear={() => {
-          setSearch(query.q);
+          setSearch(term);
           setBank("all");
           setCategory("all");
         }}
         narrowed={narrowed}
         note={
           partial
-            ? t(q !== query.q.toLowerCase() ? "searchLoadedOnly" : "shownOfLoaded", {
+            ? t(q !== term.toLowerCase() ? "searchLoadedOnly" : "shownOfLoaded", {
                 shown: filtered.length,
                 loaded: allRows.length,
               })
             : null
         }
       />
+      {failed ? (
+        <p role="alert" className="text-subhead text-loss">
+          {t("searchError")}
+        </p>
+      ) : null}
       {days.length === 0 ? (
         <EmptyState
           Icon={SearchX}
           title={t("noMatch")}
           action={
-            urlFilters ? (
+            filteredByUser ? (
               <Button asChild variant="glass">
-                <Link href="/transactions">{t("showAll")}</Link>
+                <Link href="/transactions" onClick={() => setTerm("")}>
+                  {t("showAll")}
+                </Link>
               </Button>
             ) : undefined
           }
@@ -255,7 +348,7 @@ export function TransactionsView(props: TransactionsViewProps) {
       <Totals
         totals={totals}
         intlLocale={intlLocale}
-        scope={t(narrowed ? "scopeLoaded" : urlFilters ? "scopeFilter" : "scopeAll")}
+        scope={t(narrowed ? "scopeLoaded" : filteredByUser ? "scopeFilter" : "scopeAll")}
         partial={partial}
       />
       {props.heatmap}
@@ -357,6 +450,9 @@ function Totals({
   );
 }
 
+const CHIP =
+  "inline-flex h-9 max-w-full cursor-pointer items-center gap-1.5 rounded-full bg-brand-soft px-3.5 text-subhead font-semibold text-brand hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand";
+
 function Filters(props: {
   search: string;
   setSearch: (v: string) => void;
@@ -370,20 +466,18 @@ function Filters(props: {
   query: TransactionQuery;
   accountLabel?: string;
   needsReview: number;
-  onSearchAll: () => void;
+  /** What the list was searched for, wherever it came from. */
+  term: string;
+  searching: boolean;
+  onSearchAll: (text: string) => void;
   onClear: () => void;
   narrowed: boolean;
   note: string | null;
 }) {
   const t = useTranslations("transactions");
-  const { query } = props;
+  const { query, term } = props;
   // What the URL narrows to, each with a link that drops only that filter.
   const chips = [
-    query.q && {
-      key: "q",
-      label: t("searchResultsFor", { query: query.q }),
-      href: transactionsHref({ ...query, q: "" }),
-    },
     query.accountId && {
       key: "account",
       label: props.accountLabel ?? t("unknownAccount"),
@@ -403,7 +497,7 @@ function Filters(props: {
           className="grid grid-cols-2 gap-2 md:grid-cols-[1fr_11rem_12rem]"
           onSubmit={(e) => {
             e.preventDefault();
-            props.onSearchAll();
+            props.onSearchAll(props.search.trim());
           }}
         >
           <div className="relative col-span-2 md:col-span-1">
@@ -414,6 +508,7 @@ function Filters(props: {
             <Input
               type="search"
               enterKeyHint="search"
+              maxLength={MAX_SEARCH}
               value={props.search}
               onChange={(e) => props.setSearch(e.target.value)}
               aria-label={t("searchPlaceholder")}
@@ -471,13 +566,19 @@ function Filters(props: {
             },
           ]}
         />
+        {term ? (
+          <button type="button" onClick={() => props.onSearchAll("")} className={CHIP}>
+            <span className="truncate">{t("searchResultsFor", { query: term })}</span>
+            {props.searching ? (
+              <Loader2 aria-hidden className="size-3.5 shrink-0 animate-spin" />
+            ) : (
+              <X aria-hidden className="size-3.5 shrink-0" />
+            )}
+            <span className="sr-only">{t("removeFilter")}</span>
+          </button>
+        ) : null}
         {chips.map((c) => (
-          <Link
-            key={c.key}
-            href={c.href}
-            scroll={false}
-            className="inline-flex h-9 max-w-full items-center gap-1.5 rounded-full bg-brand-soft px-3.5 text-subhead font-semibold text-brand hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-          >
+          <Link key={c.key} href={c.href} scroll={false} className={CHIP}>
             <span className="truncate">{c.label}</span>
             <X aria-hidden className="size-3.5 shrink-0" />
             <span className="sr-only">{t("removeFilter")}</span>

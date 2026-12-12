@@ -16,8 +16,8 @@ import { encryptField, FIELD } from "@/lib/crypto";
 import { isAccountCurrency } from "@/lib/currency/codes";
 import { ensureFxRates, homeCurrencyOf } from "./balances";
 import { snapshotBalances } from "./history";
+import { MANUAL_INSTITUTION_GCID } from "./local-institutions";
 
-const MANUAL_INSTITUTION_GCID = "MANUAL_LOCAL";
 const MANUAL_REFERENCE = "manual-local";
 
 export type ManualAccountKind = "cash" | "investment" | "property" | "vehicle" | "loan" | "other";

@@ -13,6 +13,7 @@ import {
 } from "@/db/schema";
 import { converter, ensureFxRates, homeCurrencyOf, syncedHomeRates } from "@/lib/accounts/balances";
 import { knownConsentExpiry } from "@/lib/accounts/consent";
+import { IMPORTED_INSTITUTION_GCID } from "@/lib/accounts/local-institutions";
 import { monthRange } from "@/lib/dates";
 import { type CurrencySums, totalsInHome } from "@/lib/transactions/totals";
 
@@ -380,6 +381,8 @@ export interface InstitutionGroup {
   institutionLogoUrl: string | null;
   requisitionId: number;
   provider: string;
+  /** A linked bank (or the demo), accounts added by hand, or created by an import. */
+  source: "bank" | "manual" | "imported";
   status: string;
   lastSyncedAt: Date | null;
   /** When the bank consent ends (the link stops syncing); null if unknown. See `knownConsentExpiry`. */
@@ -420,6 +423,7 @@ export async function listInstitutionGroups(userId: number): Promise<Institution
       expiresAt: requisitions.expiresAt,
       institutionName: institutions.name,
       institutionLogoUrl: institutions.logoUrl,
+      institutionCode: institutions.providerInstitutionId,
     })
     .from(accounts)
     .innerJoin(requisitions, eq(requisitions.id, accounts.requisitionId))
@@ -438,6 +442,12 @@ export async function listInstitutionGroups(userId: number): Promise<Institution
         institutionLogoUrl: r.institutionLogoUrl,
         requisitionId: r.requisitionId,
         provider: r.provider,
+        source:
+          r.provider === "manual"
+            ? "manual"
+            : r.institutionCode === IMPORTED_INSTITUTION_GCID
+              ? "imported"
+              : "bank",
         status: r.status,
         lastSyncedAt: null,
         expiresAt: knownConsentExpiry(r.provider, r.expiresAt ?? null),

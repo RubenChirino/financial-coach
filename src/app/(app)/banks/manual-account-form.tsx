@@ -1,10 +1,21 @@
 "use client";
 
-import { Loader2, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { createPortal } from "react-dom";
+import { type ReactNode, useMemo, useState, useTransition } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import type { AccountPurpose } from "@/db/schema";
 import {
   createManualAccountAction,
@@ -18,35 +29,32 @@ import { ACCOUNT_CURRENCIES } from "@/lib/currency/codes";
 const KINDS: ManualAccountKind[] = ["cash", "loan", "investment", "property", "vehicle", "other"];
 const PURPOSES: AccountPurpose[] = ["spending", "emergency", "savings"];
 
-const inputClass =
-  "h-9.5 w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13.5px] outline-none focus:border-[color:var(--brand-primary)]";
-const labelClass = "mb-1 block text-[12px] font-medium text-[color:var(--text-secondary)]";
-
-/** "19,9" or "19.9" → 1990 bps; "" → null; NaN when it isn't a number. */
-function parseDecimal(raw: FormDataEntryValue | null): number | null {
-  const text = String(raw ?? "")
-    .trim()
-    .replace(",", ".");
-  if (text === "") return null;
-  return Number.parseFloat(text);
+/** A number field's value: null when it is empty, NaN when it isn't a number. */
+function numberIn(form: HTMLFormElement, name: string): number | null {
+  const field = form.elements.namedItem(name);
+  if (!(field instanceof HTMLInputElement)) return null;
+  // Half a number ("1.e") reads as empty, which would erase what was saved.
+  if (field.validity.badInput) return Number.NaN;
+  const text = field.value.trim().replace(",", ".");
+  return text === "" ? null : Number.parseFloat(text);
 }
 
 type FormError = "errorName" | "errorBalance" | "errorRate" | "errorMinPayment";
 
 /** The form's fields as an action input, or the first thing that's wrong. */
 function readForm(
-  fd: FormData,
+  form: HTMLFormElement,
   kind: ManualAccountKind,
   purpose: AccountPurpose,
   currency: string,
 ): { input: ManualAccountInput } | { error: FormError } {
-  const name = String(fd.get("name") ?? "").trim();
-  const amount = Number.parseFloat(String(fd.get("balance") ?? "0").replace(",", "."));
+  const name = String(new FormData(form).get("name") ?? "").trim();
+  const amount = numberIn(form, "balance") ?? Number.NaN;
   if (!name) return { error: "errorName" };
   if (Number.isNaN(amount)) return { error: "errorBalance" };
   const isDebt = kind === "loan";
-  const ratePct = isDebt ? parseDecimal(fd.get("rate")) : null;
-  const minPayment = isDebt ? parseDecimal(fd.get("minPayment")) : null;
+  const ratePct = isDebt ? numberIn(form, "rate") : null;
+  const minPayment = isDebt ? numberIn(form, "minPayment") : null;
   if (ratePct !== null && !(ratePct >= 0 && ratePct <= 100)) return { error: "errorRate" };
   if (minPayment !== null && !(minPayment >= 0)) return { error: "errorMinPayment" };
   return {
@@ -103,7 +111,8 @@ export function ManualAccountForm({
   const t = useTranslations("bank");
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<FormError | "errorGeneric" | null>(null);
+  const [open, setOpen] = useState(true);
   const [kind, setKind] = useState<ManualAccountKind>(
     (account?.kind as ManualAccountKind) ?? defaultKind,
   );
@@ -112,17 +121,12 @@ export function ManualAccountForm({
     (account?.currency ?? homeCurrency).toUpperCase(),
   );
   const currencyOptions = useCurrencyOptions();
-  const nameRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    nameRef.current?.focus();
-  }, []);
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const read = readForm(new FormData(e.currentTarget), kind, purpose, currency);
+    const read = readForm(e.currentTarget, kind, purpose, currency);
     if ("error" in read) {
-      setError(t(`manual.${read.error}`));
+      setError(read.error);
       return;
     }
     const input = read.input;
@@ -132,11 +136,11 @@ export function ManualAccountForm({
         ? await updateManualAccountAction(account.id, input)
         : await createManualAccountAction(input);
       if (!res.ok) {
-        setError(t("manual.errorGeneric"));
+        setError("errorGeneric");
         return;
       }
       router.refresh();
-      onClose();
+      setOpen(false);
     });
   }
 
@@ -146,206 +150,179 @@ export function ManualAccountForm({
   const initialMin =
     account?.debtMinPaymentCents != null ? (account.debtMinPaymentCents / 100).toFixed(2) : "";
 
-  const modal = (
-    // biome-ignore lint/a11y/noStaticElementInteractions: decorative scrim; the <dialog> inside carries the semantics and Escape handling, and an interactive role here would wrongly enter the tab order.
-    <div
-      role="presentation"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") onClose();
-      }}
-    >
-      <dialog
-        open
-        aria-modal="true"
-        className="static w-full max-w-md rounded-group border border-stroke bg-sheet text-ink-1 shadow-float p-6"
-        aria-labelledby={`${fid}-title`}
-      >
-        <div className="flex items-center justify-between">
-          <h2 id={`${fid}-title`} className="text-[15px] font-semibold">
-            {account ? t("manual.editTitle") : t("manual.title")}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md p-1 text-[color:var(--text-tertiary)] hover:bg-[color:var(--surface-app)]"
-            aria-label={t("manual.cancel")}
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+  const errorId = `${fid}-error`;
+  const invalid = (field: FormError) =>
+    error === field ? { "aria-invalid": true, "aria-describedby": errorId } : {};
 
-        <p className="mt-2 text-[12px] text-[color:var(--text-tertiary)]">{t("manual.hint")}</p>
-
-        <form onSubmit={onSubmit} className="mt-4 space-y-3">
-          <div>
-            <label htmlFor={`${fid}-name`} className={labelClass}>
-              {t("manual.nameLabel")}
-            </label>
-            <input
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      {/* Told to close once the sheet has slid out, so the parent can unmount it. */}
+      <SheetContent onCloseAutoFocus={onClose}>
+        <SheetHeader>
+          <SheetTitle>{account ? t("manual.editTitle") : t("manual.title")}</SheetTitle>
+          <SheetDescription>{t("manual.hint")}</SheetDescription>
+        </SheetHeader>
+        <form onSubmit={onSubmit} noValidate className="flex flex-1 flex-col gap-4">
+          <Field id={`${fid}-name`} label={t("manual.nameLabel")}>
+            <Input
               id={`${fid}-name`}
-              ref={nameRef}
               name="name"
+              autoComplete="off"
               defaultValue={account?.name ?? ""}
               placeholder={t("manual.namePlaceholder")}
-              className={inputClass}
+              {...invalid("errorName")}
             />
-          </div>
+          </Field>
 
-          <div>
-            <label htmlFor={`${fid}-kind`} className={labelClass}>
-              {t("manual.kindLabel")}
-            </label>
-            <select
+          <Field id={`${fid}-kind`} label={t("manual.kindLabel")}>
+            <Select
               id={`${fid}-kind`}
               value={kind}
               onChange={(e) => setKind(e.target.value as ManualAccountKind)}
-              className={inputClass}
             >
               {KINDS.map((k) => (
                 <option key={k} value={k}>
                   {t(`manual.kind.${k}`)}
                 </option>
               ))}
-            </select>
-          </div>
+            </Select>
+          </Field>
 
           <div>
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
-              <div className="flex flex-col justify-end">
-                <label htmlFor={`${fid}-balance`} className={labelClass}>
-                  {kind === "loan" ? t("manual.owedLabel") : t("manual.balanceLabel")} ({currency})
-                </label>
-                <input
+            <div className="grid grid-cols-2 items-end gap-3">
+              <Field
+                id={`${fid}-balance`}
+                label={`${kind === "loan" ? t("manual.owedLabel") : t("manual.balanceLabel")} (${currency})`}
+              >
+                <Input
                   id={`${fid}-balance`}
                   name="balance"
                   type="number"
+                  inputMode="decimal"
                   step="0.01"
                   defaultValue={initialBalance}
                   placeholder="0.00"
-                  className={inputClass}
+                  className="tnum"
+                  {...invalid("errorBalance")}
                 />
-              </div>
-              <div className="flex flex-col justify-end">
-                <label htmlFor={`${fid}-currency`} className={labelClass}>
-                  {t("manual.currencyLabel")}
-                </label>
-                <select
+              </Field>
+              <Field id={`${fid}-currency`} label={t("manual.currencyLabel")}>
+                <Select
                   id={`${fid}-currency`}
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value)}
-                  className={inputClass}
                 >
                   {currencyOptions.map((o) => (
                     <option key={o.code} value={o.code}>
                       {o.label}
                     </option>
                   ))}
-                </select>
-              </div>
+                </Select>
+              </Field>
             </div>
             {currency !== homeCurrency.toUpperCase() ? (
-              <p className="mt-1 text-[11.5px] text-[color:var(--text-tertiary)]">
-                {t("manual.currencyHint", { home: homeCurrency.toUpperCase() })}
-              </p>
+              <Hint>{t("manual.currencyHint", { home: homeCurrency.toUpperCase() })}</Hint>
             ) : null}
           </div>
 
           {kind === "cash" ? (
-            <div>
-              <label htmlFor={`${fid}-purpose`} className={labelClass}>
-                {t("manual.purposeLabel")}
-              </label>
-              <select
+            <Field id={`${fid}-purpose`} label={t("manual.purposeLabel")}>
+              <Select
                 id={`${fid}-purpose`}
                 value={purpose}
                 onChange={(e) => setPurpose(e.target.value as AccountPurpose)}
-                className={inputClass}
+                aria-describedby={`${fid}-purpose-hint`}
               >
                 {PURPOSES.map((p) => (
                   <option key={p} value={p}>
                     {t(`purpose.${p}`)}
                   </option>
                 ))}
-              </select>
-              <p className="mt-1 text-[11.5px] text-[color:var(--text-tertiary)]">
-                {t("manual.purposeHint")}
-              </p>
-            </div>
+              </Select>
+              <Hint id={`${fid}-purpose-hint`}>{t("manual.purposeHint")}</Hint>
+            </Field>
           ) : null}
 
           {kind === "loan" ? (
-            <>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="flex flex-col justify-end">
-                  <label htmlFor={`${fid}-rate`} className={labelClass}>
-                    {t("manual.rateLabel")}
-                  </label>
-                  <input
+            <div>
+              <div className="grid grid-cols-2 items-end gap-3">
+                <Field id={`${fid}-rate`} label={t("manual.rateLabel")}>
+                  <Input
                     id={`${fid}-rate`}
                     name="rate"
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     min="0"
                     max="100"
                     defaultValue={initialRate}
                     placeholder={t("manual.ratePlaceholder")}
-                    className={inputClass}
+                    className="tnum"
+                    {...invalid("errorRate")}
                   />
-                </div>
-                <div className="flex flex-col justify-end">
-                  <label htmlFor={`${fid}-min`} className={labelClass}>
-                    {t("manual.minPaymentLabel")} ({currency})
-                  </label>
-                  <input
+                </Field>
+                <Field id={`${fid}-min`} label={`${t("manual.minPaymentLabel")} (${currency})`}>
+                  <Input
                     id={`${fid}-min`}
                     name="minPayment"
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     min="0"
                     defaultValue={initialMin}
                     placeholder="0.00"
-                    className={inputClass}
+                    className="tnum"
+                    {...invalid("errorMinPayment")}
                   />
-                </div>
+                </Field>
               </div>
-              <p className="text-[11.5px] text-[color:var(--text-tertiary)]">
-                {t("manual.loanHint")}
-              </p>
-            </>
-          ) : null}
-
-          {error ? (
-            <div className="rounded-md border border-rose-300 bg-rose-50 px-3 py-2 text-[12.5px] text-rose-700 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-300">
-              {error}
+              <Hint>{t("manual.loanHint")}</Hint>
             </div>
           ) : null}
 
-          <div className="flex items-center justify-end gap-2 pt-1">
-            <button
+          {error ? (
+            <p
+              id={errorId}
+              role="alert"
+              className="m-0 rounded-control bg-loss-soft px-3.5 py-2.5 text-subhead text-ink-1"
+            >
+              {t(`manual.${error}`)}
+            </p>
+          ) : null}
+
+          <SheetFooter>
+            <Button
               type="button"
-              onClick={onClose}
+              variant="glass"
+              onClick={() => setOpen(false)}
               disabled={isPending}
-              className="rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-card)] px-4 py-2 text-[13px] font-medium hover:bg-[color:var(--surface-app)] disabled:opacity-50"
             >
               {t("manual.cancel")}
-            </button>
-            <button
-              type="submit"
-              disabled={isPending}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-[13px] font-semibold text-brand-ink hover:bg-[color:var(--brand-primary)]/90 disabled:opacity-50"
-            >
-              {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : t("manual.save")}
-            </button>
-          </div>
+            </Button>
+            <Button type="submit" disabled={isPending}>
+              {isPending ? <Loader2 aria-hidden className="animate-spin" /> : null}
+              {t("manual.save")}
+            </Button>
+          </SheetFooter>
         </form>
-      </dialog>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      {children}
     </div>
   );
+}
 
-  if (typeof document === "undefined") return null;
-  return createPortal(modal, document.body);
+function Hint({ id, children }: { id?: string; children: ReactNode }) {
+  return (
+    <p id={id} className="mt-1.5 text-caption text-ink-3">
+      {children}
+    </p>
+  );
 }

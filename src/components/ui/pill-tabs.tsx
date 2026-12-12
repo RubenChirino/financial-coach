@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 
 const pill = (active: boolean) =>
@@ -14,6 +14,22 @@ const pill = (active: boolean) =>
 
 const row =
   "flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+
+/**
+ * Scrolls the row (never the page) so the current pill is in the middle when
+ * there are more than fit: on a phone it may start past the edge.
+ */
+function useCurrentInView(current: string | undefined): RefObject<HTMLDivElement | null> {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    const active = el?.querySelector<HTMLElement>(`[data-pill="${CSS.escape(current ?? "")}"]`);
+    if (!el || !active) return;
+    const offset = active.getBoundingClientRect().left - el.getBoundingClientRect().left;
+    el.scrollLeft += offset - (el.clientWidth - active.offsetWidth) / 2;
+  }, [current]);
+  return ref;
+}
 
 export interface PillLink {
   href: string;
@@ -37,12 +53,14 @@ export function PillLinks({
   label: string;
   className?: string;
 }) {
+  const ref = useCurrentInView(items.find((it) => it.active)?.href);
   return (
-    <nav aria-label={label} className={cn(row, className)}>
+    <nav ref={ref} aria-label={label} className={cn(row, className)}>
       {items.map((it) => (
         <Link
           key={it.href}
           href={it.href}
+          data-pill={it.href}
           aria-current={it.active ? "page" : undefined}
           className={pill(it.active)}
         >
@@ -80,6 +98,7 @@ export function PillTabs<T extends string>({
   className?: string;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const rowRef = useCurrentInView(value);
   function move(to: number) {
     const i = (to + tabs.length) % tabs.length;
     const next = tabs[i];
@@ -88,7 +107,7 @@ export function PillTabs<T extends string>({
     refs.current[i]?.focus();
   }
   return (
-    <div role="tablist" aria-label={label} className={cn(row, className)}>
+    <div ref={rowRef} role="tablist" aria-label={label} className={cn(row, className)}>
       {tabs.map((t, i) => {
         const active = t.value === value;
         return (
@@ -99,6 +118,7 @@ export function PillTabs<T extends string>({
             }}
             type="button"
             role="tab"
+            data-pill={t.value}
             id={tabId(idBase, t.value)}
             aria-selected={active}
             aria-controls={tabPanelId(idBase, t.value)}

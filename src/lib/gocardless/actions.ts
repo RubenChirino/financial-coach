@@ -199,6 +199,7 @@ export async function syncAllAccountsAction(): Promise<
     inserted: number;
     skipped: number;
     accounts: number;
+    failed: number;
     ruleMatched: number;
   }>
 > {
@@ -207,11 +208,14 @@ export async function syncAllAccountsAction(): Promise<
     const client = await requireClient(session.userId, session.encryptionKey);
     // Only real GoCardless-backed requisitions are polled; demo rows are
     // self-contained seeds with no network to call.
-    const { inserted, skipped, accounts, ruleMatched } = await syncGoCardlessAccounts(client, {
-      userId: session.userId,
-      encryptionKey: session.encryptionKey,
-    });
-    return { ok: true, data: { inserted, skipped, accounts, ruleMatched } };
+    const { inserted, skipped, accounts, failed, ruleMatched } = await syncGoCardlessAccounts(
+      client,
+      {
+        userId: session.userId,
+        encryptionKey: session.encryptionKey,
+      },
+    );
+    return { ok: true, data: { inserted, skipped, accounts, failed, ruleMatched } };
   } catch (err) {
     return { ok: false, error: humanizeError(err) };
   }

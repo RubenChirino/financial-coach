@@ -12,6 +12,7 @@ import { Donut } from "./donut";
 import { HeroChart, HeroFigure, HeroRangeSelector, HeroScrubProvider } from "./hero-chart";
 import { LiquidGauge } from "./liquid-gauge";
 import { SeriesSummary } from "./series-summary";
+import { StackedArea } from "./stacked-area";
 import { Timeline } from "./timeline";
 import { trendTone } from "./tone";
 import { Treemap } from "./treemap";
@@ -171,6 +172,53 @@ describe("Timeline", () => {
     );
     expect(out).toMatch(/left:calc\(12\.\d+% \+ 0\.5rem\)/);
     expect(out).toMatch(/right:calc\(3\.8\d*% \+ 0\.5rem\)/);
+  });
+});
+
+describe("Timeline ticks", () => {
+  const labels = (from: string, to: string) =>
+    [
+      ...html(<Timeline intlLocale="en-GB" from={from} to={to} items={[]} />).matchAll(
+        /text-ink-3[^>]*>([^<]+)</g,
+      ),
+    ].map((m) => m[1]);
+
+  it("names every month of a year, and fewer on a long range", () => {
+    expect(labels("2026-01-01", "2026-12-31")).toHaveLength(11);
+    expect(labels("2026-12-01", "2028-12-01")).toEqual([
+      "2027",
+      "Apr",
+      "Jul",
+      "Oct",
+      "2028",
+      "Apr",
+      "Jul",
+      "Oct",
+    ]);
+    expect(labels("2026-12-01", "2046-12-01")).toEqual(["2030", "2035", "2040", "2045"]);
+  });
+});
+
+describe("StackedArea", () => {
+  it("stacks the series from zero on one time scale", () => {
+    const out = html(
+      <StackedArea
+        height={104}
+        tones={[1, 2]}
+        points={[
+          { x: 0, values: [60, 40] },
+          { x: 1, values: [60, 0] },
+          { x: 4, values: [0, 0] },
+        ]}
+      />,
+    );
+    // Total 100 at the top (y 4), 60 under it, both meeting once the second is paid.
+    expect(out).toContain('d="M0,44L250,44L1000,104"');
+    expect(out).toContain('d="M0,4L250,44L1000,104"');
+  });
+
+  it("draws nothing from a single moment", () => {
+    expect(html(<StackedArea tones={[1]} points={[{ x: 0, values: [5] }]} />)).toBe("");
   });
 });
 

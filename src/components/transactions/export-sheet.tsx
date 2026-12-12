@@ -53,22 +53,26 @@ interface Props {
 /** The header's Export button and the sheet it opens, starting over each time. */
 export function ExportButton(props: Props) {
   const t = useTranslations("transactions");
-  const [open, setOpen] = useState(false);
-  const [times, setTimes] = useState(0);
+  // Counted, so an export that finishes late only closes the sheet it ran in.
+  const [sheet, setSheet] = useState({ open: false, opening: 0 });
+  const { opening } = sheet;
   return (
     <Sheet
-      open={open}
-      onOpenChange={(o) => {
-        setOpen(o);
-        if (o) setTimes((n) => n + 1);
-      }}
+      open={sheet.open}
+      onOpenChange={(open) =>
+        setSheet((s) => ({ open, opening: open ? s.opening + 1 : s.opening }))
+      }
     >
       <SheetTrigger asChild>
         <Button variant="glass" size="sm">
           <Download aria-hidden /> {t("export.button")}
         </Button>
       </SheetTrigger>
-      <ExportSteps key={times} {...props} onClose={() => setOpen(false)} />
+      <ExportSteps
+        key={opening}
+        {...props}
+        onClose={() => setSheet((s) => (s.opening === opening ? { ...s, open: false } : s))}
+      />
     </Sheet>
   );
 }

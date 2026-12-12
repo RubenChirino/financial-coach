@@ -41,6 +41,7 @@ export async function setSubscriptionActiveAction(
 ): Promise<ActionResult> {
   const session = await getCurrentSession();
   if (!session) return { ok: false, error: "unauthenticated" };
+  if (session.isGuest) return { ok: false, error: "guestReadOnly" };
   const updated = await db
     .update(recurringSubscriptions)
     .set({ isActive, userStatus: isActive ? "active" : "inactive" })

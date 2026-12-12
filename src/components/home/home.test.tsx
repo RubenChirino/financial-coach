@@ -170,6 +170,7 @@ describe("DebtCard", () => {
       rateUnknown: false,
       debts: [],
       balancePoints: [],
+      owedPoints: [],
     },
     ...over,
   });
