@@ -13,7 +13,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { GlassCard } from "@/components/ui/glass-card";
 import type { Goal } from "@/db/schema";
 import { recomputeGoalsProgressAction } from "@/lib/goals/actions";
-import { goalTotals } from "@/lib/goals/pace";
+import type { GoalTotals } from "@/lib/goals/pace";
 import { GoalCard } from "./goal-card";
 import { GoalForm } from "./goal-form";
 
@@ -29,6 +29,7 @@ export interface UsualSaving {
 
 export function GoalsView({
   goals,
+  totals,
   now,
   usual,
   currency,
@@ -36,10 +37,13 @@ export function GoalsView({
   readOnly,
 }: {
   goals: readonly Goal[];
+  /** All of them together, in `currency`. */
+  totals: GoalTotals;
   /** When the page was made, so server and browser count the same days. */
   now: Date;
   /** Null without a month of history. */
   usual: UsualSaving | null;
+  /** The home currency. Each goal is shown in its own. */
   currency: string;
   intlLocale: string;
   /** Guests see the goals but can't change them. */
@@ -69,8 +73,8 @@ export function GoalsView({
       ) : (
         <>
           <Summary
-            goals={goals}
-            now={now}
+            goalCount={goals.length}
+            totals={totals}
             usual={usual}
             currency={currency}
             intlLocale={intlLocale}
@@ -87,7 +91,6 @@ export function GoalsView({
                 <GoalCard
                   goal={g}
                   now={now}
-                  currency={currency}
                   intlLocale={intlLocale}
                   readOnly={readOnly}
                   onEdit={() => setForm({ goal: g })}
@@ -100,7 +103,7 @@ export function GoalsView({
       {form ? (
         <GoalForm
           goal={form.goal}
-          currency={currency}
+          currency={form.goal?.currency ?? currency}
           intlLocale={intlLocale}
           onClose={() => setForm(null)}
         />
@@ -111,28 +114,28 @@ export function GoalsView({
 
 /** Saved so far, and whether the usual monthly saving covers the deadlines. */
 function Summary({
-  goals,
-  now,
+  goalCount,
+  totals,
   usual,
   currency,
   intlLocale,
   children,
 }: {
-  goals: readonly Goal[];
-  now: Date;
+  goalCount: number;
+  totals: GoalTotals;
   usual: UsualSaving | null;
   currency: string;
   intlLocale: string;
   children: ReactNode;
 }) {
   const t = useTranslations("goals");
-  const totals = goalTotals(goals, now);
   // With cents: shown in another currency, whole amounts could round to the
   // same figure on both sides of a comparison.
   const money = (cents: number) => (
     <Money cents={cents} currency={currency} intlLocale={intlLocale} />
   );
   const needed = totals.monthlyCents;
+  const missing = totals.monthlyUnconverted;
   const left = usual?.cents ?? null;
   const enough = left !== null && needed !== null && left >= needed;
   return (
@@ -142,16 +145,38 @@ function Summary({
           <h2 id="goals-saved" className="text-callout font-medium text-ink-2">
             {t("savedTotal")}
           </h2>
-          <HeroAmount cents={totals.savedCents} currency={currency} intlLocale={intlLocale} />
+          {totals.counted === 0 ? (
+            <p className="figure text-hero text-ink-1">—</p>
+          ) : (
+            <HeroAmount cents={totals.savedCents} currency={currency} intlLocale={intlLocale} />
+          )}
           <p className="mt-1 text-callout text-ink-2">
-            {t.rich("ofTarget", { amount: () => money(totals.targetCents) })} ·{" "}
-            {t("goalCount", { count: goals.length })}
+            {totals.counted === 0 ? null : (
+              <>{t.rich("ofTarget", { amount: () => money(totals.targetCents) })} · </>
+            )}
+            {t("goalCount", { count: goalCount })}
             {totals.reached > 0 ? ` · ${t("reachedCount", { count: totals.reached })}` : null}
           </p>
+          {totals.unconverted.length > 0 ? (
+            <p className="mt-1 text-subhead text-ink-3">
+              {t("unconverted", { currencies: totals.unconverted.join(", ") })}
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-wrap gap-2">{children}</div>
       </section>
-      {needed === null ? null : (
+      {missing.length > 0 ? (
+        <GlassCard asChild>
+          <section aria-labelledby="goals-pace" className="flex flex-col justify-center">
+            <h2 id="goals-pace" className="text-headline">
+              {t("paceTitle")}
+            </h2>
+            <p className="mt-1 text-callout text-ink-2">
+              {t("paceGoalNoRate", { currencies: missing.join(", ") })}
+            </p>
+          </section>
+        </GlassCard>
+      ) : needed === null ? null : (
         <GlassCard asChild>
           <section aria-labelledby="goals-pace" className="flex flex-col justify-center">
             <h2 id="goals-pace" className="text-headline">

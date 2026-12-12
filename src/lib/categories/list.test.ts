@@ -15,12 +15,15 @@ const {
   users,
 } = await import("@/db/schema");
 const { listCategoriesWithSpend } = await import("./list");
+const { getTopCategoriesThisMonth } = await import("@/lib/dashboard/summary");
+const { ne } = await import("drizzle-orm");
 const { getCategoryHistory } = await import("./history");
 
 const USER = 1;
 let accountId = 0;
 let groceriesId = 0;
 let travelId = 0;
+let emptyId = 0;
 let n = 0;
 
 async function spend(currency: string, cents: number, categoryId: number, date = new Date()) {
@@ -82,6 +85,7 @@ beforeAll(async () => {
     .returning({ id: categories.id });
   groceriesId = cats[0]!.id;
   travelId = cats[1]!.id;
+  emptyId = cats[2]!.id;
   await fixture.db
     .insert(budgets)
     .values({ userId: USER, categoryId: travelId, monthlyCents: 10_000 });
@@ -141,6 +145,36 @@ describe("listCategoriesWithSpend", () => {
       ["empty", 0, 0, []],
     ]);
     expect(rows.find((r) => r.slug === "travel")?.budgetMonthlyCents).toBe(10_000);
+  });
+
+  it("converts a budget typed in another currency, and keeps it as typed", async () => {
+    await spend("EUR", 4_000, groceriesId);
+    await spend("EUR", 4_000, travelId);
+    await fixture.db.insert(budgets).values([
+      { userId: USER, categoryId: groceriesId, monthlyCents: 10_000, currency: "USD" },
+      { userId: USER, categoryId: emptyId, monthlyCents: 10_000, currency: "GBP" },
+    ]);
+    const bySlug = new Map((await listCategoriesWithSpend(USER)).map((r) => [r.slug, r]));
+    expect(bySlug.get("groceries")).toMatchObject({
+      budgetMonthlyCents: 8_000, // $100
+      budgetSet: { cents: 10_000, currency: "USD" },
+    });
+    // No rate for pounds: there is a budget, but nothing to compare it with.
+    expect(bySlug.get("empty")).toMatchObject({
+      budgetMonthlyCents: null,
+      budgetSet: { cents: 10_000, currency: "GBP" },
+    });
+    expect(bySlug.get("travel")?.budgetSet).toEqual({ cents: 10_000, currency: "EUR" });
+    // Home's and the insights' list converts the same way.
+    const top = await getTopCategoriesThisMonth(USER, 10);
+    expect(new Map(top.map((c) => [c.slug, c.budgetMonthlyCents])).get("groceries")).toBe(8_000);
+    // The home currency changes: what was typed stays the same money.
+    const usd = await listCategoriesWithSpend(USER, new Date(), "USD");
+    expect(usd.find((r) => r.slug === "travel")).toMatchObject({
+      budgetMonthlyCents: 12_500,
+      spentThisMonthCents: 5_000,
+    });
+    await fixture.db.delete(budgets).where(ne(budgets.categoryId, travelId));
   });
 
   it("leaves out and lists a currency with no stored rate", async () => {

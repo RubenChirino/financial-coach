@@ -11,6 +11,7 @@ const {
   accounts,
   budgets,
   categories,
+  goals,
   institutions,
   investFxRates,
   investSettings,
@@ -331,6 +332,32 @@ describe("buildAdvisorContext", () => {
           pctUsed: 83,
         },
       ]);
+    });
+
+    it("converts a budget and a goal set in another currency, or says which one it is", async () => {
+      const day = new Date().toISOString().slice(0, 10);
+      await fixture.db.insert(investFxRates).values({ base: "EUR", quote: "USD", day, rate: 2 }); // 1 EUR = 2 USD
+      await fixture.db.update(budgets).set({ currency: "USD" });
+      await fixture.db.insert(goals).values([
+        { userId, title: "Trip", targetCents: 100_000, savedCents: 20_000, currency: "USD" },
+        { userId, title: "Pub", targetCents: 100_000, savedCents: 20_000, currency: "GBP" },
+      ]);
+      const ctx = await buildAdvisorContext({ userId });
+      // $300 is €150, with €200 spent.
+      expect(ctx.budgets[0]).toMatchObject({ monthlyBudget: 150, spentThisMonth: 200 });
+      expect(ctx.budgets[0]).not.toHaveProperty("budgetCurrency");
+      const [trip, pub] = ["Trip", "Pub"].map((x) => ctx.goals.find((g) => g.title === x));
+      expect(trip).toMatchObject({ target: 500, saved: 100, pctComplete: 20 });
+      expect(trip).not.toHaveProperty("currency");
+      expect(pub).toMatchObject({ target: 1_000, saved: 200, pctComplete: 20, currency: "GBP" });
+
+      await fixture.db.update(budgets).set({ currency: "GBP" });
+      const unknown = await buildAdvisorContext({ userId });
+      expect(unknown.budgets[0]).toMatchObject({
+        monthlyBudget: 300,
+        budgetCurrency: "GBP",
+        pctUsed: null,
+      });
     });
 
     it("leaves out and names a currency with no exchange rate", async () => {

@@ -33,21 +33,7 @@ export function LeftToSpend({
 }) {
   const t = useTranslations("categories");
   const { status } = o;
-  if (status.kind === "none") {
-    return (
-      <GlassCard asChild className="flex items-center gap-5">
-        <section aria-labelledby="left-to-spend">
-          <LiquidGauge value={0} size={112} className="max-sm:hidden" />
-          <div>
-            <h2 id="left-to-spend" className="text-title text-ink-1">
-              {t("noBudgetsTitle")}
-            </h2>
-            <p className="mt-1 max-w-md text-callout text-ink-2">{t("noBudgetsBody")}</p>
-          </div>
-        </section>
-      </GlassCard>
-    );
-  }
+  if (status.kind === "none") return <NothingToCompare missing={o.missingBudgets} />;
   const money = (cents: number, round = false) => (
     <Money cents={cents} currency={currency} intlLocale={intlLocale} round={round} />
   );
@@ -112,6 +98,35 @@ export function LeftToSpend({
               </span>
             </p>
           ) : null}
+          <BudgetsLeftOut missing={o.missingBudgets} />
+        </div>
+      </section>
+    </GlassCard>
+  );
+}
+
+/** The budgets that aren't in the figures above, for lack of a rate. */
+function BudgetsLeftOut({ missing }: { missing: readonly string[] }) {
+  const t = useTranslations("categories");
+  if (missing.length === 0) return null;
+  return <Warning>{t("budgetsNoRate", { currencies: missing.join(", ") })}</Warning>;
+}
+
+/** No budgets yet, or only ones in a currency without a rate. */
+function NothingToCompare({ missing }: { missing: readonly string[] }) {
+  const t = useTranslations("categories");
+  const none = missing.length === 0;
+  return (
+    <GlassCard asChild className="flex items-center gap-5">
+      <section aria-labelledby="left-to-spend">
+        <LiquidGauge value={0} size={112} className="max-sm:hidden" />
+        <div>
+          <h2 id="left-to-spend" className="text-title text-ink-1">
+            {t(none ? "noBudgetsTitle" : "budgetsNoRateTitle")}
+          </h2>
+          <p className="mt-1 max-w-md text-callout text-ink-2">
+            {none ? t("noBudgetsBody") : t("budgetsNoRate", { currencies: missing.join(", ") })}
+          </p>
         </div>
       </section>
     </GlassCard>

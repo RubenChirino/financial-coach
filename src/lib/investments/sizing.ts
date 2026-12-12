@@ -90,6 +90,8 @@ export interface SizingInputs {
   /** Whole targets of goals due within 24 months: that money is needed soon. */
   goalsReserveCents: number;
   goalsReserved: number;
+  /** Goals due then in a currency without a rate: not in the reserve, so it is too low. */
+  goalsUnconverted: number;
   debts: DebtSummary;
   profile: Pick<InvestorProfile, "dependents" | "riskTolerance" | "horizon"> | null;
   emergencyMonthsOverride: number | null;
@@ -141,6 +143,8 @@ export interface Sizing {
   bufferCents: number;
   goalsReserveCents: number;
   goalsReserved: number;
+  /** As in `SizingInputs`. */
+  goalsUnconverted: number;
   /** Liquid money above every reserve; negative when short. */
   availableCents: number;
   maxDeployBps: number;
@@ -305,6 +309,7 @@ export function computeSizing(input: SizingInputs): Sizing {
     bufferCents,
     goalsReserveCents: input.goalsReserveCents,
     goalsReserved: input.goalsReserved,
+    goalsUnconverted: input.goalsUnconverted,
     availableCents,
     maxDeployBps,
     deployFixedCents,

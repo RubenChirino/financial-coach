@@ -6,7 +6,11 @@ const row = (
   budgetMonthlyCents: number | null,
   spentThisMonthCents: number,
   unconverted: string[] = [],
-) => ({ name, budgetMonthlyCents, spentThisMonthCents, unconverted });
+  budgetSet = budgetMonthlyCents ? { cents: budgetMonthlyCents, currency: "EUR" } : null,
+) => ({ name, budgetMonthlyCents, budgetSet, spentThisMonthCents, unconverted });
+/** A budget in pounds, which have no rate. */
+const pounds = (name: string, spentCents: number) =>
+  row(name, null, spentCents, [], { cents: 5_000, currency: "GBP" });
 
 describe("budgetOverview", () => {
   it("adds up the budgets and leaves unbudgeted spending out", () => {
@@ -21,7 +25,17 @@ describe("budgetOverview", () => {
       status: { kind: "under", leftCents: 21_000 },
       paceCents: 11_000,
       perDayCents: 1_050, // 20 days left, today included
+      missingBudgets: [],
     });
+  });
+
+  it("names the currency of a budget it can't count, and leaves out its spending", () => {
+    const o = budgetOverview([row("a", 20_000, 5_000), pounds("b", 4_000)], 11, 30);
+    expect(o).toMatchObject({ budgetCents: 20_000, spentCents: 5_000, missingBudgets: ["GBP"] });
+    expect(o.status).toEqual({ kind: "under", leftCents: 15_000 });
+    // Only that one: nothing to compare, but not "no budgets" either.
+    const only = budgetOverview([pounds("b", 4_000)], 11, 30);
+    expect([only.status.kind, only.missingBudgets]).toEqual(["none", ["GBP"]]);
   });
 
   it("gives what's left to the last day of the month", () => {
@@ -50,9 +64,11 @@ it("groupByBudget puts the fullest budget and the biggest spending first", () =>
     row("foreign", null, 0, ["GBP"]),
     row("big", null, 900),
     row("zero", 0, 0),
+    pounds("pounds", 99_000),
+    pounds("more pounds", 0),
   ]);
   const names = (rows: { name: string }[]) => rows.map((r) => r.name);
-  expect(names(g.budgeted)).toEqual(["over", "half"]);
+  expect(names(g.budgeted)).toEqual(["over", "half", "pounds", "more pounds"]);
   expect(names(g.unbudgeted)).toEqual(["big", "small", "foreign"]);
   expect(names(g.unused)).toEqual(["idle", "zero"]);
 });

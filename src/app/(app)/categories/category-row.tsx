@@ -76,6 +76,10 @@ export function CategoryRow({
               </span>
             </span>
           </>
+        ) : c.budgetSet ? (
+          <span className="block text-subhead text-ink-2">
+            <BudgetLeft category={c} currency={currency} intlLocale={intlLocale} />
+          </span>
         ) : (
           <span className="block text-subhead text-ink-2">
             {c.unconverted.length > 0
@@ -94,13 +98,33 @@ export function BudgetLeft({
   currency,
   intlLocale,
 }: {
-  category: Pick<CategoryWithSpend, "budgetMonthlyCents" | "spentThisMonthCents" | "unconverted">;
+  category: Pick<
+    CategoryWithSpend,
+    "budgetMonthlyCents" | "budgetSet" | "spentThisMonthCents" | "unconverted"
+  >;
   currency: string;
   intlLocale: string;
 }) {
   const t = useTranslations("categories");
   const status = budgetStatus(category);
-  if (status.kind === "none") return null;
+  if (status.kind === "none") {
+    const { budgetSet } = category;
+    // It has one, in a currency without a rate.
+    return budgetSet ? (
+      <span>
+        {t.rich("budgetNoRate", {
+          amount: () => (
+            <Money
+              cents={budgetSet.cents}
+              currency={budgetSet.currency}
+              intlLocale={intlLocale}
+              convert={false}
+            />
+          ),
+        })}
+      </span>
+    ) : null;
+  }
   if (status.kind === "unknown") {
     return <span>{t("missingCurrencies", { currencies: status.currencies.join(", ") })}</span>;
   }

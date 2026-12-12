@@ -3,6 +3,7 @@
 import { Check, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { Money } from "@/components/money/money";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { setCategoryBudgetAction } from "@/lib/categories/actions";
@@ -11,16 +12,21 @@ import { cn } from "@/lib/utils";
 
 /**
  * A category's monthly budget. Takes "42.50" or "42,50" and saves on Enter or
- * when leaving the field; empty removes the budget.
+ * when leaving the field; empty removes the budget. Leaving it as it was saves
+ * nothing, so a budget set in another currency stays in it until changed.
  */
 export function BudgetInput({
   categoryId,
   budgetCents,
+  setIn,
   currency,
   intlLocale,
 }: {
   categoryId: number;
+  /** In `currency`; null without a budget, or when it can't be converted. */
   budgetCents: number | null;
+  /** The budget as typed, when that was in another currency. */
+  setIn: { cents: number; currency: string } | null;
   currency: string;
   intlLocale: string;
 }) {
@@ -54,7 +60,7 @@ export function BudgetInput({
     const request = ++latest.current;
     const edit = edits.current;
     startTransition(async () => {
-      const ok = await setCategoryBudgetAction(categoryId, cents).then(
+      const ok = await setCategoryBudgetAction(categoryId, cents, currency).then(
         (r) => r.ok,
         () => false,
       );
@@ -111,7 +117,19 @@ export function BudgetInput({
             ? t("budgetFailed")
             : state === "saved"
               ? t("budgetSaved")
-              : t("budgetHint")}
+              : setIn
+                ? t.rich("budgetSetIn", {
+                    amount: () => (
+                      <Money
+                        cents={setIn.cents}
+                        currency={setIn.currency}
+                        intlLocale={intlLocale}
+                        convert={false}
+                      />
+                    ),
+                    currency,
+                  })
+                : t("budgetHint")}
       </p>
     </div>
   );

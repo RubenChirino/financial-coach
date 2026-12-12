@@ -184,8 +184,37 @@ describe("money for sizing", () => {
   });
 
   it("reserves only goals due within 24 months, at their whole target", async () => {
-    expect(await getGoalsReserve(USER)).toEqual({ cents: 1_200_000, count: 1 });
-    expect(await getGoalsReserve(OTHER)).toEqual({ cents: 0, count: 0 });
+    expect(await getGoalsReserve(USER, "EUR")).toEqual({
+      cents: 1_200_000,
+      count: 1,
+      unconverted: 0,
+    });
+    expect(await getGoalsReserve(OTHER, "EUR")).toEqual({ cents: 0, count: 0, unconverted: 0 });
+  });
+
+  it("reserves a goal at what it is worth at home, and counts the ones it can't", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    );
+    const day = new Date().toISOString().slice(0, 10);
+    await fixture.db
+      .insert(schema.investFxRates)
+      .values({ base: "EUR", quote: "CHF", day, rate: 0.8 });
+    const deadline = new Date(Date.now() + 100 * 86_400_000);
+    await fixture.db.insert(schema.goals).values([
+      { userId: OTHER, title: "Alps", targetCents: 80_000, currency: "CHF", deadline },
+      { userId: OTHER, title: "Asado", targetCents: 80_000, currency: "ARS", deadline },
+    ]);
+    expect(await getGoalsReserve(OTHER, "EUR")).toEqual({
+      cents: 100_000,
+      count: 1,
+      unconverted: 1,
+    });
+    await fixture.db.delete(schema.goals).where(eq(schema.goals.userId, OTHER));
+    vi.unstubAllGlobals();
   });
 });
 

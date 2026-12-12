@@ -22,6 +22,22 @@ export interface HomeTotals {
 }
 
 /**
+ * One amount in `home`, rounded; null when its currency has no rate. `rates`
+ * as in `totalsInHome`.
+ */
+export function centsInHome(
+  cents: number,
+  currency: string,
+  rates: Readonly<Record<string, number>>,
+  home: string,
+): number | null {
+  const ccy = currency.toUpperCase();
+  if (cents === 0 || ccy === home.toUpperCase()) return cents;
+  const rate = rates[ccy];
+  return rate === undefined ? null : Math.round(cents * rate);
+}
+
+/**
  * Adds per-currency sums together in `home`. `rates` maps a currency code to
  * how many units of `home` one unit is worth; the home currency needs none.
  * Sums whose codes differ only in case ("USD", "usd": providers keep the

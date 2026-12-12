@@ -15,7 +15,7 @@ import { converter, ensureFxRates, homeCurrencyOf, syncedHomeRates } from "@/lib
 import { knownConsentExpiry } from "@/lib/accounts/consent";
 import { IMPORTED_INSTITUTION_GCID } from "@/lib/accounts/local-institutions";
 import { monthRange } from "@/lib/dates";
-import { type CurrencySums, totalsInHome } from "@/lib/transactions/totals";
+import { type CurrencySums, centsInHome, totalsInHome } from "@/lib/transactions/totals";
 
 /**
  * A caller's own clock and home currency. A page reads its figures one after
@@ -48,6 +48,7 @@ export interface CategoryBreakdown {
   color: string;
   /** In the user's home currency, like the budget it is compared with. */
   spentCents: number;
+  /** In the home currency too; null without a budget, or while its currency has no rate. */
   budgetMonthlyCents: number | null;
   txCount: number;
   /** Currencies left out of `spentCents` because no exchange rate is stored yet. */
@@ -148,7 +149,15 @@ export async function getMonthSummary(
   return summary;
 }
 
-type CategorySpendRow = Omit<CategoryBreakdown, "unconverted"> & { currency: string };
+type CategorySpendRow = Omit<CategoryBreakdown, "unconverted" | "budgetMonthlyCents"> & {
+  currency: string;
+  budgetCents: number | null;
+  budgetCurrency: string | null;
+};
+
+/** The currencies whose rates `topCategories` needs: the spending's and the budgets'. */
+const currenciesOf = (rows: readonly CategorySpendRow[]) =>
+  rows.flatMap((r) => (r.budgetCurrency ? [r.currency, r.budgetCurrency] : [r.currency]));
 
 /**
  * Category spending kept per currency (one row per category and currency) →
@@ -182,7 +191,10 @@ function topCategories(
       icon: row.icon,
       color: row.color,
       spentCents: totals.outCents,
-      budgetMonthlyCents: row.budgetMonthlyCents ?? null,
+      budgetMonthlyCents:
+        row.budgetCents !== null && row.budgetCurrency !== null
+          ? centsInHome(row.budgetCents, row.budgetCurrency, rates, home)
+          : null,
       txCount: count,
       unconverted: totals.unconverted,
     });
@@ -200,7 +212,8 @@ const categorySpendColumns = {
   nameEn: categories.nameEn,
   icon: categories.icon,
   color: categories.color,
-  budgetMonthlyCents: budgets.monthlyCents,
+  budgetCents: budgets.monthlyCents,
+  budgetCurrency: budgets.currency,
   currency: transactions.currency,
   spentCents: sql<number>`coalesce(sum(-${transactions.amountCents}), 0)`,
   txCount: sql<number>`count(${transactions.id})`,
@@ -236,10 +249,7 @@ export async function getTopCategoriesThisMonth(
       )
       .groupBy(categories.id, transactions.currency),
   ]);
-  const rates = await syncedHomeRates(
-    rows.map((r) => r.currency),
-    home,
-  );
+  const rates = await syncedHomeRates(currenciesOf(rows), home);
   return topCategories(rows, rates, home, limit);
 }
 
@@ -276,10 +286,7 @@ export async function getTopCategoriesByMonth(
       )
       .groupBy(month, categories.id, transactions.currency),
   ]);
-  const rates = await syncedHomeRates(
-    rows.map((r) => r.currency),
-    home,
-  );
+  const rates = await syncedHomeRates(currenciesOf(rows), home);
   const byMonth = new Map<string, CategorySpendRow[]>();
   for (let offset = from; offset <= to; offset++) byMonth.set(monthRange(offset, now).label, []);
   for (const { month: m, ...r } of rows) byMonth.get(m)?.push(r);

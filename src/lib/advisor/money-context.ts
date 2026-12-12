@@ -58,6 +58,8 @@ export interface AdvisorSizing {
   monthsUnconverted?: number;
   /** With `monthsUnconverted`: the first figure taken from that history. */
   incompleteEstimate?: HistoryEstimate;
+  /** Goals due soon whose money isn't set aside above (no exchange rate); only when some are. */
+  goalsNotSetAside?: number;
   page: "/investments";
 }
 
@@ -128,6 +130,7 @@ async function sizingFor(
       ...(s.incompleteEstimate !== null
         ? { monthsUnconverted: s.monthsUnconverted, incompleteEstimate: s.incompleteEstimate }
         : {}),
+      ...(s.goalsUnconverted > 0 ? { goalsNotSetAside: s.goalsUnconverted } : {}),
       page: "/investments",
     };
   } catch (err) {

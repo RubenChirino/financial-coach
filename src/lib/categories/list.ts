@@ -4,7 +4,7 @@ import { and, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { budgets, categories, transactions } from "@/db/schema";
 import { homeCurrencyOf, syncedHomeRates } from "@/lib/accounts/balances";
-import { type CurrencySums, totalsInHome } from "@/lib/transactions/totals";
+import { type CurrencySums, centsInHome, totalsInHome } from "@/lib/transactions/totals";
 
 export interface CategoryWithSpend {
   id: number;
@@ -13,7 +13,10 @@ export interface CategoryWithSpend {
   nameEn: string;
   icon: string;
   color: string;
+  /** In the home currency; null without a budget, or while its currency has no rate. */
   budgetMonthlyCents: number | null;
+  /** The budget as it was typed; null without one. */
+  budgetSet: { cents: number; currency: string } | null;
   sortOrder: number;
   /** In the user's home currency, like the budget it is compared with. */
   spentThisMonthCents: number;
@@ -51,7 +54,8 @@ export async function listCategoriesWithSpend(
         nameEn: categories.nameEn,
         icon: categories.icon,
         color: categories.color,
-        budgetMonthlyCents: budgets.monthlyCents,
+        budgetCents: budgets.monthlyCents,
+        budgetCurrency: budgets.currency,
         sortOrder: categories.sortOrder,
         // NULL for a category with no transactions this month.
         currency: transactions.currency,
@@ -74,7 +78,7 @@ export async function listCategoriesWithSpend(
       .orderBy(categories.sortOrder, categories.nameEs),
   ]);
   const rates = await syncedHomeRates(
-    rows.flatMap((r) => (r.currency ? [r.currency] : [])),
+    rows.flatMap((r) => [r.currency, r.budgetCurrency].filter((c) => c !== null)),
     home,
   );
 
@@ -97,6 +101,10 @@ export async function listCategoriesWithSpend(
   }
   return [...byId.values()].map(({ row: r, sums, count }) => {
     const totals = totalsInHome(sums, rates, home);
+    const budgetSet =
+      r.budgetCents && r.budgetCurrency
+        ? { cents: r.budgetCents, currency: r.budgetCurrency.toUpperCase() }
+        : null;
     return {
       id: r.id,
       slug: r.slug,
@@ -104,7 +112,9 @@ export async function listCategoriesWithSpend(
       nameEn: r.nameEn,
       icon: r.icon,
       color: r.color,
-      budgetMonthlyCents: r.budgetMonthlyCents ?? null,
+      budgetMonthlyCents:
+        budgetSet && centsInHome(budgetSet.cents, budgetSet.currency, rates, home),
+      budgetSet,
       sortOrder: r.sortOrder,
       spentThisMonthCents: totals.outCents,
       txCount: count,

@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
 const fixture = await createTestDb();
@@ -8,9 +8,21 @@ vi.mock("@/lib/auth/session", () => ({
   getCurrentSession: async () => ({ userId: 1, isGuest: false }),
 }));
 
-const { categories, goals, users } = await import("@/db/schema");
+const {
+  accounts,
+  budgets,
+  categories,
+  goals,
+  institutions,
+  investFxRates,
+  requisitions,
+  transactions,
+  users,
+} = await import("@/db/schema");
 const { eq } = await import("drizzle-orm");
-const { updateGoalAction } = await import("./actions");
+const { createGoalAction, recomputeGoalsProgressAction, updateGoalAction } = await import(
+  "./actions"
+);
 
 let categoryId = 0;
 beforeAll(async () => {
@@ -56,5 +68,94 @@ describe("updateGoalAction", () => {
       savedCents: 3_000,
     });
     expect(await read(id)).toMatchObject({ savedCents: 3_000, categoryId: null });
+  });
+});
+
+describe("a goal's currency", () => {
+  const input = { title: "Car", emoji: "🚗", targetCents: 10_000, savedCents: 0 };
+
+  it("is the one the form was labelled with, and an edit keeps it", async () => {
+    // The home currency (EUR) changed in another tab while this form said USD.
+    const res = await createGoalAction({ ...input, currency: "usd" });
+    const id = res.ok ? (res.data?.id ?? 0) : 0;
+    expect(await read(id)).toMatchObject({ targetCents: 10_000, currency: "USD" });
+    await updateGoalAction({ ...input, id, targetCents: 12_000 });
+    expect(await read(id)).toMatchObject({ targetCents: 12_000, currency: "USD" });
+  });
+
+  it("must be a real one", async () => {
+    expect(await createGoalAction({ ...input, currency: "EURO" })).toEqual({
+      ok: false,
+      error: "invalidCurrency",
+    });
+  });
+});
+
+describe("progress from a category's budget", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("is counted in the goal's currency, and left alone without a rate", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    );
+    const db = fixture.db;
+    await db.delete(goals);
+    const [inst] = await db
+      .insert(institutions)
+      .values({ providerInstitutionId: "BANK", name: "Bank", country: "ES" })
+      .returning({ id: institutions.id });
+    const [req] = await db
+      .insert(requisitions)
+      .values({
+        userId: 1,
+        providerRequisitionId: "r",
+        institutionId: inst!.id,
+        status: "linked",
+        reference: "r",
+      })
+      .returning({ id: requisitions.id });
+    const [acc] = await db
+      .insert(accounts)
+      .values({ userId: 1, requisitionId: req!.id, providerAccountId: "enc", name: "Main" })
+      .returning({ id: accounts.id });
+    const spend = (externalId: string, currency: string, amountCents: number) =>
+      db.insert(transactions).values({
+        userId: 1,
+        accountId: acc!.id,
+        externalId,
+        bookingDate: new Date(),
+        amountCents,
+        currency,
+        rawDescription: externalId,
+        categoryId,
+      });
+    // 1 EUR = 1.25 USD, so $1 = €0.80. No GBP rate.
+    await db.insert(investFxRates).values({
+      base: "EUR",
+      quote: "USD",
+      day: new Date().toISOString().slice(0, 10),
+      rate: 1.25,
+    });
+    // €100 a month, with €20 and $25 (€20) spent: €60 left, which is $75.
+    await db
+      .insert(budgets)
+      .values({ userId: 1, categoryId, monthlyCents: 10_000, currency: "EUR" });
+    await spend("a", "EUR", -2_000);
+    await spend("b", "USD", -2_500);
+    const [g] = await db
+      .insert(goals)
+      .values({ userId: 1, title: "US", targetCents: 90_000, currency: "USD", categoryId })
+      .returning({ id: goals.id });
+    expect(await recomputeGoalsProgressAction()).toMatchObject({ ok: true, data: { updated: 1 } });
+    expect((await read(g!.id))?.savedCents).toBe(7_500);
+
+    await spend("c", "GBP", -100);
+    expect(await recomputeGoalsProgressAction()).toMatchObject({ ok: true, data: { updated: 0 } });
+    expect((await read(g!.id))?.savedCents).toBe(7_500);
   });
 });

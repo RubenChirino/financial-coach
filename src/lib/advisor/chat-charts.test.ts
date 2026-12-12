@@ -308,6 +308,48 @@ describe("what a chart leaves out", () => {
     expect(chart.unconverted).toEqual(["JPY"]);
   });
 
+  it("draws goals and budgets in the home currency, and names what it can't convert", async () => {
+    const { budgets, categories, goals, investFxRates, users } = await import("@/db/schema");
+    const db = fixture.db;
+    await db.insert(users).values({ id: 95, encryptionSalt: "s95" });
+    const day = new Date().toISOString().slice(0, 10);
+    await db.insert(investFxRates).values({ base: "EUR", quote: "CHF", day, rate: 0.8 });
+    await db.insert(goals).values([
+      { userId: 95, title: "Alps", targetCents: 8_000, savedCents: 800, currency: "CHF" },
+      { userId: 95, title: "Tokyo", targetCents: 8_000, currency: "JPY" },
+    ]);
+    const made = await db
+      .insert(categories)
+      .values(
+        ["d0", "d1"].map((slug) => ({
+          slug,
+          nameEs: slug,
+          nameEn: slug,
+          icon: "x",
+          color: "#000",
+        })),
+      )
+      .returning({ id: categories.id });
+    await db.insert(budgets).values(
+      made.map((c, i) => ({
+        userId: 95,
+        categoryId: c.id,
+        monthlyCents: 8_000,
+        currency: i === 0 ? "CHF" : "JPY",
+      })),
+    );
+    const goal = await buildChatChart(95, { kind: "goal_progress" }, "en");
+    expect(goal).toMatchObject({ currency: "EUR", unconverted: ["JPY"] });
+    expect(goal.shape?.type === "bullets" && goal.shape.items).toEqual([
+      { key: expect.any(String), label: "Alps", value: 1_000, target: 10_000 },
+    ]);
+    const budget = await buildChatChart(95, { kind: "budget_status" }, "en");
+    expect(budget.unconverted).toEqual(["JPY"]);
+    expect(budget.shape?.type === "bullets" && budget.shape.items).toMatchObject([
+      { label: "d0", value: 0, target: 10_000 },
+    ]);
+  });
+
   it("draws no forecast of zeros when nothing is known", async () => {
     await fixture.db.insert(users).values({ id: 97, encryptionSalt: "s97" });
     expect((await buildChatChart(97, { kind: "forecast" }, "en")).shape).toBeNull();

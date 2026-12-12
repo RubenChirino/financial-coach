@@ -3,6 +3,8 @@ import { type BudgetStatus, budgetStatus } from "./budget-status";
 
 interface Row {
   budgetMonthlyCents: number | null;
+  /** The budget as typed. With no `budgetMonthlyCents`, its currency has no rate. */
+  budgetSet: { cents: number; currency: string } | null;
   spentThisMonthCents: number;
   unconverted: readonly string[];
 }
@@ -17,6 +19,8 @@ export interface BudgetOverview {
   paceCents: number;
   /** What can still be spent each day, today included; null when over or unknown. */
   perDayCents: number | null;
+  /** Currencies without a rate that a budget is in: those budgets aren't counted. */
+  missingBudgets: string[];
 }
 
 const hasBudget = (c: Row) => (c.budgetMonthlyCents ?? 0) > 0;
@@ -45,22 +49,28 @@ export function budgetOverview(
     paceCents: Math.round(budgetPace(budgetCents, day, daysInMonth)),
     perDayCents:
       status.kind === "under" ? Math.floor(status.leftCents / (daysInMonth - day + 1)) : null,
+    missingBudgets: [
+      ...new Set(rows.flatMap((c) => (c.budgetSet && !hasBudget(c) ? [c.budgetSet.currency] : []))),
+    ].sort(),
   };
 }
 
 /**
  * The categories as the page lists them: those with a budget, the most used
- * up first; those without one but with spending, the biggest first; and the
- * rest, in their own order.
+ * up first (one that can't be compared, for lack of a rate, last); those
+ * without one but with spending, the biggest first; and the rest, in their
+ * own order.
  */
 export function groupByBudget<T extends Row>(
   rows: readonly T[],
 ): { budgeted: T[]; unbudgeted: T[]; unused: T[] } {
-  const used = (c: T) => c.spentThisMonthCents / (c.budgetMonthlyCents || 1);
+  const set = (c: T) => hasBudget(c) || c.budgetSet !== null;
+  const used = (c: T) =>
+    c.budgetMonthlyCents ? c.spentThisMonthCents / c.budgetMonthlyCents : Number.NEGATIVE_INFINITY;
   const active = (c: T) => c.spentThisMonthCents > 0 || c.unconverted.length > 0;
-  const rest = rows.filter((c) => !hasBudget(c));
+  const rest = rows.filter((c) => !set(c));
   return {
-    budgeted: rows.filter(hasBudget).sort((a, b) => used(b) - used(a)),
+    budgeted: rows.filter(set).sort((a, b) => (used(a) < used(b) ? 1 : used(a) > used(b) ? -1 : 0)),
     unbudgeted: rest.filter(active).sort((a, b) => b.spentThisMonthCents - a.spentThisMonthCents),
     unused: rest.filter((c) => !active(c)),
   };

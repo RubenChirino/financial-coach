@@ -257,6 +257,26 @@ describe("getSpendingForecast", () => {
     expect(outlook).toEqual([]);
   });
 
+  it("projects a goal from its own currency, and names one it can't convert", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    await fixture.db.delete(goals);
+    const one = { userId: USER, emoji: "🎯" };
+    await fixture.db.insert(goals).values([
+      // $5,205 is €4,164: two months of €2,082 left over, not three.
+      { ...one, title: "Dollars", targetCents: 520_500, currency: "USD" },
+      { ...one, title: "Pounds", targetCents: 10_000, currency: "GBP" },
+      { ...one, title: "Done", targetCents: 100, savedCents: 100, currency: "ARS" },
+    ]);
+    const { outlook, goalsUnconverted } = await buildOpportunities(USER);
+    const projected = outlook.filter((o) => o.kind === "goal_projection");
+    expect(projected.map((o) => [o.goal.title, o.projection])).toEqual([
+      ["Dollars", { reaches: true, by: new Date("2026-06-01T00:00:00Z"), monthlyCents: 208_200 }],
+    ]);
+    expect(goalsUnconverted).toEqual(["GBP"]);
+  });
+
   it("holds the projections back when only an exchange rate is missing", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(APRIL_15);

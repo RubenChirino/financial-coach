@@ -13,6 +13,7 @@ const inputs = (over: Partial<SizingInputs> = {}): SizingInputs => ({
   monthlySurplusCents: 100_000,
   goalsReserveCents: 0,
   goalsReserved: 0,
+  goalsUnconverted: 0,
   debts: NO_DEBTS,
   profile: { dependents: "none", riskTolerance: "hold", horizon: "7_15y" },
   emergencyMonthsOverride: null,

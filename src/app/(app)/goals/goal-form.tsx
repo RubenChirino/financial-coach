@@ -26,7 +26,9 @@ const EMOJIS = ["🎯", "🏠", "✈️", "🚗", "💍", "📚", "🎓", "🏖�
 type FieldError = "missingTitle" | "invalidTarget" | "invalidSaved" | "invalidDeadline";
 
 /** The form's fields as an action input, or the first thing that's wrong. */
-function readForm(fd: FormData): { input: CreateGoalInput } | { error: FieldError } {
+function readForm(
+  fd: FormData,
+): { input: Omit<CreateGoalInput, "currency"> } | { error: FieldError } {
   const text = (name: string) => String(fd.get(name) ?? "").trim();
   // Strict: "1,500" or "1.500" is refused, not read as 1.50 or 1.5, since
   // this form saves without showing back the amount it understood.
@@ -57,6 +59,7 @@ export function GoalForm({
   onClose,
 }: {
   goal: Goal | null;
+  /** What the amounts are in: the goal's own currency, or the home one for a new goal. */
   currency: string;
   intlLocale: string;
   /** Once the sheet has slid out, so the parent can unmount it. */
@@ -93,7 +96,7 @@ export function GoalForm({
     startTransition(async () => {
       const res = await (goal
         ? updateGoalAction({ ...read.input, id: goal.id })
-        : createGoalAction(read.input)
+        : createGoalAction({ ...read.input, currency })
       ).catch(() => ({ ok: false }));
       if (!res.ok) {
         setError("failed");

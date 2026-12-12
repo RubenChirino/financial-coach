@@ -386,6 +386,8 @@ export const budgets = sqliteTable(
       .notNull()
       .references(() => categories.id, { onDelete: "cascade" }),
     monthlyCents: integer("monthly_cents", { mode: "number" }).notNull(),
+    /** What the amount was typed in: the home currency then, which may have changed since. */
+    currency: text("currency").notNull().default("EUR"),
     createdAt: timestamp("created_at"),
     updatedAt: timestamp("updated_at"),
   },
@@ -672,6 +674,8 @@ export const goals = sqliteTable(
     emoji: text("emoji").notNull().default("🎯"),
     targetCents: integer("target_cents", { mode: "number" }).notNull(),
     savedCents: integer("saved_cents", { mode: "number" }).notNull().default(0),
+    /** Of both amounts: the home currency when the goal was made. Never changes. */
+    currency: text("currency").notNull().default("EUR"),
     /** Optional soft deadline shown as a countdown. */
     deadline: integer("deadline", { mode: "timestamp_ms" }),
     /** Optional link to a category — e.g. "reduce Dining spend toward this goal". */

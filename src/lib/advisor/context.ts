@@ -24,7 +24,7 @@ import {
 import { listSubscriptionsInHome, monthlyEquivalentCents } from "@/lib/recurring/list";
 import { type Redacted, redact } from "@/lib/redact";
 import { latestDataMonthOffset } from "@/lib/transactions/latest-month";
-import { type CurrencySums, totalsInHome } from "@/lib/transactions/totals";
+import { type CurrencySums, centsInHome, totalsInHome } from "@/lib/transactions/totals";
 import { type AdvisorDebts, type AdvisorSizing, advisorMoney } from "./money-context";
 
 export interface AdvisorContext {
@@ -66,6 +66,8 @@ export interface AdvisorContext {
 export interface AdvisorGoal {
   title: string;
   emoji: string;
+  /** As on a subscription: set only when the amounts are NOT in the home currency. */
+  currency?: string;
   target: number;
   saved: number;
   pctComplete: number;
@@ -122,9 +124,12 @@ export interface AdvisorBudget {
   slug: string;
   nameEn: string;
   monthlyBudget: number;
-  /** In the home currency, like the budget. */
+  /** Set only when `monthlyBudget` is NOT in the home currency: its own code (no exchange rate). */
+  budgetCurrency?: string;
+  /** In the home currency. */
   spentThisMonth: number;
-  pctUsed: number;
+  /** Null with `budgetCurrency`: the two can't be compared. */
+  pctUsed: number | null;
   /** Currencies left out of the two figures above, only when there are some. */
   unconverted?: string[];
 }
@@ -194,7 +199,7 @@ export async function buildAdvisorContext(opts: {
     selectTopMerchants(userId, topMerchantLimit, anchorOffset, at),
     selectBudgets(userId, anchorOffset, at),
     selectSubscriptions(userId, home),
-    selectGoals(userId),
+    selectGoals(userId, at),
     getInvestorProfile(userId).catch(() => null as InvestorProfile | null),
     getSpendingForecast({ userId, horizonMonths: 3, home }).catch(() => null),
     investmentsSnapshot(userId),
@@ -249,28 +254,39 @@ export async function buildAdvisorContext(opts: {
   };
 }
 
-async function selectGoals(userId: number): Promise<AdvisorGoal[]> {
+async function selectGoals(
+  userId: number,
+  { now, home }: Required<ReadAt>,
+): Promise<AdvisorGoal[]> {
   const rows = await db
     .select({
       title: goals.title,
       emoji: goals.emoji,
       targetCents: goals.targetCents,
       savedCents: goals.savedCents,
+      currency: goals.currency,
       deadline: goals.deadline,
     })
     .from(goals)
     .where(eq(goals.userId, userId));
-  const now = Date.now();
+  const rates = await syncedHomeRates(
+    rows.map((r) => r.currency),
+    home,
+  );
   return rows.map((r) => {
-    const target = CENTS_TO_UNITS(r.targetCents);
-    const saved = CENTS_TO_UNITS(r.savedCents);
+    const targetHome = centsInHome(r.targetCents, r.currency, rates, home);
+    const savedHome = centsInHome(r.savedCents, r.currency, rates, home);
+    const converted = targetHome !== null && savedHome !== null;
+    const target = CENTS_TO_UNITS(converted ? targetHome : r.targetCents);
+    const saved = CENTS_TO_UNITS(converted ? savedHome : r.savedCents);
     const pct = r.targetCents > 0 ? Math.round((r.savedCents / r.targetCents) * 100) : 0;
     const remainingMonths = r.deadline
-      ? Math.max(0, Math.round((r.deadline.getTime() - now) / (1000 * 60 * 60 * 24 * 30)))
+      ? Math.max(0, Math.round((r.deadline.getTime() - now.getTime()) / (1000 * 60 * 60 * 24 * 30)))
       : null;
     return {
       title: r.title,
       emoji: r.emoji,
+      ...(converted ? {} : { currency: r.currency.toUpperCase() }),
       target,
       saved,
       pctComplete: pct,
@@ -384,6 +400,7 @@ async function selectBudgets(
       slug: categories.slug,
       nameEn: categories.nameEn,
       budgetCents: budgets.monthlyCents,
+      budgetCurrency: budgets.currency,
       // NULL for a category with no spending in the month.
       currency: transactions.currency,
       spent: sql<number>`coalesce(sum(-${transactions.amountCents}), 0)`,
@@ -404,7 +421,7 @@ async function selectBudgets(
     .where(eq(budgets.userId, userId))
     .groupBy(categories.id, transactions.currency);
   const rates = await syncedHomeRates(
-    rows.flatMap((r) => (r.currency ? [r.currency] : [])),
+    rows.flatMap((r) => (r.currency ? [r.currency, r.budgetCurrency] : [r.budgetCurrency])),
     home,
   );
 
@@ -419,16 +436,17 @@ async function selectBudgets(
   }
 
   return [...byCategory.values()].flatMap(({ row, sums }) => {
-    const budgetCents = row.budgetCents ?? 0;
-    if (budgetCents <= 0) return [];
+    if (row.budgetCents <= 0) return [];
+    const budgetCents = centsInHome(row.budgetCents, row.budgetCurrency, rates, home);
     const totals = totalsInHome(sums, rates, home);
     return [
       {
         slug: row.slug,
         nameEn: row.nameEn,
-        monthlyBudget: CENTS_TO_UNITS(budgetCents),
+        monthlyBudget: CENTS_TO_UNITS(budgetCents ?? row.budgetCents),
+        ...(budgetCents === null ? { budgetCurrency: row.budgetCurrency.toUpperCase() } : {}),
         spentThisMonth: CENTS_TO_UNITS(totals.outCents),
-        pctUsed: Math.round((totals.outCents / budgetCents) * 100),
+        pctUsed: budgetCents === null ? null : Math.round((totals.outCents / budgetCents) * 100),
         ...(totals.unconverted.length > 0 ? { unconverted: totals.unconverted } : {}),
       },
     ];

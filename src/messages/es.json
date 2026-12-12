@@ -676,7 +676,12 @@
     "coachTipUnder": "Te quedan <amount></amount> para {name} este mes.",
     "coachTipNoBudget": "Define un presupuesto mensual para {name} y el coach podrá seguir tu ritmo.",
     "coachTipIncomplete": "Parte de tu gasto en {name} este mes está en {currencies}, que aún no tiene tipo de cambio, así que el coach no puede saber cuánto presupuesto te queda.",
-    "askCoach": "Preguntar al coach"
+    "askCoach": "Preguntar al coach",
+    "budgetSetIn": "Lo fijaste en <amount></amount>. Si lo cambias, se guardará en {currency}.",
+    "budgetNoRate": "Presupuesto de <amount></amount>, sin tipo de cambio todavía",
+    "budgetsNoRate": "No se cuentan los presupuestos en {currencies}: aún no hay tipo de cambio.",
+    "budgetsNoRateTitle": "Aún no se pueden comparar tus presupuestos",
+    "coachTipBudgetNoRate": "Tu presupuesto de {name} está en {currency}, que aún no tiene tipo de cambio, así que el coach no puede compararlo con tu gasto."
   },
   "subscriptions": {
     "title": "Suscripciones",
@@ -1363,7 +1368,9 @@
     "paceUnavailable": "Necesitan <needed></needed> al mes. Ahora mismo no se puede calcular lo que te suele sobrar.",
     "paceNoRate": "Necesitan <needed></needed> al mes. Ninguno de tus últimos meses se puede usar: les falta un tipo de cambio.",
     "paceEnoughKnown": "Necesitan <needed></needed> al mes, y en los meses que se pudieron usar te sobró eso.",
-    "paceShortKnown": "Necesitan <needed></needed> al mes: <short></short> más de lo que te sobró en los meses que se pudieron usar."
+    "paceShortKnown": "Necesitan <needed></needed> al mes: <short></short> más de lo que te sobró en los meses que se pudieron usar.",
+    "unconverted": "No se cuentan los objetivos en {currencies}: aún no hay tipo de cambio.",
+    "paceGoalNoRate": "Alguna de tus fechas es de un objetivo en {currencies}, que aún no tiene tipo de cambio, así que no se puede comparar con lo que te suele sobrar."
   },
   "predictions": {
     "title": "Predicciones",
@@ -1512,7 +1519,8 @@
     "profileGuest": "El modo invitado es de solo lectura: inicia sesión para guardar tu perfil.",
     "goalBeyond": "Poniendo todo lo que te sobra cada mes (<amount></amount>) tardarías más de 50 años.",
     "upToKnown": "Con lo que tiene importe conocido, podrías ahorrar cada mes al menos",
-    "subOverlapBodyPartial": "Lo que ahorras quitando la más barata de las que tienen precio conocido."
+    "subOverlapBodyPartial": "Lo que ahorras quitando la más barata de las que tienen precio conocido.",
+    "goalsNoRate": "Faltan los objetivos en {currencies}: aún no hay tipo de cambio."
   },
   "investments": {
     "title": "Inversiones",
@@ -2212,7 +2220,8 @@
             "kept": "Se queda",
             "deployable": "A invertir",
             "available": "Disponible"
-          }
+          },
+          "goalsUnconverted": "No se {count, plural, one {ha podido convertir un objetivo próximo} other {han podido convertir # objetivos próximos}} en otra divisa, así que su dinero no se reserva: puede que tengas menos disponible."
         },
         "sizingDialog": {
           "title": "Ajustar los importes",
