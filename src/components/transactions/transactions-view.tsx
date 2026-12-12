@@ -27,7 +27,7 @@ import {
 import { MAX_SEARCH, type TransactionQuery, transactionsHref } from "@/lib/transactions/filters";
 import type { TransactionCursor, TransactionRow, TransactionTotals } from "@/lib/transactions/list";
 import { transactionSearch } from "@/lib/transactions/search-box";
-import { searchForms, textMatches } from "@/lib/transactions/search-match";
+import { searchPattern, textMatches } from "@/lib/transactions/search-match";
 import { type HomeTotals, sumsByCurrency, totalsInHome } from "@/lib/transactions/totals";
 import { cn } from "@/lib/utils";
 import { CategorySheet } from "./category-sheet";
@@ -64,8 +64,8 @@ function rowMatches(r: TransactionRow, bank: string, category: string, q: string
   }
   // Field by field and with the same folding as the server-side search, so
   // typing and pressing Enter find the same rows.
-  const forms = searchForms(q);
-  return textMatches(r.merchantName, forms) || textMatches(r.rawDescription, forms);
+  const pattern = searchPattern(q);
+  return textMatches(r.merchantName, pattern) || textMatches(r.rawDescription, pattern);
 }
 
 /** Rows by booking day, latest first. */

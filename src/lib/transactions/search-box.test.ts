@@ -1,21 +1,20 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { SEARCH_HANDOFF_MS, transactionSearch } from "./search-box";
+import { describe, expect, it } from "vitest";
+import { transactionSearch } from "./search-box";
 
 describe("transactionSearch", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   it("hands a term over once", () => {
     transactionSearch.send("luna");
     expect(transactionSearch.take()).toBe("luna");
     expect(transactionSearch.take()).toBeNull();
   });
 
-  it("drops a term nobody took in time", () => {
-    vi.useFakeTimers();
+  it("waits for its navigation, however slow, and is dropped when it goes elsewhere", () => {
     transactionSearch.send("luna");
-    vi.advanceTimersByTime(SEARCH_HANDOFF_MS + 1);
+    transactionSearch.arrived("/transactions");
+    expect(transactionSearch.take()).toBe("luna");
+
+    transactionSearch.send("luna");
+    transactionSearch.arrived("/goals");
     expect(transactionSearch.take()).toBeNull();
   });
 });

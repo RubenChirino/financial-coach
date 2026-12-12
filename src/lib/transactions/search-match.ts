@@ -3,27 +3,54 @@
  * (the quick filter over loaded rows) and in SQLite (the search over all of
  * them), so typing and pressing Enter find the same rows.
  *
- * SQLite's `lower()` and `LIKE` fold only ASCII letters. To still find
- * "CAFÉ" (bank descriptions are often upper case) from "café", and "Café"
- * from "CAFÉ", the term is tried in its lower and its upper case form.
+ * SQLite's `lower()` folds only A–Z. So the text is folded that way on both
+ * sides, each A–Z letter of the term is looked for in lower case, and every
+ * other letter with a case as either form: "éléphant" looks for
+ * `[éÉ]l[éÉ]phant`, which finds "Éléphant", "ÉLÉPHANT" and "éléphant". SQLite
+ * gets it as a GLOB pattern (UTF-8 aware, case-sensitive), the browser as a
+ * regular expression built from the same pieces.
  */
+
+export interface SearchPattern {
+  /** For `lower(column) GLOB ?`. */
+  glob: string;
+  /** For `asciiLower(text)`. */
+  regex: RegExp;
+}
 
 /** Lower case for A–Z only, like SQLite's `lower()`. */
 export function asciiLower(s: string): string {
   return s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 }
 
-/** The forms of a term to look for in `asciiLower(text)`; empty for no term. */
-export function searchForms(term: string): string[] {
+const REGEX_SPECIAL = /[.*+?^${}()|[\]\\/-]/g;
+const single = (s: string) => [...s].length === 1;
+
+/** The pattern for a term; null for no term, which matches everything. */
+export function searchPattern(term: string): SearchPattern | null {
   const t = term.trim();
-  if (!t) return [];
-  return [...new Set([asciiLower(t.toLowerCase()), asciiLower(t.toUpperCase())])];
+  if (!t) return null;
+  let glob = "";
+  let regex = "";
+  for (const ch of t) {
+    const forms = [ch, ch.toLowerCase(), ch.toUpperCase()].filter(single).map(asciiLower);
+    const cased = [...new Set(forms)];
+    if (/[A-Za-z]/.test(ch) || cased.length === 1) {
+      const c = asciiLower(ch);
+      // `*`, `?` and `[` are GLOB's own: a class of one is the literal.
+      glob += "*?[".includes(c) ? `[${c}]` : c;
+      regex += c.replace(REGEX_SPECIAL, "\\$&");
+    } else {
+      glob += `[${cased.join("")}]`;
+      regex += `[${cased.join("").replace(REGEX_SPECIAL, "\\$&")}]`;
+    }
+  }
+  return { glob: `*${glob}*`, regex: new RegExp(regex, "u") };
 }
 
-/** Whether `text` contains the term in any of its forms. */
-export function textMatches(text: string | null, forms: readonly string[]): boolean {
-  if (forms.length === 0) return true;
+/** Whether `text` contains the term; true for no term, false for no text. */
+export function textMatches(text: string | null, pattern: SearchPattern | null): boolean {
+  if (!pattern) return true;
   if (!text) return false;
-  const folded = asciiLower(text);
-  return forms.some((f) => folded.includes(f));
+  return pattern.regex.test(asciiLower(text));
 }
