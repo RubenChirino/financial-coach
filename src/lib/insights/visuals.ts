@@ -39,7 +39,11 @@ export type InsightVisual =
 
 const CHARGES = 6;
 
-async function budgetVisual(userId: number, m: InsightView["metrics"]): Promise<InsightVisual> {
+/** Daily and monthly sums convert at different rates: this much apart still agrees. */
+const FX_SLACK = 0.01;
+
+async function budgetVisual(userId: number, i: InsightView): Promise<InsightVisual> {
+  const m = i.metrics;
   const opts = { categoryId: m.categoryId };
   const now = new Date();
   // The month the rule read: a month that has ended since is compared with nothing.
@@ -51,6 +55,14 @@ async function budgetVisual(userId: number, m: InsightView["metrics"]): Promise<
   ]);
   const budgetCents = m.budgetCents ?? 0;
   const complete = current.unconverted.length + previous.unconverted.length === 0;
+  // The lines must tell the warning's story: in its currency, and ending at
+  // what it says was spent (spending can move between the two reads).
+  const spent = m.spentCents ?? 0;
+  const last = current.cumulative[current.cumulative.length - 1] ?? 0;
+  const agrees =
+    current.currency === i.currency &&
+    previous.currency === i.currency &&
+    Math.abs(last - spent) <= Math.max(100, spent * FX_SLACK);
   return {
     type: "budget",
     spentCents: m.spentCents ?? 0,
@@ -59,7 +71,7 @@ async function budgetVisual(userId: number, m: InsightView["metrics"]): Promise<
       ? budgetPace(budgetCents, current.cumulative.length, current.daysInMonth)
       : budgetCents,
     atLeast: m.atLeast === undefined ? current.unconverted.length > 0 : m.atLeast === 1,
-    byDay: same && complete ? { current, previous } : null,
+    byDay: same && complete && agrees ? { current, previous } : null,
   };
 }
 
@@ -67,15 +79,15 @@ async function budgetVisual(userId: number, m: InsightView["metrics"]): Promise<
  * The last month of the account's balance, scaled to the home currency; null
  * without a rate, or when a payment in another currency makes it unknowable.
  */
-async function balanceVisual(
-  userId: number,
-  m: InsightView["metrics"],
-): Promise<InsightVisual | null> {
+async function balanceVisual(userId: number, i: InsightView): Promise<InsightVisual | null> {
+  const m = i.metrics;
   const { rate } = m;
   if (rate === undefined) return null;
   const id = m.accountId ?? 0;
   const series = (await getAccountSeries(userId, { days: 31, accountIds: [id] })).get(id);
   if (!series || series.mixedCurrency) return null;
+  // The rate converts from the currency the account had: a relink can change it.
+  if (i.rateFrom !== undefined && series.currency.toUpperCase() !== i.rateFrom) return null;
   const known = series.points.filter((p) => p.date >= series.knownFrom);
   if (known.length < 2) return null;
   // At the rate the insight's text was written with.
@@ -116,7 +128,11 @@ async function chargesVisual(
           .limit(1);
   if (latestId !== undefined && !latest) return null;
   const rows = await db
-    .select({ date: transactions.bookingDate, cents: transactions.amountCents })
+    .select({
+      id: transactions.id,
+      date: transactions.bookingDate,
+      cents: transactions.amountCents,
+    })
     .from(transactions)
     .where(
       and(
@@ -135,11 +151,16 @@ async function chargesVisual(
     )
     .orderBy(desc(transactions.bookingDate), desc(transactions.id))
     .limit(CHARGES);
+  // The last bar is the charge the warning is about, or there's no chart: it
+  // may have become a transfer since, and an older charge would take its place.
+  if (latestId !== undefined && rows[0]?.id !== latestId) return null;
   const charges = rows.reverse().map((r) => ({
     date: r.date.toISOString().slice(0, 10),
     // At the rate the insight's text was written with.
     cents: Math.round(Math.abs(r.cents) * (m.rate ?? 1)),
   }));
+  const lastCents = charges[charges.length - 1]?.cents;
+  if (m.latestCents !== undefined && lastCents !== m.latestCents) return null;
   return charges.length < 2
     ? null
     : { type: "charges", charges, averageCents: m.averageCents ?? 0 };
@@ -184,7 +205,7 @@ function visualFor(
   const m = i.metrics;
   switch (i.kind) {
     case "overspend":
-      return budgetVisual(userId, m);
+      return budgetVisual(userId, i);
     case "on_track":
       return {
         type: "saved",
@@ -194,7 +215,7 @@ function visualFor(
     case "goal_near":
       return { type: "goal", ratio: (m.savedCents ?? 0) / (m.targetCents || 1) };
     case "low_balance":
-      return balanceVisual(userId, m);
+      return balanceVisual(userId, i);
     case "recurring_increase":
       return chargesVisual(userId, i, recurring);
     case "needs_review":

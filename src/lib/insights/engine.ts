@@ -103,6 +103,8 @@ interface Hit {
 
 interface RuleContext {
   userId: number;
+  /** The clock every rule reads by, so a read can't land in the next month. */
+  now: Date;
   locale: "es" | "en";
   /** `YYYY-MM` of `now` in UTC, the month the summary queries use. */
   month: string;
@@ -157,7 +159,7 @@ async function ruleNeedsReview(ctx: RuleContext): Promise<Hit[]> {
  * even without it, and the percentage says "at least".
  */
 async function ruleOverspend(ctx: RuleContext): Promise<Hit[]> {
-  const cats = await getTopCategoriesThisMonth(ctx.userId, 12, 0);
+  const cats = await getTopCategoriesThisMonth(ctx.userId, 12, 0, { now: ctx.now, home: ctx.home });
   return cats
     .filter((c) => c.budgetMonthlyCents && c.spentCents > c.budgetMonthlyCents)
     .map((c) => {
@@ -257,6 +259,7 @@ async function ruleLowBalance(ctx: RuleContext): Promise<Hit[]> {
         ...(rate === undefined ? {} : { rate }),
       },
       currency: ctx.home,
+      rateFrom: a.currency.toUpperCase(),
     });
   }
   return hits;
@@ -442,6 +445,7 @@ export async function computeInsights(
 ): Promise<InsightView[]> {
   const ctx: RuleContext = {
     userId,
+    now,
     locale: locale === "en" ? "en" : "es",
     month: monthKey(now),
     home: await homeCurrencyOf(userId),
