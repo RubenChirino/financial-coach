@@ -137,6 +137,26 @@ export async function linkRequisitionAccounts(
   });
 }
 
+/**
+ * The account's balance now, or null when the bank doesn't answer with one in
+ * the account's currency: the stored balance then stays as it was.
+ */
+async function currentBalance(
+  client: GoCardlessClient,
+  providerAccountId: string,
+  currency: string,
+): Promise<number | null> {
+  try {
+    const { balances } = await client.getAccountBalances(providerAccountId);
+    const { amount, currency: ccy } = pickPrimaryBalance(balances)?.balanceAmount ?? {};
+    return amount !== undefined && ccy?.toUpperCase() === currency.toUpperCase()
+      ? toCents(amount)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Fetch and normalize one account's booked transactions since `since`. */
 export async function fetchGoCardlessAccount(
   client: GoCardlessClient,
@@ -173,6 +193,7 @@ export async function syncGoCardlessAccounts(
       accountRowId: accounts.id,
       cipher: accounts.providerAccountId,
       lastSyncedAt: accounts.lastSyncedAt,
+      currency: accounts.currency,
     })
     .from(accounts)
     .innerJoin(requisitions, eq(accounts.requisitionId, requisitions.id))
@@ -185,9 +206,14 @@ export async function syncGoCardlessAccounts(
     try {
       const providerAccountId = decryptField(r.cipher, opts.encryptionKey, FIELD.accountRef);
       const since = syncWindowStart(r.lastSyncedAt);
+      const rows = await fetchGoCardlessAccount(client, { providerAccountId, since });
+      // With the new transactions goes the balance they led to. Without it,
+      // the past would be worked back from a balance that doesn't hold them.
+      const cents = await currentBalance(client, providerAccountId, r.currency);
       parts.push({
         accountId: r.accountRowId,
-        rows: await fetchGoCardlessAccount(client, { providerAccountId, since }),
+        rows,
+        balance: cents === null ? { mode: "keep" } : { mode: "set", cents },
       });
     } catch (err) {
       failed++;

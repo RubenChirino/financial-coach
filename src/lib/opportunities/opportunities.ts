@@ -84,10 +84,12 @@ export interface OpportunitiesResult {
 }
 
 export async function buildOpportunities(userId: number): Promise<OpportunitiesResult> {
-  const [forecast, topCategories, subscriptions, allGoals] = await Promise.all([
-    getSpendingForecast({ userId, horizonMonths: 3 }),
+  const forecast = await getSpendingForecast({ userId, horizonMonths: 3 });
+  // The rest is read as of the forecast, in its month and its currency.
+  const now = new Date(forecast.generatedAt);
+  const [topCategories, subscriptions, allGoals] = await Promise.all([
     // Every category, not a shortlist: one over budget can spend little.
-    getTopCategoriesThisMonth(userId, 500, 0),
+    getTopCategoriesThisMonth(userId, 500, 0, { now, home: forecast.currency }),
     listSubscriptionsInHome(userId),
     db.select().from(goals).where(eq(goals.userId, userId)),
   ]);
@@ -102,7 +104,7 @@ export async function buildOpportunities(userId: number): Promise<OpportunitiesR
     savings,
     upToCents: savingsTotal(savings),
     upToPartial: savings.some((s) => (s.kind === "subscription_overlap" ? s.partial : s.atLeast)),
-    outlook: isCompleteForecast(forecast) ? outlookOf(forecast, allGoals) : [],
+    outlook: isCompleteForecast(forecast) ? outlookOf(forecast, allGoals, now) : [],
     forecastGaps: {
       missingRate: forecast.unconverted.length > 0,
       unknownCurrency: forecast.unknownCurrencySubscriptions > 0,
@@ -165,6 +167,8 @@ function overspends(rows: readonly CategoryBreakdown[]): Saving[] {
   return rows.flatMap((c): Saving[] => {
     const budget = c.budgetMonthlyCents ?? 0;
     const over = c.spentCents - budget;
+    const atLeast = c.unconverted.length > 0;
+    const pct = (over / budget) * 100;
     return budget <= 0 || over <= 0
       ? []
       : [
@@ -173,8 +177,9 @@ function overspends(rows: readonly CategoryBreakdown[]): Saving[] {
             categoryId: c.categoryId,
             category: { nameEn: c.nameEn, nameEs: c.nameEs },
             monthlyCents: over,
-            pct: Math.round((over / budget) * 100),
-            atLeast: c.unconverted.length > 0,
+            // A minimum is rounded down: "at least 8 %" must not be 7.6.
+            pct: atLeast ? Math.floor(pct) : Math.round(pct),
+            atLeast,
           },
         ];
   });
@@ -183,6 +188,7 @@ function overspends(rows: readonly CategoryBreakdown[]): Saving[] {
 function outlookOf(
   forecast: SpendingForecast,
   allGoals: readonly (typeof goals.$inferSelect)[],
+  now: Date,
 ): Outlook[] {
   const out: Outlook[] = [];
   if (forecast.inputs.trailingMonths > 0) {
@@ -194,7 +200,7 @@ function outlookOf(
   }
   const monthlyNet = forecast.months[0]?.projectedNetCents ?? 0;
   for (const goal of allGoals) {
-    const outlook = projectGoal(goal, monthlyNet, new Date());
+    const outlook = projectGoal(goal, monthlyNet, now);
     if (outlook) out.push(outlook);
   }
   const monthly = forecast.inputs.avgMonthlyExpenseCents;

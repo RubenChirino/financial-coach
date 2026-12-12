@@ -1,7 +1,8 @@
 import "server-only";
 
-import { getMoneyByPurpose, homeCurrencyOf } from "@/lib/accounts/balances";
+import { getMoneyByPurpose } from "@/lib/accounts/balances";
 import { getSpendingStats } from "@/lib/accounts/spending";
+import type { ReadAt } from "@/lib/dashboard/summary";
 import { getDebtPlan } from "@/lib/debts/data";
 import { EXPENSIVE_DEBT_BPS } from "@/lib/debts/payoff";
 import { loadSizingInputs, sizingSettingsOf } from "@/lib/investments/money";
@@ -65,11 +66,13 @@ const units = (cents: number) => Math.round(cents / 100);
 export async function advisorMoney(
   userId: number,
   profile: InvestorProfile | null,
+  /** The snapshot's own clock and currency, which states one for all of it. */
+  at: Required<ReadAt>,
 ): Promise<AdvisorMoney> {
-  const home = await homeCurrencyOf(userId);
+  const { home } = at;
   const [money, stats] = await Promise.all([
     getMoneyByPurpose(userId, home),
-    getSpendingStats(userId),
+    getSpendingStats(userId, at),
   ]);
   const plan = await getDebtPlan(userId, { home, stats });
   return {

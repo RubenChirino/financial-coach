@@ -57,7 +57,24 @@ describe("getUpcomingRenewals", () => {
     await addSub({ merchant: "Boxy", amountCents: 900, frequencyDays: 30, lastSeenDaysAgo: 25 });
     const renewals = await getUpcomingRenewals(USER, { withinDays: 95 });
     const boxy = renewals.find((r) => r.merchantName === "Boxy");
-    expect(boxy?.chargeDays).toEqual([0, 30, 60, 90].map((d) => d + (boxy?.daysUntil ?? 0)));
+    const first = boxy?.nextChargeAt.getTime() ?? 0;
+    expect(boxy?.chargesAt).toEqual([0, 30, 60, 90].map((d) => first + d * 86_400_000));
+  });
+
+  it("counts calendar days to a charge, and keeps its exact time for the axis", async () => {
+    await addSub({ merchant: "Noon", amountCents: 900, frequencyDays: 30, lastSeenDaysAgo: 0 });
+    const [sub] = (await getUpcomingRenewals(USER, { withinDays: 35 })).filter(
+      (r) => r.merchantName === "Noon",
+    );
+    const charge = sub?.nextChargeAt.getTime() ?? 0;
+    // 28 hours earlier is the day before or two before, never "48 hours".
+    const now = new Date(charge - 28 * 3_600_000);
+    const [seen] = (await getUpcomingRenewals(USER, { withinDays: 35, now })).filter(
+      (r) => r.merchantName === "Noon",
+    );
+    const day = (ms: number) => Math.floor(ms / 86_400_000);
+    expect(seen?.daysUntil).toBe(day(charge) - day(now.getTime()));
+    expect(seen?.chargesAt[0]).toBe(charge);
   });
 
   it("excludes inactive subscriptions and those outside the window", async () => {

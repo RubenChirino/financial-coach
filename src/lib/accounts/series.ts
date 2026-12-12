@@ -38,12 +38,15 @@ export function daysBetween(from: string, to: string): string[] {
  * marked approximate.
  *
  * `snapshots` and `dailyNet` are keyed by day; a day with several snapshots
- * should pass the last one.
+ * should pass the last one. `afterSnapshot` is the part of a day's net that
+ * was recorded after its snapshot: the snapshot doesn't hold it, so working
+ * back from one leaves it out.
  */
 export function buildBalanceSeries(input: {
   currentBalanceCents: number;
   snapshots: ReadonlyMap<string, number>;
   dailyNet: ReadonlyMap<string, number>;
+  afterSnapshot?: ReadonlyMap<string, number>;
   from: string;
   today: string;
 }): BalancePoint[] {
@@ -51,6 +54,7 @@ export function buildBalanceSeries(input: {
   const out: BalancePoint[] = new Array(days.length);
   let next = input.currentBalanceCents;
   let nextDay: string | null = null;
+  let nextFromSnapshot = false;
   for (let i = days.length - 1; i >= 0; i--) {
     const day = days[i] as string;
     const snap = input.snapshots.get(day);
@@ -64,11 +68,13 @@ export function buildBalanceSeries(input: {
       balance = snap;
       approximate = false;
     } else {
-      balance = next - (input.dailyNet.get(nextDay) ?? 0);
+      const late = nextFromSnapshot ? (input.afterSnapshot?.get(nextDay) ?? 0) : 0;
+      balance = next - ((input.dailyNet.get(nextDay) ?? 0) - late);
       approximate = true;
     }
     out[i] = { date: day, balanceCents: balance, approximate };
     next = balance;
+    nextFromSnapshot = nextDay !== null && snap !== undefined;
     nextDay = day;
   }
   return out;

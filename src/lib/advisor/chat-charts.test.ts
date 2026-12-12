@@ -6,6 +6,7 @@ vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 // The portfolio the net-worth chart adds, as Home loads it.
 const portfolio = vi.hoisted(() => ({
   value: {
+    currency: null as string | null,
     valueCents: null as number | null,
     history: [] as { date: string; cents: number }[],
     historyKnown: true,
@@ -16,13 +17,48 @@ const portfolio = vi.hoisted(() => ({
 vi.mock("@/lib/home/data", () => ({ loadHomePortfolio: async () => portfolio.value }));
 
 const { goals, users } = await import("@/db/schema");
-const { eq } = await import("drizzle-orm");
 const { buildChatChart, messagesWithCharts } = await import("./chat-charts");
 const { chartMarker } = await import("./chart-spec");
 const { chartTool } = await import("./chart-tool");
 
 const USER = 1;
 const OTHER = 2;
+
+/** A user's one bank account, empty and in euros. */
+async function seedAccount(userId: number): Promise<number> {
+  const { accounts, institutions, requisitions } = await import("@/db/schema");
+  const [inst] = await fixture.db
+    .insert(institutions)
+    .values({ providerInstitutionId: `INST-${userId}`, name: "Bank", logoUrl: null, country: "ES" })
+    .returning({ id: institutions.id });
+  const [req] = await fixture.db
+    .insert(requisitions)
+    .values({
+      userId,
+      institutionId: inst!.id,
+      providerRequisitionId: "ENC",
+      status: "linked",
+      reference: "ref",
+      link: null,
+    })
+    .returning({ id: requisitions.id });
+  const [acc] = await fixture.db
+    .insert(accounts)
+    .values({
+      userId,
+      requisitionId: req!.id,
+      providerAccountId: "ENC",
+      ibanLast4: "1234",
+      name: "Checking",
+      ownerName: null,
+      balanceCents: 0,
+      currency: "EUR",
+    })
+    .returning({ id: accounts.id });
+  return acc!.id;
+}
+
+let accountId = 0;
 
 beforeAll(async () => {
   await fixture.db.insert(users).values([
@@ -33,6 +69,7 @@ beforeAll(async () => {
     { userId: USER, title: "Trip", targetCents: 500_000, savedCents: 125_000 },
     { userId: OTHER, title: "Car", targetCents: 900_000, savedCents: 1_000 },
   ]);
+  accountId = await seedAccount(USER);
 });
 
 describe("buildChatChart", () => {
@@ -69,6 +106,30 @@ describe("messagesWithCharts", () => {
   });
 });
 
+describe("messagesWithCharts when a chart can't be read", () => {
+  it("keeps the text and the other charts", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const broken = { kind: "net_worth", months: 2 } as const;
+    const load = vi.spyOn(portfolio, "value", "get").mockImplementation(() => {
+      throw new Error("busy");
+    });
+    const [reply] = await messagesWithCharts(
+      USER,
+      [
+        {
+          role: "assistant",
+          content: `Worth:\n\n${chartMarker(broken)}\n\nGoals:\n\n${chartMarker({ kind: "goal_progress" })}`,
+        },
+      ],
+      "en",
+    );
+    load.mockRestore();
+    expect(reply?.parts.map((p) => p.type)).toEqual(["text", "text", "chart"]);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+});
+
 describe("chartTool", () => {
   it("shows at most two charts a turn, and sends the model no figures", async () => {
     const t = chartTool(USER, "en");
@@ -91,38 +152,10 @@ describe("chartTool", () => {
 
 describe("spending trend", () => {
   it("draws spending as a positive amount next to income", async () => {
-    const { accounts, institutions, requisitions, transactions } = await import("@/db/schema");
-    const [inst] = await fixture.db
-      .insert(institutions)
-      .values({ providerInstitutionId: "INST", name: "Bank", logoUrl: null, country: "ES" })
-      .returning({ id: institutions.id });
-    const [req] = await fixture.db
-      .insert(requisitions)
-      .values({
-        userId: USER,
-        institutionId: inst!.id,
-        providerRequisitionId: "ENC",
-        status: "linked",
-        reference: "ref",
-        link: null,
-      })
-      .returning({ id: requisitions.id });
-    const [acc] = await fixture.db
-      .insert(accounts)
-      .values({
-        userId: USER,
-        requisitionId: req!.id,
-        providerAccountId: "ENC",
-        ibanLast4: "1234",
-        name: "Checking",
-        ownerName: null,
-        balanceCents: 0,
-        currency: "EUR",
-      })
-      .returning({ id: accounts.id });
+    const { transactions } = await import("@/db/schema");
     const tx = (externalId: string, amountCents: number) => ({
       userId: USER,
-      accountId: acc!.id,
+      accountId,
       externalId,
       bookingDate: new Date(),
       amountCents,
@@ -150,15 +183,8 @@ describe("what a chart leaves out", () => {
   });
   afterAll(() => vi.unstubAllGlobals());
 
-  async function account() {
-    const { accounts } = await import("@/db/schema");
-    const [acc] = await fixture.db.select().from(accounts).where(eq(accounts.userId, USER));
-    return acc!.id;
-  }
-
   it("says spending was left out even when its category is past the top eight", async () => {
     const { categories, transactions } = await import("@/db/schema");
-    const accountId = await account();
     const made = await fixture.db
       .insert(categories)
       .values(
@@ -208,15 +234,30 @@ describe("what a chart leaves out", () => {
 
   it("counts the portfolio in net worth, as Home does", async () => {
     const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
-    const without = await buildChatChart(USER, { kind: "net_worth", months: 2 }, "en");
+    const { transactions } = await import("@/db/schema");
+    // Its own user, so no other test's payments move the line.
+    const SAVER = 96;
+    await fixture.db.insert(users).values({ id: SAVER, encryptionSalt: "s96" });
+    await fixture.db.insert(transactions).values({
+      userId: SAVER,
+      accountId: await seedAccount(SAVER),
+      externalId: "worth",
+      bookingDate: new Date(Date.now() - 3 * 86_400_000),
+      amountCents: 1_000,
+      currency: "EUR",
+      rawDescription: "worth",
+      needsReview: false,
+    });
+    const without = await buildChatChart(SAVER, { kind: "net_worth", months: 2 }, "en");
     portfolio.value = {
+      currency: "EUR",
       valueCents: 70_000,
       history: [5, 4, 3, 2, 1, 0].map((ago) => ({ date: day(ago), cents: 70_000 })),
       historyKnown: true,
       historyFrom: day(5),
       unpriced: false,
     };
-    const withIt = await buildChatChart(USER, { kind: "net_worth", months: 2 }, "en");
+    const withIt = await buildChatChart(SAVER, { kind: "net_worth", months: 2 }, "en");
     const last = (c: typeof without) =>
       c.shape?.type === "line" ? (c.shape.points.at(-1)?.value ?? 0) : 0;
     expect(last(withIt) - last(without)).toBe(70_000);
@@ -224,8 +265,52 @@ describe("what a chart leaves out", () => {
     expect(withIt.estimated).toBe(true);
 
     portfolio.value = { ...portfolio.value, unpriced: true };
-    const unpriced = await buildChatChart(USER, { kind: "net_worth", months: 2 }, "en");
+    const unpriced = await buildChatChart(SAVER, { kind: "net_worth", months: 2 }, "en");
     expect(unpriced.unconverted.length).toBeGreaterThan(0);
+  });
+
+  it("says a budget left spending out even when it isn't among those drawn", async () => {
+    const { budgets, categories, transactions } = await import("@/db/schema");
+    const made = await fixture.db
+      .insert(categories)
+      .values(
+        Array.from({ length: 12 }, (_, i) => ({
+          slug: `b${i}`,
+          nameEs: `B${i}`,
+          nameEn: `B${i}`,
+          icon: "x",
+          color: "#000",
+        })),
+      )
+      .returning({ id: categories.id });
+    await fixture.db.insert(users).values({ id: 98, encryptionSalt: "s98" });
+    await fixture.db
+      .insert(budgets)
+      .values(made.map((c) => ({ userId: 98, categoryId: c.id, monthlyCents: 10_000 })));
+    await fixture.db.insert(transactions).values(
+      made.map((c, i) => ({
+        userId: 98,
+        accountId,
+        externalId: `budget-${i}`,
+        bookingDate: new Date(),
+        amountCents: -5_000,
+        // No stored rate: its known spending is zero, so it sorts last.
+        currency: i === 0 ? "JPY" : "EUR",
+        rawDescription: "x",
+        categoryId: c.id,
+        needsReview: false,
+      })),
+    );
+    const chart = await buildChatChart(98, { kind: "budget_status" }, "en");
+    const items = chart.shape?.type === "bullets" ? chart.shape.items : [];
+    expect(items.length).toBeLessThan(12);
+    expect(items.map((i) => i.label)).not.toContain("B0");
+    expect(chart.unconverted).toEqual(["JPY"]);
+  });
+
+  it("draws no forecast of zeros when nothing is known", async () => {
+    await fixture.db.insert(users).values({ id: 97, encryptionSalt: "s97" });
+    expect((await buildChatChart(97, { kind: "forecast" }, "en")).shape).toBeNull();
   });
 
   it("keeps a portfolio-only net worth to the window asked for", async () => {
@@ -233,6 +318,7 @@ describe("what a chart leaves out", () => {
     const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
     await fixture.db.insert(users).values({ id: 99, encryptionSalt: "s99" });
     portfolio.value = {
+      currency: "EUR",
       valueCents: 50_000,
       history: [400, 300, 200, 100, 30, 0].map((ago) => ({ date: day(ago), cents: 50_000 })),
       historyKnown: true,

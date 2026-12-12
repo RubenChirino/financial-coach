@@ -158,6 +158,38 @@ async function resolveParse(
   }
 }
 
+/**
+ * Where a file without an IBAN goes: each currency's rows to the account a
+ * manual entry in it would use, whatever order the rows are in, so the same
+ * file always finds its rows again and none lands in (or relabels) an account
+ * kept in another currency. The header's balance is its own currency's.
+ */
+async function accountsWithoutIban(
+  session: { userId: number; encryptionKey: Buffer },
+  rows: readonly { currency: string }[],
+  meta: { currency: string | null; balanceCents: number | null },
+) {
+  const inFile = [...new Set(rows.map((r) => r.currency.toUpperCase()))];
+  const header = meta.currency?.toUpperCase() ?? inFile[0] ?? "EUR";
+  // The header's currency without rows needs an account only to hold its balance.
+  const main = inFile.includes(header) || meta.balanceCents !== null ? header : inFile[0];
+  const accountByCurrency = new Map<string, number>();
+  const accountOf = async (currency: string) => {
+    const account = await ensureManualAccount({ ...session, currency });
+    accountByCurrency.set(currency, account.accountRowId);
+    return account;
+  };
+  const mainCurrency = main ?? header;
+  const { accountRowId, currency } = await accountOf(mainCurrency);
+  for (const c of inFile) if (c !== mainCurrency) await accountOf(c);
+  return {
+    accountRowId,
+    accountByCurrency,
+    // A legacy account holding this currency among others keeps its own total.
+    accountBalanceCents: currency === header ? meta.balanceCents : null,
+  };
+}
+
 async function runImport(text: string, opts: RunImportOptions = {}): Promise<ImportActionResult> {
   const session = await getCurrentSession();
   if (!session) return { ok: false, error: "unauthenticated" };
@@ -181,29 +213,23 @@ async function runImport(text: string, opts: RunImportOptions = {}): Promise<Imp
     // banks like Santander put them above the transaction rows. Falls back to
     // null fields for files that don't expose any of this.
     const meta = extractAccountMetadata(text);
-    const currency = meta.currency ?? parsed.rows[0]?.currency;
-    // No IBAN: the same per-currency account a manual entry would use, so a
-    // file in EUR never lands in (and relabels) an account kept in USD.
-    const { accountRowId } =
-      !meta.iban && currency
-        ? await ensureManualAccount({
-            userId: session.userId,
-            encryptionKey: session.encryptionKey,
-            currency,
-          })
-        : await ensureImportedAccount({
+    const target = meta.iban
+      ? {
+          ...(await ensureImportedAccount({
             userId: session.userId,
             encryptionKey: session.encryptionKey,
             iban: meta.iban,
             currency: meta.currency,
-          });
+          })),
+          currency: meta.currency ?? parsed.rows[0]?.currency,
+          accountBalanceCents: meta.balanceCents,
+        }
+      : await accountsWithoutIban(session, parsed.rows, meta);
     const ingest = await importParsedRows(parsed.rows, {
       userId: session.userId,
-      accountRowId,
-      currency,
+      ...target,
       filename: opts.filename,
       forceReimport: opts.forceReimport,
-      accountBalanceCents: meta.balanceCents,
     });
 
     revalidatePath("/");

@@ -123,6 +123,33 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+async function secondAccount(providerAccountId: string) {
+  const [first] = await fixture.db.select().from(accounts).where(eq(accounts.id, accountId));
+  const [row] = await fixture.db
+    .insert(accounts)
+    .values({
+      userId: USER,
+      requisitionId: first!.requisitionId,
+      providerAccountId,
+      name: providerAccountId,
+    })
+    .returning({ id: accounts.id });
+  return row!.id;
+}
+
+const onAccount = (id: number, externalId: string, cents: number, at: string, merchant: string) =>
+  fixture.db.insert(transactions).values({
+    userId: USER,
+    accountId: id,
+    externalId,
+    bookingDate: new Date(at),
+    amountCents: cents,
+    currency: "EUR",
+    merchantName: merchant,
+    rawDescription: merchant,
+    needsReview: false,
+  });
+
 describe("getSpendingForecast", () => {
   it("works in the home currency, converting each currency's sums", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -548,6 +575,56 @@ describe("getSpendingForecast", () => {
     // Nor through the fallback, once nothing else is detected there.
     await fixture.db.delete(transactions).where(eq(transactions.merchantName, "Gigco"));
     expect(await income(accountId)).toBe(0);
+  });
+
+  it("doesn't project a moved paycheck from months older than the usual window", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Everyday's last activity is January to March; nothing from April on.
+    vi.setSystemTime(new Date("2026-08-15T12:00:00Z"));
+    offline();
+    const other = await secondAccount("enc-older");
+    await fixture.db
+      .insert(recurringSubscriptions)
+      .values({ ...sub("Payroll", -200_000, "EUR"), seriesKey: "+payroll" });
+    await onAccount(other, "payroll-august", 200_000, "2026-08-01T12:00:00Z", "Payroll");
+    const forecast = await getSpendingForecast({ userId: USER, accountId });
+    expect(forecast.inputs.history.map((m) => m.month)).toEqual(["2026-01", "2026-02", "2026-03"]);
+    // Gigco's €400 is still what a month there brought.
+    expect(forecast.months[0]?.projectedIncomeCents).toBe(40_000);
+  });
+
+  it("keeps an account's own purchases from a merchant billed on another", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    const other = await secondAccount("enc-snacks");
+    // The €30 Gym fee is Everyday's. The other card buys €10 there each month.
+    for (const month of ["01", "02", "03"]) {
+      await onAccount(other, `gym-snack-${month}`, -1_000, `2026-${month}-18T12:00:00Z`, "Gym");
+    }
+    const forecast = await getSpendingForecast({ userId: USER, accountId: other });
+    expect(forecast.inputs.recurringSubscriptions).toEqual([]);
+    expect(forecast.months[0]?.projectedExpenseCents).toBe(1_000);
+  });
+
+  it("gives a series to no account when two could have paid its last charge", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    const other = await secondAccount("enc-ambiguous");
+    // €10, €30 and €100 average €46.67, near none; imports date rows at midnight.
+    const at = "2026-03-20T00:00:00Z";
+    await fixture.db
+      .insert(recurringSubscriptions)
+      .values({ ...sub("Vague", 4_667, "EUR"), lastSeenAt: new Date(at) });
+    await add(-1_000, "EUR", new Date("2026-02-20T00:00:00Z"), "Vague");
+    await add(-3_000, "EUR", new Date(at), "Vague");
+    await onAccount(other, "vague-100", -10_000, at, "Vague");
+    const has = async (id?: number) =>
+      (
+        await getSpendingForecast({ userId: USER, accountId: id })
+      ).inputs.recurringSubscriptions.some((r) => r.merchant === "Vague");
+    expect([await has(), await has(accountId), await has(other)]).toEqual([true, false, false]);
   });
 
   it("doesn't take a series of unknown currency as a paycheck that moved", async () => {

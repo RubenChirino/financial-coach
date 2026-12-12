@@ -5,6 +5,8 @@ import type { DatedValue } from "@/lib/networth/breakdown";
 
 /** What Home needs from the Investments ledger. */
 export interface HomePortfolio {
+  /** What every amount below is in; null when there is no portfolio to add. */
+  currency: string | null;
   /** Counted in net worth; null when there is none, or a holding has no price. */
   valueCents: number | null;
   /** Daily values to add to the accounts' history. */
@@ -23,6 +25,7 @@ export interface HomePortfolio {
 }
 
 export const NO_PORTFOLIO: HomePortfolio = {
+  currency: null,
   valueCents: null,
   history: [],
   historyKnown: true,
@@ -57,6 +60,7 @@ export function homePortfolio(series: PortfolioValueSeries, now: Date = new Date
   const all = every.filter((p) => p.day <= today);
   const month = series.ranges.find((r) => r.range === "1M");
   return {
+    currency: series.homeCurrency,
     valueCents: series.valueCents,
     history: all.map((p) => ({ date: p.day, cents: p.valueCents })),
     historyKnown: all.length > 1 || series.status === "ok",

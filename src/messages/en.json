@@ -1283,6 +1283,7 @@
     "trendNote": "Lines and percentages show the last 30 days.",
     "syncDone": "{count, plural, =0 {Up to date} one {# new transaction} other {# new transactions}}",
     "syncFailed": "Couldn't sync",
+    "syncNothing": "No connected bank to sync",
     "overview": {
       "chartTitle": "What you have and what you owe",
       "kind": "Kind",
@@ -2792,7 +2793,7 @@
       },
       "2": {
         "title": "The value and its history",
-        "body": "Slide along the chart to see any day. The dashed line is the money you put in; the ⓘ says what the value is made of."
+        "body": "Slide along the chart to see any day. The dashed line is the cost of what you still hold; the ⓘ says what the value is made of."
       },
       "3": {
         "title": "Record what you do",

@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, RefreshCw, TriangleAlert, XCircle } from "lucide-react";
+import { CheckCircle2, Info, RefreshCw, TriangleAlert, XCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState, useTransition } from "react";
@@ -15,6 +15,7 @@ const TONE = {
   done: { tone: "gain", Icon: CheckCircle2 },
   partial: { tone: "warn", Icon: TriangleAlert },
   failed: { tone: "loss", Icon: XCircle },
+  nothing: { tone: "neutral", Icon: Info },
 } as const;
 
 export function SyncButton({ label, size }: { label: string; size?: ButtonProps["size"] }) {
@@ -57,9 +58,9 @@ export function SyncButton({ label, size }: { label: string; size?: ButtonProps[
         {result && look ? (
           <Badge tone={look.tone}>
             <look.Icon aria-hidden />
-            {result.kind === "failed"
-              ? t("syncFailed")
-              : t(result.kind === "done" ? "syncDone" : "syncPartial", { count: result.inserted })}
+            {"inserted" in result
+              ? t(result.kind === "done" ? "syncDone" : "syncPartial", { count: result.inserted })
+              : t(result.kind === "failed" ? "syncFailed" : "syncNothing")}
           </Badge>
         ) : null}
       </span>

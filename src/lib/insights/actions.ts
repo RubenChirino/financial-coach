@@ -3,12 +3,8 @@
 import { z } from "zod";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getLocale } from "@/lib/i18n/locale";
-import {
-  dismissInsights,
-  type InsightView,
-  listActiveInsights,
-  MAX_INSIGHT_KEY_LENGTH,
-} from "./engine";
+import { type BellInsight, bellInsight } from "./bell";
+import { dismissInsights, listActiveInsights, MAX_INSIGHT_KEY_LENGTH } from "./engine";
 
 const insightKey = z.string().min(1).max(MAX_INSIGHT_KEY_LENGTH);
 
@@ -35,8 +31,9 @@ export async function dismissAllInsightsAction(): Promise<void> {
   );
 }
 
-export async function listInsightsAction(): Promise<InsightView[]> {
+/** The bell's list, with only the fields it shows (see `bellInsight`). */
+export async function listInsightsAction(): Promise<BellInsight[]> {
   const session = await getCurrentSession();
   if (!session) return [];
-  return listActiveInsights(session.userId, await getLocale());
+  return (await listActiveInsights(session.userId, await getLocale())).map(bellInsight);
 }

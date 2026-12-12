@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect } from "react";
 import type { SettingsCards } from "@/lib/command/static";
-import type { InsightView } from "@/lib/insights/engine";
+import type { BellInsight } from "@/lib/insights/bell";
 import { AmbientBackdrop } from "./ambient-backdrop";
 import { HubHeader } from "./hub-header";
 import { Rail, TabBar } from "./hub-nav";
@@ -16,7 +16,7 @@ export interface TidesShellProps {
   appName: string;
   investEnabled: boolean;
   hasData: boolean;
-  insights: InsightView[];
+  insights: BellInsight[];
   account: ProfileAccount;
   /** Settings cards this account has, for ⌘K. */
   settingsCards: SettingsCards;

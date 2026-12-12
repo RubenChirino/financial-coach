@@ -29,13 +29,14 @@ export default async function SubscriptionsPage() {
   const session = await getCurrentSession();
   if (!session) redirect("/lock");
   const { userId } = session;
+  const now = new Date();
 
   const [t, locale, isGuest, { home, rows }, renewals, hasData] = await Promise.all([
     getTranslations("subscriptions"),
     getLocale(),
     isGuestSession(),
     listSubscriptionsInHome(userId),
-    getUpcomingRenewals(userId, { withinDays: RENEWAL_DAYS }),
+    getUpcomingRenewals(userId, { withinDays: RENEWAL_DAYS, now }),
     hasFinancialData(userId),
   ]);
   const intlLocale = intlLocaleFor(locale);
@@ -113,7 +114,12 @@ export default async function SubscriptionsPage() {
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
         {renewals.length > 0 ? (
           <div className="min-w-0 lg:order-last">
-            <RenewalsCard renewals={renewals} days={RENEWAL_DAYS} intlLocale={intlLocale} />
+            <RenewalsCard
+              renewals={renewals}
+              days={RENEWAL_DAYS}
+              now={now}
+              intlLocale={intlLocale}
+            />
           </div>
         ) : null}
         <div className="min-w-0 space-y-4">

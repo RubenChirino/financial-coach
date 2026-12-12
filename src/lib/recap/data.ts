@@ -24,6 +24,8 @@ export async function getMonthlyRecap(
   input: {
     months: readonly MonthSummary[];
     lastOffset: number;
+    /** The clock Home read `months` by, so the rest is of the same months. */
+    now?: Date;
     /** Null when the line can't be trusted (a balance or the portfolio is missing). */
     worth: { points: readonly UnifiedPoint[]; knownFrom: string | null } | null;
   },
@@ -34,10 +36,12 @@ export async function getMonthlyRecap(
   const month = input.months[at] as MonthSummary;
   const before = input.months[at - 1];
 
+  const clock = input.now ?? new Date();
+  const home = month.currency;
   const [byMonth, current, previous, subs] = await Promise.all([
-    getTopCategoriesByMonth(userId, offset - 1, offset, 200),
-    getDailyCumulativeSpend(userId, offset),
-    getDailyCumulativeSpend(userId, offset - 1),
+    getTopCategoriesByMonth(userId, offset - 1, offset, 200, { now: clock, home }),
+    getDailyCumulativeSpend(userId, offset, clock, { home }),
+    getDailyCumulativeSpend(userId, offset - 1, clock, { home }),
     listSubscriptionsInHome(userId),
   ]);
   // Home's months were read a moment earlier. Reads that ran past midnight at

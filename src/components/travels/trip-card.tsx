@@ -87,7 +87,7 @@ export function TripCard({
               : t.rich("perDayShort", {
                   amt: () => (
                     <Money
-                      cents={Math.round(stats.spentCents / stats.days)}
+                      cents={stats.perDayCents}
                       currency={currency}
                       intlLocale={intlLocale}
                       round

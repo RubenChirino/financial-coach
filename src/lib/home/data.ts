@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getAccountSeries } from "@/lib/accounts/account-series";
+import { homeCurrencyOf } from "@/lib/accounts/balances";
 import {
   emergencyMonths,
   getDailyCumulativeSpend,
@@ -49,10 +50,15 @@ export async function loadHomePortfolio(userId: number) {
  * which is this month unless the data is older (a one-off import).
  */
 export async function getHomeData(userId: number, locale: "es" | "en") {
+  // One clock and one currency for every figure: a load that crosses into the
+  // next month, or a home currency changed in another tab, can't mix two.
+  const now = new Date();
   const [portfolio, offset] = await Promise.all([
     loadHomePortfolio(userId),
-    latestDataMonthOffset(userId),
+    latestDataMonthOffset(userId, now),
   ]);
+  const home = portfolio.currency ?? (await homeCurrencyOf(userId));
+  const at = { now, home };
 
   const [
     { accountHomeCents, ...breakdown },
@@ -70,16 +76,20 @@ export async function getHomeData(userId: number, locale: "es" | "en") {
     insights,
     debtPlan,
   ] = await Promise.all([
-    getNetWorthBreakdown(userId, { portfolioCents: portfolio.valueCents }),
-    getUnifiedNetWorthSeries(userId, { days: HISTORY_DAYS, portfolio: portfolio.history }),
+    getNetWorthBreakdown(userId, { portfolioCents: portfolio.valueCents, home }),
+    getUnifiedNetWorthSeries(userId, {
+      days: HISTORY_DAYS,
+      portfolio: portfolio.history,
+      ...at,
+    }),
     listInstitutionGroups(userId),
-    getAccountSeries(userId, { days: 31 }),
-    getMonthSummaries(userId, offset - (FLOW_MONTHS - 1), offset),
+    getAccountSeries(userId, { days: 31, now }),
+    getMonthSummaries(userId, offset - (FLOW_MONTHS - 1), offset, at),
     // More than there are categories: the donut folds the small ones itself.
-    getTopCategoriesThisMonth(userId, 200, offset),
-    getDailyCumulativeSpend(userId, offset),
-    getDailyCumulativeSpend(userId, offset - 1),
-    getSpendingStats(userId),
+    getTopCategoriesThisMonth(userId, 200, offset, at),
+    getDailyCumulativeSpend(userId, offset, now, { home }),
+    getDailyCumulativeSpend(userId, offset - 1, now, { home }),
+    getSpendingStats(userId, at),
     getNeedsReviewCount(userId),
     listTransactions({ userId, limit: 6 }),
     getActiveSubscriptionsTotals(userId),
@@ -90,7 +100,9 @@ export async function getHomeData(userId: number, locale: "es" | "en") {
   const month = months[months.length - 1] as MonthSummary;
   const latest = (...days: (string | null)[]) =>
     days.reduce((a, b) => (a === null || (b !== null && b > a) ? b : a), null);
-  const knownFrom = latest(worth.knownFrom, portfolio.historyFrom);
+  // Not `knownFrom`: before a payment in another currency that can't be worked
+  // back, the balances are wrong, not just estimated.
+  const knownFrom = latest(worth.reliableFrom, portfolio.historyFrom);
   /** The line is drawn only when every account and the portfolio are in it. */
   const worthKnown = breakdown.unconverted === 0 && portfolio.historyKnown;
   const [insightVisuals, recap] = await Promise.all([
@@ -99,6 +111,7 @@ export async function getHomeData(userId: number, locale: "es" | "en") {
     getMonthlyRecap(userId, locale, {
       months,
       lastOffset: offset,
+      now,
       // Stricter than the hero, which can say that some accounts are backfilled
       // or that the portfolio is left out: the recap has no room for either.
       worth:

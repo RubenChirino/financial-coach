@@ -59,7 +59,10 @@ async function budgetVisual(userId: number, i: InsightView): Promise<InsightVisu
   // what it says was spent (spending can move between the two reads).
   const spent = m.spentCents ?? 0;
   const last = current.cumulative[current.cumulative.length - 1] ?? 0;
+  // A warning that left money out stays a minimum: a rate stored since would
+  // make the line end above what it says.
   const agrees =
+    m.atLeast !== 1 &&
     current.currency === i.currency &&
     previous.currency === i.currency &&
     Math.abs(last - spent) <= Math.max(100, spent * FX_SLACK);

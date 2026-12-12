@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
@@ -25,9 +26,8 @@ const {
   users,
 } = await import("@/db/schema");
 const { encrypt } = await import("@/lib/crypto");
-const { AccountNotOwned, SYNC_MAX_DAYS, ingestTransactions, syncWindowStart } = await import(
-  "./pipeline"
-);
+const { AccountNotOwned, SYNC_MAX_DAYS, ingestTransactions, refreshDerivedData, syncWindowStart } =
+  await import("./pipeline");
 const { upsertInstitution } = await import("./institutions");
 const { ensureImportedAccount, importParsedRows } = await import("@/lib/import/ingest");
 const { importBatchState, listImportBatches } = await import("@/lib/import/batches");
@@ -59,6 +59,8 @@ const U = {
   demo: 13,
   manual: 14,
   transfers: 15,
+  statement: 16,
+  kept: 17,
 } as const;
 
 beforeAll(async () => {
@@ -393,6 +395,14 @@ const sources: Record<"csv" | "gocardless" | "truelayer" | "manual", () => Promi
           },
         };
       },
+      getAccountBalances: async () => ({
+        balances: [
+          {
+            balanceAmount: { amount: "1234.56", currency: "EUR" },
+            balanceType: "interimAvailable",
+          },
+        ],
+      }),
     } as unknown as GoCardlessClient;
     const res = await syncGoCardlessAccounts(client, { userId: U.gocardless, encryptionKey: KEY });
     expect(res).toMatchObject({ inserted: LOGICAL.length, failed: 0 });
@@ -420,6 +430,7 @@ const sources: Record<"csv" | "gocardless" | "truelayer" | "manual", () => Promi
           merchant_name: l.merchant,
         }));
       },
+      getBalance: async () => ({ currency: "EUR", current: 1_234.56 }),
     } as unknown as TrueLayerClient;
     const res = await syncTrueLayerAccounts(client, { userId: U.truelayer, encryptionKey: KEY });
     expect(res).toMatchObject({ inserted: LOGICAL.length, failed: 0 });
@@ -431,6 +442,7 @@ const sources: Record<"csv" | "gocardless" | "truelayer" | "manual", () => Promi
     try {
       for (const l of LOGICAL) {
         const res = await addManualTransactionAction({
+          submissionId: randomUUID(),
           date: isoDay(l.days),
           amountCents: l.cents,
           currency: "eur",
@@ -522,6 +534,110 @@ describe("source parity", () => {
   });
 });
 
+describe("balances", () => {
+  const balanceOf = async (id: number) =>
+    (
+      await fixture.db
+        .select({ cents: accounts.balanceCents })
+        .from(accounts)
+        .where(eq(accounts.id, id))
+    )[0]?.cents;
+
+  it("follow the bank on every sync", async () => {
+    for (const userId of [U.gocardless, U.truelayer]) {
+      const [acc] = await fixture.db.select().from(accounts).where(eq(accounts.userId, userId));
+      expect(acc?.balanceCents).toBe(123_456);
+    }
+  });
+
+  it("keep a statement's figure when an entry is added by hand, once per entry", async () => {
+    const userId = U.statement;
+    const accountId = await importedAccount(userId);
+    // A statement showing €1,000 and only its latest €20 payment.
+    await ingestTransactions({
+      userId,
+      source: "csv",
+      accounts: [
+        {
+          accountId,
+          rows: [row(0, { amountCents: -2_000 })],
+          balance: { mode: "set", cents: 100_000 },
+        },
+      ],
+    });
+    sessionState.current = { userId, isGuest: false, encryptionKey: KEY };
+    const entry = {
+      submissionId: randomUUID(),
+      date: isoDay(0),
+      amountCents: -1_000,
+      currency: "EUR",
+      merchant: "",
+      description: "Cash",
+      categoryId: null,
+    };
+    try {
+      expect((await addManualTransactionAction(entry)).ok).toBe(true);
+      expect(await balanceOf(accountId)).toBe(99_000);
+      // Its answer was lost and the form sends it again: nothing new.
+      expect((await addManualTransactionAction(entry)).ok).toBe(true);
+      expect(await balanceOf(accountId)).toBe(99_000);
+      expect(await accountRows(accountId)).toHaveLength(2);
+      // The same values typed again are another payment.
+      await addManualTransactionAction({ ...entry, submissionId: randomUUID() });
+      expect(await balanceOf(accountId)).toBe(98_000);
+      expect(
+        await addManualTransactionAction({ ...entry, submissionId: "not-an-id" }),
+      ).toMatchObject({ ok: false });
+    } finally {
+      sessionState.current = null;
+    }
+  });
+});
+
+describe("the daily job", () => {
+  it("repairs a kept subscription's average that a restart forgot to rebuild", async () => {
+    const userId = U.kept;
+    const accountId = await importedAccount(userId);
+    // Stopped long ago, so detection no longer finds it: only its row is left.
+    const days = [700, 730, 760];
+    await ingestTransactions({
+      userId,
+      source: "csv",
+      accounts: [
+        {
+          accountId,
+          rows: days.map((d) =>
+            row(d, { bookingDate: daysAgo(d), amountCents: -1_000, merchantName: "Oldbox" }),
+          ),
+        },
+      ],
+    });
+    const charges = await accountRows(accountId);
+    const last = Math.max(...charges.map((c) => c.bookingDate.getTime()));
+    await fixture.db.insert(recurringSubscriptions).values({
+      userId,
+      seriesKey: "-oldbox",
+      merchantName: "Oldbox",
+      averageAmountCents: 4_000, // from a charge that was undone since
+      currency: "EUR",
+      frequencyDays: 30,
+      lastSeenAt: new Date(last),
+      userStatus: "active",
+    });
+    const average = async () =>
+      (
+        await fixture.db
+          .select({ cents: recurringSubscriptions.averageAmountCents })
+          .from(recurringSubscriptions)
+          .where(eq(recurringSubscriptions.userId, userId))
+      )[0]?.cents;
+    await refreshDerivedData(userId, { newRows: true });
+    expect(await average()).toBe(4_000);
+    await refreshDerivedData(userId, { newRows: false, source: "cron" });
+    expect(await average()).toBe(1_000);
+  });
+});
+
 describe("transfers before recurring detection", () => {
   it("links monthly transfer pairs and makes no subscription of them", async () => {
     const userId = U.transfers;
@@ -560,7 +676,16 @@ describe("transfers before recurring detection", () => {
       await fixture.db.select().from(transactions).where(eq(transactions.userId, userId))
     ).filter((r) => r.merchantName === "Traspaso ahorro");
     expect(legs).toHaveLength(8);
-    expect(legs.every((r) => r.transferGroupId !== null)).toBe(true);
+    // Each month's debit and credit share one group, and no two months do.
+    const groups = months.map((d) => {
+      const [out, into] = ["out", "in"].map(
+        (side) => legs.find((r) => r.externalId === `tr-${side}-${d}`)?.transferGroupId,
+      );
+      expect(out).toBeTruthy();
+      expect(into).toBe(out);
+      return out;
+    });
+    expect(new Set(groups).size).toBe(months.length);
 
     const recurring = await fixture.db
       .select({ merchant: recurringSubscriptions.merchantName })

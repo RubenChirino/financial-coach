@@ -5,6 +5,7 @@ import { db } from "@/db/client";
 import { accounts } from "@/db/schema";
 import { type AccountSeries, getAccountSeries } from "@/lib/accounts/account-series";
 import { converter, ensureFxRates, homeCurrencyOf } from "@/lib/accounts/balances";
+import { utcDay } from "@/lib/accounts/series";
 import { accountIsVisible } from "@/lib/dashboard/summary";
 import { loadFxTable } from "@/lib/investments/fx";
 import {
@@ -21,15 +22,17 @@ import {
  * currency at the latest stored rate. The caller passes the portfolio's
  * current value (`getPortfolio(...).totals.valueCents`), or null when
  * Investments is off, so a page that already loaded the portfolio does not
- * load it twice. `accountHomeCents` has each account's part of it, at the same
- * rates (null without one).
+ * load it twice. `home` is the currency that value is in: the accounts are
+ * converted to the same one, even if the setting changed since.
+ * `accountHomeCents` has each account's part of it, at the same rates (null
+ * without one).
  */
 export async function getNetWorthBreakdown(
   userId: number,
-  opts: { portfolioCents: number | null },
+  opts: { portfolioCents: number | null; home?: string },
 ): Promise<NetWorthBreakdown & { accountHomeCents: Map<number, number | null> }> {
   const [home, rows] = await Promise.all([
-    homeCurrencyOf(userId),
+    opts.home ?? homeCurrencyOf(userId),
     db
       .select({
         id: accounts.id,
@@ -77,6 +80,12 @@ export interface UnifiedNetWorthSeries {
    * reader that can't say a balance is uncertain. `knownFrom` or later.
    */
   coveredFrom: string | null;
+  /**
+   * `knownFrom`, or the first day after which no account has a payment in
+   * another currency that couldn't be worked back. Points before it are
+   * wrong, not just estimated, so a chart leaves them out.
+   */
+  reliableFrom: string | null;
 }
 
 /** Every account's balance added up day by day, in the currency `rateOn` converts to. */
@@ -100,17 +109,20 @@ function accountsByDay(
 /**
  * Net worth for every day of the last `days` days (default 365): each
  * account's daily balance (see `getAccountSeries`) converted at that day's
- * stored rate, plus the portfolio's daily value when the caller passes one.
+ * stored rate, plus the portfolio's daily value when the caller passes one
+ * (with `home`, the currency it is in).
  * A day where a non-zero balance has no rate on or before it leaves that
  * balance out and is marked incomplete.
  */
 export async function getUnifiedNetWorthSeries(
   userId: number,
-  opts?: { days?: number; portfolio?: readonly DatedValue[]; now?: Date },
+  opts?: { days?: number; portfolio?: readonly DatedValue[]; now?: Date; home?: string },
 ): Promise<UnifiedNetWorthSeries> {
+  const now = opts?.now ?? new Date();
+  const days = opts?.days ?? 365;
   const [home, series] = await Promise.all([
-    homeCurrencyOf(userId),
-    getAccountSeries(userId, { days: opts?.days ?? 365, now: opts?.now }),
+    opts?.home ?? homeCurrencyOf(userId),
+    getAccountSeries(userId, { days, now }),
   ]);
   const all = [...series.values()];
   const foreign = [...new Set(all.map((s) => s.currency))].filter((c) => c !== home);
@@ -123,13 +135,23 @@ export async function getUnifiedNetWorthSeries(
   );
   // The window the accounts cover. A portfolio can go back further, but a day
   // without the accounts would be the portfolio alone, not net worth.
-  const from = firstDay ?? opts?.portfolio?.[0]?.date ?? "";
-  const merged = mergeNetWorth(accountPoints, opts?.portfolio ?? []);
-  const firstDays = [...all.map((s) => s.knownFrom), ...(opts?.portfolio ?? []).map((p) => p.date)];
+  // Without accounts, the window is the one asked for.
+  const from = firstDay ?? utcDay(now.getTime() - (days - 1) * 86_400_000);
+  const portfolio = opts?.portfolio ?? [];
+  // Nor are there account days then to carry its last earlier value into.
+  const before = all.length === 0 ? portfolio.filter((p) => p.date <= from).at(-1) : undefined;
+  const merged = mergeNetWorth(
+    accountPoints,
+    before
+      ? [{ date: from, cents: before.cents }, ...portfolio.filter((p) => p.date > from)]
+      : portfolio,
+  );
+  const firstDays = [...all.map((s) => s.knownFrom), ...portfolio.map((p) => p.date)];
   const earliest = firstDays.reduce<string | null>((a, b) => (a === null || b < a ? b : a), null);
   const knownFrom = earliest !== null && earliest < from ? from : earliest;
   const latest = (days: readonly string[]) =>
     days.reduce((a, b) => (a !== null && b > a ? b : a), knownFrom);
+  const mixed = all.filter((s) => s.mixedCurrency).map((s) => s.reliableFrom);
   const recorded = all.filter((s) => s.points[0]?.balanceCents !== 0).map((s) => s.knownFrom);
   return {
     currency: home,
@@ -137,9 +159,7 @@ export async function getUnifiedNetWorthSeries(
     approximate: all.some((s) => s.approximate),
     knownFrom,
     backfilled: latest(recorded) !== knownFrom,
-    coveredFrom: latest([
-      ...recorded,
-      ...all.filter((s) => s.mixedCurrency).map((s) => s.reliableFrom),
-    ]),
+    coveredFrom: latest([...recorded, ...mixed]),
+    reliableFrom: latest(mixed),
   };
 }

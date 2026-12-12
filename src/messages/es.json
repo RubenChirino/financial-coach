@@ -1283,6 +1283,7 @@
     "trendNote": "Las líneas y los porcentajes muestran los últimos 30 días.",
     "syncDone": "{count, plural, =0 {Todo al día} one {# movimiento nuevo} other {# movimientos nuevos}}",
     "syncFailed": "No se pudo sincronizar",
+    "syncNothing": "No hay ningún banco conectado que sincronizar",
     "overview": {
       "chartTitle": "Lo que tienes y lo que debes",
       "kind": "Tipo",
@@ -2792,7 +2793,7 @@
       },
       "2": {
         "title": "El valor y su evolución",
-        "body": "Desliza por el gráfico para ver cualquier día. La línea discontinua es el dinero que has metido; la ⓘ explica de qué se compone el valor."
+        "body": "Desliza por el gráfico para ver cualquier día. La línea discontinua es el coste de lo que aún tienes; la ⓘ explica de qué se compone el valor."
       },
       "3": {
         "title": "Apuntar operaciones",

@@ -12,7 +12,9 @@ export type ProviderSync =
 export type SyncOutcome =
   | { kind: "done" | "partial"; inserted: number }
   /** Nothing could be synced. */
-  | { kind: "failed" };
+  | { kind: "failed" }
+  /** Neither provider has an account linked (only demo banks, or files). */
+  | { kind: "nothing" };
 
 /**
  * "done" only when every connected provider synced every account. When some
@@ -22,6 +24,7 @@ export type SyncOutcome =
 export function syncOutcome(passes: readonly ProviderSync[]): SyncOutcome {
   const linked = (p: ProviderSync) => (p.ok ? (p.data?.accounts ?? 1) : 1);
   const tried = passes.filter((p) => linked(p) > 0);
+  if (tried.length === 0) return { kind: "nothing" };
   // Synced: at least one of its accounts came through.
   const synced = tried.flatMap((p) =>
     p.ok && (p.data ? p.data.accounts > p.data.failed : true) ? [p] : [],

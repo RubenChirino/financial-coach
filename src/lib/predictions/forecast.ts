@@ -264,13 +264,15 @@ interface HabitualRow {
   rawDescription: string | null;
   month: string;
   currency: string;
-  /** Always positive: the party's total that month in `currency`. */
+  /** One payment's amount, always positive. */
+  amountCents: number;
+  /** Always positive: the total of that month's payments of `amountCents`. */
   cents: number;
 }
 
 /**
- * Per party (merchant name and description as stored), month and currency,
- * the total moved in one direction over the window: `"out"` for spending
+ * Per party (merchant name and description as stored), month, currency and
+ * amount, the total moved in one direction over the window: `"out"` for spending
  * (negative tx), `"in"` for income (positive tx).
  */
 async function getHabitualRows(
@@ -300,12 +302,24 @@ async function getHabitualRows(
       rawDescription: transactions.rawDescription,
       month,
       currency: transactions.currency,
+      amountCents: sql<number>`abs(${transactions.amountCents})`,
       cents: sql<number>`sum(abs(${transactions.amountCents}))`,
     })
     .from(transactions)
     .where(and(...conditions))
-    .groupBy(transactions.merchantName, transactions.rawDescription, month, transactions.currency);
-  return rows.map((r) => ({ ...r, month: String(r.month), cents: Number(r.cents) || 0 }));
+    .groupBy(
+      transactions.merchantName,
+      transactions.rawDescription,
+      month,
+      transactions.currency,
+      transactions.amountCents,
+    );
+  return rows.map((r) => ({
+    ...r,
+    month: String(r.month),
+    amountCents: Number(r.amountCents),
+    cents: Number(r.cents) || 0,
+  }));
 }
 
 /**
@@ -352,27 +366,46 @@ function recurringKeysOf(
 }
 
 /**
- * Per month, in `home`: what this account's rows paid or received in series
- * that are recurring for the household but counted on another account now
- * (a paycheck that moved). Those months' totals still hold them, and the
- * other account already projects them.
+ * Splits this account's rows by whether they are charges of a series paid
+ * from another account now (a paycheck that moved). That account already
+ * projects the series, so here its old charges are neither habitual nor part
+ * of a typical month. Only payments of about the series' amount are its
+ * charges: other purchases from the same merchant stay this account's own.
  */
-function movedAwayByMonth(
+function splitMoved(
   rows: readonly HabitualRow[],
   direction: "in" | "out",
-  household: RecurringKeys,
-  here: RecurringKeys,
+  movedSeries: readonly SubscriptionRow[],
+): { own: HabitualRow[]; moved: HabitualRow[] } {
+  const averages = new Map<string, number[]>();
+  for (const s of movedSeries) {
+    const key = seriesKeyFor(s.merchantName, -s.averageAmountCents);
+    if (!key || !s.currency) continue;
+    const k = `${key} ${s.currency.toUpperCase()}`;
+    averages.set(k, [...(averages.get(k) ?? []), Math.abs(s.averageAmountCents)]);
+  }
+  const own: HabitualRow[] = [];
+  const moved: HabitualRow[] = [];
+  for (const r of rows) {
+    const party = (r.merchant ?? r.rawDescription ?? "").trim();
+    const key = party && seriesKeyFor(party, direction === "in" ? 1 : -1);
+    const series = (key && averages.get(`${key} ${r.currency.toUpperCase()}`)) || [];
+    (series.some((average) => nearAverage(r.amountCents, average)) ? moved : own).push(r);
+  }
+  return { own, moved };
+}
+
+/** Each month's total of `rows`, in `home`; a currency without a rate is left out. */
+function totalByMonth(
+  rows: readonly HabitualRow[],
   rates: Readonly<Record<string, number>>,
   home: string,
 ): Map<string, number> {
   const byMonth = new Map<string, number>();
   for (const r of rows) {
-    const party = (r.merchant ?? r.rawDescription ?? "").trim();
-    if (!party || !isRecurring(household, direction, party, r.currency)) continue;
-    if (isRecurring(here, direction, party, r.currency)) continue;
-    const rate = rateOf(r.currency.toUpperCase(), rates, home);
+    const rate = rateOf(r.currency, rates, home);
     if (rate === undefined) continue;
-    byMonth.set(r.month, (byMonth.get(r.month) ?? 0) + Math.round(r.cents * rate));
+    byMonth.set(r.month, (byMonth.get(r.month) ?? 0) + r.cents * rate);
   }
   return byMonth;
 }
@@ -525,23 +558,35 @@ function recurringInHome(rows: readonly SubscriptionInHome[]) {
   };
 }
 
-/**
- * The recurring charges and deposits that belong to one account: those whose
- * latest transaction in their currency was in it (a transfer between accounts
- * is neither).
- * Subscriptions are found across the whole
- * household, so nothing stored says which account pays them.
- */
 /** How far from a series' average a payment can be and still be one of its charges. */
 const SERIES_AMOUNT_BAND = 0.3;
 
-async function inAccount(
+type Seen = { accountId: number; at: number; cents: number };
+
+const nearAverage = (cents: number, average: number) =>
+  Math.abs(cents - average) <= average * SERIES_AMOUNT_BAND;
+
+/** Adds to a key's list in place: copying it each time is slow for a long history. */
+function append<T>(lists: Map<string, T[]>, key: string, item: T) {
+  const list = lists.get(key);
+  if (list) list.push(item);
+  else lists.set(key, [item]);
+}
+
+/**
+ * The account each active recurring charge or deposit belongs to, by id: the
+ * one its latest transaction in its currency was in (a transfer between
+ * accounts is neither). Subscriptions are found across the whole household,
+ * so nothing stored says which account pays them. One whose last charge could
+ * have been on either of two accounts has no entry: counting it on both would
+ * project it twice.
+ */
+async function seriesOwners(
   userId: number,
-  accountId: number,
   subs: readonly SubscriptionRow[],
-): Promise<SubscriptionRow[]> {
+): Promise<Map<number, number>> {
   // Paused ones add nothing to a forecast: no need to read the history.
-  if (!subs.some((s) => s.isActive)) return [];
+  if (!subs.some((s) => s.isActive)) return new Map();
   const direction = sql<number>`case when ${transactions.amountCents} < 0 then -1 else 1 end`;
   const rows = await db
     .select({
@@ -595,49 +640,58 @@ async function inAccount(
         ),
       ),
     );
-  const ownByKey = new Map<string, number[]>();
+  const ownByKey = new Map<string, Set<number>>();
   for (const r of atLastSeen) {
     const key = seriesKeyFor(r.merchant ?? "", Number(r.direction));
     if (!key) continue;
     for (const k of [`${key} ${r.currency}`, key]) {
       const at = `${k}@${r.at.getTime()}`;
-      ownByKey.set(at, [...(ownByKey.get(at) ?? []), r.accountId]);
+      ownByKey.set(at, (ownByKey.get(at) ?? new Set<number>()).add(r.accountId));
     }
   }
-  type Seen = { accountId: number; at: number; cents: number };
   const byKey = new Map<string, Seen[]>();
   for (const r of rows) {
     const key = seriesKeyFor(r.merchant ?? "", Number(r.direction));
     if (!key) continue;
     const seen = { accountId: r.accountId, at: Number(r.latest), cents: Math.abs(r.amountCents) };
     // Once for its currency, once for a subscription whose currency is unknown.
-    for (const k of [`${key} ${r.currency}`, key]) byKey.set(k, [...(byKey.get(k) ?? []), seen]);
+    for (const k of [`${key} ${r.currency}`, key]) append(byKey, k, seen);
   }
-  return subs.filter((s) => {
-    if (!s.isActive) return false;
-    const key = seriesKeyFor(s.merchantName, -s.averageAmountCents);
-    if (key === null) return false;
-    // A series in a known currency goes by its own payments only; a payment in
-    // another currency is another series. And by payments of about its amount:
-    // a small purchase from the same merchant isn't the charge moving.
-    // When no payment is near the average (an average of spread-out charges,
-    // like 10 and 30 averaging 20), that is no sign the charge moved: the
-    // series' own last charge (its stored last-seen time) says where it is
-    // paid, never an unrelated purchase from the same merchant.
-    const average = Math.abs(s.averageAmountCents);
-    const seriesKey = s.currency ? `${key} ${s.currency.toUpperCase()}` : key;
-    const payments = byKey.get(seriesKey) ?? [];
-    const near = payments.filter(
-      (p) => Math.abs(p.cents - average) <= average * SERIES_AMOUNT_BAND,
-    );
-    if (near.length > 0) {
-      const latest = near.reduce((a, p) => (p.at > a.at ? p : a));
-      return latest.accountId === accountId;
-    }
-    // Its own last charge, at its exact time: another payment that same day
-    // (an unrelated purchase from the merchant) is no evidence of the series.
-    return (ownByKey.get(`${seriesKey}@${s.lastSeenAt.getTime()}`) ?? []).includes(accountId);
-  });
+  return new Map(
+    subs.flatMap((s) => {
+      const owner = s.isActive ? ownerOf(s, byKey, ownByKey) : undefined;
+      return owner === undefined ? [] : [[s.id, owner] as const];
+    }),
+  );
+}
+
+/** The account that paid a series' last charge; undefined when nothing says which. */
+function ownerOf(
+  s: SubscriptionRow,
+  byKey: ReadonlyMap<string, readonly Seen[]>,
+  ownByKey: ReadonlyMap<string, ReadonlySet<number>>,
+): number | undefined {
+  const key = seriesKeyFor(s.merchantName, -s.averageAmountCents);
+  if (key === null) return undefined;
+  // A series in a known currency goes by its own payments only; a payment in
+  // another currency is another series. And by payments of about its amount:
+  // a small purchase from the same merchant isn't the charge moving.
+  // When no payment is near the average (an average of spread-out charges,
+  // like 10 and 30 averaging 20), that is no sign the charge moved: the
+  // series' own last charge (its stored last-seen time) says where it is
+  // paid, never an unrelated purchase from the same merchant.
+  const average = Math.abs(s.averageAmountCents);
+  const seriesKey = s.currency ? `${key} ${s.currency.toUpperCase()}` : key;
+  const payments = byKey.get(seriesKey) ?? [];
+  const near = payments.filter((p) => nearAverage(p.cents, average));
+  if (near.length > 0) {
+    return near.reduce((a, p) => (p.at > a.at ? p : a)).accountId;
+  }
+  // Its own last charge, at its exact time: another payment that same day
+  // (an unrelated purchase from the merchant) is no evidence of the series.
+  // Two accounts at that time (imports date every row at midnight) is none either.
+  const [owner, ...others] = ownByKey.get(`${seriesKey}@${s.lastSeenAt.getTime()}`) ?? [];
+  return others.length === 0 ? owner : undefined;
 }
 
 /**
@@ -649,6 +703,8 @@ export async function getSpendingForecast(opts: {
   userId: number;
   horizonMonths?: number;
   accountId?: number;
+  /** The caller's home currency, when it shows these next to its own figures. */
+  home?: string;
 }): Promise<SpendingForecast> {
   const { userId } = opts;
   const horizon = Math.max(1, Math.min(opts.horizonMonths ?? DEFAULT_HORIZON_MONTHS, 6));
@@ -660,17 +716,20 @@ export async function getSpendingForecast(opts: {
   // income/expense averages so the math stays consistent.
   const trailingStart = monthRange(-TRAILING_WINDOW_MONTHS, now).start;
   const trailingEnd = monthRange(0, now).start;
+  // One account's can reach further back: its history may, to fill gaps.
+  const rowsStart =
+    accountId === undefined ? trailingStart : monthRange(-MAX_LOOKBACK_MONTHS, now).start;
   const [home, historyRows, allSubscriptions, habitualOutRows, habitualInRows] = await Promise.all([
-    homeCurrencyOf(userId),
+    opts.home ?? homeCurrencyOf(userId),
     getMonthlyHistoryRows(userId, now, accountId),
     listRecurringSubscriptions(userId, { includeIncome: true }),
-    getHabitualRows(userId, "out", trailingStart, trailingEnd, accountId),
-    getHabitualRows(userId, "in", trailingStart, trailingEnd, accountId),
+    getHabitualRows(userId, "out", rowsStart, trailingEnd, accountId),
+    getHabitualRows(userId, "in", rowsStart, trailingEnd, accountId),
   ]);
-  const subscriptions =
-    accountId === undefined
-      ? allSubscriptions
-      : await inAccount(userId, accountId, allSubscriptions);
+  const owners = accountId === undefined ? null : await seriesOwners(userId, allSubscriptions);
+  const subscriptions = owners
+    ? allSubscriptions.filter((s) => owners.get(s.id) === accountId)
+    : allSubscriptions;
   // One sync and one rate snapshot for every input: subscriptions and
   // transactions are converted at the same rates, so a sync that lands
   // between two reads can't leave them on different ones.
@@ -692,19 +751,26 @@ export async function getSpendingForecast(opts: {
   const recurring = recurringInHome(subscriptionsInHome(subscriptions, rates, home));
   const { outCents: recurringMonthlyOutCents, inCents: recurringMonthlyInCents, keys } = recurring;
 
-  // For one account, a series the household pays or receives elsewhere now
-  // (a paycheck that moved) isn't habitual here either: amounts come from
-  // this account's series, exclusions from all of them.
-  // A series of unknown currency proves nothing moved: its "any" would match
-  // this account's payments in every currency, so it is left out here.
-  const household =
-    accountId === undefined
-      ? keys
-      : recurringKeysOf(allSubscriptions.filter((s) => s.currency !== null));
-  const habitualOut = detectHabitualParties(habitualOutRows, "out", household, rates, home);
-  const habitualIn = detectHabitualParties(habitualInRows, "in", household, rates, home);
-  const movedOut = movedAwayByMonth(habitualOutRows, "out", household, keys, rates, home);
-  const movedIn = movedAwayByMonth(habitualInRows, "in", household, keys, rates, home);
+  // For one account, the charges of a series that moved to another are set
+  // apart: that account projects them. A series of unknown currency proves
+  // nothing moved, and can't say which of this account's payments are its own.
+  const movedSeries = owners
+    ? allSubscriptions.filter((s) => {
+        const owner = owners.get(s.id);
+        return s.currency !== null && owner !== undefined && owner !== accountId;
+      })
+    : [];
+  const outRows = splitMoved(habitualOutRows, "out", movedSeries);
+  const inRows = splitMoved(habitualInRows, "in", movedSeries);
+  const recurringHere = owners
+    ? recurringKeysOf(subscriptions.filter((s) => s.currency !== null))
+    : keys;
+  const firstMonth = monthRange(-TRAILING_WINDOW_MONTHS, now).label;
+  const recent = (rows: readonly HabitualRow[]) => rows.filter((r) => r.month >= firstMonth);
+  const habitualOut = detectHabitualParties(recent(outRows.own), "out", recurringHere, rates, home);
+  const habitualIn = detectHabitualParties(recent(inRows.own), "in", recurringHere, rates, home);
+  const movedOut = totalByMonth(outRows.moved, rates, home);
+  const movedIn = totalByMonth(inRows.moved, rates, home);
   const unconverted = new Set([
     ...historyUnconverted,
     ...recurring.unconverted,

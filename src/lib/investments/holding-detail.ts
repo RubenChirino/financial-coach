@@ -5,7 +5,7 @@ import { adjustedCloses, toTodayBasis } from "./adjust";
 import { addDays, localDay } from "./exchanges";
 import type { LedgerListing } from "./ledger";
 import type { LedgerTxn } from "./lots";
-import { getBars, getCorporateActions } from "./market-store";
+import { getBars } from "./market-store";
 import { getPortfolio, type HoldingView, loadPortfolioContext } from "./portfolio";
 import { OWNERSHIPS, type Ownership } from "./types";
 import { pricingListings } from "./value-series";
@@ -82,7 +82,10 @@ export async function getHoldingDetail(
 ): Promise<HoldingDetail | null> {
   const parsed = parseHoldingKey(key);
   if (!parsed) return null;
-  const { ledger, txns } = await loadPortfolioContext(userId);
+  // One read of the ledger and its splits: prices, markers and the position
+  // are then in the same basis even if a refresh stores a split meanwhile.
+  const ctx = await loadPortfolioContext(userId);
+  const { ledger, txns } = ctx;
   const mine = txns.filter(
     (t) => t.securityId === parsed.securityId && t.ownership === parsed.ownership,
   );
@@ -97,12 +100,11 @@ export async function getHoldingDetail(
 
   const today = localDay(now, listing.timezone);
   const fromDay = addDays(today, -Math.round(YEARS * 365.25));
-  const [bars, actions, portfolio] = await Promise.all([
+  const [bars, portfolio] = await Promise.all([
     getBars(listing.id, { fromDay }),
-    getCorporateActions([listing.id]),
-    getPortfolio(userId),
+    getPortfolio(userId, ctx),
   ]);
-  const splits = actions.get(listing.id)?.splits ?? [];
+  const splits = ledger.splits.get(listing.id) ?? [];
   // The same basis as the markers: today's, splits after the last bar included.
   const closes = toTodayBasis(adjustedCloses(bars, splits, null), splits).map((p) => ({
     day: p.day,

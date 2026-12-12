@@ -161,6 +161,15 @@ describe("getInsightVisuals", () => {
     const stale = (await getInsightVisuals(USER, [moved])).get("over");
     expect(stale?.type === "budget" && stale.byDay).toBe(null);
     expect((await budget())?.atLeast).toBe(false);
+    // A warning that left money out stays without lines once its rate arrives.
+    const minimum = insight("over", "overspend", {
+      categoryId,
+      spentCents: 12_000,
+      budgetCents: 10_000,
+      atLeast: 1,
+    });
+    const later = (await getInsightVisuals(USER, [minimum])).get("over");
+    expect(later?.type === "budget" && later.byDay).toBe(null);
     await fixture.db.insert(transactions).values(spent("f2", 1, "GBP"));
     expect(await budget()).toMatchObject({ spentCents: 12_000, byDay: null, atLeast: false });
     await fixture.db.insert(transactions).values(spent("f3", 0, "GBP"));

@@ -92,7 +92,15 @@ export function PopoverContent({
       const h = el.offsetHeight;
       const left = align === "end" ? t.right - w : t.left;
       const below = t.bottom + GAP;
-      const top = below + h > window.innerHeight && t.top - GAP - h > 0 ? t.top - GAP - h : below;
+      const above = t.top - GAP - h;
+      // With no room on either side it covers part of the trigger rather than
+      // run off the screen; taller than the screen, it scrolls inside.
+      const top =
+        below + h <= window.innerHeight
+          ? below
+          : above > 0
+            ? above
+            : Math.max(GAP, window.innerHeight - h - GAP);
       el.style.left = `${Math.max(GAP, Math.min(left, window.innerWidth - w - GAP))}px`;
       el.style.top = `${top}px`;
     };

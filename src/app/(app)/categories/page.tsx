@@ -5,6 +5,7 @@ import { CategoryTile } from "@/components/money/category-tile";
 import { PageMessages } from "@/components/page-messages";
 import { EmptyState } from "@/components/ui/empty-state";
 import { GroupCard } from "@/components/ui/group-card";
+import { homeCurrencyOf } from "@/lib/accounts/balances";
 import { getDailyCumulativeSpend } from "@/lib/accounts/spending";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getCategoryHistory } from "@/lib/categories/history";
@@ -33,19 +34,21 @@ export default async function CategoriesPage({
   if (!session) redirect("/lock");
   const { userId } = session;
   const sp = (await searchParams) ?? {};
-  // One clock for the list and the history: across midnight at a month's
-  // end, this month's totals must stay with this month.
+  // One clock and one home currency for every figure: across midnight at a
+  // month's end, or a currency changed in another tab, they must still match.
   const now = new Date();
+  const home = await homeCurrencyOf(userId);
+  const at = { now, home };
 
   const [t, messages, locale, rows, month, lastMonth, spending, lastSpending] = await Promise.all([
     getTranslations("categories"),
     getMessages(),
     getLocale(),
-    listCategoriesWithSpend(userId, now),
-    getMonthSummary(userId, 0),
-    getMonthSummary(userId, -1),
-    getDailyCumulativeSpend(userId, 0),
-    getDailyCumulativeSpend(userId, -1),
+    listCategoriesWithSpend(userId, now, home),
+    getMonthSummary(userId, 0, at),
+    getMonthSummary(userId, -1, at),
+    getDailyCumulativeSpend(userId, 0, now, { home }),
+    getDailyCumulativeSpend(userId, -1, now, { home }),
   ]);
 
   if (rows.length === 0) {
@@ -65,6 +68,7 @@ export default async function CategoriesPage({
   const [history, { rows: payments }] = await Promise.all([
     getCategoryHistory(userId, selected.id, {
       now,
+      home,
       current: { spentCents: selected.spentThisMonthCents, unconverted: selected.unconverted },
     }),
     listTransactions({ userId, categoryId: selected.id, limit: RECENT }),
@@ -72,7 +76,7 @@ export default async function CategoriesPage({
 
   const day = spending.cumulative.length;
   const pace = day / spending.daysInMonth;
-  const amounts = { currency: month.currency, intlLocale: intlLocaleFor(locale) };
+  const amounts = { currency: home, intlLocale: intlLocaleFor(locale) };
   const nameOf = (c: CategoryWithSpend) => (locale === "es" ? c.nameEs : c.nameEn);
   const list = (categories: readonly CategoryWithSpend[]) => (
     <ul className="m-0 list-none p-0">

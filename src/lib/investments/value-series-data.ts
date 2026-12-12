@@ -52,7 +52,10 @@ export async function getPortfolioValueSeries(
   opts: { now?: number; maxPoints?: number } = {},
 ): Promise<PortfolioValueSeries> {
   const now = opts.now ?? Date.now();
-  const [ctx, portfolio] = await Promise.all([loadPortfolioContext(userId), getPortfolio(userId)]);
+  // One read of the ledger for the history and today's total: a buy saved
+  // between two reads would be in one of them only, and look like a gain.
+  const ctx = await loadPortfolioContext(userId);
+  const portfolio = await getPortfolio(userId, ctx);
   const { home, ledger, txns } = ctx;
   const valueCents = portfolio.totals.valueCents;
   if (txns.length === 0) return { homeCurrency: home, status: "empty", valueCents, ranges: [] };

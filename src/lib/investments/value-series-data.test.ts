@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
 const fixture = await createTestDb();
@@ -49,7 +49,14 @@ function bars(from: string, n: number, close: (i: number) => number) {
   return out;
 }
 
+/** The reads value "today" too, so the clock stays with the fixture's dates. */
+const NOW = Date.parse("2026-12-05T12:00:00Z");
+afterAll(() => {
+  vi.useRealTimers();
+});
+
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   await fixture.db.insert(users).values({ id: USER, encryptionSalt: "a", currency: "EUR" });
   const secs = await fixture.db
     .insert(investSecurities)
@@ -116,7 +123,7 @@ beforeAll(async () => {
     .returning();
   recId = rec!.id;
 
-  const now = Date.parse("2026-12-05T12:00:00Z");
+  const now = NOW;
   await ledger.recordTransaction(
     USER,
     {
@@ -234,7 +241,7 @@ describe("getPortfolioValueSeries", () => {
         fxToHome: 0.85,
         grossCents: 8_500,
       },
-      Date.parse("2026-12-05T12:00:00Z"),
+      NOW,
     );
     expect(await getPortfolioValueSeries(3)).toMatchObject({ status: "missing_fx", ranges: [] });
   });
@@ -269,7 +276,7 @@ describe("getPortfolioValueSeries", () => {
       tokyo!.id,
       bars("2026-11-02", 33, () => 20),
     );
-    const now = Date.parse("2026-12-05T12:00:00Z");
+    const now = NOW;
     const trade = { ...base, price: 20, priceCurrency: "EUR", fxToHome: 1 };
     // 10 Nov in Tokyo, still 9 Nov in New York when the sell runs a minute later.
     await ledger.recordTransaction(
@@ -356,5 +363,16 @@ describe("portfolio additions", () => {
     expect(etf?.dayChangeCents).toBe(6_000);
     expect(portfolio.holdings.find((h) => h.listingId === usdId)?.dayChangeCents).toBe(null);
     expect(portfolio.dayChange).toEqual({ cents: 6_000, pct: 0.1, complete: false });
+  });
+
+  it("has no change today from an earlier day's quote, which still values the holding", async () => {
+    await fixture.db
+      .update(investListings)
+      .set({ lastPrice: 110, previousClose: 100, lastPriceAt: new Date("2026-12-04T16:00:00Z") })
+      .where(eq(investListings.id, etfId));
+    const portfolio = await getPortfolio(USER);
+    const etf = portfolio.holdings.find((h) => h.listingId === etfId);
+    expect([etf?.valueCents, etf?.dayChangeCents]).toEqual([66_000, null]);
+    expect(portfolio.dayChange).toBeNull();
   });
 });

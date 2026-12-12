@@ -24,6 +24,8 @@ export interface TripStats {
   spentByCurrency: Record<string, number>;
   /** Calendar days, counting the first and the last. */
   days: number;
+  /** `spentCents` over `days`. */
+  perDayCents: number;
   /** One entry per day with no gaps, or per week in a trip over a month. */
   daily: DaySpend[];
 }
@@ -68,7 +70,14 @@ export function tripStats(
     const bar = daily[Math.floor((tx.bookingDate.getTime() - first) / DAY_MS / step)];
     if (bar) bar.cents += home;
   }
-  return { spentCents, unconverted: [...unconverted].sort(), spentByCurrency, days, daily };
+  return {
+    spentCents,
+    unconverted: [...unconverted].sort(),
+    spentByCurrency,
+    days,
+    perDayCents: Math.round(spentCents / days),
+    daily,
+  };
 }
 
 export interface TripTotals {

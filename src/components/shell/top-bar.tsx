@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { IconButton } from "@/components/ui/icon-button";
 import type { SettingsCards } from "@/lib/command/static";
-import type { InsightView } from "@/lib/insights/engine";
+import type { BellInsight } from "@/lib/insights/bell";
 import { usePrivacy } from "@/lib/privacy/use-privacy";
 import { transactionSearch } from "@/lib/transactions/search-box";
 import type { Hub } from "./hubs";
@@ -23,7 +23,7 @@ interface TopBarProps {
   /** False when the user has neither an account nor a transaction yet. */
   hasData: boolean;
   /** The bell's list as of the server render. */
-  insights: InsightView[];
+  insights: BellInsight[];
   account: ProfileAccount;
   locale: string;
   /** The hubs this installation shows, for ⌘K's sections. */

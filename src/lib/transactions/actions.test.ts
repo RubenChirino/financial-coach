@@ -60,7 +60,8 @@ describe("searching and loading more", () => {
   });
 
   it("keeps the picked days on every page", async () => {
-    const filters = { dates: ["2026-03-01"] };
+    // The later day: without the filter, page two would go on into March 1.
+    const filters = { dates: ["2026-03-02"] };
     const found = await searchTransactionsAction(filters);
     const rest = await loadMoreTransactionsAction(found!.nextCursor!, filters);
     const days = [...found!.rows, ...rest.rows].map((r) =>

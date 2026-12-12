@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, gte, inArray, lte, type SQL, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, notExists, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { db } from "@/db/client";
 import { accounts, importBatches, transactions } from "@/db/schema";
@@ -60,12 +60,20 @@ export interface IngestRow {
 
 /**
  * What finalize does to the account balance:
- *  - "keep": leave it (bank balances are set at link time),
- *  - "set": an authoritative figure (a CSV export's balance header),
- *  - "sum": the running total of the account's rows (manual entry, CSVs
- *    without a balance header).
+ *  - "keep": leave it,
+ *  - "set": an authoritative figure (the bank's own, a CSV export's balance header),
+ *  - "sum": the running total of the account's rows (CSVs without a balance
+ *    header),
+ *  - "add": the balance there is plus each row's amount (manual entry). It may
+ *    be a statement's, which its few imported rows don't add up to. Written
+ *    with the rows, not in finalize, so a replay never adds twice. For a
+ *    handful of rows.
  */
-export type BalanceUpdate = { mode: "keep" } | { mode: "set"; cents: number } | { mode: "sum" };
+export type BalanceUpdate =
+  | { mode: "keep" }
+  | { mode: "set"; cents: number }
+  | { mode: "sum" }
+  | { mode: "add" };
 
 export interface AccountIngest {
   accountId: number;
@@ -247,6 +255,40 @@ function balanceSet(part: AccountIngest): SQL | number | undefined {
   return undefined;
 }
 
+/**
+ * Inserts rows and moves their accounts' balances by the same amounts, in one
+ * batch: both happen or neither does. The balance moves only for a row that
+ * isn't stored yet, so sending the same rows again changes nothing.
+ */
+async function insertAddingToBalance(
+  rows: readonly NewTransactionRow[],
+): Promise<{ id: number; externalId: string }[]> {
+  const inserted: { id: number; externalId: string }[] = [];
+  for (const row of rows) {
+    const stored = db
+      .select({ one: sql`1` })
+      .from(transactions)
+      .where(
+        and(eq(transactions.accountId, row.accountId), eq(transactions.externalId, row.externalId)),
+      );
+    const [, added] = await db.batch([
+      db
+        .update(accounts)
+        .set({ balanceCents: sql`${accounts.balanceCents} + ${row.amountCents}` })
+        .where(
+          and(eq(accounts.userId, row.userId), eq(accounts.id, row.accountId), notExists(stored)),
+        ),
+      db
+        .insert(transactions)
+        .values(row)
+        .onConflictDoNothing({ target: [transactions.accountId, transactions.externalId] })
+        .returning({ id: transactions.id, externalId: transactions.externalId }),
+    ]);
+    inserted.push(...added);
+  }
+  return inserted;
+}
+
 /** Steps 1–6. See the module comment for the guarantees. */
 export async function ingestTransactions(input: IngestInput): Promise<IngestResult> {
   const { userId } = input;
@@ -290,7 +332,10 @@ export async function ingestTransactions(input: IngestInput): Promise<IngestResu
       };
     });
 
-    const inserted = await insertTransactionsIdempotent(values);
+    const inserted =
+      part.balance?.mode === "add"
+        ? await insertAddingToBalance(values)
+        : await insertTransactionsIdempotent(values);
     result.inserted += inserted.length;
     result.duplicates += values.length - inserted.length;
     for (const r of inserted) {
@@ -376,7 +421,13 @@ export async function refreshDerivedData(
   // Transfers first: recurring detection leaves them out.
   out.transfers = (await step("transfers", () => detectTransfers({ userId }))) ?? 0;
   if (opts.newRows || opts.source === "cron") {
-    const detected = await step("recurring", () => detectRecurringSubscriptions({ userId }));
+    // The daily job also rebuilds the averages of series kept by hand: a
+    // refresh that failed after an undo or an unlinked transfer is owed one,
+    // and a restart forgets which.
+    const rebuild = opts.source === "cron" ? ("kept" as const) : undefined;
+    const detected = await step("recurring", () =>
+      detectRecurringSubscriptions({ userId, rebuild }),
+    );
     out.recurring = detected ? detected.length : null;
   }
   out.snapshots = (await step("snapshot", () => snapshotBalances(userId))) ?? 0;

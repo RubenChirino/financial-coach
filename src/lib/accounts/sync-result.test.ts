@@ -40,6 +40,10 @@ describe("syncOutcome", () => {
 
   it("fails when nothing synced", () => {
     expect(syncOutcome([error(), error("x")])).toEqual({ kind: "failed" });
-    expect(syncOutcome([nothingLinked, nothingLinked])).toEqual({ kind: "failed" });
+  });
+
+  it("tells having nothing to sync from a failure", () => {
+    expect(syncOutcome([nothingLinked, nothingLinked])).toEqual({ kind: "nothing" });
+    expect(syncOutcome([nothingLinked, error()])).toEqual({ kind: "failed" });
   });
 });

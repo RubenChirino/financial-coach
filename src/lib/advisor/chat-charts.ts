@@ -9,7 +9,11 @@ import { listCategoriesWithSpend } from "@/lib/categories/list";
 import { getMonthSummaries, getTopCategoriesThisMonth } from "@/lib/dashboard/summary";
 import { loadHomePortfolio } from "@/lib/home/data";
 import { getUnifiedNetWorthSeries } from "@/lib/networth/unified";
-import { getSpendingForecast, isCompleteForecast } from "@/lib/predictions/forecast";
+import {
+  getSpendingForecast,
+  isCompleteForecast,
+  type SpendingForecast,
+} from "@/lib/predictions/forecast";
 import { listSubscriptionsInHome } from "@/lib/recurring/list";
 import {
   type ChartShape,
@@ -44,19 +48,30 @@ export async function buildChatChart(
 /**
  * Stored messages as the chat draws them: each chart marker becomes the
  * chart, drawn again from today's data and said to be. A spec that appears
- * more than once is built once.
+ * more than once is built once. A chart that can't be read is left out: it
+ * is no reason to lose the conversation around it.
  */
 export async function messagesWithCharts<M extends { role: string; content: string }>(
   userId: number,
   messages: readonly M[],
   language: Language,
 ): Promise<(M & { parts: ChatPart[] })[]> {
-  const built = new Map<string, Promise<ChatChartPayload>>();
+  const built = new Map<string, Promise<ChatChartPayload | null>>();
   const chartOf = (spec: ChartSpec) => {
     const key = JSON.stringify(spec);
     let chart = built.get(key);
     if (!chart) {
-      chart = buildChatChart(userId, spec, language).then((c) => ({ ...c, redrawn: true }));
+      chart = buildChatChart(userId, spec, language).then(
+        (c) => ({ ...c, redrawn: true }),
+        (err: unknown) => {
+          // Not the message: a failed query's carries its values.
+          console.warn(
+            `[advisor] ${spec.kind} chart skipped:`,
+            err instanceof Error ? err.name : "error",
+          );
+          return null;
+        },
+      );
       built.set(key, chart);
     }
     return chart;
@@ -67,12 +82,13 @@ export async function messagesWithCharts<M extends { role: string; content: stri
         return { ...m, parts: [{ type: "text" as const, text: m.content }] };
       }
       const parts = await Promise.all(
-        splitChartMarkers(m.content).map(
-          async (p): Promise<ChatPart> =>
-            p.type === "text" ? p : { type: "chart", chart: await chartOf(p.spec) },
-        ),
+        splitChartMarkers(m.content).map(async (p): Promise<ChatPart | null> => {
+          if (p.type === "text") return p;
+          const chart = await chartOf(p.spec);
+          return chart && { type: "chart", chart };
+        }),
       );
-      return { ...m, parts };
+      return { ...m, parts: parts.filter((p) => p !== null) };
     }),
   );
 }
@@ -147,8 +163,10 @@ async function shapeFor(
     case "budget_status": {
       const home = await homeCurrencyOf(userId);
       const categories = await listCategoriesWithSpend(userId, new Date(), home);
-      const budgeted = categories
-        .filter((c) => c.budgetMonthlyCents !== null && c.budgetMonthlyCents > 0)
+      const all = categories.filter(
+        (c) => c.budgetMonthlyCents !== null && c.budgetMonthlyCents > 0,
+      );
+      const budgeted = [...all]
         .sort(
           (a, b) =>
             b.spentThisMonthCents / (b.budgetMonthlyCents ?? 1) -
@@ -157,7 +175,8 @@ async function shapeFor(
         .slice(0, MAX_ITEMS);
       return {
         currency: home,
-        unconverted: unique(budgeted.flatMap((c) => c.unconverted)),
+        // Of every budget: one left out for its missing rate could belong here.
+        unconverted: unique(all.flatMap((c) => c.unconverted)),
         shape:
           budgeted.length > 0
             ? {
@@ -190,20 +209,6 @@ async function shapeFor(
     }
     case "forecast": {
       const forecast = await getSpendingForecast({ userId });
-      const history = forecast.inputs.history;
-      const shape: ChartShape | null =
-        forecast.months.length > 0
-          ? {
-              type: "bars",
-              months: [...history.map((m) => m.month), ...forecast.months.map((m) => m.month)],
-              series: ["in", "out"],
-              values: [
-                ...history.map((m) => [m.incomeCents, m.expenseCents]),
-                ...forecast.months.map((m) => [m.projectedIncomeCents, m.projectedExpenseCents]),
-              ],
-              projectedFrom: history.length,
-            }
-          : null;
       // A subscription of unknown currency is left out too, with no currency to name.
       const unconverted = isCompleteForecast(forecast)
         ? []
@@ -211,7 +216,7 @@ async function shapeFor(
             ...forecast.unconverted,
             ...(forecast.unknownCurrencySubscriptions > 0 ? [UNKNOWN_CURRENCY] : []),
           ]);
-      return { currency: forecast.currency, unconverted, shape };
+      return { currency: forecast.currency, unconverted, shape: forecastShape(forecast) };
     }
     case "goal_progress": {
       const [home, rows] = await Promise.all([
@@ -250,11 +255,10 @@ async function shapeFor(
       const series = await getUnifiedNetWorthSeries(userId, {
         days: months * 31,
         portfolio: portfolio.history,
+        // The portfolio's own currency: the two are added together.
+        home: portfolio.currency ?? undefined,
       });
-      // The window asked for, too: with no bank accounts the series starts at
-      // the portfolio's first day, however long ago.
-      const windowFrom = new Date(Date.now() - months * 31 * 86_400_000).toISOString().slice(0, 10);
-      const from = latestDay(series.knownFrom, portfolio.historyFrom, windowFrom);
+      const from = latestDay(series.reliableFrom, portfolio.historyFrom);
       const known = series.points.filter((p) => from === null || p.date >= from);
       const step = Math.max(1, Math.ceil(known.length / LINE_POINTS));
       const points = known
@@ -274,6 +278,24 @@ async function shapeFor(
       };
     }
   }
+}
+
+/** Past months, then the ones ahead. Those are always there, as zeros when nothing is known. */
+function forecastShape({ inputs, months }: SpendingForecast): ChartShape | null {
+  const { history } = inputs;
+  const known =
+    history.length > 0 || inputs.recurringMonthlyOutCents > 0 || inputs.recurringMonthlyInCents > 0;
+  if (!known || months.length === 0) return null;
+  return {
+    type: "bars",
+    months: [...history, ...months].map((m) => m.month),
+    series: ["in", "out"],
+    values: [
+      ...history.map((m) => [m.incomeCents, m.expenseCents]),
+      ...months.map((m) => [m.projectedIncomeCents, m.projectedExpenseCents]),
+    ],
+    projectedFrom: history.length,
+  };
 }
 
 const unique = (list: readonly string[]) => [...new Set(list)].sort();

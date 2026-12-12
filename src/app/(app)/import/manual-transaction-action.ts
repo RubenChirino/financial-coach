@@ -1,11 +1,12 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { getCurrentSession } from "@/lib/auth/session";
 import { isCurrencyCode } from "@/lib/currency/iso";
 import { ensureManualAccount } from "@/lib/import/ingest";
 import { ingestTransactions } from "@/lib/ingest/pipeline";
+
+const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
 export interface AddManualTransactionResult {
   ok: boolean;
@@ -14,13 +15,17 @@ export interface AddManualTransactionResult {
 
 /**
  * Insert a single manually-entered transaction into the "Imported Transactions"
- * account through the ingestion pipeline, and recompute the account balance.
+ * account through the ingestion pipeline, and add it to the account's balance.
  * A category the user picked is kept as a manual pick (confidence 100, which
  * the correction pass never overwrites); without one, rules and keywords run.
  *
  * `amountCents` must be signed: negative = expense, positive = income.
+ *
+ * `submissionId` is a UUID the form keeps while it retries the same entry: a
+ * save that landed but whose answer was lost is then found, not added again.
  */
 export async function addManualTransactionAction(input: {
+  submissionId: string;
   date: string; // ISO YYYY-MM-DD
   amountCents: number; // signed integer, in cents
   currency: string; // 3-letter ISO code
@@ -32,6 +37,7 @@ export async function addManualTransactionAction(input: {
   if (!session) return { ok: false, error: "unauthenticated" };
   if (session.isGuest) return { ok: false, error: "guestReadOnly" };
 
+  if (!UUID.test(input.submissionId)) return { ok: false, error: "invalidSubmission" };
   if (!input.date || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
     return { ok: false, error: "invalidDate" };
   }
@@ -58,11 +64,11 @@ export async function addManualTransactionAction(input: {
     accounts: [
       {
         accountId: accountRowId,
-        balance: { mode: "sum" },
+        balance: { mode: "add" },
         rows: [
           {
             // "manual:" prefix + UUID makes it recognisable in debug queries.
-            externalId: `manual:${randomUUID()}`,
+            externalId: `manual:${input.submissionId.toLowerCase()}`,
             bookingDate,
             amountCents: input.amountCents,
             currency: input.currency.toUpperCase(),

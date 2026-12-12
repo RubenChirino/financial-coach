@@ -8,6 +8,7 @@ import {
   getAccountsTotal,
   getMonthSummaries,
   getTopCategoriesByMonth,
+  type ReadAt,
 } from "@/lib/dashboard/summary";
 import { type InvestmentsSnapshot, investmentsSnapshot } from "@/lib/investments/advisor-snapshot";
 import {
@@ -132,8 +133,7 @@ export interface AdvisorBudget {
 const CENTS_TO_UNITS = (cents: number) => Math.round(cents / 100);
 
 /** First day (UTC) of the month `offset` months from the current month. */
-function monthStartUTC(offset: number): Date {
-  const now = new Date();
+function monthStartUTC(offset: number, now: Date): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
 }
 
@@ -165,9 +165,14 @@ export async function buildAdvisorContext(opts: {
   // of "today". If the latest transaction is months old (common after a one-off
   // CSV import of historical data), a fixed last-3-calendar-months window would
   // be empty and the coach would falsely report it has no data to work with.
+  // One home currency and one clock for every section: the snapshot states a
+  // single currency, and a setting saved meanwhile must not change half of it.
+  const now = new Date();
+  const home = await homeCurrencyOf(userId);
+  const at = { now, home };
   const [accountsTotal, anchorOffset] = await Promise.all([
-    getAccountsTotal(userId),
-    latestDataMonthOffset(userId),
+    getAccountsTotal(userId, at),
+    latestDataMonthOffset(userId, now),
   ]);
 
   // Everything below depends only on the anchor: one parallel round. The
@@ -184,17 +189,17 @@ export async function buildAdvisorContext(opts: {
     forecast,
     investments,
   ] = await Promise.all([
-    getMonthSummaries(userId, oldest, anchorOffset),
-    getTopCategoriesByMonth(userId, oldest, anchorOffset, 8),
-    selectTopMerchants(userId, topMerchantLimit, anchorOffset),
-    selectBudgets(userId, anchorOffset),
-    selectSubscriptions(userId),
+    getMonthSummaries(userId, oldest, anchorOffset, at),
+    getTopCategoriesByMonth(userId, oldest, anchorOffset, 8, at),
+    selectTopMerchants(userId, topMerchantLimit, anchorOffset, at),
+    selectBudgets(userId, anchorOffset, at),
+    selectSubscriptions(userId, home),
     selectGoals(userId),
     getInvestorProfile(userId).catch(() => null as InvestorProfile | null),
-    getSpendingForecast({ userId, horizonMonths: 3 }).catch(() => null),
+    getSpendingForecast({ userId, horizonMonths: 3, home }).catch(() => null),
     investmentsSnapshot(userId),
   ]);
-  const money = await advisorMoney(userId, profile);
+  const money = await advisorMoney(userId, profile, at);
 
   // Most recent month first, as the prompt presents them.
   const months: AdvisorMonth[] = [...summaries].reverse().map((summary) => ({
@@ -218,7 +223,7 @@ export async function buildAdvisorContext(opts: {
     // The day, not the instant: the snapshot is part of the system prompt, and
     // a per-request timestamp would make every prompt unique — no provider
     // prompt cache could ever hit. A day is all the coach needs.
-    generatedAt: new Date().toISOString().slice(0, 10),
+    generatedAt: now.toISOString().slice(0, 10),
     currency: accountsTotal.currency,
     dataThrough: months.find((m) => m.txCount > 0)?.month ?? null,
     accounts: {
@@ -274,8 +279,8 @@ async function selectGoals(userId: number): Promise<AdvisorGoal[]> {
   });
 }
 
-async function selectSubscriptions(userId: number): Promise<AdvisorSubscription[]> {
-  const { rows } = await listSubscriptionsInHome(userId);
+async function selectSubscriptions(userId: number, home: string): Promise<AdvisorSubscription[]> {
+  const { rows } = await listSubscriptionsInHome(userId, home);
   return rows.map((s) => {
     const cents = s.homeAverageCents ?? s.averageAmountCents;
     return {
@@ -299,36 +304,34 @@ async function selectSubscriptions(userId: number): Promise<AdvisorSubscription[
 async function selectTopMerchants(
   userId: number,
   limit: number,
-  anchorOffset = 0,
+  anchorOffset: number,
+  { now, home }: Required<ReadAt>,
 ): Promise<AdvisorMerchant[]> {
   // 3-month window ending at (and including) the anchor month.
-  const start = monthStartUTC(anchorOffset - 2);
-  const end = monthStartUTC(anchorOffset + 1);
+  const start = monthStartUTC(anchorOffset - 2, now);
+  const end = monthStartUTC(anchorOffset + 1, now);
 
-  const [home, rows] = await Promise.all([
-    homeCurrencyOf(userId),
-    db
-      .select({
-        merchant: transactions.merchantName,
-        categorySlug: categories.slug,
-        currency: transactions.currency,
-        spent: sql<number>`coalesce(sum(-${transactions.amountCents}), 0)`,
-        txCount: sql<number>`count(${transactions.id})`,
-      })
-      .from(transactions)
-      .leftJoin(categories, eq(categories.id, transactions.categoryId))
-      .where(
-        and(
-          eq(transactions.userId, userId),
-          gte(transactions.bookingDate, start),
-          lt(transactions.bookingDate, end),
-          isNotNull(transactions.merchantName),
-          lt(transactions.amountCents, 0),
-          isNull(transactions.transferGroupId),
-        ),
-      )
-      .groupBy(transactions.merchantName, categories.slug, transactions.currency),
-  ]);
+  const rows = await db
+    .select({
+      merchant: transactions.merchantName,
+      categorySlug: categories.slug,
+      currency: transactions.currency,
+      spent: sql<number>`coalesce(sum(-${transactions.amountCents}), 0)`,
+      txCount: sql<number>`count(${transactions.id})`,
+    })
+    .from(transactions)
+    .leftJoin(categories, eq(categories.id, transactions.categoryId))
+    .where(
+      and(
+        eq(transactions.userId, userId),
+        gte(transactions.bookingDate, start),
+        lt(transactions.bookingDate, end),
+        isNotNull(transactions.merchantName),
+        lt(transactions.amountCents, 0),
+        isNull(transactions.transferGroupId),
+      ),
+    )
+    .groupBy(transactions.merchantName, categories.slug, transactions.currency);
   const rates = await syncedHomeRates(
     rows.map((r) => r.currency),
     home,
@@ -367,38 +370,39 @@ async function selectTopMerchants(
 }
 
 /** Each budget with its spending in the anchor month, both in the home currency. */
-async function selectBudgets(userId: number, anchorOffset = 0): Promise<AdvisorBudget[]> {
-  const monthStart = monthStartUTC(anchorOffset);
-  const monthEnd = monthStartUTC(anchorOffset + 1);
+async function selectBudgets(
+  userId: number,
+  anchorOffset: number,
+  { now, home }: Required<ReadAt>,
+): Promise<AdvisorBudget[]> {
+  const monthStart = monthStartUTC(anchorOffset, now);
+  const monthEnd = monthStartUTC(anchorOffset + 1, now);
 
-  const [home, rows] = await Promise.all([
-    homeCurrencyOf(userId),
-    db
-      .select({
-        categoryId: categories.id,
-        slug: categories.slug,
-        nameEn: categories.nameEn,
-        budgetCents: budgets.monthlyCents,
-        // NULL for a category with no spending in the month.
-        currency: transactions.currency,
-        spent: sql<number>`coalesce(sum(-${transactions.amountCents}), 0)`,
-      })
-      .from(budgets)
-      .innerJoin(categories, eq(categories.id, budgets.categoryId))
-      .leftJoin(
-        transactions,
-        and(
-          eq(transactions.categoryId, categories.id),
-          eq(transactions.userId, userId),
-          gte(transactions.bookingDate, monthStart),
-          lt(transactions.bookingDate, monthEnd),
-          lt(transactions.amountCents, 0),
-          isNull(transactions.transferGroupId),
-        ),
-      )
-      .where(eq(budgets.userId, userId))
-      .groupBy(categories.id, transactions.currency),
-  ]);
+  const rows = await db
+    .select({
+      categoryId: categories.id,
+      slug: categories.slug,
+      nameEn: categories.nameEn,
+      budgetCents: budgets.monthlyCents,
+      // NULL for a category with no spending in the month.
+      currency: transactions.currency,
+      spent: sql<number>`coalesce(sum(-${transactions.amountCents}), 0)`,
+    })
+    .from(budgets)
+    .innerJoin(categories, eq(categories.id, budgets.categoryId))
+    .leftJoin(
+      transactions,
+      and(
+        eq(transactions.categoryId, categories.id),
+        eq(transactions.userId, userId),
+        gte(transactions.bookingDate, monthStart),
+        lt(transactions.bookingDate, monthEnd),
+        lt(transactions.amountCents, 0),
+        isNull(transactions.transferGroupId),
+      ),
+    )
+    .where(eq(budgets.userId, userId))
+    .groupBy(categories.id, transactions.currency);
   const rates = await syncedHomeRates(
     rows.flatMap((r) => (r.currency ? [r.currency] : [])),
     home,

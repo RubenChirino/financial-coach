@@ -233,8 +233,8 @@ interface DetectOptions {
  * too, whoever starts it (a sync, an import, another edit), so a failed
  * refresh after an edit is repaired by the next one. A run that succeeds
  * clears only what was owed when it started: a failure recorded while it was
- * still writing stays owed. Kept in memory: a restart loses them, and "kept"
- * runs rebuild every series.
+ * still writing stays owed. Kept in memory: a restart loses them, and the
+ * daily job, whose "kept" run rebuilds every series, makes up for it.
  */
 const pendingRebuild = new Map<number, Map<string, number>>();
 let generation = 0;
@@ -249,14 +249,7 @@ export async function detectRecurringSubscriptions(
     opts.rebuild === "kept" ? "kept" : new Set([...(owed?.keys() ?? []), ...(opts.rebuild ?? [])]);
   try {
     const detected = await detectOnce({ ...opts, rebuild });
-    const left = pendingRebuild.get(userId);
-    if (left) {
-      for (const [key, owedAt] of left) {
-        const covered = rebuild === "kept" || rebuild.has(key);
-        if (covered && owedAt <= startedAt) left.delete(key);
-      }
-      if (left.size === 0) pendingRebuild.delete(userId);
-    }
+    settleRebuilds(userId, rebuild, startedAt);
     return detected;
   } catch (err) {
     if (rebuild !== "kept" && rebuild.size > 0) {
@@ -267,6 +260,16 @@ export async function detectRecurringSubscriptions(
     }
     throw err;
   }
+}
+
+/** Clears the rebuilds a run covered, if they were owed when it started. */
+function settleRebuilds(userId: number, done: ReadonlySet<string> | "kept", startedAt: number) {
+  const left = pendingRebuild.get(userId);
+  if (!left) return;
+  for (const [key, owedAt] of left) {
+    if ((done === "kept" || done.has(key)) && owedAt <= startedAt) left.delete(key);
+  }
+  if (left.size === 0) pendingRebuild.delete(userId);
 }
 
 /** Test hook: the keys still owed to a user. */

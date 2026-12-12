@@ -268,14 +268,17 @@ async function brokerNames(userId: number): Promise<Map<number, string>> {
   return new Map(rows.map((r) => [r.id, r.name]));
 }
 
-/** The exchange-local day of a live quote; null for a stored close or a manual price. */
-function quoteSession(price: PriceInfo | null, tz: string): DayLot["session"] {
+/**
+ * Today's session on the exchange, from a live quote: its local day's start
+ * and the quote's own time. Null for a stored close or a manual price, and
+ * for a quote from an earlier day: on Monday before the open, Friday's price
+ * still values the holding, but Friday's move is not today's.
+ */
+function quoteSession(price: PriceInfo | null, tz: string, now: number): DayLot["session"] {
   if (price?.source !== "quote" || price.at === null) return null;
   const day = localDay(price.at, tz);
-  return {
-    startMs: zonedToUtc(day, "00:00", tz),
-    endMs: zonedToUtc(addDays(day, 1), "00:00", tz),
-  };
+  if (day !== localDay(now, tz)) return null;
+  return { startMs: zonedToUtc(day, "00:00", tz), quotedMs: price.at };
 }
 
 interface LotValue {
@@ -298,11 +301,18 @@ function valueLot(lot: Lot, price: PriceInfo | null, fxNow: number | null): LotV
   };
 }
 
-export async function getPortfolio(userId: number): Promise<PortfolioView> {
-  const ctx = await loadPortfolioContext(userId);
+export type PortfolioContext = Awaited<ReturnType<typeof loadPortfolioContext>>;
+
+/** `loaded`: a context the caller also reads, so both describe the same ledger. */
+export async function getPortfolio(
+  userId: number,
+  loaded?: PortfolioContext,
+): Promise<PortfolioView> {
+  const ctx = loaded ?? (await loadPortfolioContext(userId));
   const { home, ledger, fx, txns } = ctx;
   const { open, realized, problems } = buildLots(txns);
   const brokers = await brokerNames(userId);
+  const now = Date.now();
   const day = today();
   const recommended = new Set(
     ledger.rows.filter((r) => r.recommendationId !== null).map((r) => r.id),
@@ -354,7 +364,7 @@ export async function getPortfolio(userId: number): Promise<PortfolioView> {
         valueCents: v.valueCents,
         costCents: lot.costCents,
         dayChangePct: price?.dayChangePct ?? null,
-        session: quoteSession(price, lotListing?.timezone ?? "UTC"),
+        session: quoteSession(price, lotListing?.timezone ?? "UTC", now),
       });
       value = value === null || v.valueCents === null ? null : value + v.valueCents;
       priceEffect =

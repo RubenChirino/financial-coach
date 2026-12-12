@@ -12,19 +12,19 @@ import {
   dismissInsightAction,
   listInsightsAction,
 } from "@/lib/insights/actions";
-import type { InsightView } from "@/lib/insights/engine";
+import type { BellInsight } from "@/lib/insights/bell";
 import { cn } from "@/lib/utils";
 
 const REFRESH_MS = 60 * 60 * 1000; // 1 hour
 
-const SEVERITY_DOT: Record<InsightView["severity"], string> = {
+const SEVERITY_DOT: Record<BellInsight["severity"], string> = {
   warning: "bg-loss",
   positive: "bg-gain",
   info: "bg-brand",
 };
 
 interface List {
-  items: InsightView[];
+  items: BellInsight[];
   loading: boolean;
   dismiss: (key: string) => void;
   clearAll: () => void;
@@ -37,8 +37,8 @@ interface List {
  * first list arrives with the server render (`initial`), so mounting costs
  * no request.
  */
-function useInsightList(initial: InsightView[]): List {
-  const [items, setItems] = useState<InsightView[]>(initial);
+function useInsightList(initial: BellInsight[]): List {
+  const [items, setItems] = useState<BellInsight[]>(initial);
   const [loading, setLoading] = useState(false);
   const [, startRefresh] = useTransition();
 
@@ -78,7 +78,7 @@ function useInsightList(initial: InsightView[]): List {
  * The bell in the top bar, with a count of active insights. The list opens
  * as a popover under the bell from 768px and as a bottom sheet on phones.
  */
-export function NotificationsBell({ initial }: { initial: InsightView[] }) {
+export function NotificationsBell({ initial }: { initial: BellInsight[] }) {
   const t = useTranslations("shell");
   const list = useInsightList(initial);
   const [sheetOpen, setSheetOpen] = useState(false);

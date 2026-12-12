@@ -100,9 +100,10 @@ export interface UpcomingRenewal {
   currency: string | null;
   frequencyDays: number;
   nextChargeAt: Date;
+  /** Calendar days (UTC, like the dates shown) from today: 0 is today, 1 tomorrow. */
   daysUntil: number;
-  /** Every charge expected in the window, as days from now; the first is `daysUntil`. */
-  chargeDays: number[];
+  /** Every charge expected in the window, as timestamps; the first is `nextChargeAt`. */
+  chargesAt: number[];
   categoryColor: string | null;
   categoryIcon: string | null;
 }
@@ -115,21 +116,22 @@ export interface UpcomingRenewal {
  */
 export async function getUpcomingRenewals(
   userId: number,
-  opts?: { withinDays?: number },
+  /** `now`: the caller's clock, when it also places these on a time axis. */
+  opts?: { withinDays?: number; now?: Date },
 ): Promise<UpcomingRenewal[]> {
   const withinDays = Math.max(1, Math.min(opts?.withinDays ?? 35, 95));
   const subs = await listRecurringSubscriptions(userId);
-  const now = Date.now();
+  const now = opts?.now?.getTime() ?? Date.now();
+  const until = now + withinDays * DAY_MS;
   const out: UpcomingRenewal[] = [];
   for (const s of subs) {
     if (!s.isActive || s.frequencyDays <= 0) continue;
     const cycleMs = s.frequencyDays * DAY_MS;
     let next = s.lastSeenAt.getTime() + cycleMs;
     while (next < now) next += cycleMs;
-    const daysUntil = Math.ceil((next - now) / DAY_MS);
-    if (daysUntil > withinDays) continue;
-    const chargeDays: number[] = [];
-    for (let d = daysUntil; d <= withinDays; d += s.frequencyDays) chargeDays.push(d);
+    if (next > until) continue;
+    const chargesAt: number[] = [];
+    for (let at = next; at <= until; at += cycleMs) chargesAt.push(at);
     out.push({
       id: s.id,
       merchantName: s.merchantName,
@@ -137,8 +139,8 @@ export async function getUpcomingRenewals(
       currency: s.currency,
       frequencyDays: s.frequencyDays,
       nextChargeAt: new Date(next),
-      daysUntil,
-      chargeDays,
+      daysUntil: Math.floor(next / DAY_MS) - Math.floor(now / DAY_MS),
+      chargesAt,
       categoryColor: s.categoryColor,
       categoryIcon: s.categoryIcon,
     });
@@ -170,10 +172,12 @@ export interface SubscriptionInHome extends SubscriptionRow {
  */
 export async function listSubscriptionsInHome(
   userId: number,
+  /** The caller's, when it adds these to figures it read by its own. */
+  homeCurrency?: string,
 ): Promise<{ home: string; rows: SubscriptionInHome[] }> {
   const [subs, home] = await Promise.all([
     listRecurringSubscriptions(userId),
-    homeCurrencyOf(userId),
+    homeCurrency ?? homeCurrencyOf(userId),
   ]);
   const rates = await syncedHomeRates(subscriptionCurrencies(subs), home);
   return { home, rows: subscriptionsInHome(subs, rates, home) };

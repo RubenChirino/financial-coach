@@ -169,13 +169,14 @@ export async function ensureImportedAccount(opts: {
  * Except where it already doesn't: before currencies had accounts of their
  * own, every file without an IBAN went to the shared one. A currency already
  * there stays there, so importing such a file again finds its rows (they are
- * matched per account) instead of adding them twice elsewhere.
+ * matched per account) instead of adding them twice elsewhere. `currency` in
+ * the result is the account's own, which differs from the rows' there.
  */
 export async function ensureManualAccount(opts: {
   userId: number;
   encryptionKey: Buffer;
   currency: string;
-}): Promise<EnsureImportedAccountResult> {
+}): Promise<EnsureImportedAccountResult & { currency: string }> {
   const currency = opts.currency.toUpperCase();
   const shared = await ensureImportedAccount({ ...opts, currency });
   const [row] = await db
@@ -183,7 +184,8 @@ export async function ensureManualAccount(opts: {
     .from(accounts)
     .where(and(eq(accounts.userId, opts.userId), eq(accounts.id, shared.accountRowId)))
     .limit(1);
-  if ((row?.currency ?? "EUR").toUpperCase() === currency) return shared;
+  const sharedCurrency = (row?.currency ?? "EUR").toUpperCase();
+  if (sharedCurrency === currency) return { ...shared, currency };
   const [legacy] = await db
     .select({ id: transactions.id })
     .from(transactions)
@@ -195,7 +197,7 @@ export async function ensureManualAccount(opts: {
       ),
     )
     .limit(1);
-  if (legacy) return shared;
+  if (legacy) return { ...shared, currency: sharedCurrency };
 
   const name = `Imported Transactions · ${currency}`;
   const where = and(
@@ -244,7 +246,7 @@ export async function ensureManualAccount(opts: {
       .delete(accounts)
       .where(and(eq(accounts.userId, opts.userId), eq(accounts.id, created)));
   }
-  return { ...shared, accountRowId };
+  return { ...shared, accountRowId, currency };
 }
 
 /**
@@ -352,6 +354,13 @@ export async function importParsedRows(
   opts: {
     userId: number;
     accountRowId: number;
+    /**
+     * Where rows in another currency go, by upper-case code, instead of
+     * `accountRowId` (a file without an IBAN; see `ensureManualAccount`). All
+     * of them belong to this one import batch.
+     */
+    accountByCurrency?: ReadonlyMap<string, number>;
+    /** Updates `accountRowId`'s currency when set. */
     currency?: string;
     filename?: string;
     /**
@@ -362,7 +371,7 @@ export async function importParsedRows(
      */
     forceReimport?: boolean;
     /**
-     * Authoritative current balance pulled from the export's metadata header
+     * Authoritative current balance of `accountRowId`, pulled from the export's metadata header
      * (e.g. Santander's "Saldo: 2.832,29 EUR"). When set, we trust it as the
      * account's current balance rather than recomputing from the sum of
      * imported transactions — bank exports usually contain only a recent
@@ -388,7 +397,8 @@ export async function importParsedRows(
   // Every row's identity is its content hash; the pipeline gives identical
   // rows in one file occurrence ordinals. Force-reimport makes every row new
   // by appending the batch id and row index instead.
-  const ingestRows: IngestRow[] = rows.map((r, idx) => {
+  const byAccount = new Map<number, IngestRow[]>([[opts.accountRowId, []]]);
+  rows.forEach((r, idx) => {
     const baseId = dedupeIdFor({
       date: r.date,
       amountCents: r.amountCents,
@@ -396,7 +406,10 @@ export async function importParsedRows(
       merchant: r.merchant,
       description: r.description,
     });
-    return {
+    const accountId = opts.accountByCurrency?.get(r.currency.toUpperCase()) ?? opts.accountRowId;
+    const part = byAccount.get(accountId) ?? [];
+    byAccount.set(accountId, part);
+    part.push({
       externalId: opts.forceReimport ? `${baseId}:b${batchId}:${idx}` : baseId,
       externalIdDerived: !opts.forceReimport,
       bookingDate: r.date,
@@ -405,7 +418,7 @@ export async function importParsedRows(
       currency: r.currency,
       merchantName: r.merchant,
       rawDescription: r.description,
-    };
+    });
   });
 
   // Prefer the export's own balance header (a real "current balance" snapshot
@@ -415,17 +428,18 @@ export async function importParsedRows(
     userId: opts.userId,
     source: "csv",
     importBatchId: batchId,
-    accounts: [
-      {
-        accountId: opts.accountRowId,
-        rows: ingestRows,
+    accounts: [...byAccount].map(([accountId, part]) => {
+      const main = accountId === opts.accountRowId;
+      return {
+        accountId,
+        rows: part,
         balance:
-          opts.accountBalanceCents != null
-            ? { mode: "set", cents: opts.accountBalanceCents }
-            : { mode: "sum" },
-        currency: opts.currency ?? null,
-      },
-    ],
+          main && opts.accountBalanceCents != null
+            ? { mode: "set" as const, cents: opts.accountBalanceCents }
+            : { mode: "sum" as const },
+        currency: main ? (opts.currency ?? null) : null,
+      };
+    }),
   });
 
   // Pick a sample from the parsed rows (not just inserted ones) so the user

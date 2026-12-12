@@ -58,8 +58,20 @@ async function latestChargeByName(
   userId: number,
   merchants: readonly string[],
 ): Promise<Map<string, LatestCharge>> {
-  if (merchants.length === 0) return new Map();
-  const rows = await db.all<LatestCharge>(sql`
+  const out = new Map<string, LatestCharge>();
+  // In batches: SQLite caps the values bound to one query, and an import can
+  // keep one spelling per charge (a reference in the name).
+  for (let i = 0; i < merchants.length; i += NAMES_PER_QUERY) {
+    const rows = await latestCharges(userId, merchants.slice(i, i + NAMES_PER_QUERY));
+    for (const r of rows) out.set(r.merchant, r);
+  }
+  return out;
+}
+
+const NAMES_PER_QUERY = 500;
+
+function latestCharges(userId: number, merchants: readonly string[]): Promise<LatestCharge[]> {
+  return db.all<LatestCharge>(sql`
     select "merchant_name" as "merchant", "amount_cents" as "amountCents",
       "currency", "booking_date" as "bookingDate", "id"
     from (
@@ -79,7 +91,6 @@ async function latestChargeByName(
           sql`, `,
         )})
     ) where "rn" = 1`);
-  return new Map(rows.map((r) => [r.merchant, r]));
 }
 
 /** The most recent of a series' charges across its spellings. */

@@ -17,6 +17,16 @@ import { IMPORTED_INSTITUTION_GCID } from "@/lib/accounts/local-institutions";
 import { monthRange } from "@/lib/dates";
 import { type CurrencySums, totalsInHome } from "@/lib/transactions/totals";
 
+/**
+ * A caller's own clock and home currency. A page reads its figures one after
+ * another: without them, a read past midnight at a month's end, or after the
+ * home currency changed in another tab, would describe something else.
+ */
+export interface ReadAt {
+  now?: Date;
+  home?: string;
+}
+
 export interface MonthSummary {
   month: string;
   incomeCents: number;
@@ -65,15 +75,16 @@ export async function getMonthSummaries(
   userId: number,
   from: number,
   to = from,
+  at: ReadAt = {},
 ): Promise<MonthSummary[]> {
   // One reference date for the bounds and the labels: the reads below can
   // cross into the next month.
-  const now = new Date();
+  const now = at.now ?? new Date();
   const first = monthRange(from, now);
   const last = monthRange(to, now);
   const month = sql<string>`strftime('%Y-%m', ${transactions.bookingDate} / 1000, 'unixepoch')`;
   const [home, rows] = await Promise.all([
-    homeCurrencyOf(userId),
+    at.home ?? homeCurrencyOf(userId),
     db
       .select({
         month,
@@ -127,8 +138,12 @@ export async function getMonthSummaries(
   return out;
 }
 
-export async function getMonthSummary(userId: number, offset = 0): Promise<MonthSummary> {
-  const [summary] = await getMonthSummaries(userId, offset);
+export async function getMonthSummary(
+  userId: number,
+  offset = 0,
+  at: ReadAt = {},
+): Promise<MonthSummary> {
+  const [summary] = await getMonthSummaries(userId, offset, offset, at);
   if (!summary) throw new Error("unreachable: one month requested");
   return summary;
 }
@@ -199,8 +214,7 @@ export async function getTopCategoriesThisMonth(
   userId: number,
   limit = 6,
   offset = 0,
-  /** A caller's own clock and home currency, so its other figures match these. */
-  at: { now?: Date; home?: string } = {},
+  at: ReadAt = {},
 ): Promise<CategoryBreakdown[]> {
   const { start, end } = monthRange(offset, at.now);
   const [home, rows] = await Promise.all([
@@ -240,11 +254,12 @@ export async function getTopCategoriesByMonth(
   from: number,
   to: number,
   limit = 6,
+  at: ReadAt = {},
 ): Promise<Map<string, CategoryBreakdown[]>> {
-  const now = new Date();
+  const now = at.now ?? new Date();
   const month = sql<string>`strftime('%Y-%m', ${transactions.bookingDate} / 1000, 'unixepoch')`;
   const [home, rows] = await Promise.all([
-    homeCurrencyOf(userId),
+    at.home ?? homeCurrencyOf(userId),
     db
       .select({ month, ...categorySpendColumns })
       .from(transactions)
@@ -285,9 +300,9 @@ export const accountIsVisible = sql`NOT (${accounts.balanceCents} = 0 AND NOT EX
  * Net worth: every visible account's balance, each converted from its own
  * currency to the user's home currency at the latest ECB rate, then summed.
  */
-export async function getAccountsTotal(userId: number): Promise<AccountsTotal> {
+export async function getAccountsTotal(userId: number, at: ReadAt = {}): Promise<AccountsTotal> {
   const [home, rows] = await Promise.all([
-    homeCurrencyOf(userId),
+    at.home ?? homeCurrencyOf(userId),
     db
       .select({
         balance: accounts.balanceCents,

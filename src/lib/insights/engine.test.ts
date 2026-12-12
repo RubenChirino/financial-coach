@@ -325,6 +325,25 @@ describe("amounts in another currency", () => {
     expect(await low(31)).toEqual([]); // ¥5 can't be compared with €100
   });
 
+  it("round a minimum overspend down", async () => {
+    const { budgets, categories } = await import("@/db/schema");
+    offline();
+    const add = await setUp(32, 50_000, "EUR");
+    const [cat] = await fixture.db
+      .insert(categories)
+      .values({ slug: "floor", nameEs: "Suelo", nameEn: "Floor", icon: "x", color: "#000" })
+      .returning({ id: categories.id });
+    const categoryId = cat!.id;
+    await fixture.db.insert(budgets).values({ userId: 32, categoryId, monthlyCents: 10_000 });
+    const over = async () =>
+      (await computeInsights(32, "en", MARCH_20)).find((i) => i.kind === "overspend")?.body;
+    await add(-12_760, "EUR", MARCH_20, { categoryId });
+    expect(await over()).toContain("28%");
+    // Some of it has no rate: "at least 28%" would claim more than is known.
+    await add(-100, "JPY", MARCH_20, { categoryId });
+    expect(await over()).toContain("27%");
+  });
+
   it("compare budgets, savings and balances in the home currency", async () => {
     const { budgets, categories } = await import("@/db/schema");
     vi.useFakeTimers({ toFake: ["Date"] });

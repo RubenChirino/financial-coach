@@ -26,7 +26,13 @@ async function account(values: Partial<typeof accounts.$inferInsert> & { name: s
   return row?.id as number;
 }
 
-async function tx(accountId: number, day: string, amountCents: number, currency = "EUR") {
+async function tx(
+  accountId: number,
+  day: string,
+  amountCents: number,
+  currency = "EUR",
+  createdAt?: Date,
+) {
   await fixture.db.insert(transactions).values({
     userId: USER,
     accountId,
@@ -34,6 +40,7 @@ async function tx(accountId: number, day: string, amountCents: number, currency 
     bookingDate: new Date(`${day}T09:00:00Z`),
     amountCents,
     currency,
+    createdAt,
     rawDescription: "test",
   });
 }
@@ -181,6 +188,72 @@ describe("getAccountSeries with amounts in another currency", () => {
     const s = await getUnifiedNetWorthSeries(USER, { days: 4, now: NOW });
     expect([s.knownFrom, s.coveredFrom]).toEqual(["2026-03-07", "2026-03-09"]);
     expect(s.backfilled).toBe(false);
+  });
+});
+
+describe("getAccountSeries with what can't be worked back", () => {
+  it("doesn't trust days before foreign payments that cancel out", async () => {
+    const acc = await account({ name: "Refunded", balanceCents: 10_000 });
+    await tx(acc, "2025-06-01", 10_000);
+    await tx(acc, "2026-03-09", -5_000, "GBP");
+    await tx(acc, "2026-03-09", 5_000, "GBP");
+    const s = (await getAccountSeries(USER, { days: 4, now: NOW })).get(acc);
+    expect(s).toMatchObject({ mixedCurrency: true, reliableFrom: "2026-03-09" });
+  });
+
+  it("reverses only the bookings an intraday snapshot already held", async () => {
+    // €10 to start with; €1 spent, the snapshot taken, then €2 more.
+    const acc = await account({ name: "Intraday", balanceCents: 700 });
+    await fixture.db.insert(balanceHistory).values({
+      userId: USER,
+      accountId: acc,
+      balanceCents: 900,
+      currency: "EUR",
+      capturedAt: new Date("2026-03-09T12:00:00Z"),
+    });
+    await tx(acc, "2026-03-09", -100, "EUR", new Date("2026-03-09T10:00:00Z"));
+    await tx(acc, "2026-03-09", -200, "EUR", new Date("2026-03-09T18:00:00Z"));
+    const s = (await getAccountSeries(USER, { days: 3, now: NOW })).get(acc);
+    expect(s?.points.map((p) => p.balanceCents)).toEqual([1_000, 900, 700]);
+  });
+});
+
+describe("getUnifiedNetWorthSeries edges", () => {
+  it("uses a rate from long before the window when there is no newer one", async () => {
+    await account({ name: "Dollar", balanceCents: 20_000, currency: "USD" });
+    await fixture.db.insert(investFxRates).values([
+      { base: "EUR", quote: "USD", day: "2025-11-03", rate: 4 },
+      { base: "EUR", quote: "USD", day: "2026-01-05", rate: 2 },
+    ]);
+    const s = await getUnifiedNetWorthSeries(USER, { days: 2, now: NOW });
+    expect(s.points.map((p) => [p.netCents, p.complete])).toEqual([
+      [10_000, true],
+      [10_000, true],
+    ]);
+  });
+
+  it("keeps to the window without bank accounts", async () => {
+    const s = await getUnifiedNetWorthSeries(USER, {
+      days: 2,
+      now: NOW,
+      portfolio: [
+        { date: "2025-01-02", cents: 40_000 },
+        { date: "2026-03-10", cents: 50_000 },
+      ],
+    });
+    expect(s.points.map((p) => [p.date, p.netCents])).toEqual([
+      ["2026-03-09", 40_000],
+      ["2026-03-10", 50_000],
+    ]);
+  });
+
+  it("converts to the portfolio's currency when the caller names it", async () => {
+    await account({ name: "Dollar", balanceCents: 20_000, currency: "USD" });
+    const opts = { days: 2, now: NOW, home: "USD" };
+    const s = await getUnifiedNetWorthSeries(USER, opts);
+    expect([s.currency, s.points.at(-1)?.netCents]).toEqual(["USD", 20_000]);
+    const b = await getNetWorthBreakdown(USER, { portfolioCents: 5_000, home: "USD" });
+    expect([b.currency, b.totalCents]).toEqual(["USD", 25_000]);
   });
 });
 

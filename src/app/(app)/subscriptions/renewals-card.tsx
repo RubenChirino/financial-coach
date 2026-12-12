@@ -29,17 +29,25 @@ export function RenewalsCard({
   renewals,
   days,
   intlLocale,
-  now = new Date(),
+  now,
 }: {
   renewals: readonly UpcomingRenewal[];
   days: number;
   intlLocale: string;
-  now?: Date;
+  /** The clock the renewals were read by: dots and months share one scale. */
+  now: Date;
 }) {
   const t = useTranslations("subscriptions");
   const ticks = monthTicks(days, now, intlLocale);
   const row = (r: UpcomingRenewal) => (
-    <RenewalRow key={r.id} renewal={r} days={days} ticks={ticks} intlLocale={intlLocale} />
+    <RenewalRow
+      key={r.id}
+      renewal={r}
+      days={days}
+      now={now.getTime()}
+      ticks={ticks}
+      intlLocale={intlLocale}
+    />
   );
   return (
     <GroupCard heading="h2" title={t("upcomingTitle")} subtitle={t("upcomingHint", { days })}>
@@ -72,11 +80,13 @@ export function RenewalsCard({
 function RenewalRow({
   renewal: r,
   days,
+  now,
   ticks,
   intlLocale,
 }: {
   renewal: UpcomingRenewal;
   days: number;
+  now: number;
   ticks: readonly { key: number; left: number }[];
   intlLocale: string;
 }) {
@@ -110,14 +120,14 @@ function RenewalRow({
             style={{ left: `${m.left}%` }}
           />
         ))}
-        {r.chargeDays.map((d, i) => (
+        {r.chargesAt.map((at, i) => (
           <span
-            key={d}
+            key={at}
             className={cn(
               "absolute top-1/2 -translate-1/2 rounded-full bg-hub-accent",
               i === 0 ? "size-2.5" : "size-1.5 opacity-60",
             )}
-            style={{ left: `${(Math.max(d, 0) / days) * 100}%` }}
+            style={{ left: `${((at - now) / 86_400_000 / days) * 100}%` }}
           />
         ))}
       </div>

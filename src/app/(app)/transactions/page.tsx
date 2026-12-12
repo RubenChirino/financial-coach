@@ -53,7 +53,6 @@ export default async function TransactionsPage({
   // One clock for the month picked and the reads of it, which could otherwise
   // fall either side of midnight at a month's end.
   const now = new Date();
-  const offset = await latestDataMonthOffset(userId, now);
   // The month cards are about every account, so they step aside for a search,
   // one account or the review list. Picking days on the calendar keeps them.
   const everything = !query.review && !query.q && !query.accountId;
@@ -75,12 +74,8 @@ export default async function TransactionsPage({
   ]);
   // After the totals, which sync any missing rate the cards need too. Only
   // when they show, and an extra: the list stands without them.
-  const cards = everything
-    ? await Promise.all([
-        getDailyCumulativeSpend(userId, offset, now),
-        getDailyCumulativeSpend(userId, offset - 1, now),
-        getTopMerchants(userId, { offset, limit: 5, now }),
-      ]).catch((err: unknown) => {
+  const month = everything
+    ? await loadMonthCards(userId, now).catch((err: unknown) => {
         console.warn(
           "[transactions] month cards skipped:",
           err instanceof Error ? err.message : err,
@@ -88,6 +83,8 @@ export default async function TransactionsPage({
         return null;
       })
     : null;
+
+  const cards = month?.cards ?? null;
 
   if (Number(stats.count) === 0) {
     return (
@@ -148,10 +145,12 @@ export default async function TransactionsPage({
             </div>
           }
           aside={
-            cards && hasCards ? (
+            month && cards && hasCards ? (
               <MonthCards
-                label={offset === 0 ? tMonth("title") : monthLabel(cards[0].month, intlLocale)}
-                complete={offset < 0}
+                label={
+                  month.offset === 0 ? tMonth("title") : monthLabel(cards[0].month, intlLocale)
+                }
+                complete={month.offset < 0}
                 pace={{ current: cards[0], previous: cards[1] }}
                 merchants={cards[2].merchants}
                 unconverted={cards[2].unconverted}
@@ -164,4 +163,15 @@ export default async function TransactionsPage({
       </div>
     </PullToRefresh>
   );
+}
+
+/** This month's spending, the month before's and its top shops, in the latest month with data. */
+async function loadMonthCards(userId: number, now: Date) {
+  const offset = await latestDataMonthOffset(userId, now);
+  const [current, previous, top] = await Promise.all([
+    getDailyCumulativeSpend(userId, offset, now),
+    getDailyCumulativeSpend(userId, offset - 1, now),
+    getTopMerchants(userId, { offset, limit: 5, now }),
+  ]);
+  return { offset, cards: [current, previous, top] as const };
 }

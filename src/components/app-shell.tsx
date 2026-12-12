@@ -6,6 +6,7 @@ import { getCurrentSession } from "@/lib/auth/session";
 import { getUser } from "@/lib/auth/user";
 import { env } from "@/lib/env";
 import { getLocale } from "@/lib/i18n/locale";
+import { bellInsight } from "@/lib/insights/bell";
 import { getVisibleInsights } from "@/lib/insights/visible";
 import { investEnabled } from "@/lib/investments/config";
 
@@ -48,7 +49,7 @@ export async function AppShell({ children }: { children: ReactNode }) {
       appName={tApp("name")}
       investEnabled={investEnabled()}
       hasData={hasData}
-      insights={insights}
+      insights={insights.map(bellInsight)}
       locale={locale}
       // The Settings page's own conditions for these two cards.
       settingsCards={{ llm: env().AUTH_MODE !== "oauth", digest: !!account?.email }}

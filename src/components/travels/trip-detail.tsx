@@ -55,9 +55,7 @@ export function TripDetail({
             </span>
           ))}
         </Stat>
-        <Stat label={t("perDay")}>
-          {unknown ? t("noRateShort") : money(Math.round(stats.spentCents / stats.days))}
-        </Stat>
+        <Stat label={t("perDay")}>{unknown ? t("noRateShort") : money(stats.perDayCents)}</Stat>
         <Stat label={t("daysAway")}>{stats.days}</Stat>
         <Stat label={t("paymentsLabel")}>{trip.txCount}</Stat>
       </dl>

@@ -168,12 +168,15 @@ function emergencyMonths(input: SizingInputs): {
   months: number;
   reasons: EmergencyReason[];
   overridden: boolean;
+  /** No income history could change it: typed, or at the most without it. */
+  settled: boolean;
 } {
   if (input.emergencyMonthsOverride !== null && input.emergencyMonthsOverride >= 0) {
     return {
       months: Math.min(24, Math.round(input.emergencyMonthsOverride)),
       reasons: [],
       overridden: true,
+      settled: true,
     };
   }
   const reasons: EmergencyReason[] = [];
@@ -187,11 +190,12 @@ function emergencyMonths(input: SizingInputs): {
     months += 1;
     reasons.push("cautious");
   }
+  const settled = months >= MAX_EMERGENCY_MONTHS;
   if (input.incomeCv !== null && input.incomeCv > VOLATILE_INCOME_CV) {
     months += 1;
     reasons.push("volatile_income");
   }
-  return { months: Math.min(MAX_EMERGENCY_MONTHS, months), reasons, overridden: false };
+  return { months: Math.min(MAX_EMERGENCY_MONTHS, months), reasons, overridden: false, settled };
 }
 
 const clampBps = (v: number | null, fallback: number) =>
@@ -230,7 +234,7 @@ function monthlySurplus(input: SizingInputs, expense: number): number | null {
 
 function incompleteEstimate(
   input: SizingInputs,
-  emergencyOverridden: boolean,
+  emergencySettled: boolean,
 ): HistoryEstimate | null {
   if (input.monthsUnconverted === 0) return null;
   if (overrideOf(input.monthlyExpenseOverrideCents) === null) return "spending";
@@ -241,7 +245,7 @@ function incompleteEstimate(
   ) {
     return "income";
   }
-  return emergencyOverridden ? null : "emergency_months";
+  return emergencySettled ? null : "emergency_months";
 }
 
 export function computeSizing(input: SizingInputs): Sizing {
@@ -288,7 +292,7 @@ export function computeSizing(input: SizingInputs): Sizing {
     unconvertedAccounts: input.unconvertedAccounts,
     monthsOfData: input.monthsOfData,
     monthsUnconverted: input.monthsUnconverted,
-    incompleteEstimate: incompleteEstimate(input, em.overridden),
+    incompleteEstimate: incompleteEstimate(input, em.settled),
     avgMonthlyExpenseCents: expense,
     expenseOverridden: typedExpense !== null,
     incomeOverridden: overrideOf(input.monthlyIncomeOverrideCents) !== null,

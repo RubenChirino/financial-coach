@@ -48,6 +48,7 @@ describe("tripStats", () => {
       { day: "2026-03-01", cents: 300 },
     ]);
     expect(s.spentCents).toBe(400);
+    expect(s.perDayCents).toBe(133);
   });
 
   it("sums by week when the trip is longer than a month", () => {

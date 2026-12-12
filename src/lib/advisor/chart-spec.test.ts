@@ -125,6 +125,45 @@ describe("contentFromSteps", () => {
     expect(splitChartMarkers(content).filter((p) => p.type === "chart")).toHaveLength(2);
   });
 
+  it("puts each chart where it was called, whatever order the results came in", () => {
+    const call = (id: string, spec: { kind: string }) => ({
+      type: "tool-call",
+      toolName: "show_chart",
+      toolCallId: id,
+      input: spec,
+    });
+    const [subs, goals, worth] = [
+      { kind: "subscriptions" },
+      { kind: "goal_progress" },
+      { kind: "net_worth" },
+    ] as const;
+    const content = contentFromSteps([
+      {
+        content: [
+          { type: "text", text: "Subscriptions:" },
+          call("a", subs),
+          { type: "text", text: "Goals:" },
+          call("b", goals),
+          { type: "text", text: "Net worth:" },
+          call("c", worth),
+        ],
+        toolResults: [
+          { toolName: "show_chart", toolCallId: "c", output: drawn(worth) },
+          { toolName: "show_chart", toolCallId: "a", output: drawn(subs) },
+          {
+            toolName: "show_chart",
+            toolCallId: "b",
+            output: { ...drawn(goals), shape: null, refused: "limit" },
+          },
+        ],
+      },
+    ]);
+    const parts = splitChartMarkers(content).map((p) =>
+      p.type === "text" ? p.text.trim().replace(/\s+/g, " ") : p.spec.kind,
+    );
+    expect(parts).toEqual(["Subscriptions:", "subscriptions", "Goals:Net worth:", "net_worth"]);
+  });
+
   it("keeps marker text split across parts and steps as text", () => {
     const marker = chartMarker({ kind: "net_worth" });
     const cut = marker.indexOf("fc-chart:");

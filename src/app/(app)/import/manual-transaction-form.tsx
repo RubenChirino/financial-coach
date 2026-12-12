@@ -3,7 +3,7 @@
 import { Loader2, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState, useTransition } from "react";
+import { type ReactNode, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,6 +30,13 @@ const ERRORS: Record<string, ErrorKey> = {
   missingDescription: "manualErrorMissingDescription",
   guestReadOnly: "guestNudge",
 };
+
+/** `crypto.randomUUID` is missing on plain-HTTP addresses (a phone on the home network). */
+function newUuid(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+}
 
 /** One transaction typed in by hand. The date stays, to add several from the same day. */
 export function ManualTransactionForm({
@@ -63,6 +70,10 @@ export function ManualTransactionForm({
   const [added, setAdded] = useState(false);
   const [error, setError] = useState<ErrorKey | null>(null);
 
+  // The entry being saved and its id: sending the same one again after a
+  // failure keeps the id, so a save that did land isn't added twice.
+  const submission = useRef({ entry: "", id: "" });
+
   /** A field edited after a failed check: its own error goes, others stay. */
   const edited = (key: ErrorKey) => {
     if (error === key) setError(null);
@@ -84,19 +95,29 @@ export function ManualTransactionForm({
     setError(problem);
     if (problem) return;
 
+    const values = {
+      date,
+      amountCents: cents * (type === "expense" ? -1 : 1),
+      currency,
+      merchant,
+      description,
+      categoryId,
+    };
+    const entry = JSON.stringify(values);
+    if (submission.current.entry !== entry) submission.current = { entry, id: newUuid() };
+    const submissionId = submission.current.id;
+
     startTransition(async () => {
       const res = await addManualTransactionAction({
-        date,
-        amountCents: cents * (type === "expense" ? -1 : 1),
-        currency,
-        merchant,
-        description,
-        categoryId,
+        submissionId,
+        ...values,
       }).catch(() => ({ ok: false, error: undefined }));
       if (!res.ok) {
         setError(ERRORS[res.error ?? ""] ?? "manualErrorGeneric");
         return;
       }
+      // Saved: the same values typed again are another transaction.
+      submission.current = { entry: "", id: "" };
       setAdded(true);
       setAmount("");
       setMerchant("");

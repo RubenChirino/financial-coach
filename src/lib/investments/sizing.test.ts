@@ -40,6 +40,9 @@ describe("computeSizing", () => {
     );
     expect(estimate({ ...emergency, emergencyMonthsOverride: 4 }).incompleteEstimate).toBeNull();
     expect(estimate({}).incompleteEstimate).toBeNull();
+    // Already at the most months: no income history could move the target.
+    const capped = { dependents: "1_2", riskTolerance: "sell_all", horizon: "7_15y" } as const;
+    expect(estimate({ ...emergency, profile: capped }).incompleteEstimate).toBeNull();
   });
 
   it("doesn't blame the income estimate while there is too little history to use one", () => {

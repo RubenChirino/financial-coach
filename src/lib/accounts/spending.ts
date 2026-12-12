@@ -3,7 +3,7 @@ import "server-only";
 import { and, eq, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { categories, transactions } from "@/db/schema";
-import { getMonthSummaries } from "@/lib/dashboard/summary";
+import { getMonthSummaries, type ReadAt } from "@/lib/dashboard/summary";
 import { monthRange } from "@/lib/dates";
 import { mean, median, stdDev } from "@/lib/stats";
 import { homeCurrencyOf, homeRates } from "./balances";
@@ -37,10 +37,10 @@ export interface SpendingStats {
   monthlySurplusCents: number;
 }
 
-export async function getSpendingStats(userId: number): Promise<SpendingStats> {
+export async function getSpendingStats(userId: number, at: ReadAt = {}): Promise<SpendingStats> {
   // A month with amounts in a currency that has no exchange rate is left out:
   // its totals miss that money, and counting it would read as spending zero.
-  const withData = (await getMonthSummaries(userId, -HISTORY_MONTHS, -1)).filter(
+  const withData = (await getMonthSummaries(userId, -HISTORY_MONTHS, -1, at)).filter(
     (m) => m.txCount > 0,
   );
   const months = withData.filter((m) => m.unconverted.length === 0);
@@ -75,8 +75,9 @@ export function emergencyMonths(
 async function toHome(
   userId: number,
   rows: readonly { currency: string; cents: number }[],
+  homeCurrency?: string,
 ): Promise<{ home: string; convert: (cents: number, currency: string) => number | null }> {
-  const home = await homeCurrencyOf(userId);
+  const home = homeCurrency ?? (await homeCurrencyOf(userId));
   const rates = await homeRates(
     rows.map((r) => r.currency),
     home,
@@ -123,7 +124,8 @@ export async function getDailyCumulativeSpend(
   userId: number,
   offset = 0,
   now: Date = new Date(),
-  opts: { categoryId?: number } = {},
+  /** `home`: the caller's home currency, so its labels match these amounts. */
+  opts: { categoryId?: number; home?: string } = {},
 ): Promise<CumulativeSpend> {
   const { start, end, label } = monthRange(offset, now);
   const dayOfMonth = sql<number>`cast(strftime('%d', ${transactions.bookingDate} / 1000, 'unixepoch') as integer)`;
@@ -147,7 +149,7 @@ export async function getDailyCumulativeSpend(
     currency: r.currency,
     cents: Number(r.cents) || 0,
   }));
-  const { home, convert } = await toHome(userId, sums);
+  const { home, convert } = await toHome(userId, sums, opts.home);
   const daily = new Map<number, number>();
   const unconverted = new Set<string>();
   for (const r of sums) {

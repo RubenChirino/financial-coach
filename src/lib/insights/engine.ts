@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { createTranslator } from "next-intl";
 import { db } from "@/db/client";
 import {
@@ -164,6 +164,8 @@ async function ruleOverspend(ctx: RuleContext): Promise<Hit[]> {
     .filter((c) => c.budgetMonthlyCents && c.spentCents > c.budgetMonthlyCents)
     .map((c) => {
       const budget = c.budgetMonthlyCents as number;
+      const atLeast = c.unconverted.length > 0;
+      const over = ((c.spentCents - budget) / budget) * 100;
       return {
         key: `overspend:${c.categoryId}:${ctx.month}`,
         kind: "overspend",
@@ -171,15 +173,16 @@ async function ruleOverspend(ctx: RuleContext): Promise<Hit[]> {
         href: "/categories",
         values: {
           name: ctx.locale === "es" ? c.nameEs : c.nameEn,
-          pct: Math.round(((c.spentCents - budget) / budget) * 100),
-          atLeast: c.unconverted.length > 0 ? "yes" : "no",
+          // "At least 8 %" must not be 7.6 rounded up.
+          pct: atLeast ? Math.floor(over) : Math.round(over),
+          atLeast: atLeast ? "yes" : "no",
         },
         metrics: {
           categoryId: c.categoryId,
           spentCents: c.spentCents,
           budgetCents: budget,
           month: Date.parse(`${ctx.month}-01T00:00:00Z`),
-          atLeast: c.unconverted.length > 0 ? 1 : 0,
+          atLeast: atLeast ? 1 : 0,
         },
         currency: ctx.home,
       };
@@ -191,7 +194,7 @@ async function ruleOverspend(ctx: RuleContext): Promise<Hit[]> {
  * converted: leaving out its spending could turn a loss into a saving.
  */
 async function ruleOnTrack(ctx: RuleContext): Promise<Hit[]> {
-  const month = await getMonthSummary(ctx.userId, 0);
+  const month = await getMonthSummary(ctx.userId, 0, { now: ctx.now, home: ctx.home });
   const saved = savedThisMonth(month);
   if (saved === null || saved <= 0) return [];
   return [

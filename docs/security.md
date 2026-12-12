@@ -31,7 +31,7 @@ Investments tool's market data and news):
 | LLM provider         | Redacted, rounded aggregates only — never transaction rows. The chat snapshot includes bank and cash money by purpose, each debt's amount, rate and minimum payment (never its name), the payoff plan's summary and the app's investment sizing, all in whole units. With Investments on, the chat snapshot also carries what you hold and your tier's plan: symbols, names, sleeves, weights, gains and the invested value in whole units, never brokers, notes or units. The Investments analysis and reviews send instrument statistics, rounded amounts, enum-only memory lines and headline titles. |
 | Email (Resend, opt-in) | Only when `RESEND_API_KEY` **and** a per-user `digest_email_opt_in` are set: already-redacted, pre-localized insight summaries — never raw rows or PII |
 | Market data (EODHD, Investments) | Only with an `EODHD_API_KEY`: the ticker symbols of instruments you hold or search for, up to three symbols per analysis that the model proposes (checked with a search before anything is stored), and the key itself. Never amounts. The symbols polled from your IP tell EODHD what you hold. |
-| ECB (Investments) | Currency codes, to fetch the daily reference rates. Nothing about you. |
+| ECB (amounts in a currency other than your home one, anywhere in the app; Investments) | Currency codes, to fetch the daily reference rates. Nothing about you. |
 | News (Google News search, ECB press RSS; Investments) | Fixed search terms: market topics, and the names of the curated stocks the rules put forward as candidates, identical for every user. Never your holdings, amounts or profile. |
 
 The browser talks only to the app server. The CSP `connect-src` is `'self'`
