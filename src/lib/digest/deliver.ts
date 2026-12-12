@@ -28,7 +28,8 @@ function subjectFor(language: string): string {
   return language === "es" ? "Tu resumen de Financial Coach" : "Your Financial Coach digest";
 }
 
-function renderHtml(language: string, name: string | null, rows: InsightView[]): string {
+/** The digest email's HTML. Exported for tests. */
+export function renderHtml(language: string, name: string | null, rows: InsightView[]): string {
   const es = language === "es";
   const greeting = es
     ? `Hola${name ? ` ${escapeHtml(name)}` : ""},`

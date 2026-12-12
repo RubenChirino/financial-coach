@@ -27,7 +27,16 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) => Promise.all(PRECACHE.map((url) => cache.add(url).catch(() => {})))),
+      // The offline page must be stored, or install fails and the previous
+      // worker (with its offline page) stays; the rest is best effort.
+      .then((cache) =>
+        Promise.all([
+          cache.add(OFFLINE_URL),
+          ...PRECACHE.filter((url) => url !== OFFLINE_URL).map((url) =>
+            cache.add(url).catch(() => {}),
+          ),
+        ]),
+      ),
   );
   self.skipWaiting();
 });
