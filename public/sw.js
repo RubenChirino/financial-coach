@@ -11,10 +11,17 @@
 // - Nothing is cached at runtime.
 //
 // Bumping CACHE makes `activate` delete every older cache, including the
-// v1 cache that held the dashboard HTML.
-const CACHE = "fc-static-v2";
+// v1 cache that held the dashboard HTML. v3: the Tides icons and offline page.
+const CACHE = "fc-static-v3";
 const OFFLINE_URL = "/offline.html";
-const PRECACHE = [OFFLINE_URL, "/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png"];
+const PRECACHE = [
+  OFFLINE_URL,
+  "/manifest.json",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/icon-maskable-512.png",
+  "/icons/mark.svg",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

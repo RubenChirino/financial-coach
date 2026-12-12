@@ -38,23 +38,23 @@ function renderHtml(language: string, name: string | null, rows: InsightView[]):
   const items = rows
     .map(
       (r) => `
-      <tr><td style="padding:12px 0;border-top:1px solid #e5e7eb;">
-        <div style="font-weight:600;font-size:15px;color:#0f1421;">${escapeHtml(r.title)}</div>
-        <div style="margin-top:4px;font-size:13px;color:#475569;line-height:1.5;">${escapeHtml(r.body)}</div>
+      <tr><td style="padding:12px 0;border-top:1px solid #dbe5f1;">
+        <div style="font-weight:600;font-size:15px;color:#0b1626;">${escapeHtml(r.title)}</div>
+        <div style="margin-top:4px;font-size:13px;color:#45505f;line-height:1.5;">${escapeHtml(r.body)}</div>
       </td></tr>`,
     )
     .join("");
 
-  return `<!doctype html><html><body style="margin:0;background:#eff5fe;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;">
+  return `<!doctype html><html><body style="margin:0;background:#eef4fb;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:24px 12px;">
       <tr><td align="center">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fff;border-radius:14px;padding:24px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fff;border-radius:22px;padding:24px;">
           <tr><td>
-            <div style="font-size:13px;color:#5389ff;font-weight:600;">Financial Coach</div>
-            <p style="font-size:15px;color:#0f1421;margin:12px 0 4px;">${greeting}</p>
-            <p style="font-size:13px;color:#475569;margin:0 0 8px;">${intro}</p>
+            <div style="font-size:13px;color:#07706a;font-weight:600;">Financial Coach</div>
+            <p style="font-size:15px;color:#0b1626;margin:12px 0 4px;">${greeting}</p>
+            <p style="font-size:13px;color:#45505f;margin:0 0 8px;">${intro}</p>
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${items}</table>
-            <a href="${SITE_URL}" style="display:inline-block;margin-top:20px;background:#5389ff;color:#fff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 18px;border-radius:8px;">${cta}</a>
+            <a href="${SITE_URL}" style="display:inline-block;margin-top:20px;background:#07706a;color:#fff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 20px;border-radius:999px;">${cta}</a>
           </td></tr>
         </table>
       </td></tr>

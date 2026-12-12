@@ -124,7 +124,7 @@ describe("service worker", () => {
     for (const url of worker.writes) {
       expect(routes).not.toContain(url);
       expect(url.startsWith("/api")).toBe(false);
-      expect(url).toMatch(/\.(html|json|png)$/);
+      expect(url).toMatch(/\.(html|json|png|svg)$/);
     }
     expect(worker.writes).toContain("/offline.html");
   });
