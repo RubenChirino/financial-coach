@@ -275,6 +275,12 @@ export const accounts = sqliteTable(
     /** Debts (`loan`) only: the minimum monthly payment, in the account's cents. */
     debtMinPaymentCents: integer("debt_min_payment_cents"),
     lastSyncedAt: integer("last_synced_at", { mode: "timestamp_ms" }),
+    /**
+     * When the bank was asked for `balanceCents`, so that of two overlapping
+     * syncs the later answer stays. Not `lastSyncedAt`: a sync can bring
+     * transactions and no balance. NULL until a sync brings one.
+     */
+    balanceReadAt: integer("balance_read_at", { mode: "timestamp_ms" }),
     createdAt: timestamp("created_at"),
     /**
      * `blindIndex(IBAN or sort code + number, dataKey, "account-number")`:

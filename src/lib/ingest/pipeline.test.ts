@@ -64,6 +64,7 @@ const U = {
   kept: 17,
   overlap: 18,
   mixed: 19,
+  mixedCrash: 20,
 } as const;
 
 beforeAll(async () => {
@@ -572,16 +573,14 @@ describe("balances", () => {
           },
         ],
       });
-    const syncedAt = async () =>
-      (await fixture.db.select().from(accounts).where(eq(accounts.id, accountId)))[0]?.lastSyncedAt;
     await synced("2026-03-01T10:00:05Z", 9_000);
     // Asked first, answered €100, and saved last.
     await synced("2026-03-01T10:00:00Z", 10_000);
     expect(await balanceOf(accountId)).toBe(9_000);
-    expect(await syncedAt()).toEqual(new Date("2026-03-01T10:00:05Z"));
-    await synced("2026-03-02T10:00:00Z", null);
+    // One that got no balance says nothing newer: an earlier answer still counts.
+    await synced("2026-03-02T10:00:05Z", null);
     expect(await balanceOf(accountId)).toBe(9_000);
-    await synced("2026-03-03T10:00:00Z", 8_000);
+    await synced("2026-03-02T10:00:00Z", 8_000);
     expect(await balanceOf(accountId)).toBe(8_000);
   });
 
@@ -604,6 +603,36 @@ describe("balances", () => {
     await run([{ ...usd, externalId: "usd-3" }], { mode: "add" });
     await run([{ ...eur, externalId: "eur-3" }], { mode: "add" });
     expect(await balanceOf(accountId)).toBe(96_000);
+  });
+
+  it("hold every stored row when an import into such an account dies halfway", async () => {
+    const userId = U.mixedCrash;
+    const accountId = await importedAccount(userId);
+    const run = (rows: IngestRow[], balance: BalanceUpdate) =>
+      ingestTransactions({ userId, source: "csv", accounts: [{ accountId, rows, balance }] });
+    const usd = row(1, { externalId: "usd", amountCents: -3_000, currency: "USD" });
+    await run([usd], { mode: "set", cents: 1_000_000 });
+
+    // 500 rows make a chunk; the second one fails.
+    const rows = Array.from({ length: 600 }, (_, i) =>
+      row(i, { amountCents: -100, ...(i === 550 ? { rawDescription: "BOOM" } : {}) }),
+    );
+    await fixture.client.execute(
+      "CREATE TRIGGER boom BEFORE INSERT ON transactions WHEN NEW.raw_description = 'BOOM' BEGIN SELECT RAISE(ABORT, 'boom'); END",
+    );
+    try {
+      await expect(run(rows, { mode: "sum" })).rejects.toThrow();
+    } finally {
+      await fixture.client.execute("DROP TRIGGER boom");
+    }
+    expect(await accountRows(accountId)).toHaveLength(501);
+    expect(await balanceOf(accountId)).toBe(950_000);
+
+    await run(rows, { mode: "sum" });
+    expect(await accountRows(accountId)).toHaveLength(601);
+    expect(await balanceOf(accountId)).toBe(940_000);
+    await run(rows, { mode: "sum" });
+    expect(await balanceOf(accountId)).toBe(940_000);
   });
 
   it("keep a statement's figure when an entry is added by hand, once per entry", async () => {

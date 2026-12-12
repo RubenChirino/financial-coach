@@ -1,0 +1,1 @@
+ALTER TABLE `accounts` ADD `balance_read_at` integer;

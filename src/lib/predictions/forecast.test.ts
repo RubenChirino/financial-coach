@@ -620,6 +620,28 @@ describe("getSpendingForecast", () => {
     expect(await sources(accountId)).toContain("Fees");
   });
 
+  it("keeps an account's own deposits between a moved series' amounts", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    const other = await secondAccount("enc-between-income");
+    // €100 on Everyday, then €300 and €1,000 on the other: they average €466.67.
+    const last = "2026-01-15T12:00:00Z";
+    await onAccount(accountId, "fees-1", 10_000, "2026-01-05T12:00:00Z", "Fees");
+    await onAccount(other, "fees-2", 30_000, "2026-01-10T12:00:00Z", "Fees");
+    await onAccount(other, "fees-3", 100_000, last, "Fees");
+    await fixture.db
+      .insert(recurringSubscriptions)
+      .values({ ...sub("Fees", -46_667, "EUR"), seriesKey: "+fees", lastSeenAt: new Date(last) });
+    // Everyday's own €200 a month is near none of them.
+    await onAccount(accountId, "own-1", 20_000, "2026-02-10T12:00:00Z", "Fees");
+    await onAccount(accountId, "own-2", 20_000, "2026-03-10T12:00:00Z", "Fees");
+    const { inputs } = await getSpendingForecast({ userId: USER, accountId });
+    expect(inputs.habitualIncomes.find((h) => h.source === "Fees")?.monthlyMedianCents).toBe(
+      20_000,
+    );
+  });
+
   it("doesn't project a moved paycheck from months older than the usual window", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     // Everyday's last activity is January to March; nothing from April on.

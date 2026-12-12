@@ -568,7 +568,7 @@ interface AmountRange {
 
 /**
  * The amounts each series is charged, by `<series key> <currency>`: about its
- * average and, when its latest charges are known, whatever they were. The
+ * average and, when its latest charges are known, exactly what they were. The
  * average of spread-out charges (100, 300 and 1,000) is near none of them, but
  * it is exactly their mean, which says those are the ones it came from. With
  * any other purchase among them it isn't, and only the average is left to go by.
@@ -622,9 +622,11 @@ async function chargeRanges(
     const mean = charges.reduce((sum, c) => sum + c, 0) / charges.length;
     const known = Math.abs(mean - average) <= 0.5 ? charges : [];
     append(ranges, s.key, {
-      low: Math.min(average * (1 - SERIES_AMOUNT_BAND), ...known),
-      high: Math.max(average * (1 + SERIES_AMOUNT_BAND), ...known),
+      low: average * (1 - SERIES_AMOUNT_BAND),
+      high: average * (1 + SERIES_AMOUNT_BAND),
     });
+    // Those amounts only: one between them may well be another purchase.
+    for (const cents of known) append(ranges, s.key, { low: cents, high: cents });
   }
   return ranges;
 }

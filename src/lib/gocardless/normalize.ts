@@ -135,3 +135,19 @@ export function syncedBalanceCents(
     cents,
   );
 }
+
+/**
+ * Whether a balance includes a transaction that isn't in `booked`, the ones
+ * fetched before it: one booked between the two requests. Only for a bank that
+ * names the balance's last transaction and the transactions the same way. That
+ * one is the newest, so with any fetched it must be among them; with none, it
+ * is just older than they reach.
+ */
+export function hasUnfetchedTransaction(
+  balances: readonly AccountBalance[],
+  booked: readonly GoCardlessTransaction[],
+): boolean {
+  const references = new Set(booked.flatMap((t) => (t.entryReference ? [t.entryReference] : [])));
+  const last = balances.find((b) => b.balanceType === "interimBooked")?.lastCommittedTransaction;
+  return last !== undefined && references.size > 0 && !references.has(last);
+}

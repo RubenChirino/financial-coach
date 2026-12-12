@@ -10,6 +10,7 @@ import { upsertInstitution as upsertInstitutionRow } from "@/lib/ingest/institut
 import { type AccountIngest, ingestTransactions, syncWindowStart } from "@/lib/ingest/pipeline";
 import type { GoCardlessClient } from "./client";
 import {
+  hasUnfetchedTransaction,
   type NormalizedTransaction,
   normalizeTransaction,
   pickPrimaryBalance,
@@ -139,33 +140,37 @@ export async function linkRequisitionAccounts(
 }
 
 /**
- * The balance `fetched` led to, or null when the bank doesn't answer with one
- * in the account's currency: the stored balance then stays as it was.
+ * One account's booked transactions since `since`, with the balance they led
+ * to: null when the bank doesn't answer with one in the account's currency.
+ *
+ * The bank is asked twice, so a payment can be booked in between and be in the
+ * balance only. When the balance says so, the transactions are fetched again;
+ * never just in case, as banks allow only a few requests a day.
  */
-async function currentBalance(
-  client: GoCardlessClient,
-  providerAccountId: string,
-  currency: string,
-  fetched: { rows: readonly NormalizedTransaction[]; since: Date },
-): Promise<number | null> {
-  try {
-    const { balances } = await client.getAccountBalances(providerAccountId);
-    return syncedBalanceCents(balances, currency, fetched);
-  } catch {
-    return null;
-  }
-}
-
-/** Fetch and normalize one account's booked transactions since `since`. */
 export async function fetchGoCardlessAccount(
   client: GoCardlessClient,
-  opts: { providerAccountId: string; since: Date },
-): Promise<NormalizedTransaction[]> {
+  opts: { providerAccountId: string; currency: string; since: Date },
+): Promise<{ rows: NormalizedTransaction[]; balanceCents: number | null; readAt: Date }> {
   const dateFrom = opts.since.toISOString().slice(0, 10);
-  const txs = await client.getAccountTransactions(opts.providerAccountId, { dateFrom });
-  return txs.transactions.booked
+  const fetchBooked = async () =>
+    (await client.getAccountTransactions(opts.providerAccountId, { dateFrom })).transactions.booked;
+  let booked = await fetchBooked();
+  const readAt = new Date();
+  const { balances } = await client
+    .getAccountBalances(opts.providerAccountId)
+    .catch(() => ({ balances: [] }));
+  if (hasUnfetchedTransaction(balances, booked)) booked = await fetchBooked().catch(() => booked);
+
+  const rows = booked
     .map((t) => normalizeTransaction(t, opts.providerAccountId))
     .filter((t): t is NonNullable<typeof t> => t !== null);
+  let balanceCents: number | null = null;
+  try {
+    balanceCents = syncedBalanceCents(balances, opts.currency, { rows, since: opts.since });
+  } catch {
+    // An amount that can't be read: the stored balance stays as it was.
+  }
+  return { rows, balanceCents, readAt };
 }
 
 export interface SyncResult {
@@ -205,16 +210,17 @@ export async function syncGoCardlessAccounts(
     try {
       const providerAccountId = decryptField(r.cipher, opts.encryptionKey, FIELD.accountRef);
       const since = syncWindowStart(r.lastSyncedAt);
-      const rows = await fetchGoCardlessAccount(client, { providerAccountId, since });
       // With the new transactions goes the balance they led to. Without it,
       // the past would be worked back from a balance that doesn't hold them.
-      const readAt = new Date();
-      const cents = await currentBalance(client, providerAccountId, r.currency, { rows, since });
+      const { balanceCents, ...fetched } = await fetchGoCardlessAccount(client, {
+        providerAccountId,
+        currency: r.currency,
+        since,
+      });
       parts.push({
         accountId: r.accountRowId,
-        rows,
-        balance: cents === null ? { mode: "keep" } : { mode: "set", cents },
-        readAt,
+        ...fetched,
+        balance: balanceCents === null ? { mode: "keep" } : { mode: "set", cents: balanceCents },
       });
     } catch (err) {
       failed++;
