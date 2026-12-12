@@ -70,32 +70,28 @@ export function InstitutionPicker({
 
   if (step === "confirm" && selected) {
     return (
-      <div className="coin-card p-6">
+      <div className="glass rounded-card p-6">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl bg-[color:var(--surface-app)]">
+          <div className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-card bg-nest">
             {selected.logo ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={selected.logo} alt="" className="h-full w-full object-contain" />
             ) : (
-              <span className="text-sm font-semibold text-[color:var(--text-secondary)]">
+              <span className="text-subhead font-semibold text-ink-2">
                 {selected.name.slice(0, 2).toUpperCase()}
               </span>
             )}
           </div>
           <div className="flex-1">
-            <div className="text-[15px] font-semibold">{selected.name}</div>
-            <div className="text-[11.5px] text-[color:var(--text-tertiary)]">
-              {t("openBankingSecure")}
-            </div>
+            <div className="text-headline">{selected.name}</div>
+            <div className="text-caption text-ink-3">{t("openBankingSecure")}</div>
           </div>
         </div>
 
-        <p className="mt-4 text-[13px] leading-relaxed text-[color:var(--text-secondary)]">
+        <p className="mt-4 text-subhead leading-relaxed text-ink-2">
           {t.rich("confirmBody", {
             bank: selected.name,
-            strong: (chunks) => (
-              <strong className="text-[color:var(--text-primary)]">{chunks}</strong>
-            ),
+            strong: (chunks) => <strong className="text-ink-1">{chunks}</strong>,
           })}
         </p>
 
@@ -107,22 +103,19 @@ export function InstitutionPicker({
           ].map((x) => (
             <li
               key={x.label}
-              className="flex items-center gap-2.5 rounded-lg bg-[color:var(--surface-app)] px-3 py-2.5 text-[12.5px]"
+              className="flex items-center gap-2.5 rounded-control bg-nest px-3 py-2.5 text-subhead"
             >
-              <x.Icon
-                className="h-3.5 w-3.5"
-                style={{ color: x.deny ? "#DC2626" : "#059669" }}
-                aria-hidden
-              />
-              <span className={x.deny ? "text-[color:var(--text-secondary)]" : undefined}>
-                {x.label}
-              </span>
+              <x.Icon className={`size-3.5 ${x.deny ? "text-loss" : "text-gain"}`} aria-hidden />
+              <span className={x.deny ? "text-ink-2" : undefined}>{x.label}</span>
             </li>
           ))}
         </ul>
 
         {error ? (
-          <div className="mt-4 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-[12.5px] text-rose-700 dark:bg-rose-950 dark:border-rose-800 dark:text-rose-300">
+          <div
+            className="mt-4 rounded-control border border-loss/40 bg-loss-soft px-3 py-2 text-subhead text-loss"
+            role="alert"
+          >
             {error}
           </div>
         ) : null}
@@ -135,7 +128,7 @@ export function InstitutionPicker({
               setStep("pick");
             }}
             disabled={isPending}
-            className="rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-card)] px-4 py-2 text-[13px] font-medium hover:bg-[color:var(--surface-app)] disabled:opacity-50"
+            className="rounded-control border border-stroke bg-glass-1 px-4 py-2 text-subhead font-medium hover:bg-nest disabled:opacity-50"
           >
             {t("back")}
           </button>
@@ -143,10 +136,10 @@ export function InstitutionPicker({
             type="button"
             onClick={connect}
             disabled={isPending}
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[color:var(--brand-primary)]/90 disabled:opacity-50"
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-control bg-brand px-4 py-2 text-subhead font-semibold text-brand-ink hover:bg-brand/90 disabled:opacity-50"
           >
             {isPending ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="size-4 animate-spin" />
             ) : (
               <>
                 {t("continueTo", { bank: selected.name })}
@@ -162,14 +155,14 @@ export function InstitutionPicker({
   return (
     <div className="space-y-4">
       {/* Header card */}
-      <div className="coin-card p-5">
+      <div className="glass rounded-card p-5">
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color:var(--brand-primary-soft)] text-[color:var(--brand-primary)]">
-            <Landmark className="h-5 w-5" strokeWidth={2} />
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-card bg-brand-soft text-brand">
+            <Landmark className="size-5" strokeWidth={2} />
           </div>
           <div>
-            <div className="text-[15px] font-semibold">{t("connectNewAccount")}</div>
-            <div className="mt-0.5 text-[11.5px] text-[color:var(--text-tertiary)]">
+            <div className="text-headline">{t("connectNewAccount")}</div>
+            <div className="mt-0.5 text-caption text-ink-3">
               {t("stepOf", { step: 1, total: 2 })} · {t("openBankingSecure")}
             </div>
           </div>
@@ -177,16 +170,16 @@ export function InstitutionPicker({
 
         <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center">
           <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[color:var(--text-tertiary)]" />
+            <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t("searchPlaceholder")}
-              className="w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] pl-9 pr-3 py-2.5 text-[13.5px] outline-none focus:border-[color:var(--brand-primary)]"
+              className="w-full rounded-control border border-stroke bg-nest pl-9 pr-3 py-2.5 text-subhead outline-none focus:border-brand"
             />
           </div>
           <select
-            className="rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-card)] px-3 py-2.5 text-[13px]"
+            className="rounded-control border border-stroke bg-glass-1 px-3 py-2.5 text-subhead"
             defaultValue={initialCountry}
             onChange={(e) => changeCountry(e.target.value)}
             aria-label={t("country")}
@@ -202,12 +195,12 @@ export function InstitutionPicker({
 
       {/* Bank grid */}
       {filtered.length === 0 ? (
-        <div className="coin-card p-10 text-center text-[13px] text-[color:var(--text-tertiary)]">
+        <div className="glass rounded-card p-10 text-center text-subhead text-ink-3">
           {t("noInstitutions")}
         </div>
       ) : (
         <>
-          <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
+          <div className="text-micro font-semibold uppercase tracking-[0.08em] text-ink-3">
             {t("popularInCountry", { country: initialCountry })}
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
@@ -218,32 +211,29 @@ export function InstitutionPicker({
                 onClick={() => pickInstitution(inst)}
                 disabled={isPending}
                 className={cn(
-                  "flex items-center gap-3 rounded-xl border border-[color:var(--border-default)] bg-[color:var(--surface-card)] p-3 text-left transition-colors",
-                  "hover:border-[color:var(--brand-primary)] hover:bg-[color:var(--brand-primary-soft)]",
+                  "flex items-center gap-3 rounded-card border border-stroke bg-glass-1 p-3 text-left transition-colors",
+                  "hover:border-brand hover:bg-brand-soft",
                   "disabled:opacity-50",
                 )}
               >
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[color:var(--surface-app)]">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-control bg-nest">
                   {inst.logo ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={inst.logo} alt="" className="h-full w-full object-contain" />
                   ) : (
-                    <span className="text-xs font-semibold text-[color:var(--text-secondary)]">
+                    <span className="text-caption font-semibold text-ink-2">
                       {inst.name.slice(0, 2).toUpperCase()}
                     </span>
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13.5px] font-semibold">{inst.name}</div>
-                  <div className="text-[11px] text-[color:var(--text-tertiary)]">
+                  <div className="truncate text-subhead font-semibold">{inst.name}</div>
+                  <div className="text-micro text-ink-3">
                     {inst.transaction_total_days}{" "}
                     {Number(inst.transaction_total_days) === 1 ? t("day") : t("days")}
                   </div>
                 </div>
-                <Check
-                  className="h-4 w-4 text-[color:var(--brand-primary)] opacity-0 transition-opacity"
-                  aria-hidden
-                />
+                <Check className="size-4 text-brand opacity-0 transition-opacity" aria-hidden />
               </button>
             ))}
           </div>

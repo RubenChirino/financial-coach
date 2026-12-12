@@ -1,7 +1,9 @@
 "use client";
 
 import { HelpCircle } from "lucide-react";
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import { tourStore } from "@/components/shell/tour-store";
+import { IconButton } from "@/components/ui/icon-button";
 
 export interface TourStep {
   /** CSS selector of the element to highlight. Omit for a centred modal step. */
@@ -15,9 +17,9 @@ export interface TourStep {
 
 export interface TourButtonProps {
   steps: TourStep[];
-  /** Button label — defaults to "Tour" */
+  /** The button's name and tooltip — defaults to "Tour" */
   label?: string;
-  /** Shown in the driver.js progress bar, e.g. "Step {current} of {total}" */
+  /** Shown in the driver.js progress bar, e.g. "Step {{current}} of {{total}}" */
   progressText?: string;
   /** Prev / Next / Done button labels */
   prevBtnText?: string;
@@ -26,7 +28,7 @@ export interface TourButtonProps {
 }
 
 /**
- * A small "?" button that launches a driver.js guided tour.
+ * A round "?" button that launches a driver.js guided tour.
  *
  * Usage: import and drop anywhere in a page. Steps with `element` point to CSS
  * selectors of highlighted DOM nodes; steps without `element` are centred
@@ -43,11 +45,22 @@ export function TourButton({
   nextBtnText = "→",
   doneBtnText = "✓",
 }: TourButtonProps) {
+  // False once this page's button is gone: a tour asked for just before
+  // leaving must not start with the old page's steps.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   const startTour = useCallback(async () => {
     const [{ driver }] = await Promise.all([
       import("driver.js"),
       import("driver.js/dist/driver.css"),
     ]);
+    if (!mounted.current) return;
     const driverObj = driver({
       showProgress: true,
       animate: true,
@@ -57,7 +70,7 @@ export function TourButton({
       stagePadding: 6,
       stageRadius: 8,
       popoverClass: "fc-tour-popover",
-      progressText: progressText ?? "{current}/{total}",
+      progressText: progressText ?? "{{current}}/{{total}}",
       prevBtnText,
       nextBtnText,
       doneBtnText,
@@ -74,14 +87,12 @@ export function TourButton({
     driverObj.drive();
   }, [steps, progressText, prevBtnText, nextBtnText, doneBtnText]);
 
+  // The profile sheet offers "Take the tour" while this page's button is mounted.
+  useEffect(() => tourStore.register(() => void startTour()), [startTour]);
+
   return (
-    <button
-      type="button"
-      onClick={() => void startTour()}
-      className="inline-flex items-center gap-1.5 rounded-md border border-[color:var(--border-default)] bg-[color:var(--bg-elevated)] px-2.5 py-1.5 text-[12px] font-medium text-[color:var(--text-secondary)] shadow-sm transition-colors hover:bg-[color:var(--bg-hover)] hover:text-[color:var(--text-primary)]"
-    >
-      <HelpCircle className="h-3.5 w-3.5" />
-      {label}
-    </button>
+    <IconButton label={label} size="sm" onClick={() => void startTour()}>
+      <HelpCircle aria-hidden />
+    </IconButton>
   );
 }

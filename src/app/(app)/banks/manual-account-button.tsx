@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import type { ManualAccountKind } from "@/lib/accounts/manual";
 import { ManualAccountForm } from "./manual-account-form";
 
-/** Button that opens the "add manual account" modal. */
+/** Button that opens the "add manual account" sheet. */
 export function ManualAccountButton({
   currency,
   size,
@@ -26,7 +26,7 @@ export function ManualAccountButton({
   return (
     <>
       <Button type="button" variant="outline" size={size} onClick={() => setOpen(true)}>
-        <Icon className="h-3.5 w-3.5" />
+        <Icon aria-hidden />
         {label ?? t("manual.addManual")}
       </Button>
       {open ? (

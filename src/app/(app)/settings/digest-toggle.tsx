@@ -25,9 +25,7 @@ export function DigestToggle({ initial, email }: { initial: boolean; email: stri
 
   return (
     <div className="flex items-center justify-between gap-4">
-      <div className="text-[13px] text-[color:var(--text-secondary)]">
-        {t("digestTo", { email })}
-      </div>
+      <div className="text-subhead text-ink-2">{t("digestTo", { email })}</div>
       <button
         type="button"
         role="switch"
@@ -37,12 +35,12 @@ export function DigestToggle({ initial, email }: { initial: boolean; email: stri
         onClick={toggle}
         className={cn(
           "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-60",
-          on ? "bg-[color:var(--brand-primary)]" : "bg-[color:var(--surface-app)]",
+          on ? "bg-brand" : "bg-nest",
         )}
       >
         <span
           className={cn(
-            "inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform",
+            "inline-block size-5 transform rounded-full bg-white shadow transition-transform",
             on ? "translate-x-5" : "translate-x-0.5",
           )}
         />

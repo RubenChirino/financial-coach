@@ -12,6 +12,7 @@ const lot = (over: Partial<LotView>): LotView => ({
   entryPrice: 100,
   quoteCurrency: "EUR",
   priceNow: 120,
+  fromRecommendation: false,
   valueCents: 12_000,
   unrealizedCents: 2_000,
   ...over,

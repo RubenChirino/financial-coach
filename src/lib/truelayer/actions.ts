@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { cookies, headers } from "next/headers";
 import { db } from "@/db/client";
 import { accountLinkChoices, accounts, requisitions } from "@/db/schema";
+import { hasLinkedAccounts, NOTHING_LINKED } from "@/lib/accounts/linked";
 import { getCurrentSession } from "@/lib/auth/session";
 import { env } from "@/lib/env";
 import { bindLinkState, linkStateMatches, newLinkState } from "@/lib/security/link-state";
@@ -232,16 +233,30 @@ export async function finalizeTrueLayerLinkAction(
  * "truelayer" provider rows.
  */
 export async function syncAllTrueLayerAccountsAction(): Promise<
-  TLActionResult<{ inserted: number; skipped: number; accounts: number; ruleMatched: number }>
+  TLActionResult<{
+    inserted: number;
+    skipped: number;
+    accounts: number;
+    failed: number;
+    ruleMatched: number;
+  }>
 > {
   try {
     const session = await requireSession();
+    // Without keys there is nothing to sync, unless accounts were linked
+    // with them: then this sync failed, and says so.
+    if (!(await hasLinkedAccounts(session.userId, "truelayer"))) {
+      return { ok: true, data: NOTHING_LINKED };
+    }
     const client = await requireClient(session.userId, session.encryptionKey);
-    const { inserted, skipped, accounts, ruleMatched } = await syncTrueLayerAccounts(client, {
-      userId: session.userId,
-      encryptionKey: session.encryptionKey,
-    });
-    return { ok: true, data: { inserted, skipped, accounts, ruleMatched } };
+    const { inserted, skipped, accounts, failed, ruleMatched } = await syncTrueLayerAccounts(
+      client,
+      {
+        userId: session.userId,
+        encryptionKey: session.encryptionKey,
+      },
+    );
+    return { ok: true, data: { inserted, skipped, accounts, failed, ruleMatched } };
   } catch (err) {
     return { ok: false, error: humanizeError(err) };
   }

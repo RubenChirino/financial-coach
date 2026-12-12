@@ -3,293 +3,291 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { goals } from "@/db/schema";
-import { getMonthSummary, getTopCategoriesThisMonth } from "@/lib/dashboard/summary";
-import { getSpendingForecast, isCompleteForecast } from "@/lib/predictions/forecast";
+import { syncedHomeRates } from "@/lib/accounts/balances";
+import { type CategoryBreakdown, getTopCategoriesThisMonth } from "@/lib/dashboard/summary";
+import { goalPace } from "@/lib/goals/pace";
 import {
-  listSubscriptionsInHome,
-  monthlyEquivalentCents,
-  type SubscriptionInHome,
-} from "@/lib/recurring/list";
+  getSpendingForecast,
+  isCompleteForecast,
+  type SpendingForecast,
+} from "@/lib/predictions/forecast";
+import { listSubscriptionsInHome, type SubscriptionInHome } from "@/lib/recurring/list";
+import { centsInHome, targetInHome } from "@/lib/transactions/totals";
 
 /**
  * Opportunities are deterministic, data-grounded suggestions — NOT investment
- * advice. Each one has a concrete dollar impact computed from the user's own
- * numbers so the user can verify the math.
+ * advice. Each comes with amounts computed from the user's own numbers, as
+ * data rather than text, so the page can hide and convert them like any other.
  *
- * Five generators:
- *   1. Subscription overlap        — multiple charges in the same merchant niche.
- *   2. Top overspend category      — biggest category vs. its monthly budget.
- *   3. Goal completion projection  — when each savings goal hits, given current rate.
- *   4. Cumulative-savings reframe  — what 3-month projected savings could fund.
- *   5. Emergency-fund gap          — months-of-expenses vs. industry rule-of-thumb.
+ * Two kinds say where to save:
+ *   1. Subscription overlap — two or more active charges in one category.
+ *   2. Overspent category   — a category over its monthly budget.
+ * Three say what's ahead, from the forecast:
+ *   3. Savings runway       — what the next months add up to.
+ *   4. Goal projection      — whether each goal gets there at that rate.
+ *   5. Emergency fund       — three to six months of spending.
  *
- * Each generator returns null when its data is too thin to be honest. That
- * includes a forecast that leaves out amounts in a currency without an
- * exchange rate: the runway, goal and emergency-fund generators are skipped
- * then, and `forecastIncomplete` tells the page why they're missing.
+ * A forecast that leaves out amounts (no exchange rate, unknown currency)
+ * would be wrong in either direction, so the last three are skipped then and
+ * `forecastGaps` tells the page why they're missing.
  */
 
-export type OpportunityKind =
-  | "subscription_overlap"
-  | "category_overspend"
-  | "goal_projection"
-  | "savings_runway"
-  | "emergency_gap";
-
-export interface Opportunity {
-  kind: OpportunityKind;
-  /** Localized — built by the generator using the labels passed in. */
-  title: string;
-  body: string;
-  /** Concrete monthly impact estimate in cents (signed: positive = saves money). */
-  monthlyImpactCents?: number;
-  /** Optional deep-link to the relevant page. */
-  href?: string;
+export interface CategoryNames {
+  nameEn: string;
+  nameEs: string;
 }
 
-export interface OpportunityLabels {
-  // Subscription overlap
-  subOverlapTitle: string; // "{n} subscriptions in {category}"
-  subOverlapBody: string; // "Cancelling one could save {amount}/mo"
-  // Category overspend
-  overspendTitle: string; // "{category} is {pct}% over budget"
-  overspendBody: string; // "Bring it back to budget to save {amount}/mo"
-  // Goal projection
-  goalProjectionTitle: string; // "{goal} on track for {date}"
-  goalProjectionBodyWithDeadline: string; // "Need +{amount}/mo to hit your {date} target"
-  goalProjectionBodyOpenEnded: string; // "Saving {amount}/mo gets you there"
-  goalProjectionStalled: string; // "Goal stalled — no current saving rate"
-  // Savings runway
-  savingsRunwayTitle: string;
-  savingsRunwayBody: string;
-  savingsRunwayDeficit: string;
-  // Emergency gap
-  emergencyTitle: string;
-  emergencyBody: string;
-  // Generic action labels (not strictly used here, but reserved for href button text)
-  noOpportunities: string;
-}
+export type Saving = {
+  categoryId: number;
+  category: CategoryNames;
+  /** What it would save in a month, in the home currency. */
+  monthlyCents: number;
+} /** `partial`: one more in the category has no rate, so it wasn't compared. */ & (
+  | { kind: "subscription_overlap"; count: number; partial: boolean }
+  /** `atLeast`: some of the spending has no exchange rate, so it is a minimum. */
+  | { kind: "category_overspend"; pct: number; atLeast: boolean }
+);
 
-interface BuildOpts {
-  /** Owner whose data the opportunities are computed from. */
-  userId: number;
-  labels: OpportunityLabels;
-  fmt: (cents: number) => string;
-  fmtMonth: (date: Date) => string;
-}
+export type Outlook =
+  | { kind: "savings_runway"; months: number; totalCents: number }
+  | {
+      kind: "goal_projection";
+      goal: { id: number; title: string; emoji: string };
+      /** Null when nothing is left over each month, so the goal isn't growing. */
+      projection:
+        | null
+        /** The deadline needs `monthlyCents` more than is left over. */
+        | { reaches: false; deadline: Date; monthlyCents: number }
+        /**
+         * Putting all of `monthlyCents` in gets there by `by`; null when that
+         * is more than `GOAL_HORIZON_MONTHS` away.
+         */
+        | { reaches: true; by: Date | null; monthlyCents: number };
+    }
+  | { kind: "emergency_gap"; threeMonthsCents: number; sixMonthsCents: number };
 
 export interface OpportunitiesResult {
-  opportunities: Opportunity[];
+  /** The home currency: every amount is in it. */
+  currency: string;
+  /** Largest first. */
+  savings: Saving[];
+  /** All the savings together; see `savingsTotal`. */
+  upToCents: number;
+  /** Some saving in the total is a minimum or left a subscription out: not an upper bound. */
+  upToPartial: boolean;
+  outlook: Outlook[];
   /**
-   * True when the forecast leaves amounts out (no exchange rate for their
-   * currency yet), so the generators built on it were skipped.
+   * What the forecast leaves out. With either one set it is incomplete, and
+   * `outlook` is empty. The way out differs: a missing exchange rate arrives
+   * by itself; a recurring charge of unknown currency needs detection to
+   * find it again.
    */
-  forecastIncomplete: boolean;
+  forecastGaps: { missingRate: boolean; unknownCurrency: boolean };
+  /** Currencies without a rate: goals in them aren't in `outlook`. */
+  goalsUnconverted: string[];
+}
+
+export async function buildOpportunities(userId: number): Promise<OpportunitiesResult> {
+  const forecast = await getSpendingForecast({ userId, horizonMonths: 3 });
+  // The rest is read as of the forecast, in its month and its currency.
+  const now = new Date(forecast.generatedAt);
+  const [topCategories, subscriptions, allGoals] = await Promise.all([
+    // Every category, not a shortlist: one over budget can spend little.
+    getTopCategoriesThisMonth(userId, 500, 0, { now, home: forecast.currency }),
+    listSubscriptionsInHome(userId),
+    db.select().from(goals).where(eq(goals.userId, userId)),
+  ]);
+  // Read either side of a change of home currency, the subscriptions would be
+  // in another one than the rest: they wait for the next load.
+  const subs = subscriptions.home === forecast.currency ? subscriptions.rows : [];
+  const savings = [...overlaps(subs), ...overspends(topCategories)].sort(
+    (a, b) => b.monthlyCents - a.monthlyCents,
+  );
+  const rates = await syncedHomeRates(
+    allGoals.map((g) => g.currency),
+    forecast.currency,
+  );
+  const goalsUnconverted = new Set<string>();
+  // Compared with what is left over, so in its currency.
+  const goalsAtHome = allGoals.flatMap((g) => {
+    const targetCents = targetInHome(g.targetCents, g.currency, rates, forecast.currency);
+    const savedCents = centsInHome(g.savedCents, g.currency, rates, forecast.currency);
+    if (g.savedCents >= g.targetCents) return [];
+    if (targetCents === null || savedCents === null) {
+      goalsUnconverted.add(g.currency.toUpperCase());
+      return [];
+    }
+    return [{ ...g, targetCents, savedCents }];
+  });
+  return {
+    currency: forecast.currency,
+    savings,
+    upToCents: savingsTotal(savings),
+    upToPartial: savings.some((s) => (s.kind === "subscription_overlap" ? s.partial : s.atLeast)),
+    outlook: isCompleteForecast(forecast) ? outlookOf(forecast, goalsAtHome, now) : [],
+    forecastGaps: {
+      missingRate: forecast.unconverted.length > 0,
+      unknownCurrency: forecast.unknownCurrencySubscriptions > 0,
+    },
+    goalsUnconverted: [...goalsUnconverted].sort(),
+  };
 }
 
 /**
- * Pull all the pieces and assemble the opportunity list. Single entry point
- * the page calls; pure async, no side effects.
+ * The most all of `savings` could add up to. A category can be both over
+ * budget and have overlapping subscriptions; cancelling one also brings the
+ * category closer to its budget, so only the larger of the two counts.
  */
-export async function buildOpportunities(opts: BuildOpts): Promise<OpportunitiesResult> {
-  const { userId } = opts;
-  const [forecast, monthSummary, topCats, subs, allGoals] = await Promise.all([
-    getSpendingForecast({ userId, horizonMonths: 3 }),
-    getMonthSummary(userId, 0),
-    getTopCategoriesThisMonth(userId, 20, 0),
-    listSubscriptionsInHome(userId).then((r) => r.rows),
-    db.select().from(goals).where(eq(goals.userId, userId)),
-  ]);
-
-  const out: Opportunity[] = [];
-
-  const overlap = detectSubscriptionOverlap(subs, opts);
-  if (overlap) out.push(overlap);
-
-  const overspend = detectCategoryOverspend(topCats, opts);
-  if (overspend) out.push(overspend);
-
-  // An incomplete forecast would understate (or overstate) the runway, the
-  // saving rate and the expense base; better no projection than a wrong one.
-  const forecastIncomplete = !isCompleteForecast(forecast);
-  if (!forecastIncomplete) {
-    const runway = describeSavingsRunway(forecast, monthSummary, opts);
-    if (runway) out.push(runway);
-
-    for (const g of allGoals) {
-      const goalOpp = projectGoal(g, forecast, opts);
-      if (goalOpp) out.push(goalOpp);
-    }
-
-    const gap = detectEmergencyGap(forecast, monthSummary, opts);
-    if (gap) out.push(gap);
+export function savingsTotal(savings: readonly Saving[]): number {
+  const byCategory = new Map<number, number>();
+  for (const s of savings) {
+    byCategory.set(s.categoryId, Math.max(byCategory.get(s.categoryId) ?? 0, s.monthlyCents));
   }
-
-  return { opportunities: out, forecastIncomplete };
+  return [...byCategory.values()].reduce((sum, cents) => sum + cents, 0);
 }
 
-function detectSubscriptionOverlap(
-  subs: readonly SubscriptionInHome[],
-  { labels, fmt }: BuildOpts,
-): Opportunity | null {
-  // Group active subscriptions by category. Two or more in the same category
-  // is the trigger — likely an overlap (e.g. 3 streaming services).
-  // In the home currency: one that can't be converted stays out of the estimate.
-  const buckets = new Map<string, SubscriptionInHome[]>();
-  for (const s of subs) {
-    if (!s.isActive || s.homeAverageCents === null) continue;
-    const key = s.categoryId == null ? "uncategorized" : String(s.categoryId);
-    if (!buckets.has(key)) buckets.set(key, []);
-    buckets.get(key)?.push(s);
+/** Categories with two or more active subscriptions: dropping the cheapest saves its cost. */
+function overlaps(rows: readonly SubscriptionInHome[]): Saving[] {
+  const groups = new Map<
+    number,
+    { category: CategoryNames; monthly: number[]; unpriced: number }
+  >();
+  for (const s of rows) {
+    if (!s.isActive || s.categoryId === null) continue;
+    const name = s.categoryNameEn ?? s.categoryNameEs ?? "";
+    const group = groups.get(s.categoryId) ?? {
+      category: { nameEn: name, nameEs: s.categoryNameEs ?? name },
+      monthly: [],
+      unpriced: 0,
+    };
+    // In the home currency: one that can't be converted stays out of the
+    // comparison, and the saving says so.
+    if (s.homeMonthlyCents === null) group.unpriced++;
+    else group.monthly.push(s.homeMonthlyCents);
+    groups.set(s.categoryId, group);
   }
-
-  let best: { category: string; group: SubscriptionInHome[]; minMonthly: number } | null = null;
-  for (const [key, group] of buckets) {
-    if (group.length < 2 || key === "uncategorized") continue;
-    const monthlies = group.map((s) =>
-      monthlyEquivalentCents(s.homeAverageCents ?? 0, s.frequencyDays),
-    );
-    const minMonthly = Math.min(...monthlies);
-    if (!best || group.length > best.group.length || minMonthly > best.minMonthly) {
-      const categoryName = group[0]?.categoryNameEn ?? group[0]?.categoryNameEs ?? key;
-      best = { category: categoryName, group, minMonthly };
-    }
-  }
-
-  if (!best || best.minMonthly <= 0) return null;
-  return {
-    kind: "subscription_overlap",
-    title: labels.subOverlapTitle
-      .replace("{n}", String(best.group.length))
-      .replace("{category}", best.category),
-    body: labels.subOverlapBody.replace("{amount}", fmt(best.minMonthly)),
-    monthlyImpactCents: best.minMonthly,
-    href: "/subscriptions",
-  };
+  return [...groups].flatMap(([categoryId, { category, monthly, unpriced }]): Saving[] => {
+    const monthlyCents = Math.min(...monthly);
+    return monthly.length < 2 || monthlyCents <= 0
+      ? []
+      : [
+          {
+            kind: "subscription_overlap",
+            categoryId,
+            category,
+            count: monthly.length,
+            monthlyCents,
+            partial: unpriced > 0,
+          },
+        ];
+  });
 }
 
-function detectCategoryOverspend(
-  topCats: Awaited<ReturnType<typeof getTopCategoriesThisMonth>>,
-  { labels, fmt }: BuildOpts,
-): Opportunity | null {
-  // Largest absolute over-budget overshoot wins. Skip categories with no budget.
-  let best: { name: string; overshoot: number; pct: number } | null = null;
-  for (const c of topCats) {
-    if (!c.budgetMonthlyCents || c.budgetMonthlyCents <= 0) continue;
-    const overshoot = c.spentCents - c.budgetMonthlyCents;
-    if (overshoot <= 0) continue;
-    const pct = Math.round((overshoot / c.budgetMonthlyCents) * 100);
-    if (!best || overshoot > best.overshoot) {
-      best = { name: c.nameEn, overshoot, pct };
-    }
-  }
-  if (!best) return null;
-  return {
-    kind: "category_overspend",
-    title: labels.overspendTitle
-      .replace("{category}", best.name)
-      .replace("{pct}", String(best.pct)),
-    body: labels.overspendBody.replace("{amount}", fmt(best.overshoot)),
-    monthlyImpactCents: best.overshoot,
-    href: "/categories",
-  };
+/** Categories over their budget this month: going back to it saves the difference. */
+function overspends(rows: readonly CategoryBreakdown[]): Saving[] {
+  return rows.flatMap((c): Saving[] => {
+    const budget = c.budgetMonthlyCents ?? 0;
+    const over = c.spentCents - budget;
+    const atLeast = c.unconverted.length > 0;
+    const pct = (over / budget) * 100;
+    return budget <= 0 || over <= 0
+      ? []
+      : [
+          {
+            kind: "category_overspend",
+            categoryId: c.categoryId,
+            category: { nameEn: c.nameEn, nameEs: c.nameEs },
+            monthlyCents: over,
+            // A minimum is rounded down: "at least 8 %" must not be 7.6.
+            pct: atLeast ? Math.floor(pct) : Math.round(pct),
+            atLeast,
+          },
+        ];
+  });
 }
 
-function describeSavingsRunway(
-  forecast: Awaited<ReturnType<typeof getSpendingForecast>>,
-  _monthSummary: Awaited<ReturnType<typeof getMonthSummary>>,
-  { labels, fmt }: BuildOpts,
-): Opportunity | null {
-  if (forecast.inputs.trailingMonths < 1) return null;
-  const cumulative = forecast.cumulativeNetCents;
-  const months = forecast.months.length;
-  if (cumulative > 0) {
-    return {
+function outlookOf(
+  forecast: SpendingForecast,
+  allGoals: readonly (typeof goals.$inferSelect)[],
+  now: Date,
+): Outlook[] {
+  const out: Outlook[] = [];
+  if (forecast.inputs.trailingMonths > 0) {
+    out.push({
       kind: "savings_runway",
-      title: labels.savingsRunwayTitle.replace("{months}", String(months)),
-      body: labels.savingsRunwayBody.replace("{amount}", fmt(cumulative)),
-      monthlyImpactCents: Math.round(cumulative / months),
-      href: "/predictions",
-    };
+      months: forecast.months.length,
+      totalCents: forecast.cumulativeNetCents,
+    });
   }
-  return {
-    kind: "savings_runway",
-    title: labels.savingsRunwayTitle.replace("{months}", String(months)),
-    body: labels.savingsRunwayDeficit.replace("{amount}", fmt(-cumulative)),
-    monthlyImpactCents: Math.round(cumulative / months),
-    href: "/predictions",
-  };
+  const monthlyNet = forecast.months[0]?.projectedNetCents ?? 0;
+  for (const goal of allGoals) {
+    const outlook = projectGoal(goal, monthlyNet, now);
+    if (outlook) out.push(outlook);
+  }
+  const monthly = forecast.inputs.avgMonthlyExpenseCents;
+  if (monthly > 0) {
+    out.push({
+      kind: "emergency_gap",
+      threeMonthsCents: monthly * 3,
+      sixMonthsCents: monthly * 6,
+    });
+  }
+  return out;
 }
 
-function projectGoal(
-  goal: typeof goals.$inferSelect,
-  forecast: Awaited<ReturnType<typeof getSpendingForecast>>,
-  { labels, fmt, fmtMonth }: BuildOpts,
-): Opportunity | null {
-  const remainingCents = Math.max(0, goal.targetCents - goal.savedCents);
-  if (remainingCents === 0) return null;
+/** Fifty years: a completion date further out is no date to show. */
+export const GOAL_HORIZON_MONTHS = 600;
 
-  const monthlyRate = forecast.months[0]?.projectedNetCents ?? 0;
-
-  if (monthlyRate <= 0) {
-    // Savings rate ≤ 0: the goal is stalled until the user spends less.
-    return {
-      kind: "goal_projection",
-      title: `${goal.emoji} ${goal.title}`,
-      body: labels.goalProjectionStalled,
-      href: "/goals",
-    };
-  }
-
+/**
+ * Where a goal gets to if everything left over each month goes into it. One
+ * schedule for both answers: what is left over at the end of a month counts on
+ * the first of the next, so a deadline gets the contributions of the months
+ * that start before it.
+ */
+export function projectGoal(
+  goal: Pick<
+    typeof goals.$inferSelect,
+    "id" | "title" | "emoji" | "targetCents" | "savedCents" | "deadline"
+  >,
+  monthlyNetCents: number,
+  now: Date,
+): Outlook | null {
+  const pace = goalPace(goal, now);
+  if (pace.done) return null;
+  const base = {
+    kind: "goal_projection" as const,
+    goal: { id: goal.id, title: goal.title, emoji: goal.emoji },
+  };
+  if (monthlyNetCents <= 0) return { ...base, projection: null };
+  const months = Math.ceil(pace.leftCents / monthlyNetCents);
   if (goal.deadline) {
-    const monthsRemaining = Math.max(
-      1,
-      Math.round((goal.deadline.getTime() - Date.now()) / (1000 * 60 * 60 * 24 * 30)),
-    );
-    const requiredMonthly = Math.ceil(remainingCents / monthsRemaining);
-    const gap = requiredMonthly - monthlyRate;
-    if (gap > 0) {
+    const fit =
+      goal.deadline.getUTCFullYear() * 12 +
+      goal.deadline.getUTCMonth() -
+      (now.getUTCFullYear() * 12 + now.getUTCMonth());
+    if (months > fit) {
+      // None fit when the deadline is this month: all of it is short.
+      const needed = Math.ceil(pace.leftCents / Math.max(1, fit));
       return {
-        kind: "goal_projection",
-        title: `${goal.emoji} ${goal.title}`,
-        body: labels.goalProjectionBodyWithDeadline
-          .replace("{amount}", fmt(gap))
-          .replace("{date}", fmtMonth(goal.deadline)),
-        href: "/goals",
+        ...base,
+        projection: {
+          reaches: false,
+          deadline: goal.deadline,
+          monthlyCents: fit > 0 ? needed - monthlyNetCents : pace.leftCents,
+        },
       };
     }
   }
-
-  const monthsToHit = Math.ceil(remainingCents / monthlyRate);
-  const projectedDate = new Date();
-  projectedDate.setUTCMonth(projectedDate.getUTCMonth() + monthsToHit);
   return {
-    kind: "goal_projection",
-    title: labels.goalProjectionTitle
-      .replace("{goal}", `${goal.emoji} ${goal.title}`)
-      .replace("{date}", fmtMonth(projectedDate)),
-    body: labels.goalProjectionBodyOpenEnded.replace("{amount}", fmt(monthlyRate)),
-    monthlyImpactCents: monthlyRate,
-    href: "/goals",
-  };
-}
-
-function detectEmergencyGap(
-  forecast: Awaited<ReturnType<typeof getSpendingForecast>>,
-  _monthSummary: Awaited<ReturnType<typeof getMonthSummary>>,
-  { labels, fmt }: BuildOpts,
-): Opportunity | null {
-  // Rule-of-thumb: 3-6 months of expenses in liquid emergency fund. If we
-  // know average monthly expense, surface what that target looks like.
-  const avgExpense = forecast.inputs.avgMonthlyExpenseCents;
-  if (avgExpense <= 0) return null;
-  const sixMonths = avgExpense * 6;
-  return {
-    kind: "emergency_gap",
-    title: labels.emergencyTitle,
-    body: labels.emergencyBody
-      .replace("{three}", fmt(avgExpense * 3))
-      .replace("{six}", fmt(sixMonths)),
-    href: "/goals",
+    ...base,
+    projection: {
+      reaches: true,
+      // The first of the month: the 31st plus a month would skip one.
+      by:
+        months > GOAL_HORIZON_MONTHS
+          ? null
+          : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + months, 1)),
+      monthlyCents: monthlyNetCents,
+    },
   };
 }

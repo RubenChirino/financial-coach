@@ -90,6 +90,8 @@ export interface SizingInputs {
   /** Whole targets of goals due within 24 months: that money is needed soon. */
   goalsReserveCents: number;
   goalsReserved: number;
+  /** Goals due then in a currency without a rate: not in the reserve, so it is too low. */
+  goalsUnconverted: number;
   debts: DebtSummary;
   profile: Pick<InvestorProfile, "dependents" | "riskTolerance" | "horizon"> | null;
   emergencyMonthsOverride: number | null;
@@ -105,6 +107,9 @@ export interface SizingInputs {
   contributionFixedCents: number | null;
 }
 
+/** What the history still decides, the one to type first leading. */
+export type HistoryEstimate = "spending" | "income" | "emergency_months";
+
 export interface Sizing {
   guard: SizingGuard | null;
   /** Only cheap debts: investing can go ahead, keeping their payments. */
@@ -114,8 +119,15 @@ export interface Sizing {
   byPurpose: Record<AccountPurpose, number>;
   unconvertedAccounts: number;
   monthsOfData: number;
-  /** Months left out of the spending estimate; the card says so. */
+  /** Months left out of the history, as in `SizingInputs`. */
   monthsUnconverted: number;
+  /**
+   * With months left out, the first estimate that rests on the rest of the
+   * history; whoever shows these figures says so. Null when no month is left
+   * out or all three are typed: the emergency months depend on how steady
+   * income was, even with both amounts typed.
+   */
+  incompleteEstimate: HistoryEstimate | null;
   avgMonthlyExpenseCents: number;
   /** The spending above is the one the user typed. */
   expenseOverridden: boolean;
@@ -131,6 +143,8 @@ export interface Sizing {
   bufferCents: number;
   goalsReserveCents: number;
   goalsReserved: number;
+  /** As in `SizingInputs`. */
+  goalsUnconverted: number;
   /** Liquid money above every reserve; negative when short. */
   availableCents: number;
   maxDeployBps: number;
@@ -158,12 +172,15 @@ function emergencyMonths(input: SizingInputs): {
   months: number;
   reasons: EmergencyReason[];
   overridden: boolean;
+  /** No income history could change it: typed, or at the most without it. */
+  settled: boolean;
 } {
   if (input.emergencyMonthsOverride !== null && input.emergencyMonthsOverride >= 0) {
     return {
       months: Math.min(24, Math.round(input.emergencyMonthsOverride)),
       reasons: [],
       overridden: true,
+      settled: true,
     };
   }
   const reasons: EmergencyReason[] = [];
@@ -177,11 +194,12 @@ function emergencyMonths(input: SizingInputs): {
     months += 1;
     reasons.push("cautious");
   }
+  const settled = months >= MAX_EMERGENCY_MONTHS;
   if (input.incomeCv !== null && input.incomeCv > VOLATILE_INCOME_CV) {
     months += 1;
     reasons.push("volatile_income");
   }
-  return { months: Math.min(MAX_EMERGENCY_MONTHS, months), reasons, overridden: false };
+  return { months: Math.min(MAX_EMERGENCY_MONTHS, months), reasons, overridden: false, settled };
 }
 
 const clampBps = (v: number | null, fallback: number) =>
@@ -216,6 +234,22 @@ function monthlySurplus(input: SizingInputs, expense: number): number | null {
   // With history and nothing typed, keep the median of the monthly surpluses.
   if (typedExpense === null) return input.monthlySurplusCents;
   return Math.round(input.avgMonthlyIncomeCents) - expense;
+}
+
+function incompleteEstimate(
+  input: SizingInputs,
+  emergencySettled: boolean,
+): HistoryEstimate | null {
+  if (input.monthsUnconverted === 0) return null;
+  if (overrideOf(input.monthlyExpenseOverrideCents) === null) return "spending";
+  // Income from the history only counts once there is enough of it.
+  if (
+    overrideOf(input.monthlyIncomeOverrideCents) === null &&
+    input.monthsOfData >= MIN_MONTHS_OF_DATA
+  ) {
+    return "income";
+  }
+  return emergencySettled ? null : "emergency_months";
 }
 
 export function computeSizing(input: SizingInputs): Sizing {
@@ -262,6 +296,7 @@ export function computeSizing(input: SizingInputs): Sizing {
     unconvertedAccounts: input.unconvertedAccounts,
     monthsOfData: input.monthsOfData,
     monthsUnconverted: input.monthsUnconverted,
+    incompleteEstimate: incompleteEstimate(input, em.settled),
     avgMonthlyExpenseCents: expense,
     expenseOverridden: typedExpense !== null,
     incomeOverridden: overrideOf(input.monthlyIncomeOverrideCents) !== null,
@@ -274,6 +309,7 @@ export function computeSizing(input: SizingInputs): Sizing {
     bufferCents,
     goalsReserveCents: input.goalsReserveCents,
     goalsReserved: input.goalsReserved,
+    goalsUnconverted: input.goalsUnconverted,
     availableCents,
     maxDeployBps,
     deployFixedCents,

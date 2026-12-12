@@ -5,6 +5,7 @@ import { getMessages } from "next-intl/server";
 import { type ReactNode, Suspense } from "react";
 import { CurrencyInitializer } from "@/components/currency-initializer";
 import { FloatingProgressStack } from "@/components/floating-progress-stack";
+import { PrefsScript } from "@/components/prefs-script";
 import { PwaRegister } from "@/components/pwa-register";
 import { RouteProgress } from "@/components/route-progress";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -12,6 +13,7 @@ import { Toaster } from "@/components/toaster";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 import { CLIENT_MESSAGE_PATHS, pickMessages } from "@/lib/i18n/client-messages";
 import { getLocale } from "@/lib/i18n/locale";
+import { fontVariables } from "./fonts";
 import "./globals.css";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://financial-coach-ai.vercel.app";
@@ -26,10 +28,11 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
+      { url: "/icons/mark.svg", type: "image/svg+xml" },
       { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
       { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
     ],
-    apple: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
   openGraph: {
     title: SITE_TITLE,
@@ -52,8 +55,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#111111" },
+    { media: "(prefers-color-scheme: light)", color: "#eef4fb" },
+    { media: "(prefers-color-scheme: dark)", color: "#050b16" },
   ],
 };
 
@@ -70,9 +73,13 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   return (
-    <html lang={locale} suppressHydrationWarning>
+    <html lang={locale} className={fontVariables} suppressHydrationWarning>
+      <head>
+        <PrefsScript nonce={nonce} />
+      </head>
       <body className="antialiased">
-        <ThemeProvider attribute="class" defaultTheme="system" enableSystem nonce={nonce}>
+        {/* Tides is dark-first: dark until the user picks light or system. */}
+        <ThemeProvider attribute="class" defaultTheme="dark" enableSystem nonce={nonce}>
           <NextIntlClientProvider locale={locale} messages={messages}>
             <Toaster>
               <ConfirmProvider>

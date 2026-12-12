@@ -7,8 +7,19 @@ vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 // The Investments block has its own tests; here the tool is off.
 vi.mock("@/lib/investments/config", () => ({ investEnabled: () => false, marketData: () => null }));
 
-const { accounts, budgets, categories, institutions, requisitions, transactions, users } =
-  await import("@/db/schema");
+const {
+  accounts,
+  budgets,
+  categories,
+  goals,
+  institutions,
+  investFxRates,
+  investSettings,
+  recurringSubscriptions,
+  requisitions,
+  transactions,
+  users,
+} = await import("@/db/schema");
 const { eq } = await import("drizzle-orm");
 const { buildAdvisorContext } = await import("./context");
 
@@ -142,6 +153,7 @@ async function seed() {
 
 describe("buildAdvisorContext", () => {
   beforeEach(async () => {
+    await fixture.client.execute("DELETE FROM invest_fx_rates");
     await fixture.client.execute("DELETE FROM budgets");
     await fixture.client.execute("DELETE FROM transactions");
     await fixture.client.execute("DELETE FROM accounts");
@@ -168,6 +180,45 @@ describe("buildAdvisorContext", () => {
     // Categories within the month also in whole units
     const g = current.categories.find((c) => c.slug === "groceries");
     expect(g?.spent).toBe(200); // 120 + 80
+  });
+
+  it("sends no cents, whatever the amounts in the database", async () => {
+    const [acc] = await fixture.db.select({ id: accounts.id }).from(accounts);
+    const [groceries] = await fixture.db
+      .select({ id: categories.id })
+      .from(categories)
+      .where(eq(categories.slug, "groceries"));
+    await fixture.db.insert(transactions).values({
+      userId,
+      accountId: acc!.id,
+      categoryId: groceries!.id,
+      externalId: "tx-cents",
+      bookingDate: new Date(),
+      amountCents: -1_234,
+      currency: "EUR",
+      merchantName: "Corner Shop",
+      rawDescription: "Corner Shop",
+      needsReview: false,
+    });
+    await fixture.db.insert(recurringSubscriptions).values({
+      userId,
+      merchantName: "Weekly Box",
+      seriesKey: "-weekly box",
+      averageAmountCents: 1_099,
+      currency: "EUR",
+      frequencyDays: 7,
+      lastSeenAt: new Date(),
+      isActive: true,
+    });
+
+    const ctx = await buildAdvisorContext({ userId });
+    expect(ctx.subscriptions[0]?.amountPerCharge).toBe(11);
+    const fractions: string[] = [];
+    JSON.stringify(ctx, (key, value) => {
+      if (typeof value === "number" && !Number.isInteger(value)) fractions.push(`${key}: ${value}`);
+      return value;
+    });
+    expect(fractions).toEqual([]);
   });
 
   it("marks a month whose figures leave out a currency with no exchange rate", async () => {
@@ -214,6 +265,159 @@ describe("buildAdvisorContext", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  describe("with spending in other currencies", () => {
+    // Nothing goes online: only the rates a test stores exist.
+    beforeEach(() => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => {
+          throw new Error("offline");
+        }),
+      );
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    async function spend(
+      rows: { merchant: string; cents: number; currency: string; monthsAgo?: number }[],
+    ) {
+      const [acc] = await fixture.db.select({ id: accounts.id }).from(accounts);
+      const [groceries] = await fixture.db
+        .select({ id: categories.id })
+        .from(categories)
+        .where(eq(categories.slug, "groceries"));
+      const now = new Date();
+      await fixture.db.insert(transactions).values(
+        rows.map((r, i) => ({
+          userId,
+          accountId: acc!.id,
+          categoryId: groceries!.id,
+          externalId: `tx-fx-${i}`,
+          bookingDate: new Date(
+            Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (r.monthsAgo ?? 0), 10, 12),
+          ),
+          amountCents: -r.cents,
+          currency: r.currency,
+          merchantName: r.merchant,
+          rawDescription: r.merchant,
+          needsReview: false,
+        })),
+      );
+    }
+
+    it("converts merchant and budget spending to the home currency", async () => {
+      await fixture.db.insert(investFxRates).values({
+        base: "EUR",
+        quote: "USD",
+        day: new Date().toISOString().slice(0, 10),
+        rate: 2, // 1 EUR = 2 USD
+      });
+      await spend([{ merchant: "Lidl", cents: 10_000, currency: "USD" }]);
+
+      const ctx = await buildAdvisorContext({ userId });
+      // 80 EUR + 100 USD, one row for the merchant, and no marker.
+      expect(ctx.topMerchants.filter((m) => m.name === "Lidl")).toEqual([
+        { name: "Lidl", totalSpent: 130, txCount: 2, categorySlug: "groceries" },
+      ]);
+      expect(ctx.topMerchants[0]?.name).toBe("Lidl");
+      expect(ctx.budgets).toEqual([
+        {
+          slug: "groceries",
+          nameEn: "Groceries",
+          monthlyBudget: 300,
+          spentThisMonth: 250,
+          pctUsed: 83,
+        },
+      ]);
+    });
+
+    it("converts a budget and a goal set in another currency, or says which one it is", async () => {
+      const day = new Date().toISOString().slice(0, 10);
+      await fixture.db.insert(investFxRates).values({ base: "EUR", quote: "USD", day, rate: 2 }); // 1 EUR = 2 USD
+      await fixture.db.update(budgets).set({ currency: "USD" });
+      await fixture.db.insert(goals).values([
+        { userId, title: "Trip", targetCents: 100_000, savedCents: 20_000, currency: "USD" },
+        { userId, title: "Pub", targetCents: 100_000, savedCents: 20_000, currency: "GBP" },
+      ]);
+      const ctx = await buildAdvisorContext({ userId });
+      // $300 is €150, with €200 spent.
+      expect(ctx.budgets[0]).toMatchObject({ monthlyBudget: 150, spentThisMonth: 200 });
+      expect(ctx.budgets[0]).not.toHaveProperty("budgetCurrency");
+      const [trip, pub] = ["Trip", "Pub"].map((x) => ctx.goals.find((g) => g.title === x));
+      expect(trip).toMatchObject({ target: 500, saved: 100, pctComplete: 20 });
+      expect(trip).not.toHaveProperty("currency");
+      expect(pub).toMatchObject({ target: 1_000, saved: 200, pctComplete: 20, currency: "GBP" });
+
+      await fixture.db.update(budgets).set({ currency: "GBP" });
+      const unknown = await buildAdvisorContext({ userId });
+      expect(unknown.budgets[0]).toMatchObject({
+        monthlyBudget: 300,
+        budgetCurrency: "GBP",
+        pctUsed: null,
+      });
+    });
+
+    it("leaves out and names a currency with no exchange rate", async () => {
+      await spend([
+        { merchant: "Lidl", cents: 900_000, currency: "GBP" },
+        { merchant: "Tesco", cents: 5_000, currency: "GBP" },
+      ]);
+
+      const ctx = await buildAdvisorContext({ userId });
+      const byName = new Map(ctx.topMerchants.map((m) => [String(m.name), m]));
+      expect(byName.get("Lidl")).toMatchObject({ totalSpent: 80, unconverted: ["GBP"] });
+      expect(byName.get("Tesco")).toMatchObject({ totalSpent: 0, unconverted: ["GBP"] });
+      expect(byName.get("Cafe Central")).not.toHaveProperty("unconverted");
+      expect(ctx.budgets[0]).toMatchObject({
+        spentThisMonth: 200,
+        pctUsed: 67,
+        unconverted: ["GBP"],
+      });
+    });
+
+    it("says how many months the sizing estimates leave out, until nothing is estimated", async () => {
+      const complete = await buildAdvisorContext({ userId });
+      expect(complete.investmentSizing).not.toBeNull();
+      expect(complete.investmentSizing).not.toHaveProperty("monthsUnconverted");
+
+      // Three complete months, and an older one the coach's own window doesn't reach.
+      await spend([
+        ...[1, 2, 3].map((monthsAgo) => ({
+          merchant: "Lidl",
+          cents: 10_000,
+          currency: "EUR",
+          monthsAgo,
+        })),
+        { merchant: "Tesco", cents: 5_000, currency: "GBP", monthsAgo: 5 },
+      ]);
+      const ctx = await buildAdvisorContext({ userId });
+      expect(JSON.stringify(ctx.months)).not.toContain("unconverted");
+      expect(ctx.investmentSizing).toMatchObject({
+        monthsUnconverted: 1,
+        incompleteEstimate: "spending",
+      });
+
+      // With spending typed, income is still estimated; with both, the
+      // emergency months still follow how steady past income was.
+      const typed = { userId, moneyOverridesCurrency: "EUR", monthlyExpenseOverrideCents: 100_000 };
+      await fixture.db.insert(investSettings).values(typed);
+      expect((await buildAdvisorContext({ userId })).investmentSizing).toMatchObject({
+        monthsUnconverted: 1,
+        incompleteEstimate: "income",
+      });
+      await fixture.db.update(investSettings).set({ monthlyIncomeOverrideCents: 200_000 });
+      expect((await buildAdvisorContext({ userId })).investmentSizing).toMatchObject({
+        monthsUnconverted: 1,
+        incompleteEstimate: "emergency_months",
+      });
+      await fixture.db.update(investSettings).set({ emergencyMonthsOverride: 4 });
+      expect((await buildAdvisorContext({ userId })).investmentSizing).not.toHaveProperty(
+        "monthsUnconverted",
+      );
+    });
   });
 
   it("groups money by purpose and sends debts without their names", async () => {

@@ -1,24 +1,34 @@
 "use client";
 
-import { LifeBuoy, User } from "lucide-react";
+import { User, UserRound } from "lucide-react";
 import { useState } from "react";
+import { cn } from "@/lib/utils";
 
 /**
- * Account chip avatar. OAuth provider avatar URLs (Google / GitHub) can fail to
- * load — expired signed URLs, hotlink protection, or the user removing their
- * picture — which would otherwise leave a broken-image icon in the sidebar.
- * On load error (or when there's no image) we fall back to the gradient circle.
+ * The account's avatar. OAuth provider avatar URLs (Google / GitHub) can fail
+ * to load — expired signed URLs, hotlink protection, or the user removing
+ * their picture — which would otherwise leave a broken-image icon. On load
+ * error (or with no image) it falls back to a glass circle with an icon.
  */
-export function AccountAvatar({ src, isGuest }: { src: string | null; isGuest: boolean }) {
+export function AccountAvatar({
+  src,
+  isGuest,
+  size = "md",
+}: {
+  src: string | null;
+  isGuest: boolean;
+  size?: "md" | "lg";
+}) {
   const [failed, setFailed] = useState(false);
+  const box = size === "lg" ? "size-12" : "size-10";
 
   if (src && !failed) {
     return (
-      // eslint-disable-next-line @next/next/no-img-element
+      // biome-ignore lint/performance/noImgElement: a remote OAuth avatar; next/image would need its host allow-listed and proxied.
       <img
         src={src}
         alt=""
-        className="h-8 w-8 shrink-0 rounded-full object-cover"
+        className={cn(box, "shrink-0 rounded-full border border-stroke object-cover")}
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
       />
@@ -26,15 +36,14 @@ export function AccountAvatar({ src, isGuest }: { src: string | null; isGuest: b
   }
 
   return (
-    <div
+    <span
       aria-hidden
-      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold"
-      style={{
-        background: "linear-gradient(135deg, #FFD1DC, #FFBDCD)",
-        color: "#8B2D43",
-      }}
+      className={cn(
+        box,
+        "flex shrink-0 items-center justify-center rounded-full border border-stroke bg-brand-soft text-brand",
+      )}
     >
-      {isGuest ? <User className="h-4 w-4" /> : <LifeBuoy className="h-4 w-4" />}
-    </div>
+      {isGuest ? <User className="size-5" /> : <UserRound className="size-5" />}
+    </span>
   );
 }

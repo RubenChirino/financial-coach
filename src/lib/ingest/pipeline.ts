@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, gte, inArray, lte, type SQL, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, ne, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { db } from "@/db/client";
 import { accounts, importBatches, transactions } from "@/db/schema";
@@ -9,6 +9,7 @@ import { loadCategoryIdsBySlug, loadRules, matchDeterministic } from "@/lib/cate
 import { detectRecurringSubscriptions } from "@/lib/recurring/detect";
 import { detectTransfers } from "@/lib/transfers/detect";
 import {
+  INSERT_CHUNK_ROWS,
   insertTransactionsIdempotent,
   type NewTransactionRow,
   withOccurrenceOrdinals,
@@ -60,12 +61,21 @@ export interface IngestRow {
 
 /**
  * What finalize does to the account balance:
- *  - "keep": leave it (bank balances are set at link time),
- *  - "set": an authoritative figure (a CSV export's balance header),
- *  - "sum": the running total of the account's rows (manual entry, CSVs
- *    without a balance header).
+ *  - "keep": leave it,
+ *  - "set": an authoritative figure (the bank's own, a CSV export's balance header),
+ *  - "sum": the running total of the account's rows (CSVs without a balance
+ *    header). An account that also holds rows in another currency has no such
+ *    total: it is treated as "add",
+ *  - "add": the balance there is plus each row's amount (manual entry). It may
+ *    be a statement's, which its few imported rows don't add up to. Written
+ *    with the rows, not in finalize, so a replay never adds twice or misses
+ *    one. A row in another currency than the account's adds nothing.
  */
-export type BalanceUpdate = { mode: "keep" } | { mode: "set"; cents: number } | { mode: "sum" };
+export type BalanceUpdate =
+  | { mode: "keep" }
+  | { mode: "set"; cents: number }
+  | { mode: "sum" }
+  | { mode: "add" };
 
 export interface AccountIngest {
   accountId: number;
@@ -73,6 +83,11 @@ export interface AccountIngest {
   balance?: BalanceUpdate;
   /** Updates the account's currency when set. */
   currency?: string | null;
+  /**
+   * When the bank was asked for `balance`. Two syncs can overlap and finish in
+   * the other order: the figure read first must not replace the later one.
+   */
+  readAt?: Date;
 }
 
 export interface IngestInput {
@@ -117,20 +132,30 @@ export function syncWindowStart(lastSyncedAt: Date | null, now: Date = new Date(
   return new Date(Math.max(lastSyncedAt.getTime() - SYNC_OVERLAP_DAYS * DAY_MS, floor));
 }
 
-/** Step 1. Returns each account's `relinked_through` (null unless a re-link adopted it). */
+interface OwnedAccount {
+  /** Null unless a re-link adopted it. */
+  relinkedThrough: Date | null;
+  currency: string;
+}
+
+/** Step 1. */
 async function assertOwnsAccounts(
   userId: number,
   accountIds: number[],
-): Promise<Map<number, Date | null>> {
+): Promise<Map<number, OwnedAccount>> {
   if (accountIds.length === 0) return new Map();
   const owned = await db
-    .select({ id: accounts.id, relinkedThrough: accounts.relinkedThrough })
+    .select({
+      id: accounts.id,
+      relinkedThrough: accounts.relinkedThrough,
+      currency: accounts.currency,
+    })
     .from(accounts)
     .where(and(eq(accounts.userId, userId), inArray(accounts.id, accountIds)));
-  const relinked = new Map(owned.map((r) => [r.id, r.relinkedThrough]));
-  const missing = accountIds.filter((id) => !relinked.has(id));
+  const byId = new Map(owned.map(({ id, ...account }) => [id, account]));
+  const missing = accountIds.filter((id) => !byId.has(id));
   if (missing.length > 0) throw new AccountNotOwned(missing);
-  return relinked;
+  return byId;
 }
 
 /**
@@ -238,20 +263,85 @@ async function makeCategorizer(userId: number): Promise<(row: IngestRow) => Cate
   };
 }
 
-function balanceSet(part: AccountIngest): SQL | number | undefined {
+/**
+ * What finalize stores for the balance, with "sum" for an account of one
+ * currency only (`mixesCurrencies`).
+ */
+function balanceUpdate(part: AccountIngest) {
   const balance = part.balance ?? { mode: "keep" };
-  if (balance.mode === "set") return balance.cents;
   if (balance.mode === "sum") {
-    return sql`(select coalesce(sum(${transactions.amountCents}), 0) from ${transactions} where ${transactions.accountId} = ${part.accountId})`;
+    return {
+      balanceCents: sql`(select coalesce(sum(${transactions.amountCents}), 0) from ${transactions} where ${transactions.accountId} = ${part.accountId})`,
+    };
   }
-  return undefined;
+  if (balance.mode !== "set") return {};
+  if (!part.readAt) return { balanceCents: balance.cents };
+  const readAt = part.readAt.getTime();
+  const latest = sql`coalesce(${accounts.balanceReadAt}, 0) <= ${readAt}`;
+  return {
+    balanceCents: sql`case when ${latest} then ${balance.cents} else ${accounts.balanceCents} end`,
+    balanceReadAt: sql`max(coalesce(${accounts.balanceReadAt}, 0), ${readAt})`,
+  };
+}
+
+/**
+ * Inserts one account's rows and moves its balance by those in `currency`, a
+ * chunk at a time, each in one batch: both happen or neither does. The balance
+ * moves by what the insert changed the account's own rows by, so rows already
+ * stored add nothing, however often they are sent.
+ */
+async function insertAddingToBalance(
+  rows: readonly NewTransactionRow[],
+  { userId, accountId, currency }: { userId: number; accountId: number; currency: string },
+): Promise<{ id: number; externalId: string }[]> {
+  const ownRows = sql`(select coalesce(sum(${transactions.amountCents}), 0) from ${transactions}
+    where ${transactions.accountId} = ${accountId} and upper(${transactions.currency}) = ${currency})`;
+  const move = (balanceCents: SQL) =>
+    db
+      .update(accounts)
+      .set({ balanceCents })
+      .where(and(eq(accounts.userId, userId), eq(accounts.id, accountId)));
+  const inserted: { id: number; externalId: string }[] = [];
+  for (let i = 0; i < rows.length; i += INSERT_CHUNK_ROWS) {
+    const [, added] = await db.batch([
+      move(sql`${accounts.balanceCents} - ${ownRows}`),
+      db
+        .insert(transactions)
+        .values(rows.slice(i, i + INSERT_CHUNK_ROWS))
+        .onConflictDoNothing({ target: [transactions.accountId, transactions.externalId] })
+        .returning({ id: transactions.id, externalId: transactions.externalId }),
+      move(sql`${accounts.balanceCents} + ${ownRows}`),
+    ]);
+    inserted.push(...added);
+  }
+  return inserted;
+}
+
+/** True when the account holds, or is about to, rows in another currency than its own. */
+async function mixesCurrencies(
+  accountId: number,
+  currency: string,
+  rows: readonly NewTransactionRow[],
+): Promise<boolean> {
+  if (rows.some((r) => r.currency?.toUpperCase() !== currency)) return true;
+  const [other] = await db
+    .select({ id: transactions.id })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.accountId, accountId),
+        ne(sql`upper(${transactions.currency})`, currency),
+      ),
+    )
+    .limit(1);
+  return other !== undefined;
 }
 
 /** Steps 1–6. See the module comment for the guarantees. */
 export async function ingestTransactions(input: IngestInput): Promise<IngestResult> {
   const { userId } = input;
   const accountIds = [...new Set(input.accounts.map((a) => a.accountId))];
-  const relinkedThrough = await assertOwnsAccounts(userId, accountIds);
+  const owned = await assertOwnsAccounts(userId, accountIds);
 
   const categorize = await makeCategorizer(userId);
   const result: IngestResult = {
@@ -262,9 +352,12 @@ export async function ingestTransactions(input: IngestInput): Promise<IngestResu
     keywordMatched: 0,
   };
 
+  const updates: ReturnType<typeof balanceUpdate>[] = [];
   for (const part of input.accounts) {
     let rows = withOccurrenceOrdinals(part.rows);
-    const through = relinkedThrough.get(part.accountId);
+    const account = owned.get(part.accountId);
+    const currency = (part.currency ?? account?.currency ?? "EUR").toUpperCase();
+    const through = account?.relinkedThrough;
     if (through) {
       const kept = await dropRelinkOverlap(part.accountId, rows, through);
       result.duplicates += rows.length - kept.length;
@@ -290,7 +383,14 @@ export async function ingestTransactions(input: IngestInput): Promise<IngestResu
       };
     });
 
-    const inserted = await insertTransactionsIdempotent(values);
+    const mode = part.balance?.mode;
+    const adds =
+      mode === "add" ||
+      (mode === "sum" && (await mixesCurrencies(part.accountId, currency, values)));
+    const inserted = adds
+      ? await insertAddingToBalance(values, { userId, accountId: part.accountId, currency })
+      : await insertTransactionsIdempotent(values);
+    updates.push(adds ? {} : balanceUpdate(part));
     result.inserted += inserted.length;
     result.duplicates += values.length - inserted.length;
     for (const r of inserted) {
@@ -301,22 +401,26 @@ export async function ingestTransactions(input: IngestInput): Promise<IngestResu
     }
   }
 
-  await finalize(input, result);
+  await finalize(input, result, updates);
 
   await refreshDerivedData(userId, { newRows: result.inserted > 0, source: input.source });
   return result;
 }
 
 /** Step 5: everything that marks the run as done, in one atomic batch. */
-async function finalize(input: IngestInput, result: IngestResult): Promise<void> {
+async function finalize(
+  input: IngestInput,
+  result: IngestResult,
+  /** Each account's new balance, in the order of `input.accounts`. */
+  updates: readonly ReturnType<typeof balanceUpdate>[],
+): Promise<void> {
   const now = new Date();
-  const statements: BatchItem<"sqlite">[] = input.accounts.map((part) => {
-    const balanceCents = balanceSet(part);
+  const statements: BatchItem<"sqlite">[] = input.accounts.map((part, i) => {
     return db
       .update(accounts)
       .set({
         lastSyncedAt: now,
-        ...(balanceCents !== undefined ? { balanceCents } : {}),
+        ...updates[i],
         ...(part.currency ? { currency: part.currency } : {}),
       })
       .where(and(eq(accounts.userId, input.userId), eq(accounts.id, part.accountId)));
@@ -373,11 +477,18 @@ export async function refreshDerivedData(
     }
   };
 
+  // Transfers first: recurring detection leaves them out.
+  out.transfers = (await step("transfers", () => detectTransfers({ userId }))) ?? 0;
   if (opts.newRows || opts.source === "cron") {
-    const detected = await step("recurring", () => detectRecurringSubscriptions({ userId }));
+    // The daily job also rebuilds the averages of series kept by hand: a
+    // refresh that failed after an undo or an unlinked transfer is owed one,
+    // and a restart forgets which.
+    const rebuild = opts.source === "cron" ? ("kept" as const) : undefined;
+    const detected = await step("recurring", () =>
+      detectRecurringSubscriptions({ userId, rebuild }),
+    );
     out.recurring = detected ? detected.length : null;
   }
-  out.transfers = (await step("transfers", () => detectTransfers({ userId }))) ?? 0;
   out.snapshots = (await step("snapshot", () => snapshotBalances(userId))) ?? 0;
   return out;
 }

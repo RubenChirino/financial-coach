@@ -18,7 +18,14 @@
     "predictions": "Predictions",
     "opportunities": "Opportunities",
     "travels": "Travels",
-    "investments": "Investments"
+    "investments": "Investments",
+    "hubs": {
+      "home": "Home",
+      "money": "Money",
+      "plan": "Plan",
+      "invest": "Invest",
+      "coach": "Coach"
+    }
   },
   "shell": {
     "main": "Main",
@@ -31,8 +38,6 @@
     "guestWelcomeTitle": "You're in Guest mode",
     "guestWelcomeBody": "Explore the whole app with sample data. This is read-only — nothing you do is saved, and it all disappears when you close the tab. Sign in with Google or GitHub to keep your data.",
     "guestWelcomeCta": "Got it, let me look around",
-    "searchPlaceholder": "Search transactions, banks, insights…",
-    "searchLabel": "Search",
     "currency": "Display currency",
     "showBalances": "Show balances",
     "hideBalances": "Hide balances",
@@ -41,7 +46,100 @@
     "notificationsDismiss": "Dismiss",
     "notificationsClearAll": "Clear all",
     "notificationsRefresh": "Refresh",
-    "lock": "Lock app"
+    "lock": "Lock app",
+    "sectionsOf": "{hub} sections",
+    "openProfile": "Profile and settings",
+    "skipToContent": "Skip to content",
+    "notificationsWithCount": "{count, plural, one {Notifications, # new} other {Notifications, # new}}",
+    "profile": {
+      "appearance": "Appearance",
+      "theme": "Theme",
+      "themeLight": "Light",
+      "themeDark": "Dark",
+      "themeSystem": "System",
+      "reduceTransparency": "Reduce transparency",
+      "reduceTransparencyHint": "Solid surfaces instead of glass.",
+      "reduceMotion": "Reduce motion",
+      "reduceMotionHint": "No moving backgrounds, rolling numbers or charts drawing in.",
+      "preferences": "Preferences",
+      "language": "Language",
+      "settings": "Settings",
+      "bankConnections": "Bank connections",
+      "tour": "Take the tour of this page"
+    },
+    "command": {
+      "pill": "Search or jump to…",
+      "title": "Search",
+      "description": "Jump to a section, run an action, or find a transaction, holding, account, goal or category.",
+      "inputLabel": "Search or type a command",
+      "placeholder": "Search or type a command…",
+      "resultsLabel": "Results",
+      "none": "Nothing matches.",
+      "count": "{count, plural, =0 {No results} one {# result} other {# results}}",
+      "searchAll": "Search all transactions for “{query}”",
+      "settingsHub": "Settings",
+      "groups": {
+        "sections": "Go to",
+        "actions": "Actions",
+        "settings": "Settings",
+        "transactions": "Transactions",
+        "holdings": "Holdings",
+        "accounts": "Accounts",
+        "goals": "Goals",
+        "categories": "Categories",
+        "all": "Everything"
+      },
+      "actions": {
+        "theme-light": {
+          "label": "Light theme",
+          "keywords": "theme,light,tema,claro"
+        },
+        "theme-dark": {
+          "label": "Dark theme",
+          "keywords": "theme,dark,tema,oscuro,night"
+        },
+        "theme-system": {
+          "label": "Theme like the system",
+          "keywords": "theme,system,auto,tema,sistema"
+        },
+        "privacy": {
+          "label": "Hide or show balances",
+          "keywords": "privacy,hide,show,blur,privacidad,ocultar,mostrar"
+        },
+        "currency-EUR": {
+          "label": "Show amounts in euros",
+          "keywords": "currency,eur,euro,moneda"
+        },
+        "currency-USD": {
+          "label": "Show amounts in dollars",
+          "keywords": "currency,usd,dollar,moneda,dólar"
+        },
+        "language": {
+          "label": "Cambiar a español",
+          "keywords": "language,spanish,idioma,español,english"
+        },
+        "tour": {
+          "label": "Take this page's tour",
+          "keywords": "tour,help,guide,ayuda,guía"
+        },
+        "lock": {
+          "label": "Lock the app",
+          "keywords": "lock,pin,bloquear,salir,exit"
+        }
+      },
+      "settings": {
+        "llm": "AI model",
+        "security": "Security",
+        "backup": "Backup",
+        "rules": "Categorization rules",
+        "digest": "Weekly digest"
+      },
+      "links": {
+        "bank": "Link a bank",
+        "coach": "Ask the coach",
+        "import": "Import a file"
+      }
+    }
   },
   "common": {
     "back": "Back",
@@ -52,7 +150,7 @@
     "delete": "Delete",
     "edit": "Edit",
     "error": "Error",
-    "guestNoBankBody": "Guest mode can't connect a bank — that needs an account. Load the sample data, or add a transaction by hand, to see how everything works. Sign in when you want to connect a real bank.",
+    "guestNoBankBody": "Guest mode can't connect a bank: that needs an account. Load the sample data to see how everything works, and sign in when you want to use your own.",
     "guestNoBankTitle": "Try it with your own numbers",
     "guestSignInToConnect": "Sign in to connect a bank",
     "importTransactions": "Import transactions",
@@ -63,7 +161,18 @@
     "pageErrorTitle": "This page could not load",
     "retry": "Try again",
     "save": "Save",
-    "success": "Done"
+    "success": "Done",
+    "a11y": {
+      "close": "Close",
+      "up": "up {value}",
+      "down": "down {value}",
+      "flat": "no change",
+      "hiddenAmount": "Amount hidden",
+      "notEnoughDataTitle": "Not enough data yet",
+      "notEnoughDataBody": "This fills in as more transactions arrive.",
+      "loading": "Loading…",
+      "more": "More"
+    }
   },
   "onboarding": {
     "welcome": {
@@ -121,73 +230,265 @@
   "dashboard": {
     "title": "Dashboard",
     "subtitle": "Your finances will appear here once you connect a bank or add an account.",
-    "subtitleGreeting": "Here's your financial picture today.",
-    "noDataTitle": "No data yet",
-    "noDataSubtitle": "Connect your bank, import your transactions or add your accounts by hand to get started.",
-    "connectBank": "Connect bank",
-    "totalBalance": "Total balance",
-    "netWorth": "Total net worth",
-    "vsLastMonth": "vs. last month",
-    "income": "Income",
-    "expenses": "Expenses",
-    "saved": "Saved",
-    "netLabel": "Net",
-    "yourAccounts": "Your accounts",
-    "addAccount": "Add account",
-    "addAccountHint": "Connect bank, card, loan or investments",
-    "monthlyFlow": "Monthly flow",
-    "monthlyFlowSub": "Last 6 months · income vs. expenses",
-    "monthSpend": "{month} spend",
-    "monthSpendSub": "Breakdown by category",
-    "thisMonth": "this month",
-    "topCategories": "Spending by category",
-    "recentActivity": "Recent activity",
-    "viewAll": "View all",
-    "uncategorizedShort": "Uncategorized",
-    "noCategorySpend": "No categorized spending this month yet.",
-    "noActivity": "No recent transactions.",
-    "accountCount": "{count, plural, one {# account} other {# accounts}}",
-    "txCount": "{count, plural, one {# transaction} other {# transactions}}",
-    "needsReview": "{count, plural, one {# to review} other {# to review}}",
-    "subscriptions": "Subscriptions",
-    "subscriptionsCount": "{count, plural, =0 {none detected yet} one {# active} other {# active}}",
-    "briefEyebrow": "AI daily brief",
-    "briefHeadlineSaving": "You're on track to save money this month — nice work.",
-    "briefHeadlineNeutral": "Here's a quick look at your finances today.",
-    "monthUnconverted": "This month's totals leave out amounts in {currencies}: no exchange rate is available yet.",
-    "briefBodyReview": "{count, plural, =1 {There's 1 transaction waiting for review.} other {There are # transactions waiting for review.}}",
-    "briefBodySubs": "You have {count, plural, =1 {1 active subscription} other {# active subscriptions}} costing about {amount}/month.",
-    "briefBodyGeneric": "Ask the coach anything about your budget, spending, or savings goals.",
-    "briefOpen": "Open brief",
-    "briefAsk": "Ask coach",
-    "insight": {
-      "reviewTitle": "Transactions need your attention",
-      "reviewBody": "{count, plural, =1 {1 transaction is unclassified.} other {# transactions are unclassified.}} Assign them to a category to keep your dashboard accurate.",
-      "reviewAction": "Review now",
-      "overBudgetTitle": "Over budget on {category}",
-      "overBudgetBody": "You've exceeded your monthly budget for {category}. Check the detail and adjust if needed.",
-      "overBudgetAction": "See category",
-      "onTrackTitle": "You're on track this month",
-      "onTrackBody": "You've already saved {amount} this month. Ask the coach how to extend this streak.",
-      "onTrackAction": "Ask coach"
+    "subtitleGreeting": "Here's your financial picture today."
+  },
+  "home": {
+    "noData": {
+      "title": "No data yet",
+      "body": "Connect your bank, import your transactions or add your accounts by hand to get started."
     },
-    "insightsTitle": "Insights",
-    "dismissInsight": "Dismiss",
-    "variantDefault": "Overview",
-    "variantFocus": "Focus"
+    "view": {
+      "label": "Home view",
+      "overview": "Overview",
+      "focus": "Focus"
+    },
+    "netWorth": {
+      "title": "Net worth",
+      "info": "What's in your net worth",
+      "sheetTitle": "What's in your net worth",
+      "sheetBody": "Everything you have, less everything you owe, at today's exchange rates.",
+      "assets": "What you have",
+      "debts": "What you owe",
+      "lines": {
+        "spending": "Day-to-day money",
+        "emergency": "Emergency fund",
+        "savings": "Savings",
+        "investmentAccounts": "Investment accounts",
+        "portfolio": "Investments portfolio",
+        "property": "Property",
+        "vehicle": "Vehicles",
+        "other": "Other",
+        "debts": "Debts"
+      },
+      "duplicateTitle": "Some savings may be counted twice",
+      "duplicateBody": "You have an investment account added by hand and a portfolio in Investments. If they are the same money, delete the account so it counts once.",
+      "duplicateAction": "Review your accounts",
+      "notes": {
+        "unconverted": "{count, plural, one {# account is in a currency without an exchange rate and isn't counted.} other {# accounts are in a currency without an exchange rate and aren't counted.}}",
+        "unpriced": "Your Investments portfolio isn't counted yet: some holdings have no price.",
+        "noPortfolioHistory": "The chart appears once your portfolio's past values can be worked out.",
+        "noHistory": "The chart appears after a couple of days of balances.",
+        "approximate": "Some past days are worked out from your transactions.",
+        "backfilled": "Accounts without records that far back are drawn at their first known balance."
+      }
+    },
+    "actions": {
+      "addTransaction": "Add transaction",
+      "addAccount": "Add account",
+      "connectBank": "Connect a bank",
+      "addByHand": "Add it by hand",
+      "askCoach": "Ask coach",
+      "more": "More",
+      "importFile": "Import a file",
+      "budgets": "Budgets",
+      "goals": "Goals",
+      "subscriptions": "Subscriptions",
+      "allTransactions": "All transactions"
+    },
+    "month": {
+      "title": "This month",
+      "income": "Income",
+      "spent": "Spent",
+      "saved": "Left over",
+      "unconverted": "These totals leave out amounts in {currencies}: no exchange rate is available yet.",
+      "whereItWent": "Where it went",
+      "rest": "Everything else",
+      "pace": "Spending pace",
+      "table": {
+        "step": "Step",
+        "amount": "Amount",
+        "day": "Day",
+        "before": "Month before"
+      },
+      "paceText": {
+        "less": "<amount></amount> less than by this day last month.",
+        "more": "<amount></amount> more than by this day last month.",
+        "same": "The same as by this day last month."
+      },
+      "totalText": {
+        "less": "<amount></amount> less than the month before.",
+        "more": "<amount></amount> more than the month before.",
+        "same": "The same as the month before."
+      }
+    },
+    "flow": {
+      "title": "In and out",
+      "subtitle": "Last 6 months",
+      "month": "Month",
+      "income": "Income",
+      "spent": "Spending",
+      "net": "Net",
+      "summary": "On average <income></income> in and <spent></spent> out a month.",
+      "unconverted": "Amounts in {currencies} are left out: no exchange rate is available yet."
+    },
+    "spending": {
+      "title": "Spending by category",
+      "titleMonth": "{month}: spending by category",
+      "budgets": "Budgets",
+      "empty": "No categorized spending yet",
+      "total": "Total",
+      "budgetsTitle": "Your budgets",
+      "ofBudget": "<spent></spent> of <budget></budget>",
+      "over": "<amount></amount> over budget",
+      "overAtLeast": "At least <amount></amount> over budget",
+      "budgetIncomplete": "Spending in {currencies} isn't counted yet, so what's left is unknown.",
+      "unconverted": "Spending in {currencies} is left out: no exchange rate is available yet.",
+      "noneConverted": "No spending could be converted yet"
+    },
+    "accounts": {
+      "title": "Your accounts",
+      "count": "{count, plural, one {# account} other {# accounts}}",
+      "groups": {
+        "spending": "Day-to-day",
+        "emergency": "Emergency fund",
+        "savings": "Savings",
+        "investments": "Investments",
+        "property": "Property & other",
+        "debts": "Debts"
+      },
+      "portfolio": "Portfolio",
+      "portfolioSub": "From Investments",
+      "manual": "Added by hand",
+      "trendNote": "Lines and percentages show the last 30 days.",
+      "partial": "Incomplete",
+      "unconverted": "{count, plural, one {# account has no exchange rate yet and isn't in this total.} other {# accounts have no exchange rate yet and aren't in this total.}}",
+      "cushion": "{count, plural, =1 {{months} month of spending covered} other {{months} months of spending covered}}",
+      "cushionHint": "3 to 6 months is the usual advice.",
+      "imported": "Imported"
+    },
+    "coach": {
+      "title": "Today's brief",
+      "saving": "You're on track to save <amount></amount> this month. Nice work.",
+      "neutral": "Here's a quick look at your finances today.",
+      "review": "{count, plural, =1 {There's 1 transaction waiting for review.} other {There are # transactions waiting for review.}}",
+      "subscriptions": "You have {count, plural, =1 {1 active subscription} other {# active subscriptions}} costing about <amount></amount> a month.",
+      "generic": "Ask the coach anything about your budget, spending or savings goals.",
+      "open": "Open brief",
+      "ask": "Ask coach"
+    },
+    "recent": {
+      "title": "Recent activity",
+      "all": "View all",
+      "empty": "No recent transactions.",
+      "uncategorized": "Uncategorized"
+    },
+    "stories": {
+      "table": {
+        "what": "What",
+        "amount": "Amount",
+        "date": "Date",
+        "day": "Day"
+      },
+      "budget": {
+        "title": "Spent against your budget",
+        "spent": "Spent",
+        "budget": "Budget",
+        "pace": "Even pace by today",
+        "of": "<spent></spent> of <budget></budget>",
+        "paceTitle": "Day by day",
+        "thisMonth": "This month",
+        "monthBefore": "Month before",
+        "spentAtLeast": "Spent, at least"
+      },
+      "saved": {
+        "title": "Where the month stands",
+        "income": "Income",
+        "spent": "Spent",
+        "left": "Left over"
+      },
+      "goal": {
+        "title": "How much of the goal is saved"
+      },
+      "balance": {
+        "title": "Balance over the last month",
+        "line": "The dotted line is <amount></amount>."
+      },
+      "charges": {
+        "title": "Latest charges"
+      },
+      "review": {
+        "title": "Transactions reviewed",
+        "done": "{pct} reviewed",
+        "label": "reviewed"
+      },
+      "drift": {
+        "title": "Your portfolio against the plan",
+        "now": "Now",
+        "target": "Target",
+        "of": "{now}, target {target}",
+        "groups": {
+          "equity": "Equity",
+          "fixed_income": "Fixed income",
+          "real_assets": "Real assets"
+        }
+      }
+    }
+  },
+  "stories": {
+    "title": "For you",
+    "seeAll": "See all",
+    "seeAllDescription": "Everything that needs a look. What you dismiss stays hidden for 30 days.",
+    "dismiss": "Dismiss",
+    "previous": "Previous",
+    "next": "Next",
+    "pause": "Pause",
+    "play": "Play",
+    "close": "Close",
+    "slide": "slide",
+    "position": "{n} of {total}"
+  },
+  "recap": {
+    "title": "{month} recap",
+    "label": "{month}",
+    "saved": {
+      "positive": "You had <amount></amount> left over",
+      "negative": "You spent <amount></amount> more than came in",
+      "note": "<income></income> came in and <spent></spent> went out.",
+      "chart": "Where the money went",
+      "income": "Income",
+      "rest": "The rest",
+      "left": "Left over"
+    },
+    "top": {
+      "label": "Top categories",
+      "headline": "{name} took the most",
+      "new": "New",
+      "note": "The arrows compare with the month before."
+    },
+    "pace": {
+      "label": "Against the month before",
+      "less": "You spent <amount></amount> less than the month before",
+      "more": "You spent <amount></amount> more than the month before",
+      "same": "You spent the same as the month before",
+      "note": "<now></now> against <before></before>."
+    },
+    "netWorth": {
+      "label": "Net worth",
+      "up": "Your net worth grew to <amount></amount>",
+      "down": "Your net worth ended at <amount></amount>",
+      "same": "Your net worth stayed at <amount></amount>"
+    },
+    "day": {
+      "label": "Biggest spending day",
+      "headline": "{date}: <amount></amount>",
+      "chart": "Spending each day",
+      "day": "Day",
+      "amount": "Amount"
+    },
+    "subscriptions": {
+      "label": "Your subscriptions today",
+      "headline": "{count, plural, one {# subscription costs} other {# subscriptions cost}} you <amount></amount> a month",
+      "note": "That's about <amount></amount> a year."
+    }
   },
   "transactions": {
     "title": "Transactions",
     "empty": "No transactions yet.",
     "emptyHint": "Connect a bank to import transactions automatically.",
-    "connectBank": "Connect bank",
-    "date": "Date",
-    "merchant": "Description",
     "category": "Category",
     "account": "Account",
-    "amount": "Amount",
     "uncategorized": "Uncategorized",
-    "needsReviewBadge": "review",
+    "needsReviewBadge": "To review",
     "filterAll": "All",
     "filterReview": "To review",
     "loadMore": "Load more",
@@ -277,74 +578,111 @@
       "colCurrency": "Currency"
     },
     "searchResultsFor": "Results for \"{query}\"",
-    "countLine": "{count, plural, =0 {no transactions} one {# transaction} other {# transactions}} · {banks, plural, =0 {no accounts} one {across # account} other {across # accounts}}",
+    "countLine": "{count, plural, =0 {No transactions} one {# transaction} other {# transactions}} · {accounts, plural, =0 {no accounts} one {# account} other {# accounts}}",
     "heatmapTitle": "Spending heatmap",
-    "heatmapSubtitle": "Color shows how much you spent each day. Months in green ended with savings.",
+    "heatmapSubtitle": "Stronger colour means a day you spent more. Pick days to see only their transactions.",
     "heatmapSaved": "Saved",
     "heatmapOverspent": "Overspent",
-    "heatmapSpentOnDay": "{date}: spent {amount}",
-    "heatmapReceivedOnDay": "{date}: received {amount}",
     "heatmapNoActivity": "no activity",
-    "heatmapFuture": "Future date",
     "heatmapPrevYear": "Previous year",
     "heatmapNextYear": "Next year",
-    "monthJan": "January",
-    "monthFeb": "February",
-    "monthMar": "March",
-    "monthApr": "April",
-    "monthMay": "May",
-    "monthJun": "June",
-    "monthJul": "July",
-    "monthAug": "August",
-    "monthSep": "September",
-    "monthOct": "October",
-    "monthNov": "November",
-    "monthDec": "December",
-    "dayMon": "M",
-    "dayTue": "T",
-    "dayWed": "W",
-    "dayThu": "T",
-    "dayFri": "F",
-    "daySat": "S",
-    "daySun": "S",
-    "heatmapSelectedCount": "{n} days selected",
-    "heatmapClearSelection": "Clear",
-    "heatmapDateFilter": "Showing transactions for {n} selected day(s)"
+    "heatmapSelectedCount": "{count, plural, one {# day picked} other {# days picked}}",
+    "add": "Add",
+    "listTitle": "Transactions by day",
+    "bankFilter": "Bank",
+    "reviewFilter": "Which transactions",
+    "removeFilter": "Remove this filter",
+    "unknownAccount": "One account",
+    "showAll": "Show all transactions",
+    "scopeAll": "Everything so far",
+    "scopeFilter": "Everything these filters match",
+    "scopeLoaded": "What your search narrows to",
+    "shownOfLoaded": "{shown} of the {loaded} transactions loaded so far.",
+    "searchLoadedOnly": "{shown} of the {loaded} loaded so far match. Press Enter to search them all.",
+    "loadError": "We couldn't load more. Try again.",
+    "saveError": "We couldn't save that. Try again.",
+    "bankText": "Bank text",
+    "transferNote": "A move between your own accounts. It counts as neither income nor spending.",
+    "searchCategories": "Search categories",
+    "noCategory": "No category with that name.",
+    "ruleOfferBody": "New and past transactions from this merchant will go to {category}. The ones you set by hand stay as they are.",
+    "heatmapSpent": "spent {amount}",
+    "heatmapReceived": "received {amount}",
+    "heatmapLess": "Less",
+    "heatmapMore": "More",
+    "merchants": {
+      "title": "Top merchants",
+      "count": "{count, plural, one {# purchase} other {# purchases}}",
+      "unconverted": "Amounts in {currencies} are left out: no exchange rate yet.",
+      "paceUnconverted": "No comparison with last month: spending in {currencies} has no exchange rate yet."
+    },
+    "searchError": "We couldn’t search. Try again.",
+    "heatmapFull": "You have picked {count} days, the most you can. Take one off to pick another.",
+    "heatmapPartial": "Partial",
+    "heatmapPartialHint": "with amounts that have no exchange rate yet",
+    "ruleHistoryFailed": "The rule was saved and applies to new transactions, but the earlier ones couldn't be updated. Save it again to retry.",
+    "searchRetry": "Try again"
   },
   "categories": {
-    "title": "Budgets & categories",
-    "subtitle": "Set a monthly budget per category. Spend is tracked from your synced transactions.",
+    "title": "Budgets",
+    "subtitle": "A monthly budget per category, and how your spending is doing against it.",
     "empty": "Categories will be auto-created when you connect your bank.",
+    "leftIn": "Left to spend in {month}",
+    "overIn": "Over budget in {month}",
+    "overInAtLeast": "Over budget in {month}, at least",
+    "spentOf": "<spent></spent> of <budget></budget> spent",
+    "perDay": "<amount></amount> a day until the month ends",
+    "behindPace": "<amount></amount> less than an even pace by today.",
+    "aheadOfPace": "<amount></amount> more than an even pace by today.",
+    "noBudgetsTitle": "Set your first budget",
+    "noBudgetsBody": "Pick a category below and say how much you want to spend on it each month. You will see here how much is left.",
+    "monthTitle": "This month",
+    "incomeThisMonth": "Income this month",
+    "lastMonthWas": "<amount></amount> last month",
+    "spent": "Spent",
+    "vsSameDay": "vs. this day last month",
+    "savedThisMonth": "Saved this month",
+    "savingsRate": "{pct} of your income",
+    "spentMoreThanIn": "You have spent more than came in",
     "unconverted": "Amounts in {currencies} are left out of these totals: no exchange rate is available yet.",
-    "category": "Category",
-    "monthToDate": "Month to date",
-    "progress": "Progress",
+    "missingCurrencies": "Spending in {currencies} is missing: no exchange rate yet",
+    "budgeted": "With a budget",
+    "unbudgeted": "Unbudgeted",
+    "unbudgetedBody": "Spending with no limit set",
+    "unused": "No spending this month",
+    "categoryCount": "{count, plural, one {# category} other {# categories}}",
+    "txCount": "{count, plural, =0 {No transactions} one {# transaction} other {# transactions}}",
+    "txCountMonth": "{count, plural, =0 {No transactions this month} one {# transaction this month} other {# transactions this month}}",
+    "ofAmount": "of <amount></amount>",
+    "left": "<amount></amount> left",
+    "over": "<amount></amount> over",
+    "overAtLeast": "At least <amount></amount> over",
     "budget": "Monthly budget",
     "noBudget": "No budget set",
-    "overBudget": "Over by {amount}",
-    "ofBudget": "{pct}% of budget",
-    "setBudgetPlaceholder": "0.00",
-    "txCount": "{count, plural, =0 {no transactions} one {# transaction} other {# transactions}}",
-    "incomeThisMonth": "Income this month",
-    "vsLastMonth": "vs. last month",
-    "spent": "Spent",
-    "ofBudgetTotal": "of {amount} total budget",
-    "savedThisMonth": "Saved this month",
-    "savingsRate": "{pct}% savings rate",
-    "allCategories": "All categories",
-    "categoryCount": "{count, plural, one {# category} other {# categories}} · tap one to view",
-    "used": "used",
-    "overSuffix": "over",
-    "remaining": "Remaining",
-    "overByLabel": "Over by",
-    "recentIn": "Recent in {category}",
-    "noTxThisMonth": "No transactions this month.",
+    "budgetHint": "Saved when you leave the field. Empty it to remove the budget.",
+    "budgetInvalid": "Enter an amount, like 250 or 250.50.",
+    "budgetFailed": "The budget couldn't be saved. Try again.",
+    "budgetSaved": "Saved.",
+    "budgetLine": "Your budget now",
+    "historyTitle": "Last 6 months",
+    "historyEmpty": "Nothing spent here yet",
+    "historyEmptyBody": "The last six months have no spending in this category.",
+    "month": "Month",
+    "recentIn": "Latest in {category}",
+    "noPayments": "No transactions yet.",
     "coachTipEyebrow": "Coach tip",
-    "coachTipOver": "You're over on {name} by {amount}. Want me to suggest a cap for next month?",
-    "coachTipUnder": "You have {amount} left for {name} this month. Nice pace — keep it up.",
+    "coachTipOver": "You're over on {name} by <amount></amount>. Want me to suggest a cap for next month?",
+    "coachTipOverAtLeast": "You're over on {name} by at least <amount></amount>: some spending has no exchange rate yet. Want me to suggest a cap for next month?",
+    "coachTipUnder": "You have <amount></amount> left for {name} this month.",
     "coachTipNoBudget": "Set a monthly budget for {name} so the coach can track your pace.",
     "coachTipIncomplete": "Part of your {name} spending this month is in {currencies}, which has no exchange rate yet, so the coach can't tell how much budget is left.",
-    "askCoach": "Ask coach"
+    "askCoach": "Ask the coach",
+    "budgetRemove": "Remove budget",
+    "budgetSetIn": "You set it as <amount></amount>. If you change it, it will be saved in {currency}.",
+    "budgetNoRate": "Budget of <amount></amount>, no exchange rate yet",
+    "budgetsNoRate": "Budgets in {currencies} are left out: no exchange rate is available yet.",
+    "budgetsNoRateTitle": "Your budgets can't be compared yet",
+    "coachTipBudgetNoRate": "Your {name} budget is in {currency}, which has no exchange rate yet, so the coach can't compare it with your spending."
   },
   "subscriptions": {
     "title": "Subscriptions",
@@ -358,28 +696,34 @@
     "monthlyTotal": "Estimated monthly cost",
     "activeCount": "{count, plural, one {# active subscription} other {# active subscriptions}}",
     "unconverted": "Subscriptions in {currencies} are left out of this total: no exchange rate is available yet.",
-    "unknownCurrency": "{count, plural, one {One subscription detected before currencies were tracked is} other {# subscriptions detected before currencies were tracked are}} left out of this total until detection finds {count, plural, one {it} other {them}} again.",
+    "unknownCurrency": "{count, plural, one {One subscription of unknown currency is} other {# subscriptions of unknown currency are}} left out of this total until detection finds {count, plural, one {it} other {them}} again.",
     "active": "Active",
     "inactive": "Inactive",
-    "pause": "Pause",
-    "resume": "Resume",
     "freqWeekly": "Weekly",
     "freqBiweekly": "Biweekly",
     "freqMonthly": "Monthly",
     "freqQuarterly": "Quarterly",
     "freqYearly": "Yearly",
-    "lastSeen": "last: {date}",
+    "lastSeen": "Last charge: {date}",
     "upcomingTitle": "Upcoming renewals",
     "dueToday": "Today",
     "dueTomorrow": "Tomorrow",
     "dueInDays": "in {days, plural, one {# day} other {# days}}",
-    "monthlyEquivalent": "<amt></amt>/mo"
+    "monthlyEquivalent": "<amt></amt>/mo",
+    "currencyUnknown": "Currency unknown",
+    "yearlyTotal": "<amt></amt> a year",
+    "upcomingHint": "Expected charges over the next {days} days",
+    "showAllRenewals": "{count, plural, one {Show # more} other {Show # more}}",
+    "priceUp": "Price up {pct}%",
+    "activeLabel": "Count {name} as active",
+    "activeError": "Couldn't save the change. Try again.",
+    "runError": "Couldn't look for subscriptions. Try again."
   },
   "travels": {
     "title": "Travels",
     "subtitle": "We group payments made away from home into trips, by country.",
     "homeTitle": "Where do you live?",
-    "homeBody": "We use your home location to spot payments made abroad. We detected this from your transactions — confirm or change it.",
+    "homeBody": "We use where you live to tell home from away. This comes from your transactions: confirm it or change it.",
     "homeCity": "Home city",
     "homeCityPlaceholder": "e.g. Madrid",
     "homeCountry": "Home country",
@@ -387,20 +731,20 @@
     "homeBadge": "Home: {city}, {country}",
     "syncButton": "Detect trips",
     "syncing": "Scanning…",
-    "detectTitle": "Detecting trips",
+    "detectTitle": "Looking for trips",
     "detectCount": "{done} of {total} places",
-    "detectMsg1": "Scanning your payments for places abroad…",
-    "detectMsg2": "Asking the AI to map cities to countries…",
-    "detectMsg3": "Almost there — no errors, just being thorough.",
-    "detectDoneTitle": "Trip detection complete",
+    "detectMsg1": "Looking for places in your payments…",
+    "detectMsg2": "Finding which country each city is in…",
+    "detectMsg3": "Almost there. This is still running.",
+    "detectDoneTitle": "Done looking for trips",
     "detectDoneDetail": "{count, plural, =0 {No new places to resolve} one {# new place resolved} other {# new places resolved}}",
-    "detectErrorTitle": "Trip detection stopped",
+    "detectErrorTitle": "Couldn't finish looking for trips",
     "detectClose": "Dismiss",
-    "guestNudge": "Sign in to save changes — guest mode is read-only.",
+    "guestNudge": "Guest mode is read-only. Sign in to save changes.",
     "emptyTitle": "No trips detected yet",
-    "emptyBody": "We didn't find payments made outside {country}. Tap “Detect trips” to scan your transactions — payments abroad will be grouped into trips here.",
+    "emptyBody": "We found no trips outside {country} or to other regions. Tap “Detect trips” to look through your transactions again.",
     "noDataTitle": "Nothing to group into trips yet",
-    "noDataBody": "Travels sorts payments you made away from home into trips, by country. Connect a bank or import a statement first — once there are transactions we'll ask where you live so we can tell home from abroad.",
+    "noDataBody": "Travels groups the payments you made away from home into trips. Connect a bank or import a statement first, then we'll ask where you live to tell home from away.",
     "allTrips": "All trips",
     "tripCount": "{count, plural, one {# trip} other {# trips}}",
     "payments": "{count, plural, one {# payment} other {# payments}}",
@@ -410,108 +754,163 @@
     "detailDate": "Date",
     "detailAmount": "Amount",
     "totalSpent": "Total spent",
-    "currency": "Currency",
     "city": "City",
     "cityPlaceholder": "e.g. London",
     "guessCity": "Guess with AI",
     "guessing": "Guessing…",
     "saved": "Saved",
-    "aiSourceNote": "Guessed by AI — edit if it's wrong.",
-    "consentNote": "Enable the cloud AI in the AI Coach to guess cities.",
-    "limitationNote": "Heads up: trips are detected from the location in each payment's description, relative to your home in {country}. Payments without a recognizable location aren't grouped."
+    "aiSourceNote": "Guessed by AI. Change it if it's wrong.",
+    "consentNote": "Turn on the cloud AI in the Coach to guess cities.",
+    "limitationNote": "Trips come from the place written in each payment's description, compared with your home in {country}. Payments that don't name a place aren't included.",
+    "homeError": "Couldn't save it. Try again.",
+    "detectErrorBody": "Something went wrong. Try again in a moment.",
+    "spentOnTrips": "Spent on your trips",
+    "placeCount": "{count, plural, one {# place} other {# places}}",
+    "days": "{count, plural, one {# day} other {# days}}",
+    "daysAwayCount": "{count, plural, one {# day away} other {# days away}}",
+    "daysAway": "Days away",
+    "perDay": "Per day",
+    "perDayShort": "<amt></amt> a day",
+    "paidIn": "Paid as <amt></amt>",
+    "timelineTitle": "When you travelled",
+    "today": "Today",
+    "placesTitle": "Where you spent it",
+    "morePlaces": "{count, plural, one {And # more place in the list below.} other {And # more places in the list below.}}",
+    "dailyTitle": "Spending by day",
+    "weeklyTitle": "Spending by week",
+    "week": "Week of",
+    "unconverted": "Payments in {currencies} aren't included: there is no exchange rate for them yet.",
+    "guessEmpty": "The AI couldn't tell the city from these payments.",
+    "cityError": "Couldn't save it. Try again.",
+    "homeGuest": "There are no trips to show in the sample data. Sign in to say where you live and find your own.",
+    "noRateShort": "No rate",
+    "tripUnconverted": "Leaves out {currencies}: no exchange rate.",
+    "mapTitle": "Where you've been",
+    "mapSummary": "{count, plural, one {# country with trips} other {# countries with trips}}",
+    "mapCountry": "Country",
+    "mapTrips": "Trips",
+    "mapDays": "Days",
+    "mapHome": "Your country",
+    "mapFewer": "Fewer trips",
+    "mapMore": "More",
+    "guessError": "Couldn't guess the city. Try again."
   },
   "import": {
-    "aiSpecLabel": "Show detected mapping",
-    "aiUnavailableError": "Couldn't reach the AI to detect the format. Check your local model is running, or pick \"Strict only\" mode if your file already matches the canonical header.",
-    "aiUsedBody": "The AI inferred your file's layout and converted it on the fly.",
+    "aiSpecLabel": "See the detected format",
+    "aiUnavailableError": "Couldn't reach the AI to detect the format. Check that your local model is running, or choose Standard if the file already has the standard format.",
+    "aiUsedBody": "The AI worked out your file's layout and converted it.",
     "aiUsedTitle": "Detected by {provider}",
-    "allRowsFailedError": "Every row failed to parse. The detected format may be wrong — try a different file or contact support.",
-    "categorizedSuffix": "Auto-categorized {count}.",
-    "cloudConsentRequiredError": "AI format detection would call your configured cloud provider. Open Settings → AI Coach and approve cloud-LLM use first, or pick \"Strict only\" mode.",
-    "duplicatesBreakdownExisting": "{n} rows had hashes that already exist in your database",
-    "duplicatesBreakdownIntra": "{n} rows were collapsed against another row in the same file (identical content)",
-    "duplicatesSuffix": "Skipped {count} duplicates.",
+    "allRowsFailedError": "None of the rows could be read. The format may have been detected wrong: try another file, or set how to read it.",
+    "categorizedSuffix": "{count, plural, one {# categorized by your rules.} other {# categorized by your rules.}}",
+    "cloudConsentRequiredError": "Detecting the format would use your cloud AI. Allow it first in Settings, AI Coach, or choose Standard.",
+    "duplicatesBreakdownExisting": "{n, plural, one {# row is} other {# rows are}} already in your transactions",
+    "duplicatesBreakdownIntra": "{n, plural, one {# row repeats} other {# rows repeat}} another row in the file",
+    "duplicatesSuffix": "{count, plural, one {# duplicate skipped.} other {# duplicates skipped.}}",
     "emptyError": "The file is empty or no CSV was pasted.",
     "errorLine": "Line {line}: {message}",
     "errorsTitle": "{count, plural, one {# row skipped} other {# rows skipped}}",
     "fileTooLargeError": "File is too large. Max 2 MB.",
-    "forceReimportHint": "Use this when you're sure the file contains new transactions but the importer is wrongly flagging them as duplicates. Each row will be inserted with a unique id; you can delete the batch later if needed.",
-    "forceReimportLabel": "Force re-import (skip duplicate detection)",
-    "formatBody": "The file must have these five columns in its header. Column order is flexible and names are case-insensitive.",
-    "formatTitle": "CSV format",
+    "forceReimportHint": "Only if the importer is skipping transactions that are new. You can delete the import afterwards.",
+    "forceReimportLabel": "Import duplicates too",
+    "formatBody": "With these five columns in the header, in any order, your file is read without AI.",
+    "formatTitle": "Standard format",
     "genericError": "Import failed. Please try again.",
-    "guestNudge": "Guest mode is read-only — sign in to add or import your own transactions. You can still load the sample data above.",
-    "headerErrorPrefix": "Invalid header:",
-    "hintAi": "Don't worry if your bank's export looks different — the AI can detect other column names, semicolon delimiters, EU date and number formats, and separate debit/credit columns.",
-    "hintAmount": "Amounts are signed — negative for outflows, positive for income. Use a period as decimal separator.",
-    "hintCurrency": "Currency is a 3-letter code (EUR, USD, …). Leave blank to default to EUR.",
-    "hintDate": "Dates in ISO format (YYYY-MM-DD).",
-    "hintDedupe": "Re-importing the same file is safe — duplicate rows are detected by content hash.",
-    "historyDelete": "Delete this import",
-    "historyDeleteConfirm": "Delete {n} transactions from \"{name}\"? This cannot be undone.",
-    "historyDeleteError": "Could not delete. Please try again.",
+    "guestNudge": "Guest mode is read-only. Sign in to add or import your own transactions. You can still load the sample data.",
+    "headerErrorPrefix": "The file's header doesn't match the standard format.",
+    "hintAi": "Your bank's export looks different? The AI can read other column names, semicolons, European dates and numbers, and separate debit and credit columns.",
+    "hintAmount": "Amounts have a sign: negative for money out, positive for money in. Use a period for decimals.",
+    "hintCurrency": "Currency as a 3-letter code (EUR, USD…). Empty means EUR.",
+    "hintDate": "Dates as YYYY-MM-DD.",
+    "hintDedupe": "Importing the same file twice is safe: repeated rows are skipped.",
+    "historyDelete": "Delete this import?",
+    "historyDeleteConfirm": "{n, plural, =0 {This takes “{name}” off the list.} one {This deletes the # transaction from “{name}”. It can't be undone.} other {This deletes the # transactions from “{name}”. It can't be undone.}}",
+    "historyDeleteError": "Couldn't delete it. Try again.",
     "historyDeleting": "Deleting…",
-    "historyDuplicate": "{n} duplicates skipped",
+    "historyDuplicate": "{n, plural, one {# duplicate skipped} other {# duplicates skipped}}",
     "historyRunning": "Importing…",
-    "historyInterrupted": "Interrupted — delete it, or import the same file again to add the missing rows",
+    "historyInterrupted": "It stopped halfway. Delete it, or import the same file again to add what's missing.",
     "historyEmpty": "No imports yet.",
     "historyInserted": "{n} imported",
-    "historyPasted": "Pasted data",
+    "historyPasted": "Pasted text",
     "historyResetAll": "Delete all transactions",
-    "historyResetAllConfirm": "This will permanently delete ALL transactions and import history. This cannot be undone. Are you sure?",
-    "historyResetAllSuccess": "{n} transactions deleted. You can now import fresh data.",
-    "historyTitle": "Import history",
+    "historyResetAllConfirm": "This deletes every transaction you have, from banks and files, and your import list. It can't be undone.",
+    "historyResetAllSuccess": "{n, plural, one {# transaction deleted.} other {# transactions deleted.}} You can start again.",
+    "historyTitle": "Your imports",
     "manualAmountLabel": "Amount",
-    "manualCategoryLabel": "Category",
-    "manualCategoryNone": "— No category —",
+    "manualCategoryLabel": "Category (optional)",
+    "manualCategoryNone": "No category",
     "manualCurrencyLabel": "Currency",
     "manualDateLabel": "Date",
     "manualDescriptionLabel": "Description",
     "manualDescriptionPlaceholder": "What was it for?",
     "manualErrorGeneric": "Something went wrong. Please try again.",
-    "manualErrorInvalidAmount": "Please enter a positive amount.",
-    "manualErrorInvalidDate": "Please enter a valid date.",
-    "manualErrorMissingDescription": "Description is required.",
-    "manualMerchantLabel": "Merchant / Payee",
+    "manualErrorInvalidAmount": "Enter an amount above zero, with two decimals at most.",
+    "manualErrorInvalidDate": "Enter a valid date.",
+    "manualErrorMissingDescription": "Say what it was for.",
+    "manualMerchantLabel": "Merchant (optional)",
     "manualMerchantPlaceholder": "Amazon, Supermarket…",
     "manualSubmit": "Add transaction",
     "manualSubmitting": "Adding…",
-    "manualSubtitle": "Enter a single transaction directly — useful for cash payments, corrections, or anything not in a bank export.",
-    "manualSuccess": "Transaction added! You can add another one.",
-    "manualTitle": "Add transaction manually",
+    "manualSubtitle": "For cash payments or anything that isn't in your bank's file.",
+    "manualSuccess": "Added. You can add another.",
+    "manualTitle": "Add a transaction",
     "manualTypeExpense": "Expense",
     "manualTypeIncome": "Income",
-    "modeAi": "Always use AI",
-    "modeAiHint": "Skip the strict parser and let the AI detect any layout.",
-    "modeAuto": "Auto (recommended)",
-    "modeAutoHint": "Try the standard format first; ask the AI if it doesn't match.",
-    "modeLabel": "Format detection",
-    "modeStrict": "Strict only",
-    "modeStrictHint": "No AI — file must match the canonical header exactly.",
-    "orPickFile": "Pick a file",
-    "parsedSampleHint": "First row as the importer understood it. If date, amount, merchant, or description look wrong, the AI mapped a column incorrectly.",
-    "parsedSampleTitle": "Show what the importer parsed",
-    "pasteLabel": "Paste CSV here, or pick a file below",
+    "modeAi": "AI",
+    "modeAiHint": "The AI detects the layout, whatever it is. For unusual files.",
+    "modeAuto": "Automatic",
+    "modeAutoHint": "Recommended. Tries the standard format first and asks the AI if it doesn't match.",
+    "modeLabel": "How to read the format",
+    "modeStrict": "Standard",
+    "modeStrictHint": "No AI. The file must match the standard format exactly.",
+    "orPickFile": "Choose a file",
+    "parsedSampleHint": "If the date, amount, merchant or description look wrong, a column was read as another.",
+    "parsedSampleTitle": "See how the first row was read",
+    "pasteLabel": "Paste your CSV here",
     "pastePlaceholder": "date,amount,currency,merchant,description\n2026-01-05,-11.99,EUR,Netflix,Netflix Monthly Subscription",
-    "rateLimitedError": "Too many AI requests. Please wait a few minutes before trying again, or use \"Strict only\" mode for now.",
-    "sampleBody": "Don't have a CSV handy? Import 30 realistic transactions across 3 months so you can explore the dashboard, subscriptions, and coach immediately.",
-    "sampleCta": "Import sample data",
-    "sampleDone": "Imported {inserted} transactions (skipped {duplicates} duplicates).",
-    "sampleTitle": "Try with sample data",
+    "rateLimitedError": "Too many AI requests. Wait a few minutes and try again, or choose Standard for now.",
+    "sampleBody": "No file at hand? Load 30 made-up transactions over 3 months to see how everything works.",
+    "sampleCta": "Load sample data",
+    "sampleDone": "{inserted, plural, one {# transaction added} other {# transactions added}}{duplicates, plural, =0 {.} one {, # duplicate skipped.} other {, # duplicates skipped.}}",
+    "sampleTitle": "Try it with sample data",
     "submit": "Import",
     "submitting": "Importing…",
-    "subtitle": "Import transactions from a file. Useful for trying the app without a bank, or backfilling older data.",
-    "successBody": "Imported {count} transactions.",
+    "subtitle": "Add your data without connecting a bank: a file from your bank, a single transaction or an account.",
+    "successBody": "{count, plural, =0 {No new transactions.} one {# transaction added.} other {# transactions added.}}",
     "successTitle": "Import complete",
-    "title": "Import CSV",
-    "uploadTitle": "Upload",
+    "title": "Import",
+    "uploadTitle": "Import a file",
     "viewTransactions": "View transactions",
-    "zeroInsertedHint": "Nothing was added. Most likely all rows hashed to existing transactions. To override, tick \"Force re-import\" above and try again.",
+    "zeroInsertedHint": "These transactions look like ones you already have. If they are new, turn on “Import duplicates too” and try again.",
     "accountTitle": "Add an account by hand",
-    "accountSubtitle": "No bank file? Add your accounts with a name and a balance: day-to-day, emergency fund, savings, or a debt you're paying off.",
+    "accountSubtitle": "With a name and a balance: day to day, emergency fund, savings, or a debt you're paying off.",
     "accountAdd": "Add account",
     "accountAddDebt": "Add a debt",
-    "accountGuest": "Guest mode is read-only — sign in to add your own accounts."
+    "accountGuest": "Guest mode is read-only. Sign in to add your own accounts.",
+    "historyRefreshFailed": "The transactions were deleted, but your subscriptions couldn't be updated and may still show some of them.",
+    "historyRefreshRetry": "Update subscriptions",
+    "historyRefreshDone": "Subscriptions updated.",
+    "uploadBody": "A CSV or Excel export from any bank. Your own format is fine: we detect it.",
+    "dropHint": "Or drop it here. CSV, XLS or XLSX, up to 2 MB.",
+    "reading": "Reading the file…",
+    "pasteInstead": "Paste the text instead",
+    "pickInstead": "Choose a file instead",
+    "doneEditing": "Done",
+    "editText": "See or edit",
+    "removeFile": "Remove the file",
+    "lineCount": "{count, plural, one {# line} other {# lines}}",
+    "rowErrorDate": "the date isn't valid",
+    "rowErrorAmount": "the amount isn't valid",
+    "rowErrorCurrency": "the currency isn't a 3-letter code",
+    "rowErrorColumns": "it doesn't have the five columns",
+    "rowErrorDescription": "it has no merchant or description",
+    "formatSubtitle": "What each column needs",
+    "manualType": "Type",
+    "historyDeleteNamed": "Delete the import {name}",
+    "historyResetAllHint": "Also your import list. Your accounts stay.",
+    "headerMissing": "Missing columns: {columns}.",
+    "uploadGuest": "Sign in to import a file: guest mode is read-only.",
+    "historyDeleteRunning": "“{name}” is still importing. This takes it off the list and deletes any transactions it has added so far. It can't be undone."
   },
   "advisor": {
     "title": "AI Coach",
@@ -580,7 +979,40 @@
       "suggestion2": "Where can I save 50 €?",
       "suggestion3": "Which subscriptions could I cancel?",
       "encrypted": "End-to-end encrypted · local by default",
-      "conversationsHeading": "Recent chats"
+      "conversationsHeading": "Recent chats",
+      "tabsLabel": "Coach sections",
+      "charts": {
+        "loading": "Drawing a chart…",
+        "asOfToday": "As of today",
+        "empty": "There isn't enough data for this chart yet.",
+        "noCategory": "No category with that name.",
+        "partial": "Some amounts are left out: they have no exchange rate yet.",
+        "title": {
+          "spending_trend": "Income and spending by month",
+          "category_breakdown": "This month by category",
+          "category_trend": "{category} by month",
+          "category_trend_none": "A category by month",
+          "budget_status": "Budgets this month",
+          "subscriptions": "Subscriptions by monthly cost",
+          "forecast": "Income and spending ahead",
+          "goal_progress": "Savings goals",
+          "net_worth": "Net worth"
+        },
+        "series": {
+          "in": "Income",
+          "out": "Spending",
+          "spent": "Spent"
+        },
+        "table": {
+          "month": "Month",
+          "projected": "{month} (projected)",
+          "item": "Item",
+          "amount": "Amount",
+          "target": "Target",
+          "date": "Date"
+        },
+        "estimated": "Earlier balances are estimated from your transactions."
+      }
     }
   },
   "settings": {
@@ -655,7 +1087,8 @@
     "notificationsDescription": "Enable periodic insight refresh. A background job recomputes spending alerts every hour while the app is open.",
     "notificationsEnable": "Enable background refresh",
     "notificationsEnabled": "Background refresh enabled",
-    "notificationsDisable": "Disable"
+    "notificationsDisable": "Disable",
+    "languageHint": "{language} · change it from your profile: the avatar at the top."
   },
   "bank": {
     "title": "Bank",
@@ -703,7 +1136,6 @@
     "connectionDeleted": "Bank connection removed",
     "connectionDeleteBody": "{name} will stop syncing. You can reconnect any time from Settings → Bank.",
     "syncAll": "Sync",
-    "syncSuccess": "Sync complete",
     "accounts": "accounts",
     "accountsCount": "{count, plural, one {# account} other {# accounts}}",
     "lastSynced": "Last synced",
@@ -845,8 +1277,37 @@
       "minPayment": "Min.",
       "purposeAria": "What {name} is for",
       "purposeError": "Couldn't change what this account is for. Try again.",
-      "edit": "Edit account"
-    }
+      "edit": "Edit account",
+      "menu": "Options for {name}"
+    },
+    "accountsTitle": "Accounts",
+    "accountsSubtitle": "What you have and what you owe, bank by bank.",
+    "institutions": "By bank",
+    "partial": "Incomplete",
+    "syncedAgo": "Synced {when}",
+    "notSynced": "Not synced yet",
+    "trendNote": "Lines and percentages show the last 30 days.",
+    "syncDone": "{count, plural, =0 {Up to date} one {# new transaction} other {# new transactions}}",
+    "syncFailed": "Couldn't sync",
+    "syncNothing": "No connected bank to sync",
+    "overview": {
+      "chartTitle": "What you have and what you owe",
+      "kind": "Kind",
+      "amount": "Amount",
+      "assets": "What you have",
+      "debts": "What you owe",
+      "unconverted": "{count, plural, one {# account is in a currency without an exchange rate and isn't in this total.} other {# accounts are in a currency without an exchange rate and aren't in this total.}}"
+    },
+    "consent": {
+      "expired": "Permission expired: reconnect",
+      "soon": "{days, plural, =0 {Permission ends today} one {Permission ends in # day} other {Permission ends in # days}}"
+    },
+    "sources": {
+      "manual": "Added by hand",
+      "imported": "Imported from a file"
+    },
+    "syncPartial": "{count, plural, =0 {Some accounts didn’t sync} one {# new transaction, but some accounts failed} other {# new transactions, but some accounts failed}}",
+    "consentDaysLeft": "{days, plural, one {# day of bank permission left} other {# days of bank permission left}}"
   },
   "goals": {
     "title": "Goals",
@@ -856,17 +1317,37 @@
     "newGoal": "New goal",
     "addFirst": "Create your first goal",
     "editGoal": "Edit goal",
-    "edit": "Edit",
-    "delete": "Delete",
     "deleteConfirm": "Delete this goal?",
-    "saved": "Saved",
-    "totalGoals": "Goals",
-    "of": "of",
-    "completed": "Completed",
-    "daysLeft": "days left",
-    "overdue": "Overdue",
-    "syncProgress": "Sync progress",
-    "syncDone": "{count} goals updated.",
+    "completed": "Reached",
+    "daysLeft": "{count, plural, =0 {Today} one {# day left} other {# days left}}",
+    "overdue": "Past its date",
+    "syncProgress": "Update progress",
+    "syncDone": "{count, plural, =0 {No goal changed} one {# goal updated} other {# goals updated}}",
+    "savedTotal": "Saved towards your goals",
+    "ofTarget": "of <amount></amount>",
+    "goalCount": "{count, plural, one {# goal} other {# goals}}",
+    "reachedCount": "{count, plural, one {# reached} other {# reached}}",
+    "paceTitle": "Your deadlines, month by month",
+    "paceEnough": "They need <needed></needed> a month, and you usually have that left.",
+    "paceShort": "They need <needed></needed> a month: <short></short> more than you usually have left.",
+    "paceUnknown": "They need <needed></needed> a month. Once there is a full month of transactions, you will see here if that fits.",
+    "paceUsual": "Usually left",
+    "paceNeeded": "Needed",
+    "paceBasis": "{count, plural, =0 {There are no months to use yet.} one {What you usually have left comes from the one month with transactions in the last six.} other {What you usually have left is the middle value of the # months with transactions in the last six.}}",
+    "paceMissing": "{count, plural, one {One month is} other {# months are}} missing for lack of an exchange rate.",
+    "savedOf": "<saved></saved> of <target></target>",
+    "reachedBody": "You've got all of it.",
+    "noDeadline": "No deadline",
+    "monthsLeft": "{count, plural, one {# month left} other {# months left}}",
+    "needs": "Needs <amount></amount> a month",
+    "leftToSave": "<amount></amount> to go",
+    "editNamed": "Edit {title}",
+    "deleteNamed": "Delete {title}",
+    "deleteBody": "“{title}” and its progress will be gone. This can’t be undone.",
+    "created": "Goal added",
+    "updated": "Goal saved",
+    "deleted": "Goal deleted",
+    "errorGeneric": "That didn't work. Try again.",
     "form": {
       "titleLabel": "Name",
       "emojiLabel": "Icon",
@@ -879,18 +1360,26 @@
       "titlePlaceholder": "e.g. Emergency fund",
       "notesPlaceholder": "Any notes about this goal…",
       "missingTitle": "Please enter a name.",
-      "invalidTarget": "Target must be greater than zero."
-    }
+      "invalidTarget": "Enter a target above zero, like 1500.",
+      "hint": "Say how much you want and, if you like, by when.",
+      "invalidSaved": "Enter what you have saved, like 250, or leave it empty.",
+      "invalidDeadline": "Finish the date, or clear it for no deadline."
+    },
+    "paceEven": "What they need is an estimate: what is left of each goal spread evenly until its date, as if you saved for all of them at once.",
+    "paceUnavailable": "They need <needed></needed> a month. What you usually have left can't be worked out right now.",
+    "paceNoRate": "They need <needed></needed> a month. None of your recent months can be used: they lack an exchange rate.",
+    "paceEnoughKnown": "They need <needed></needed> a month, and in the months that could be used you had that left.",
+    "paceShortKnown": "They need <needed></needed> a month: <short></short> more than you had left in the months that could be used.",
+    "unconverted": "Goals in {currencies} are left out: no exchange rate is available yet.",
+    "paceGoalNoRate": "One of your deadlines is for a goal in {currencies}, which has no exchange rate yet, so it can't be compared with what you usually have left."
   },
   "predictions": {
     "title": "Predictions",
-    "subtitle": "Forecasted spending, income, and savings.",
-    "heading": "Predictions",
-    "explainer": "We project the next few months from your recent activity. The numbers here come straight from your data — no black box.",
+    "subtitle": "What the next months could look like, from your own recent ones.",
     "emptyTitle": "Not enough data yet",
     "emptyHint": "Import or sync at least one month of transactions to see a forecast.",
     "unconverted": "This forecast leaves out amounts in {currencies}: no exchange rate is available yet, so it is incomplete.",
-    "unknownCurrency": "{count, plural, one {One recurring charge detected before currencies were tracked is} other {# recurring charges detected before currencies were tracked are}} left out of this forecast until detection finds {count, plural, one {it} other {them}} again.",
+    "unknownCurrency": "{count, plural, one {One recurring charge of unknown currency is} other {# recurring charges of unknown currency are}} left out of this forecast until detection finds {count, plural, one {it} other {them}} again.",
     "recalcButton": "Recalculate",
     "recalcRunning": "Recalculating…",
     "recalcTitle": "Recalculating predictions",
@@ -903,63 +1392,86 @@
     "recalcDoneDetail": "Everything was recomputed from your latest data ({count, plural, =0 {no recurring charges} one {# recurring charge} other {# recurring charges}} detected).",
     "recalcGuestNudge": "Guest mode is read-only — sign in to recalculate predictions.",
     "recalcClose": "Close",
-    "cumulativeLabel": "Projected over the next {months} months",
     "confidence_high": "High confidence",
     "confidence_medium": "Medium confidence",
     "confidence_low": "Low confidence",
-    "basedOnMonths": "based on {months} mo. of history",
+    "basedOnMonths": "From {months, plural, one {your last month} other {your last # months}}",
     "incomeLine": "Income",
     "expenseLine": "Spending",
     "inputsTitle": "How we got there",
-    "inputsHint": "These are the building blocks of the projection.",
+    "inputsHint": "A typical coming month, piece by piece.",
     "inputAvgIncome": "Avg. monthly income",
     "inputAvgExpense": "Avg. monthly spending",
-    "inputRecurringOut": "Recurring monthly outflows",
-    "inputVariableOut": "Variable monthly spending",
-    "topRecurringTitle": "Top recurring outflows",
+    "inputRecurringOut": "Subscriptions and recurring bills",
+    "inputVariableOut": "Everything else",
+    "topRecurringTitle": "Recurring bills",
     "historyTitle": "Recent months",
     "disclaimer": "These projections assume your recent pattern continues. Big life changes — a new job, a move, a baby — will shift the numbers.",
     "inputFixedIncome": "Fixed monthly income",
-    "inputHabitualOut": "Habitual monthly outflows",
-    "topRecurringInflowsTitle": "Detected recurring income",
-    "topHabitualTitle": "Habitual merchants",
-    "habitualHint": "Merchants where each charge varies but the monthly total stays in a predictable range — e.g. groceries.",
+    "inputHabitualOut": "Regular shops and places",
+    "topRecurringInflowsTitle": "Income we can count on",
+    "topHabitualTitle": "Where you keep going back",
+    "habitualHint": "Each visit differs, but the month adds up to much the same: the supermarket, for example.",
     "noRecurringIncomeDetected": "We haven't spotted a stable monthly deposit yet. Once we see 3 payroll-style transfers, this will read as fixed income instead of an average.",
     "monthlySuffix": "/mo",
-    "monthsSeenSuffix": "{n} mo",
     "accountSelectorLabel": "Account",
-    "accountSelectorAll": "All accounts"
+    "pickTitle": "Choose an account",
+    "pickHint": "Each one has its own income and spending, so each has its own forecast.",
+    "cumulativeSaved": "You could save in the next {months, plural, one {month} other {# months}}",
+    "cumulativeShort": "You could be short in the next {months, plural, one {month} other {# months}}",
+    "cumulativeNeutral": "Your balance over the next {months, plural, one {month} other {# months}}",
+    "likelyRange": "Most likely between <low></low> and <high></high>.",
+    "chartTitle": "Income and spending, month by month",
+    "chartSummary": "Each coming month: about <income></income> in and <expense></expense> out.",
+    "chartNote": "Striped months are estimates. {month} is missing because it isn’t over yet.",
+    "chartNoteBand": "Striped months are estimates, and the line on spending shows where most would land. {month} is missing because it isn’t over yet.",
+    "month": "Month",
+    "netLine": "Left over",
+    "projectedMonth": "{month} (estimate)",
+    "piece": "Part",
+    "amount": "Amount",
+    "inputIncome": "Usual monthly income",
+    "short": {
+      "income": "Income",
+      "recurring": "Recurring",
+      "habitual": "Regular",
+      "variable": "The rest",
+      "left": "Left"
+    },
+    "averages": "Lately you averaged <income></income> in and <expense></expense> out a month.",
+    "recurringHint": "The same charge, over and over: subscriptions, rent, insurance.",
+    "incomeHint": "Deposits that come in every month.",
+    "noIncomeTitle": "No steady income found yet",
+    "monthsSeen": "Seen in {count, plural, one {# month} other {# months}}",
+    "historyHint": "What was left over each month.",
+    "historySub": "<income></income> in · <expense></expense> out",
+    "expenseRange": "(likely <low></low> to <high></high>)"
   },
   "opportunities": {
     "title": "Opportunities",
-    "subtitle": "Concrete savings ideas and your investor profile.",
-    "heading": "Growth & Opportunities",
-    "explainer": "Each opportunity below is computed from your real numbers. We surface savings wins, goal projections, and emergency-fund targets — never specific investment products.",
-    "opportunitiesTitle": "Your top opportunities",
-    "noOpportunities": "Nothing flagged right now. Keep going!",
+    "subtitle": "Where you could save, what lies ahead, and your investor profile.",
+    "opportunitiesTitle": "Where to start",
+    "noOpportunities": "Nothing stands out right now. Keep going!",
     "forecastIncomplete": "Goal, savings and emergency-fund projections are hidden for now: part of your history or recurring charges is in a currency without an exchange rate yet, so the forecast is incomplete.",
+    "forecastUnknownCurrency": "Goal, savings and emergency-fund projections are hidden for now: the currency of a recurring charge is unknown. They come back once its charges show up again, for example after you import or sync them.",
     "noDataTitle": "No numbers to work from yet",
     "noDataBody": "Opportunities are computed from your real transactions — savings wins, goal projections and emergency-fund targets. Connect a bank or import a statement first and they'll appear here.",
-    "viewLabel": "Open",
-    "subOverlapTitle": "{n} subscriptions in {category}",
-    "subOverlapBody": "Cutting the cheapest one back saves about {amount}/mo.",
-    "overspendTitle": "{category} is {pct}% over budget",
-    "overspendBody": "Bring it back to budget to save about {amount} this month.",
-    "goalProjectionTitle": "{goal} on track for {date}",
-    "goalProjectionWithDeadline": "You need about {amount}/mo more to hit your {date} target.",
-    "goalProjectionOpenEnded": "Saving {amount}/mo at your current pace gets you there.",
-    "goalProjectionStalled": "Goal stalled — current spending is at or above income, so the saved amount isn't growing.",
-    "savingsRunwayTitle": "Next {months} months",
-    "savingsRunwayBody": "On the current trajectory you'll save about {amount} in total. That could fund the next chunk of your top goal or boost your emergency fund.",
-    "savingsRunwayDeficit": "On the current trajectory you'd be short by about {amount}. Cutting variable spending or pausing a recurring charge brings this back into the green.",
-    "emergencyTitle": "Emergency fund target",
-    "emergencyBody": "A common rule of thumb: keep 3 to 6 months of expenses liquid. For you that's {three} to {six}.",
+    "subOverlapTitle": "{count} subscriptions in {category}",
+    "subOverlapBody": "What you save by dropping the cheapest one.",
+    "overspendTitle": "{category}: {pct}% over budget",
+    "overspendTitleAtLeast": "{category}: at least {pct}% over budget",
+    "overspendBody": "What you save by going back to your budget.",
+    "overspendBodyAtLeast": "What you save, at least, by going back to your budget. Some spending has no exchange rate yet and isn’t counted.",
+    "goalProjectionStalled": "Nothing is left over at the end of the month, so this goal isn’t growing.",
+    "savingsRunwayTitle": "The next {months, plural, one {month} other {# months}}",
+    "savingsRunwayBody": "If things go on as they are, you would save about <amount></amount>.",
+    "savingsRunwayDeficit": "If things go on as they are, you would be short by about <amount></amount>.",
+    "emergencyTitle": "Your emergency fund",
+    "emergencyBody": "A common rule is three to six months of spending within reach. For you that is <three></three> to <six></six>.",
     "profileTitle": "Investor profile",
-    "profileSubtitle": "Helps the AI Coach personalize the framing of your plan. Stays on this device.",
-    "profileIntro": "Pick the option closest to your situation. Nothing here is shared with anyone — it only personalizes the AI Coach replies.",
+    "profileIntro": "Pick what fits you best. It shapes how the AI coach answers and which plan fits you in Invest.",
     "profileSave": "Save profile",
-    "profileSaving": "Saving…",
-    "profileSaved": "Saved",
+    "profileSaved": "Profile saved",
     "profileError": "Couldn't save the profile. Please try again.",
     "profileNoteLabel": "A short note for yourself (optional)",
     "profileNotePlaceholder": "e.g. \"Want to retire by 55, prioritize FIRE\". This stays on your device and is never sent to the AI.",
@@ -997,7 +1509,19 @@
     "goalEducation": "Education",
     "goalFreedom": "Financial independence",
     "goalOther": "Something else",
-    "disclaimer": "These suggestions are educational planning prompts, not investment advice. We never recommend specific stocks, funds, or financial products. For decisions on individual products, consult a regulated financial advisor."
+    "disclaimer": "These suggestions are educational planning prompts, not investment advice. We never recommend specific stocks, funds, or financial products. For decisions on individual products, consult a regulated financial advisor.",
+    "upTo": "You could save each month up to",
+    "upToNone": "Where you could save",
+    "upToSub": "{count, plural, one {In one place} other {In # places}}, from this month’s numbers",
+    "outlookTitle": "What lies ahead",
+    "goalReaches": "Putting in everything you have left each month (<amount></amount>) would get you there by {date}.",
+    "goalShort": "To make it by {date} you need <amount></amount> a month more than you have left.",
+    "profileUnsaved": "These are sample answers until you save yours.",
+    "profileGuest": "Guest mode is read-only: sign in to save your profile.",
+    "goalBeyond": "Putting in everything you have left each month (<amount></amount>) would take more than 50 years.",
+    "upToKnown": "From what has a known amount, you could save each month at least",
+    "subOverlapBodyPartial": "What you save by dropping the cheapest of those with a known price.",
+    "goalsNoRate": "Goals in {currencies} are missing: no exchange rate is available yet."
   },
   "investments": {
     "title": "Investments",
@@ -1008,10 +1532,11 @@
     },
     "ui": {
       "tabs": {
-        "recommendations": "Recommendations",
+        "recommendations": "Ideas",
         "portfolio": "Portfolio",
         "history": "History",
-        "alerts": "Alerts"
+        "alerts": "Alerts",
+        "label": "Investment sections"
       },
       "actions": {
         "buy": "Record buy",
@@ -1019,7 +1544,14 @@
         "fee": "Fee",
         "price": "Add price",
         "brokers": "Brokers",
-        "settings": "Settings"
+        "settings": "Settings",
+        "trade": "Trade",
+        "cash": "Cash or dividend",
+        "transfer": "Transfer",
+        "transferPick": "Which holding moves to another broker?",
+        "more": "More",
+        "assign": "Assign broker",
+        "refresh": "Refresh prices"
       },
       "disclaimer": {
         "title": "Before you start",
@@ -1349,7 +1881,11 @@
         "entryPrice": "Entry price",
         "pnl": "Gain/loss",
         "noBroker": "No broker",
-        "editLot": "Edit this buy"
+        "editLot": "Edit this buy",
+        "holdings": "Holdings",
+        "mapTitle": "How it is spread",
+        "mapEmpty": "Holdings show here once they have a price.",
+        "holding": "Holding"
       },
       "history": {
         "realized": "Realized gain",
@@ -1394,7 +1930,12 @@
         "noInstrument": "Account",
         "snappedFrom": "entered {time}",
         "edit": "Edit",
-        "noBroker": "No broker"
+        "noBroker": "No broker",
+        "month": "Month",
+        "gains": "Gains",
+        "losses": "Losses",
+        "netPaid": "Received",
+        "withheldLabel": "Withheld"
       },
       "recs": {
         "loadError": "The recommendations couldn't be loaded. Reload the page; if it keeps failing, check the server log.",
@@ -1619,7 +2160,12 @@
           "expected": "Expected return",
           "volatility": "Volatility",
           "perYear": "{value}/yr",
-          "footnote": "Uses cautious long-run assumptions for each part of the mix, not recent returns. Weak and strong cases: 1 in 10 outcomes ends below or above them. It's a range of possibilities, not a forecast or a promise."
+          "footnote": "Uses cautious long-run assumptions for each part of the mix, not recent returns. Weak and strong cases: 1 in 10 outcomes ends below or above them. It's a range of possibilities, not a forecast or a promise.",
+          "today": "Today",
+          "inYears": "In {years} years",
+          "chartTitle": "Range of outcomes year by year",
+          "yearCol": "Year",
+          "yearN": "Year {n}"
         },
         "sizing": {
           "title": "How much to invest",
@@ -1660,11 +2206,23 @@
           },
           "unconverted": "{count, plural, one {One account} other {# accounts}} in another currency couldn't be converted, so {count, plural, one {it isn't} other {they aren't}} counted.",
           "monthsUnconverted": "{count, plural, one {One month} other {# months}} with amounts in a currency without an exchange rate {count, plural, one {is} other {are}} left out of the spending estimate, so it may be low. Enter your monthly spending under Adjust if it is.",
+          "monthsUnconvertedIncome": "{count, plural, one {One month} other {# months}} with amounts in a currency without an exchange rate {count, plural, one {is} other {are}} left out of the income estimate, so it may be off. Enter your monthly income under Adjust if it is.",
+          "monthsUnconvertedEmergency": "{count, plural, one {One month} other {# months}} with amounts in a currency without an exchange rate {count, plural, one {is} other {are}} left out when checking how steady your income is, so the emergency fund may need more or fewer months. If so, set the months under Adjust.",
           "debt": "Your debts cost less than 6% a year, so investing can go ahead alongside their payments.",
           "invested": "You already have <amount></amount> invested; the orders cover the whole portfolio, not just the new money.",
           "liquidByPurpose": "Day-to-day <spending></spending> · emergency fund <emergency></emergency> · savings <savings></savings>.",
           "emergencyHeld": "You've set aside <held></held> as your emergency fund; all of it stays there.",
-          "monthlyHintDebt": "{pct} of what's left of your monthly surplus of <surplus></surplus> after <debt></debt> for your debts."
+          "monthlyHintDebt": "{pct} of what's left of your monthly surplus of <surplus></surplus> after <debt></debt> for your debts.",
+          "steps": {
+            "liquid": "Cash",
+            "emergency": "Emergency",
+            "buffer": "Buffer",
+            "goals": "Goals",
+            "kept": "Kept",
+            "deployable": "To invest",
+            "available": "Available"
+          },
+          "goalsUnconverted": "{count, plural, one {One goal due soon} other {# goals due soon}} in another currency couldn't be converted, so {count, plural, one {its} other {their}} money isn't set aside: you may have less available."
         },
         "sizingDialog": {
           "title": "Adjust the amounts",
@@ -1700,7 +2258,8 @@
           "baseline": "Every plan starts from fixed rules: low-cost, diversified UCITS funds. When an AI model is used, code checks that it stays within the tier's limits and that every number shown comes from real data.",
           "traspasos": "In Spain you can move money between investment funds without paying tax until you sell (a traspaso). ETFs don't qualify: selling one to buy another is a taxable sale. An index fund tracking the same index is an alternative if that matters to you.",
           "accumulating": "Accumulating share classes reinvest dividends, so there's no tax on them until you sell."
-        }
+        },
+        "risk": "Risk {level} of {of}"
       },
       "alerts": {
         "loadError": "The alerts couldn't be loaded. Your ledger is fine; try again in a moment.",
@@ -1853,7 +2412,10 @@
           "superseded": "replaced"
         },
         "noBarYet": "no bar yet",
-        "method": "Out of sample: each plan counts only from the trading day after it was made, held at its weights with daily rebalancing; cash earns nothing. Time-weighted, in your currency, with dividends reinvested, before costs and taxes. Past results don't predict future ones."
+        "method": "Out of sample: each plan counts only from the trading day after it was made, held at its weights with daily rebalancing; cash earns nothing. Time-weighted, in your currency, with dividends reinvested, before costs and taxes. Past results don't predict future ones.",
+        "line": "Line",
+        "from": "From",
+        "return": "Return"
       },
       "memory": {
         "title": "What the advisor remembers",
@@ -1906,7 +2468,7 @@
         "intro": "What your holdings move with underneath, whatever currency they're quoted in: a world fund bought in euros is mostly dollars.",
         "other": "Other",
         "method": "Look-through by index, approximate (weights reviewed {asOf}); hedged share classes count as their hedge currency, single stocks as their home country's.",
-        "guessed": "{amount} is counted in its quote currency for lack of data."
+        "guessed": "<amount></amount> is counted in its quote currency for lack of data."
       },
       "tax": {
         "title": "Tax estimate (Spain, savings base)",
@@ -1981,6 +2543,74 @@
         "cancel": "Cancel",
         "save": "{count, plural, one {Assign to # transaction} other {Assign to # transactions}}",
         "saved": "{count, plural, =0 {Nothing to change} one {Broker set on # transaction} other {Broker set on # transactions}}"
+      },
+      "hero": {
+        "title": "Your portfolio",
+        "chart": "Portfolio value",
+        "today": "today",
+        "todayPartial": "today, without holdings that have no live quote",
+        "costLine": "Cost of what you hold",
+        "info": "What's in this value",
+        "infoTitle": "What's behind it",
+        "unpriced": "Some holdings have no price yet: they count at what they cost.",
+        "noPrices": "There are no stored prices to draw its history yet.",
+        "missingFx": "A transaction in another currency has no rate for its day, so the history isn't drawn.",
+        "partial": "Some days are missing, when a holding had no price.",
+        "unavailable": "Its history couldn't be read right now."
+      },
+      "groups": {
+        "label": "Group holdings",
+        "broker": "Broker",
+        "asset": "Asset type",
+        "robo": "Robo-advisor",
+        "noBroker": "No broker",
+        "share": "{pct} of the portfolio",
+        "unpriced": "Has unpriced holdings",
+        "kinds": {
+          "funds": "Funds and ETFs",
+          "stocks": "Stocks",
+          "commodities": "Commodities",
+          "cash": "Cash",
+          "other": "Other",
+          "robo": "Suggested in Ideas",
+          "self": "Your own picks"
+        },
+        "sharePriced": "{pct} of what has a price"
+      },
+      "drift": {
+        "title": "Against your plan",
+        "body": "What each part weighs now, and what your profile says it should.",
+        "sleeve": "Part",
+        "now": "Now",
+        "plan": "Plan",
+        "of": "plan {pct}",
+        "outside": "Outside the plan",
+        "incomplete": "Holdings without a price are left out of what each part weighs now."
+      },
+      "holding": {
+        "loading": "Loading…",
+        "closed": "This position has been sold in full. Its result is in History.",
+        "buy": "Buy",
+        "sell": "Sell",
+        "transfer": "Transfer",
+        "price": "Price",
+        "priceNow": "Price",
+        "today": "Today",
+        "sinceBought": "since you bought",
+        "chart": "Price in {currency}",
+        "noHistory": "No price history",
+        "noHistoryBody": "It shows once closes of this security are stored.",
+        "tradeDay": "Day",
+        "tradeType": "Trade",
+        "tradePrice": "Price",
+        "buys": "Your buys",
+        "sells": "Your sells",
+        "effectsTitle": "Price and currency",
+        "effectsBody": "How much of the gain in {home} comes from the price, and how much from the exchange rate.",
+        "priceEffect": "From the price",
+        "fxEffect": "From the {currency}",
+        "at": "at {price}",
+        "fromIdeas": "suggested in Ideas"
       }
     }
   },
@@ -1992,7 +2622,7 @@
     },
     "overspend": {
       "title": "{name} budget exceeded",
-      "body": "You've spent {pct}% over your {name} budget this month.",
+      "body": "You've spent {atLeast, select, yes {at least } other {}}{pct}% over your {name} budget this month.{atLeast, select, yes { Some spending has no exchange rate yet and isn't counted.} other {}}",
       "action": "View budgets"
     },
     "on_track": {
@@ -2051,12 +2681,156 @@
     "belowMinimums": "This amount doesn't cover the minimum payments, so some debts will fall behind.",
     "rateUnknown": "Some debts have no interest rate, so their interest is left out. Add the rate to the account for an accurate plan.",
     "unconverted": "{count, plural, one {# debt is in a currency without an exchange rate and is left out.} other {# debts are in a currency without an exchange rate and are left out.}}",
-    "chartLabel": "Total owed over time",
+    "chartLabel": "What you still owe",
     "order": "Payoff order (highest interest first)",
     "rateMissing": "No rate set",
     "rate": "{rate}% a year",
     "paidIn": "{count, plural, one {paid in # month} other {paid in # months}}",
     "saveError": "Couldn't save the amount. Try again.",
-    "saved": "Payoff plan updated"
+    "saved": "Payoff plan updated",
+    "timelineLabel": "When each debt is paid",
+    "month": "Month",
+    "total": "Total",
+    "today": "Today",
+    "debtFreeIncluded": "Free of the debts included by",
+    "chartLabelIncluded": "What you still owe on the debts included"
+  },
+  "charts": {
+    "showData": "Show data",
+    "summary": "From <start></start> to <end></end>. Lowest <min></min>, highest <max></max>.",
+    "other": "Other",
+    "rangeLabel": "Time range",
+    "ranges": {
+      "1W": "1W",
+      "1M": "1M",
+      "3M": "3M",
+      "YTD": "YTD",
+      "1Y": "1Y",
+      "ALL": "All"
+    },
+    "rangesLong": {
+      "1W": "Past week",
+      "1M": "Past month",
+      "3M": "Past 3 months",
+      "YTD": "This year",
+      "1Y": "Past year",
+      "ALL": "All time"
+    },
+    "scrubLabel": "{title}: move through the chart with the arrow keys",
+    "scrubValue": "{date}: {amount}",
+    "table": {
+      "date": "Date",
+      "value": "Value",
+      "item": "Item",
+      "amount": "Amount",
+      "share": "Share"
+    },
+    "legend": "Legend",
+    "today": "Today",
+    "target": "Target",
+    "pace": "Expected by today"
+  },
+  "tours": {
+    "label": "How it works",
+    "transactions": {
+      "1": {
+        "title": "Your transactions",
+        "body": "Everything that came in and went out, by day. Search, filter by bank or category, and tap a transaction to change its category."
+      },
+      "2": {
+        "title": "Spending heatmap",
+        "body": "One square per day: the stronger the colour, the more you spent. Open it to see each month and whether it ended with savings."
+      },
+      "3": {
+        "title": "Pick your days",
+        "body": "In the open calendar, tap one or more days and the list below shows only those. Tap them again, or remove the filter above the list, to see everything."
+      }
+    },
+    "import": {
+      "1": {
+        "title": "Bring in your data",
+        "body": "You can import transactions from any bank, even one you haven't connected. All you need is a CSV or Excel file exported from it."
+      },
+      "2": {
+        "title": "Standard format",
+        "body": "A file with five columns, date, amount, currency, merchant and description, is read directly, without AI. Open this card for an example. If your bank's is different, Automatic works it out."
+      },
+      "3": {
+        "title": "Choose the file",
+        "body": "Choose it, drop it here or paste its text, then import. Automatic suits most files. AI is for unusual ones, and Standard never uses AI."
+      },
+      "4": {
+        "title": "Sample data",
+        "body": "Just looking around? Load made-up transactions to see how everything works."
+      }
+    },
+    "predictions": {
+      "1": {
+        "title": "What are predictions?",
+        "body": "An estimate of your income, spending and savings for the next months, from your own transactions. No AI is involved."
+      },
+      "2": {
+        "title": "What you could save",
+        "body": "Everything the coming months would leave you, added up. In red, spending would be higher than income."
+      },
+      "3": {
+        "title": "Where it comes from",
+        "body": "Your income, minus what repeats every month, the places you keep going back to, and the rest. The more of it repeats, the better the estimate."
+      }
+    },
+    "opportunities": {
+      "1": {
+        "title": "Two parts",
+        "body": "Places where you could save, worked out from your data, and an investor profile that shapes the coach’s answers."
+      },
+      "2": {
+        "title": "Where you could save",
+        "body": "The longer the bar, the more you would save in a month. Tap one to go and fix it."
+      },
+      "3": {
+        "title": "Your investor profile",
+        "body": "Six quick questions. The AI coach uses the answers to fit its advice to you. Your note is never sent to the AI."
+      },
+      "4": {
+        "title": "Good to know",
+        "body": "These are ideas for planning, not financial advice, and they never name a product."
+      }
+    },
+    "investments": {
+      "1": {
+        "title": "Your portfolio",
+        "body": "What you have invested, what it is worth today, and what you have really gained, fees, dividends and currencies included."
+      },
+      "2": {
+        "title": "The value and its history",
+        "body": "Slide along the chart to see any day. The dashed line is the cost of what you still hold; the ⓘ says what the value is made of."
+      },
+      "3": {
+        "title": "Record what you do",
+        "body": "Buys and sells, dividends and fees, transfers between brokers, and in More, typed prices and settings."
+      },
+      "4": {
+        "title": "Your holdings",
+        "body": "Group them by broker, by type, or by what Ideas suggested. Tap one to see its price with your trades on it, its lots, and how much of the gain is currency."
+      },
+      "5": {
+        "title": "Ideas, history and alerts",
+        "body": "Ideas suggests how to invest for your profile (not advice), History keeps what you sold and the tax, and Alerts tells you what to look at."
+      }
+    },
+    "importGuest": {
+      "1": {
+        "title": "Bring in your data",
+        "body": "You can import transactions from any bank, even one you haven't connected. All you need is a CSV or Excel file exported from it."
+      },
+      "2": {
+        "title": "Standard format",
+        "body": "A file with five columns, date, amount, currency, merchant and description, is read directly, without AI. Open this card for an example. If your bank's is different, Automatic works it out."
+      },
+      "3": {
+        "title": "Sample data",
+        "body": "As a guest you can't import your own files. Load made-up transactions to see how everything works."
+      }
+    }
   }
 }

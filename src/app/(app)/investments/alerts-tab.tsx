@@ -13,8 +13,10 @@ import {
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
+import { Bullet } from "@/components/charts/bullet";
 import { useToast } from "@/components/toaster";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { EmptyState } from "@/components/ui/empty-state";
 import { formatAmount } from "@/lib/format";
 import { useDisplayTimeZone } from "@/lib/i18n/use-display-time-zone";
 import { dismissAlertAction, runReviewAction } from "@/lib/investments/alert-actions";
@@ -65,7 +67,7 @@ export function AlertsTab({
 
   if (!alerts) {
     return (
-      <Notice tone="error" icon={<BellOff className="text-[color:var(--error)]" />}>
+      <Notice tone="error" icon={<BellOff className="text-loss" />}>
         {t("loadError")}
       </Notice>
     );
@@ -117,12 +119,10 @@ export function AlertsTab({
 
   return (
     <div className="grid gap-4">
-      <section className="coin-card flex flex-col gap-3 p-5 sm:flex-row sm:items-start sm:justify-between">
+      <section className="glass rounded-card flex flex-col gap-3 p-5 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <h3 className="text-[15px] font-semibold">{t("title")}</h3>
-          <p className="mt-1 text-[13px] leading-relaxed text-[color:var(--text-secondary)]">
-            {t("intro")}
-          </p>
+          <h3 className="text-headline">{t("title")}</h3>
+          <p className="mt-1 text-subhead leading-relaxed text-ink-2">{t("intro")}</p>
         </div>
         {canWrite ? (
           <ActionButton
@@ -136,7 +136,7 @@ export function AlertsTab({
       </section>
 
       {alerts.open.length === 0 ? (
-        <p className="coin-card p-5 text-[13px] text-[color:var(--text-secondary)]">{t("empty")}</p>
+        <EmptyState className="glass rounded-card" Icon={BellOff} title={t("empty")} compact />
       ) : (
         alerts.open.map((a) => {
           const holding = holdingFor(a.securityId);
@@ -179,18 +179,18 @@ export function AlertsTab({
       )}
 
       {alerts.past.length > 0 ? (
-        <section className="coin-card p-5">
-          <h3 className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
+        <section className="glass rounded-card p-5">
+          <h3 className="text-subhead font-semibold uppercase tracking-[0.08em] text-ink-3">
             {t("past")}
           </h3>
-          <ul className="mt-2 divide-y divide-[color:var(--border-default)]">
+          <ul className="mt-2 divide-y divide-stroke">
             {alerts.past.map((a) => (
               <li key={a.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
-                <div className="min-w-0 text-[13px]">
+                <div className="min-w-0 text-subhead">
                   {a.symbol ? <span className="font-mono font-semibold">{a.symbol}</span> : null}{" "}
-                  <span className="text-[color:var(--text-secondary)]">{titleOf(t, a)}</span>
+                  <span className="text-ink-2">{titleOf(t, a)}</span>
                 </div>
-                <div className="flex items-center gap-2 text-[12px] text-[color:var(--text-tertiary)]">
+                <div className="flex items-center gap-2 text-caption text-ink-3">
                   <Badge tone={a.status === "acted" ? "success" : "neutral"}>
                     {t(`status.${a.status}`)}
                   </Badge>
@@ -247,7 +247,7 @@ function DividendButton({
   );
 }
 
-function AlertCard({
+export function AlertCard({
   alert: a,
   home,
   intlLocale,
@@ -262,39 +262,49 @@ function AlertCard({
   const tz = useDisplayTimeZone();
   const ts = useTranslations("investments.ui.recs.stats");
   const statText = useStatText(intlLocale);
-  const tone = a.severity === "info" ? "neutral" : "warning";
+  const tone =
+    a.severity === "critical" ? "danger" : a.severity === "warning" ? "warning" : "neutral";
 
   return (
     <article
       className={cn(
-        "coin-card p-4",
-        a.severity === "critical" && "border border-[color:var(--error)]/40",
-        a.severity === "warning" && "border border-[color:var(--warning)]/40",
+        "glass rounded-card p-4",
+        a.severity === "critical" && "border border-loss/40",
+        a.severity === "warning" && "border border-warn/40",
       )}
     >
       <div className="flex flex-wrap items-center gap-1.5">
-        {a.symbol ? <span className="font-mono text-[13px] font-semibold">{a.symbol}</span> : null}
+        {a.symbol ? <span className="font-mono text-subhead font-semibold">{a.symbol}</span> : null}
         <Badge tone={tone}>{t(`severity.${a.severity}`)}</Badge>
         <Badge tone={a.origin === "ai" ? "brand" : "neutral"}>{t(`origin.${a.origin}`)}</Badge>
       </div>
-      <h4 className="mt-1 text-[14px] font-medium leading-snug">
+      <h4 className="mt-1 text-callout font-medium leading-snug">
         {titleOf(t, a)}
-        {a.name ? <span className="text-[color:var(--text-secondary)]"> · {a.name}</span> : null}
+        {a.name ? <span className="text-ink-2"> · {a.name}</span> : null}
       </h4>
 
-      <p className="mt-2 text-[13px] leading-relaxed text-[color:var(--text-secondary)]">
+      <p className="mt-2 text-subhead leading-relaxed text-ink-2">
         {a.rationale ?? t(`rules.${rulesKey(a)}`)}
       </p>
 
       {a.facts.length > 0 ? (
-        <ul className="mt-2 grid gap-1 text-[12.5px] leading-snug">
+        <ul className="mt-2 grid gap-1 text-subhead leading-snug">
           {a.facts.map((f) => (
             <li key={factKey(f)} className="flex gap-2">
-              <span aria-hidden className="text-[color:var(--text-tertiary)]">
+              <span aria-hidden className="text-ink-3">
                 •
               </span>
-              <span>
+              <span className="min-w-0 flex-1">
                 <FactText fact={f} home={home} intlLocale={intlLocale} />
+                {f.code === "drift" ? (
+                  <Bullet
+                    className="mt-1.5 max-w-xs"
+                    value={f.currentBps / 10_000}
+                    target={f.targetBps / 10_000}
+                    max={Math.max(1, f.currentBps / 10_000)}
+                    tone={f.off ? "warn" : "gain"}
+                  />
+                ) : null}
               </span>
             </li>
           ))}
@@ -302,18 +312,17 @@ function AlertCard({
       ) : null}
 
       {a.counterpoint ? (
-        <p className="mt-2 text-[12.5px] leading-relaxed text-[color:var(--text-secondary)]">
-          <span className="font-medium text-[color:var(--text-primary)]">{t("counterpoint")}</span>{" "}
-          {a.counterpoint}
+        <p className="mt-2 text-subhead leading-relaxed text-ink-2">
+          <span className="font-medium text-ink-1">{t("counterpoint")}</span> {a.counterpoint}
         </p>
       ) : null}
 
       {a.baseRates.length > 0 ? (
         <div className="mt-3">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
+          <div className="text-micro font-semibold uppercase tracking-[0.08em] text-ink-3">
             {t("baseRates.title")}
           </div>
-          <ul className="mt-1 grid gap-1 text-[12.5px] leading-snug">
+          <ul className="mt-1 grid gap-1 text-subhead leading-snug">
             {a.baseRates.map((b) => (
               <li key={b.trigger}>
                 <BaseRateText rate={b} intlLocale={intlLocale} />
@@ -326,12 +335,9 @@ function AlertCard({
       {a.stats.length > 0 ? (
         <ul className="mt-3 flex flex-wrap gap-1.5">
           {a.stats.map((s) => (
-            <li
-              key={s.key}
-              className="rounded-md bg-[color:var(--surface-app)] px-2 py-1 text-[12px] leading-none"
-            >
-              <span className="text-[color:var(--text-tertiary)]">{ts(s.key)}</span>{" "}
-              <span className="font-medium tabular-nums">{statText(s)}</span>
+            <li key={s.key} className="rounded-chip bg-nest px-2 py-1 text-caption leading-none">
+              <span className="text-ink-3">{ts(s.key)}</span>{" "}
+              <span className="font-medium tnum">{statText(s)}</span>
             </li>
           ))}
         </ul>
@@ -339,22 +345,22 @@ function AlertCard({
 
       {a.sources.length > 0 ? (
         <div className="mt-3">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
+          <div className="text-micro font-semibold uppercase tracking-[0.08em] text-ink-3">
             {t("sources")}
           </div>
           <ul className="mt-1 grid gap-1">
             {a.sources.map((s) => (
-              <li key={s.id} className="text-[12.5px] leading-snug">
+              <li key={s.id} className="text-subhead leading-snug">
                 <a
                   href={s.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-start gap-1 text-[color:var(--brand-primary)] hover:underline"
+                  className="inline-flex items-start gap-1 text-brand hover:underline"
                 >
                   <span>{s.title}</span>
                   <ExternalLink className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
                 </a>
-                <span className="text-[color:var(--text-tertiary)]">
+                <span className="text-ink-3">
                   {[s.publisher, s.publishedAt > 0 ? fmtDay(s.publishedAt, intlLocale, tz) : null]
                     .filter(Boolean)
                     .map((x) => ` · ${x}`)
@@ -366,8 +372,8 @@ function AlertCard({
         </div>
       ) : null}
 
-      <div className="mt-3 flex flex-col gap-3 border-t border-[color:var(--border-default)] pt-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-[12px] text-[color:var(--text-tertiary)]">
+      <div className="mt-3 flex flex-col gap-3 border-t border-stroke pt-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-caption text-ink-3">
           {a.updatedAt > a.createdAt + 60_000
             ? t("raisedUpdated", {
                 raised: fmtDay(a.createdAt, intlLocale, tz),

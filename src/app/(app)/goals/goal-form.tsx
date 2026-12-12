@@ -1,288 +1,246 @@
 "use client";
 
-import { Loader2, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
-import { createPortal } from "react-dom";
+import { useTranslations } from "next-intl";
+import { type FormEvent, type ReactNode, useState, useTransition } from "react";
+import { useToast } from "@/components/toaster";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import type { Goal } from "@/db/schema";
+import { parseCents } from "@/lib/format/parse-cents";
 import { type CreateGoalInput, createGoalAction, updateGoalAction } from "@/lib/goals/actions";
-import { cn } from "@/lib/utils";
+import { toInputNumber } from "@/lib/investments/input";
 
-const EMOJI_PRESETS = ["🎯", "🏠", "✈️", "🚗", "💍", "📚", "🎓", "🏖️", "💰", "🎸", "🐶", "🌱"];
+const EMOJIS = ["🎯", "🏠", "✈️", "🚗", "💍", "📚", "🎓", "🏖️", "💰", "🎸", "🐶", "🌱"];
 
-interface GoalFormProps {
-  goal?: Goal | null;
-  labels: {
-    titleLabel: string;
-    emojiLabel: string;
-    targetLabel: string;
-    savedLabel: string;
-    deadlineLabel: string;
-    notesLabel: string;
-    save: string;
-    cancel: string;
-    newGoal: string;
-    editGoal: string;
-    titlePlaceholder: string;
-    notesPlaceholder: string;
-    missingTitle: string;
-    invalidTarget: string;
+type FieldError = "missingTitle" | "invalidTarget" | "invalidSaved" | "invalidDeadline";
+
+/** The form's fields as an action input, or the first thing that's wrong. */
+function readForm(
+  fd: FormData,
+): { input: Omit<CreateGoalInput, "currency"> } | { error: FieldError } {
+  const text = (name: string) => String(fd.get(name) ?? "").trim();
+  // Strict: "1,500" or "1.500" is refused, not read as 1.50 or 1.5, since
+  // this form saves without showing back the amount it understood.
+  const title = text("title");
+  const targetCents = parseCents(text("target"));
+  const savedCents = text("saved") === "" ? 0 : parseCents(text("saved"));
+  if (!title) return { error: "missingTitle" };
+  if (!targetCents) return { error: "invalidTarget" };
+  if (savedCents === null) return { error: "invalidSaved" };
+  const deadline = text("deadline");
+  return {
+    input: {
+      title,
+      emoji: text("emoji"),
+      targetCents,
+      savedCents,
+      deadline: deadline ? Date.parse(deadline) : null,
+      notes: text("notes") || null,
+    },
   };
-  currency: string;
-  onClose: () => void;
 }
 
-export function GoalForm({ goal, labels, currency, onClose }: GoalFormProps) {
+/** Adds a goal or changes one, in a sheet. */
+export function GoalForm({
+  goal,
+  currency,
+  intlLocale,
+  onClose,
+}: {
+  goal: Goal | null;
+  /** What the amounts are in: the goal's own currency, or the home one for a new goal. */
+  currency: string;
+  intlLocale: string;
+  /** Once the sheet has slid out, so the parent can unmount it. */
+  onClose: () => void;
+}) {
+  const t = useTranslations("goals");
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
-  const [error, setError] = useState<string | null>(null);
-  const [emoji, setEmoji] = useState(goal?.emoji ?? "🎯");
-  const titleRef = useRef<HTMLInputElement>(null);
+  const toast = useToast();
+  const [open, setOpen] = useState(true);
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<FieldError | "failed" | null>(null);
 
-  useEffect(() => {
-    titleRef.current?.focus();
-  }, []);
-
-  function toInputCents(val: string): number {
-    const n = Number.parseFloat(val.replace(",", "."));
-    if (Number.isNaN(n)) return 0;
-    return Math.round(n * 100);
-  }
-
-  function toCurrencyInput(cents: number): string {
-    if (cents === 0) return "";
-    return (cents / 100).toFixed(2);
-  }
-
-  function deadlineToInput(ts: number | null | undefined): string {
-    if (!ts) return "";
-    return new Date(ts).toISOString().slice(0, 10);
-  }
-
-  function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const fd = new FormData(e.currentTarget);
-    const title = String(fd.get("title") ?? "").trim();
-    const targetCents = toInputCents(String(fd.get("target") ?? "0"));
-    const savedCents = toInputCents(String(fd.get("saved") ?? "0"));
-    const deadlineVal = String(fd.get("deadline") ?? "");
-    const deadline = deadlineVal ? new Date(deadlineVal).getTime() : null;
-    const notes = String(fd.get("notes") ?? "").trim() || null;
-
-    if (!title) {
-      setError(labels.missingTitle);
+    const form = e.currentTarget;
+    // A half-typed date reads as "", which would save as no deadline at all.
+    const deadline = form.elements.namedItem("deadline");
+    const read =
+      deadline instanceof HTMLInputElement && deadline.validity.badInput
+        ? ({ error: "invalidDeadline" } as const)
+        : readForm(new FormData(form));
+    if ("error" in read) {
+      setError(read.error);
+      const field = {
+        missingTitle: "title",
+        invalidTarget: "target",
+        invalidSaved: "saved",
+        invalidDeadline: "deadline",
+      };
+      form.querySelector<HTMLElement>(`[name="${field[read.error]}"]`)?.focus();
       return;
     }
-    if (targetCents <= 0) {
-      setError(labels.invalidTarget);
-      return;
-    }
-
     setError(null);
     startTransition(async () => {
-      const input: CreateGoalInput = { title, emoji, targetCents, savedCents, deadline, notes };
-      const res = goal
-        ? await updateGoalAction({ ...input, id: goal.id })
-        : await createGoalAction(input);
+      const res = await (goal
+        ? updateGoalAction({ ...read.input, id: goal.id })
+        : createGoalAction({ ...read.input, currency })
+      ).catch(() => ({ ok: false }));
       if (!res.ok) {
-        setError(res.error);
+        setError("failed");
         return;
       }
+      toast.success({ title: t(goal ? "updated" : "created"), description: read.input.title });
       router.refresh();
-      onClose();
+      setOpen(false);
     });
   }
 
-  const fid = goal ? `goal-edit-${goal.id}` : "goal-new";
+  const id = goal ? `goal-${goal.id}` : "goal-new";
+  const emojis = goal && !EMOJIS.includes(goal.emoji) ? [goal.emoji, ...EMOJIS] : EMOJIS;
+  const amount = (cents: number | undefined) =>
+    cents ? toInputNumber(cents / 100, 2, intlLocale) : "";
+  const invalid = (field: FieldError) =>
+    error === field ? { "aria-invalid": true, "aria-describedby": `${id}-error` } : {};
 
-  const modal = (
-    // Backdrop — rendered via portal at body so fixed positioning is always
-    // viewport-relative, regardless of ancestor CSS transforms or grid layout.
-    // biome-ignore lint/a11y/noStaticElementInteractions: decorative scrim; the <dialog> inside carries the semantics and Escape handling, and an interactive role here would wrongly enter the tab order.
-    <div
-      role="presentation"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") onClose();
-      }}
-    >
-      <dialog
-        open
-        aria-modal="true"
-        className="coin-card static w-full max-w-md p-6"
-        aria-labelledby={`${fid}-title`}
-      >
-        <div className="flex items-center justify-between">
-          <h2 id={`${fid}-title`} className="text-[15px] font-semibold">
-            {goal ? labels.editGoal : labels.newGoal}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md p-1 text-[color:var(--text-tertiary)] hover:bg-[color:var(--surface-app)]"
-            aria-label={labels.cancel}
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        {/* Emoji picker */}
-        <div className="mt-4">
-          <div
-            id={`${fid}-emoji-label`}
-            className="mb-1.5 text-[12px] font-medium text-[color:var(--text-secondary)]"
-          >
-            {labels.emojiLabel}
-          </div>
-          <fieldset
-            className="m-0 flex flex-wrap gap-1.5 border-0 p-0"
-            aria-labelledby={`${fid}-emoji-label`}
-          >
-            {EMOJI_PRESETS.map((e) => (
-              <button
-                key={e}
-                type="button"
-                aria-pressed={emoji === e}
-                onClick={() => setEmoji(e)}
-                className={cn(
-                  "flex h-8 w-8 items-center justify-center rounded-lg text-lg transition-colors",
-                  emoji === e
-                    ? "bg-[color:var(--brand-primary)] ring-2 ring-[color:var(--brand-primary)] ring-offset-1"
-                    : "bg-[color:var(--surface-app)] hover:bg-[color:var(--brand-primary-soft)]",
-                )}
-              >
-                {e}
-              </button>
-            ))}
-          </fieldset>
-        </div>
-
-        <form onSubmit={onSubmit} className="mt-4 space-y-3">
-          {/* Title */}
-          <div>
-            <label
-              htmlFor={`${fid}-title-input`}
-              className="mb-1 block text-[12px] font-medium text-[color:var(--text-secondary)]"
-            >
-              {labels.titleLabel}
-            </label>
-            <input
-              id={`${fid}-title-input`}
-              ref={titleRef}
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetContent locked={pending} onCloseAutoFocus={onClose}>
+        <SheetHeader>
+          <SheetTitle>{goal ? t("editGoal") : t("newGoal")}</SheetTitle>
+          <SheetDescription>{t("form.hint")}</SheetDescription>
+        </SheetHeader>
+        <form
+          onSubmit={onSubmit}
+          // Edited: what was wrong may be right now, and is checked again on save.
+          onChange={() => setError(null)}
+          noValidate
+          className="flex flex-1 flex-col gap-4"
+        >
+          <Field id={`${id}-title`} label={t("form.titleLabel")}>
+            <Input
+              id={`${id}-title`}
               name="title"
+              autoComplete="off"
               defaultValue={goal?.title ?? ""}
-              placeholder={labels.titlePlaceholder}
-              className="w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13.5px] outline-none focus:border-[color:var(--brand-primary)]"
+              placeholder={t("form.titlePlaceholder")}
+              {...invalid("missingTitle")}
             />
-          </div>
+          </Field>
 
-          {/* Target + Saved */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="flex flex-col justify-end">
-              <label
-                htmlFor={`${fid}-target`}
-                className="mb-1 block text-[12px] font-medium text-[color:var(--text-secondary)]"
-              >
-                {labels.targetLabel} ({currency})
-              </label>
-              <input
-                id={`${fid}-target`}
+          <fieldset className="m-0 border-0 p-0">
+            <legend className="mb-1.5 p-0 text-subhead font-medium text-ink-2">
+              {t("form.emojiLabel")}
+            </legend>
+            <div className="flex flex-wrap gap-1.5">
+              {emojis.map((emoji, i) => (
+                <label
+                  key={emoji}
+                  className="relative flex size-11 cursor-pointer items-center justify-center rounded-control bg-glass-2 text-title transition-colors hover:bg-glass-3 has-checked:bg-brand-soft has-checked:ring-2 has-checked:ring-brand has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand"
+                >
+                  <input
+                    type="radio"
+                    name="emoji"
+                    value={emoji}
+                    defaultChecked={goal ? goal.emoji === emoji : i === 0}
+                    className="absolute inset-0 cursor-pointer opacity-0"
+                  />
+                  {emoji}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <div className="grid grid-cols-2 items-end gap-3">
+            <Field id={`${id}-target`} label={`${t("form.targetLabel")} (${currency})`}>
+              <Input
+                id={`${id}-target`}
                 name="target"
-                type="number"
-                min="0.01"
-                step="0.01"
-                defaultValue={goal ? toCurrencyInput(goal.targetCents) : ""}
-                placeholder="0.00"
-                className="h-9.5 w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13.5px] outline-none focus:border-[color:var(--brand-primary)]"
+                inputMode="decimal"
+                autoComplete="off"
+                defaultValue={amount(goal?.targetCents)}
+                placeholder="0"
+                className="sensitive-input tnum"
+                {...invalid("invalidTarget")}
               />
-            </div>
-            <div className="flex flex-col justify-end">
-              <label
-                htmlFor={`${fid}-saved`}
-                className="mb-1 block text-[12px] font-medium text-[color:var(--text-secondary)]"
-              >
-                {labels.savedLabel} ({currency})
-              </label>
-              <input
-                id={`${fid}-saved`}
+            </Field>
+            <Field id={`${id}-saved`} label={`${t("form.savedLabel")} (${currency})`}>
+              <Input
+                id={`${id}-saved`}
                 name="saved"
-                type="number"
-                min="0"
-                step="0.01"
-                defaultValue={goal ? toCurrencyInput(goal.savedCents) : ""}
-                placeholder="0.00"
-                className="h-9.5 w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13.5px] outline-none focus:border-[color:var(--brand-primary)]"
+                inputMode="decimal"
+                autoComplete="off"
+                defaultValue={amount(goal?.savedCents)}
+                placeholder="0"
+                className="sensitive-input tnum"
+                {...invalid("invalidSaved")}
               />
-            </div>
+            </Field>
           </div>
 
-          {/* Deadline */}
-          <div>
-            <label
-              htmlFor={`${fid}-deadline`}
-              className="mb-1 block text-[12px] font-medium text-[color:var(--text-secondary)]"
-            >
-              {labels.deadlineLabel}
-            </label>
-            <input
-              id={`${fid}-deadline`}
+          <Field id={`${id}-deadline`} label={t("form.deadlineLabel")}>
+            <Input
+              id={`${id}-deadline`}
               name="deadline"
               type="date"
-              defaultValue={goal ? deadlineToInput(goal.deadline?.getTime()) : ""}
-              className="w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13.5px] outline-none focus:border-[color:var(--brand-primary)]"
+              defaultValue={goal?.deadline?.toISOString().slice(0, 10) ?? ""}
+              {...invalid("invalidDeadline")}
             />
-          </div>
+          </Field>
 
-          {/* Notes */}
-          <div>
-            <label
-              htmlFor={`${fid}-notes`}
-              className="mb-1 block text-[12px] font-medium text-[color:var(--text-secondary)]"
-            >
-              {labels.notesLabel}
-            </label>
+          <Field id={`${id}-notes`} label={t("form.notesLabel")}>
             <textarea
-              id={`${fid}-notes`}
+              id={`${id}-notes`}
               name="notes"
-              rows={2}
+              rows={3}
               defaultValue={goal?.notes ?? ""}
-              placeholder={labels.notesPlaceholder}
-              className="w-full resize-none rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-app)] px-3 py-2 text-[13.5px] outline-none focus:border-[color:var(--brand-primary)]"
+              placeholder={t("form.notesPlaceholder")}
+              className="block w-full resize-none rounded-control border border-stroke bg-nest px-3.5 py-2.5 text-base text-ink-1 placeholder:text-ink-3 focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 md:text-callout"
             />
-          </div>
+          </Field>
 
           {error ? (
-            <div className="rounded-md border border-rose-300 bg-rose-50 px-3 py-2 text-[12.5px] text-rose-700 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-300">
-              {error}
-            </div>
+            <p
+              id={`${id}-error`}
+              role="alert"
+              className="m-0 rounded-control bg-loss-soft px-3.5 py-2.5 text-subhead text-ink-1"
+            >
+              {error === "failed" ? t("errorGeneric") : t(`form.${error}`)}
+            </p>
           ) : null}
 
-          <div className="flex items-center justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isPending}
-              className="rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-card)] px-4 py-2 text-[13px] font-medium hover:bg-[color:var(--surface-app)] disabled:opacity-50"
-            >
-              {labels.cancel}
-            </button>
-            <button
-              type="submit"
-              disabled={isPending}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[color:var(--brand-primary)]/90 disabled:opacity-50"
-            >
-              {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : labels.save}
-            </button>
-          </div>
+          <SheetFooter>
+            <Button type="button" variant="glass" onClick={() => setOpen(false)} disabled={pending}>
+              {t("form.cancel")}
+            </Button>
+            <Button type="submit" disabled={pending}>
+              {pending ? <Loader2 aria-hidden className="animate-spin" /> : null}
+              {t("form.save")}
+            </Button>
+          </SheetFooter>
         </form>
-      </dialog>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      {children}
     </div>
   );
-
-  // createPortal requires document — guard for SSR (though this is client-only).
-  if (typeof document === "undefined") return null;
-  return createPortal(modal, document.body);
 }

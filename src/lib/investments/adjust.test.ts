@@ -1,7 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { adjustedCloses, returnsOf, splitFactor } from "./adjust";
+import { adjustedCloses, returnsOf, splitFactor, toTodayBasis } from "./adjust";
 
 const split = { exDate: "2026-03-02", numerator: 10, denominator: 1 };
+
+describe("toTodayBasis", () => {
+  const series = [
+    { day: "2026-01-05", value: 100 },
+    { day: "2026-01-06", value: 102 },
+  ];
+
+  it("applies a split that went ex after the last stored bar", () => {
+    expect(toTodayBasis(series, [{ exDate: "2026-01-07", numerator: 2, denominator: 1 }])).toEqual([
+      { day: "2026-01-05", value: 50 },
+      { day: "2026-01-06", value: 51 },
+    ]);
+  });
+
+  it("leaves a series alone once a bar from after the split is stored", () => {
+    expect(toTodayBasis(series, [{ exDate: "2026-01-06", numerator: 2, denominator: 1 }])).toEqual(
+      series,
+    );
+    expect(toTodayBasis([], [])).toEqual([]);
+  });
+});
 
 describe("splitFactor", () => {
   it("counts splits after the trade day, not on it", () => {

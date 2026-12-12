@@ -67,7 +67,7 @@ export function RecommendationsTab({ view, ...rest }: Props) {
   const t = useTranslations("investments.ui.recs");
   if (!view) {
     return (
-      <Notice tone="error" icon={<TriangleAlert className="text-[color:var(--error)]" />}>
+      <Notice tone="error" icon={<TriangleAlert className="text-loss" />}>
         {t("loadError")}
       </Notice>
     );
@@ -257,9 +257,9 @@ function AnalysisBar({
     : t("modelCloud", { model: view.llm.model, provider: view.llm.provider });
 
   return (
-    <section className="coin-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+    <section className="glass rounded-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 items-start gap-3">
-        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-primary-soft)] text-[color:var(--brand-primary)]">
+        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand">
           {running ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
@@ -267,14 +267,14 @@ function AnalysisBar({
           )}
         </span>
         <div className="min-w-0">
-          <p className="text-[13.5px] font-medium leading-snug">
+          <p className="text-subhead font-medium leading-snug">
             {running
               ? step
                 ? t(`steps.${step}`)
                 : t("running")
               : statusText(t, last, intlLocale, tz)}
           </p>
-          <p className="mt-0.5 text-[12px] leading-snug text-[color:var(--text-tertiary)]">
+          <p className="mt-0.5 text-caption leading-snug text-ink-3">
             {running ? t("runningHint") : modelLine}
           </p>
         </div>
@@ -402,9 +402,9 @@ function TierPicker({
       <div
         role="tablist"
         aria-label={t("tiersLabel")}
-        className="grid grid-cols-1 gap-2 sm:grid-cols-3"
+        className="-mx-4 flex snap-x snap-mandatory gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0"
       >
-        {TIERS.map((tier) => {
+        {TIERS.map((tier, level) => {
           const spec = TIER_SPECS[tier];
           const active = selected === tier;
           return (
@@ -417,17 +417,19 @@ function TierPicker({
               aria-controls={active ? TIER_PANEL_ID : undefined}
               onClick={() => onSelect(tier)}
               className={cn(
-                "coin-card px-4 py-3 text-left transition-shadow",
-                active
-                  ? "ring-2 ring-[color:var(--brand-primary)]"
-                  : "hover:ring-1 hover:ring-[color:var(--border-strong)]",
+                "glass w-[78%] shrink-0 snap-center rounded-card px-4 py-3 text-left transition-shadow sm:w-auto",
+                active ? "ring-2 ring-brand" : "hover:ring-1 hover:ring-stroke-strong",
               )}
             >
               <span className="flex items-center justify-between gap-2">
-                <span className="text-[14px] font-semibold">{tierName(tier)}</span>
+                <span className="text-headline">{tierName(tier)}</span>
                 {choice.tier === tier ? <Badge tone="brand">{t("yourTier")}</Badge> : null}
               </span>
-              <span className="mt-1 block text-[12px] text-[color:var(--text-tertiary)]">
+              <RiskMeter
+                level={level + 1}
+                label={t("risk", { level: level + 1, of: TIERS.length })}
+              />
+              <span className="mt-1 block text-caption text-ink-3">
                 {t("tierShape", {
                   split: equityRest(spec),
                   min: spec.horizonYears.min,
@@ -438,13 +440,10 @@ function TierPicker({
           );
         })}
       </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-[color:var(--text-secondary)]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-subhead text-ink-2">
         <span>{explain}</span>
         {view.hasProfile ? null : (
-          <Link
-            href="/opportunities"
-            className="font-medium text-[color:var(--brand-primary)] hover:underline"
-          >
+          <Link href="/opportunities" className="font-medium text-brand hover:underline">
             {t("choice.fillProfile")}
           </Link>
         )}
@@ -453,7 +452,7 @@ function TierPicker({
             type="button"
             onClick={() => prefer(null)}
             disabled={isPending}
-            className="font-medium text-[color:var(--brand-primary)] hover:underline disabled:opacity-60"
+            className="font-medium text-brand hover:underline disabled:opacity-60"
           >
             {view.hasProfile ? t("choice.useProfile") : t("choice.useDefault")}
           </button>
@@ -463,7 +462,7 @@ function TierPicker({
             type="button"
             onClick={() => prefer(selected)}
             disabled={isPending}
-            className="font-medium text-[color:var(--brand-primary)] hover:underline disabled:opacity-60"
+            className="font-medium text-brand hover:underline disabled:opacity-60"
           >
             {t("choice.makeMine", { tier: tierName(selected) })}
           </button>
@@ -471,6 +470,26 @@ function TierPicker({
         {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
       </div>
     </section>
+  );
+}
+
+/** How much risk a tier takes, as filled bars out of three. */
+function RiskMeter({ level, label }: { level: number; label: string }) {
+  return (
+    <span className="mt-2 flex items-center gap-2">
+      <span aria-hidden className="flex gap-1">
+        {TIERS.map((tier, i) => (
+          <span
+            key={tier}
+            className={cn(
+              "h-1.5 w-6 rounded-full",
+              i < level ? (level === 3 ? "bg-warn" : "bg-hub-accent") : "bg-glass-3",
+            )}
+          />
+        ))}
+      </span>
+      <span className="text-caption text-ink-2">{label}</span>
+    </span>
   );
 }
 
@@ -573,9 +592,9 @@ function TierPanel({
       aria-labelledby={`inv-tier-tab-${tier.tier}`}
       className="grid grid-cols-1 gap-4"
     >
-      <div className="coin-card p-4">
+      <div className="glass rounded-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[15px] font-semibold">{t("plan.title", { tier: tierName })}</h2>
+          <h2 className="text-headline">{t("plan.title", { tier: tierName })}</h2>
           <div className="flex flex-wrap gap-1.5">
             {tier.source === "preview" || tier.savedAt === null ? (
               <Badge>{t("plan.preview")}</Badge>
@@ -587,39 +606,31 @@ function TierPanel({
             </Badge>
           </div>
         </div>
-        <p className="mt-1 text-[12.5px] leading-snug text-[color:var(--text-tertiary)]">
+        <p className="mt-1 text-subhead leading-snug text-ink-3">
           {tier.source === "preview" ? t("plan.previewNote") : t(`plan.originNote.${tier.origin}`)}
         </p>
-        {tier.summary ? <p className="mt-3 text-[13.5px] leading-relaxed">{tier.summary}</p> : null}
+        {tier.summary ? <p className="mt-3 text-subhead leading-relaxed">{tier.summary}</p> : null}
         {tier.continuity ? (
-          <p className="mt-2 text-[12.5px] leading-relaxed text-[color:var(--text-secondary)]">
+          <p className="mt-2 text-subhead leading-relaxed text-ink-2">
             <span className="font-semibold">{t("plan.continuity")}</span> {tier.continuity}
           </p>
         ) : null}
         {tier.modelNote || tier.missing.length > 0 || tier.lines.length === 0 ? (
           <div className="mt-3 grid gap-2">
             {tier.modelNote ? (
-              <Notice
-                tone="warning"
-                icon={<TriangleAlert className="text-[color:var(--warning)]" />}
-              >
+              <Notice tone="warning" icon={<TriangleAlert className="text-warn" />}>
                 {t(`plan.modelNote.${tier.modelNote}`)}
               </Notice>
             ) : null}
             {tier.missing.length > 0 ? (
-              <Notice
-                tone="warning"
-                icon={<TriangleAlert className="text-[color:var(--warning)]" />}
-              >
+              <Notice tone="warning" icon={<TriangleAlert className="text-warn" />}>
                 {t("plan.missing", {
                   sleeves: tier.missing.map((s) => t(`sleeves.${s}`)).join(", "),
                 })}
               </Notice>
             ) : null}
             {tier.lines.length === 0 ? (
-              <Notice icon={<Info className="text-[color:var(--brand-primary)]" />}>
-                {t("plan.empty")}
-              </Notice>
+              <Notice icon={<Info className="text-brand" />}>{t("plan.empty")}</Notice>
             ) : null}
           </div>
         ) : null}
@@ -643,7 +654,7 @@ function TierPanel({
 
       {groups.map(({ sleeve, lines }) => (
         <div key={sleeve} className="grid grid-cols-1 gap-2">
-          <h3 className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
+          <h3 className="flex items-center gap-2 text-caption font-semibold uppercase tracking-[0.08em] text-ink-3">
             <span
               aria-hidden
               className="h-2.5 w-2.5 rounded-full"
@@ -681,9 +692,9 @@ function TierPanel({
 function Notes({ view }: { view: RecommendationsView }) {
   const t = useTranslations("investments.ui.recs.notes");
   return (
-    <section className="coin-card p-4">
-      <h3 className="text-[13px] font-semibold">{t("title")}</h3>
-      <ul className="mt-2 grid list-disc gap-1.5 pl-4 text-[12.5px] leading-relaxed text-[color:var(--text-secondary)]">
+    <section className="glass rounded-card p-4">
+      <h3 className="text-subhead font-semibold">{t("title")}</h3>
+      <ul className="mt-2 grid list-disc gap-1.5 pl-4 text-subhead leading-relaxed text-ink-2">
         <li>{t("recomputed")}</li>
         <li>{t("baseline")}</li>
         {view.jurisdiction === "ES" ? (

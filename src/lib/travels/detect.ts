@@ -35,12 +35,10 @@ export interface Travel {
   flag: string;
   /** Dominant city parsed from the trip's payments, or null. */
   city: string | null;
-  /** Representative currency for formatting the total (usually the home one). */
+  /** The currency most of the trip was paid in; totals come from `tripStats`. */
   currency: string;
   startDate: Date;
   endDate: Date;
-  /** Sum of money spent (outflows), positive cents, in `currency`. */
-  totalSpentCents: number;
   txCount: number;
   /** Distinct merchant names — input for the LLM city label guess. */
   merchantNames: string[];
@@ -243,7 +241,6 @@ function buildTrip(cluster: Candidate[]): Travel | null {
   const { countryCode, region } = cluster[0]!;
   const startDate = cluster[0]!.bookingDate;
   const endDate = cluster[cluster.length - 1]!.bookingDate;
-  const totalSpentCents = cluster.reduce((s, t) => s + (t.amountCents < 0 ? -t.amountCents : 0), 0);
   const city = mostFrequent(cluster.map((t) => t.city).filter((c): c is string => !!c));
   const currency = mostFrequent(cluster.map((t) => t.currency)) ?? "EUR";
   const merchantNames = [
@@ -261,7 +258,6 @@ function buildTrip(cluster: Candidate[]): Travel | null {
     currency,
     startDate,
     endDate,
-    totalSpentCents,
     txCount: cluster.length,
     merchantNames,
     transactions: cluster.map(({ countryCode: _cc, region: _r, placeKey: _p, ...t }) => t),

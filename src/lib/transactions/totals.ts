@@ -22,6 +22,37 @@ export interface HomeTotals {
 }
 
 /**
+ * One amount in `home`, rounded; null when its currency has no rate. `rates`
+ * as in `totalsInHome`.
+ */
+export function centsInHome(
+  cents: number,
+  currency: string,
+  rates: Readonly<Record<string, number>>,
+  home: string,
+): number | null {
+  const ccy = currency.toUpperCase();
+  if (cents === 0 || ccy === home.toUpperCase()) return cents;
+  const rate = rates[ccy];
+  return rate === undefined ? null : Math.round(cents * rate);
+}
+
+/**
+ * `centsInHome` for a budget or a goal's target: one that is set stays above
+ * zero, however little it converts to. A zero would read as "none set", and
+ * can't be divided by.
+ */
+export function targetInHome(
+  cents: number,
+  currency: string,
+  rates: Readonly<Record<string, number>>,
+  home: string,
+): number | null {
+  const converted = centsInHome(cents, currency, rates, home);
+  return converted !== null && cents > 0 ? Math.max(1, converted) : converted;
+}
+
+/**
  * Adds per-currency sums together in `home`. `rates` maps a currency code to
  * how many units of `home` one unit is worth; the home currency needs none.
  * Sums whose codes differ only in case ("USD", "usd": providers keep the

@@ -1,4 +1,4 @@
-import type { GoCardlessTransaction } from "./types";
+import type { AccountBalance, GoCardlessTransaction } from "./types";
 
 /**
  * Convert GoCardless amount strings (e.g. "-12.34") to integer cents.
@@ -95,4 +95,59 @@ export function pickPrimaryBalance<T extends { balanceType: string }>(balances: 
     if (found) return found;
   }
   return balances[0] ?? null;
+}
+
+/**
+ * The balance that goes with `rows`, an account's booked transactions fetched
+ * from `since` on: what it holds once they are all in. Only a balance in the
+ * account's currency counts; null when there is none to trust.
+ *
+ * `interimBooked` is that figure as of now. `closingBooked` is the one at the
+ * end of a past period, its `referenceDate`: what was booked after it is added,
+ * and one from before `since` is no use, as some of what followed is missing.
+ * The other kinds (with pending payments, say) are a last resort.
+ */
+export function syncedBalanceCents(
+  balances: readonly AccountBalance[],
+  currency: string,
+  { rows, since }: { rows: readonly NormalizedTransaction[]; since: Date },
+): number | null {
+  const ccy = currency.toUpperCase();
+  const own = balances.filter((b) => b.balanceAmount.currency.toUpperCase() === ccy);
+  const interim = own.find((b) => b.balanceType === "interimBooked");
+  if (interim) return toCents(interim.balanceAmount.amount);
+
+  const sinceDay = since.toISOString().slice(0, 10);
+  const day = (b: AccountBalance) => b.referenceDate?.slice(0, 10);
+  const usable = own
+    .filter((b) => b.balanceType !== "closingBooked" || (day(b) ?? sinceDay) >= sinceDay)
+    .sort((a, b) => (day(b) ?? "").localeCompare(day(a) ?? ""));
+  const picked = pickPrimaryBalance(usable);
+  if (!picked) return null;
+  const cents = toCents(picked.balanceAmount.amount);
+  const closed = picked.balanceType === "closingBooked" ? day(picked) : undefined;
+  if (!closed) return cents;
+  return rows.reduce(
+    (sum, r) =>
+      r.currency.toUpperCase() === ccy && r.bookingDate.toISOString().slice(0, 10) > closed
+        ? sum + r.amountCents
+        : sum,
+    cents,
+  );
+}
+
+/**
+ * Whether a balance includes a transaction that isn't in `booked`, the ones
+ * fetched before it: one booked between the two requests. Only for a bank that
+ * names the balance's last transaction and the transactions the same way. That
+ * one is the newest, so with any fetched it must be among them; with none, it
+ * is just older than they reach.
+ */
+export function hasUnfetchedTransaction(
+  balances: readonly AccountBalance[],
+  booked: readonly GoCardlessTransaction[],
+): boolean {
+  const references = new Set(booked.flatMap((t) => (t.entryReference ? [t.entryReference] : [])));
+  const last = balances.find((b) => b.balanceType === "interimBooked")?.lastCommittedTransaction;
+  return last !== undefined && references.size > 0 && !references.has(last);
 }

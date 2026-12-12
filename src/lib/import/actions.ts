@@ -8,7 +8,8 @@ import { llmRefusalCode, resolveModelForUser } from "@/lib/llm/gateway";
 import { type CsvMappingSpec, parseCsvWithAi, parseCsvWithSpec } from "./ai-mapper";
 import { type ParseCsvResult, parseCsv } from "./csv";
 import { type ExcelToCsvResult, excelToCsv } from "./excel";
-import { ensureImportedAccount, importParsedRows } from "./ingest";
+import { ensureImportedAccount, ensureManualAccount, importParsedRows } from "./ingest";
+import { MAX_IMPORT_BYTES } from "./limits";
 import { findRememberedMapping, rememberMapping } from "./mappings";
 import { extractAccountMetadata } from "./metadata";
 
@@ -59,7 +60,7 @@ export type ImportActionResult = ImportActionOk | ImportActionErr;
  * dwarfs any realistic personal bank export (a decade of two accounts ≈ 7k
  * rows). Higher limits would let a bad paste wedge the server action.
  */
-const MAX_CSV_BYTES = 2 * 1024 * 1024;
+const MAX_CSV_BYTES = MAX_IMPORT_BYTES;
 
 function parseAndSummarize(text: string): ParseCsvResult {
   return parseCsv(text);
@@ -157,6 +158,39 @@ async function resolveParse(
   }
 }
 
+/**
+ * Where a file without an IBAN goes: each currency's rows to the account a
+ * manual entry in it would use, whatever order the rows are in, so the same
+ * file always finds its rows again and none lands in (or relabels) an account
+ * kept in another currency. The header's balance is its own currency's.
+ */
+async function accountsWithoutIban(
+  session: { userId: number; encryptionKey: Buffer },
+  rows: readonly { currency: string }[],
+  meta: { currency: string | null; balanceCents: number | null },
+) {
+  const inFile = [...new Set(rows.map((r) => r.currency.toUpperCase()))];
+  const header = meta.currency?.toUpperCase() ?? inFile[0] ?? "EUR";
+  // The header's currency without rows needs an account only to hold its balance.
+  const main = inFile.includes(header) || meta.balanceCents !== null ? header : inFile[0];
+  const accountByCurrency = new Map<string, number>();
+  const accountOf = async (currency: string) => {
+    const account = await ensureManualAccount({ ...session, currency });
+    accountByCurrency.set(currency, account.accountRowId);
+    return account;
+  };
+  const mainCurrency = main ?? header;
+  const { accountRowId, currency } = await accountOf(mainCurrency);
+  for (const c of inFile) if (c !== mainCurrency) await accountOf(c);
+  return {
+    accountRowId,
+    accountByCurrency,
+    // The balance of a legacy account in another currency, which holds this one
+    // too, is not this one's: the pipeline then leaves these rows out of it.
+    accountBalanceCents: currency === header ? meta.balanceCents : null,
+  };
+}
+
 async function runImport(text: string, opts: RunImportOptions = {}): Promise<ImportActionResult> {
   const session = await getCurrentSession();
   if (!session) return { ok: false, error: "unauthenticated" };
@@ -180,20 +214,23 @@ async function runImport(text: string, opts: RunImportOptions = {}): Promise<Imp
     // banks like Santander put them above the transaction rows. Falls back to
     // null fields for files that don't expose any of this.
     const meta = extractAccountMetadata(text);
-    const { accountRowId } = await ensureImportedAccount({
-      userId: session.userId,
-      encryptionKey: session.encryptionKey,
-      iban: meta.iban,
-      currency: meta.currency,
-    });
-    const currency = meta.currency ?? parsed.rows[0]?.currency;
+    const target = meta.iban
+      ? {
+          ...(await ensureImportedAccount({
+            userId: session.userId,
+            encryptionKey: session.encryptionKey,
+            iban: meta.iban,
+            currency: meta.currency,
+          })),
+          currency: meta.currency ?? parsed.rows[0]?.currency,
+          accountBalanceCents: meta.balanceCents,
+        }
+      : await accountsWithoutIban(session, parsed.rows, meta);
     const ingest = await importParsedRows(parsed.rows, {
       userId: session.userId,
-      accountRowId,
-      currency,
+      ...target,
       filename: opts.filename,
       forceReimport: opts.forceReimport,
-      accountBalanceCents: meta.balanceCents,
     });
 
     revalidatePath("/");

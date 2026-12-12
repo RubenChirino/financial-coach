@@ -87,6 +87,17 @@ describe("insights", () => {
       actionHref: "/banks",
     });
     expect(en[0]?.body).toContain("€42");
+    expect(en[0]?.metrics).toEqual({
+      accountId,
+      balanceCents: 4_200,
+      thresholdCents: 10_000,
+      rate: 1,
+    });
+    expect(en[0]?.currency).toBe("EUR");
+    expect(en.find((i) => i.kind === "on_track")).toMatchObject({
+      metrics: { savedCents: 250_000, incomeCents: 250_000, expenseCents: 0 },
+      currency: "EUR",
+    });
     const es = await computeInsights(USER, "es");
     expect(es.find((i) => i.kind === "on_track")?.title).toBe("¡Vas bien este mes!");
 
@@ -302,6 +313,37 @@ describe("amounts in another currency", () => {
     vi.unstubAllGlobals();
   });
 
+  it("warn about an empty account also without its exchange rate", async () => {
+    offline();
+    await setUp(30, 0, "JPY");
+    await setUp(31, 500, "JPY");
+    const low = async (userId: number) =>
+      (await computeInsights(userId, "en", MARCH_20)).filter((i) => i.kind === "low_balance");
+    const [empty] = await low(30);
+    expect(empty?.body).toContain("€0");
+    expect(empty?.metrics).not.toHaveProperty("rate");
+    expect(await low(31)).toEqual([]); // ¥5 can't be compared with €100
+  });
+
+  it("round a minimum overspend down", async () => {
+    const { budgets, categories } = await import("@/db/schema");
+    offline();
+    const add = await setUp(32, 50_000, "EUR");
+    const [cat] = await fixture.db
+      .insert(categories)
+      .values({ slug: "floor", nameEs: "Suelo", nameEn: "Floor", icon: "x", color: "#000" })
+      .returning({ id: categories.id });
+    const categoryId = cat!.id;
+    await fixture.db.insert(budgets).values({ userId: 32, categoryId, monthlyCents: 10_000 });
+    const over = async () =>
+      (await computeInsights(32, "en", MARCH_20)).find((i) => i.kind === "overspend")?.body;
+    await add(-12_760, "EUR", MARCH_20, { categoryId });
+    expect(await over()).toContain("28%");
+    // Some of it has no rate: "at least 28%" would claim more than is known.
+    await add(-100, "JPY", MARCH_20, { categoryId });
+    expect(await over()).toContain("27%");
+  });
+
   it("compare budgets, savings and balances in the home currency", async () => {
     const { budgets, categories } = await import("@/db/schema");
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -349,6 +391,13 @@ describe("amounts in another currency", () => {
     expect(after.map((i) => i.kind)).not.toContain("on_track");
     expect(after.filter((i) => i.kind === "overspend").map((i) => i.key)).toEqual([
       `overspend:${dining!.id}:2026-03`,
+    ]);
+
+    // Missing spending in the flagged category itself: the percentage is a floor.
+    await add(-1_000, "GBP", day(8), { categoryId: dining!.id });
+    const partial = await computeInsights(BUDGETS, "en", MARCH_20);
+    expect(partial.filter((i) => i.kind === "overspend").map((i) => i.body)).toEqual([
+      "You've spent at least 8% over your Dining budget this month. Some spending has no exchange rate yet and isn't counted.",
     ]);
   });
 

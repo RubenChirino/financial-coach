@@ -66,10 +66,7 @@ export function LlmSelector({
     <div className="space-y-4">
       {/* Provider picker */}
       <div className="space-y-1.5">
-        <label
-          htmlFor="llm-provider-select"
-          className="text-sm font-medium text-[color:var(--text-primary)]"
-        >
+        <label htmlFor="llm-provider-select" className="text-subhead font-medium text-ink-1">
           {labels.providerLabel}
         </label>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -80,30 +77,28 @@ export function LlmSelector({
               disabled={!p.configured}
               onClick={() => handleProviderChange(p.id)}
               className={[
-                "flex items-center gap-3 rounded-xl border px-4 py-3 text-left text-[13px] transition-colors",
+                "flex items-center gap-3 rounded-card border px-4 py-3 text-left text-subhead transition-colors",
                 !p.configured && "cursor-not-allowed opacity-40",
                 provider === p.id && p.configured
-                  ? "border-[color:var(--brand-primary)] bg-[color:var(--brand-primary-soft)]"
-                  : "border-[color:var(--border-default)] hover:bg-[color:var(--surface-app)]",
+                  ? "border-brand bg-brand-soft"
+                  : "border-stroke hover:bg-nest",
               ]
                 .filter(Boolean)
                 .join(" ")}
             >
-              <span className="text-[18px]">{providerEmoji(p.id)}</span>
+              <span className="text-headline">{providerEmoji(p.id)}</span>
               <div className="min-w-0 flex-1">
                 <div className="font-semibold">{p.label}</div>
                 {!p.configured ? (
-                  <div className="text-[11px] text-[color:var(--text-tertiary)]">
-                    {labels.notConfigured}
-                  </div>
+                  <div className="text-micro text-ink-3">{labels.notConfigured}</div>
                 ) : (
-                  <div className="text-[11px] text-[color:var(--text-tertiary)]">
+                  <div className="text-micro text-ink-3">
                     {p.isLocal ? labels.localBadge : labels.cloudBadge}
                   </div>
                 )}
               </div>
               {provider === p.id && p.configured ? (
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-[color:var(--brand-primary)]" />
+                <CheckCircle2 className="size-4 shrink-0 text-brand" />
               ) : null}
             </button>
           ))}
@@ -113,10 +108,7 @@ export function LlmSelector({
       {/* Model picker */}
       {selectedProviderInfo ? (
         <div className="space-y-1.5">
-          <label
-            htmlFor="llm-model-select"
-            className="text-sm font-medium text-[color:var(--text-primary)]"
-          >
+          <label htmlFor="llm-model-select" className="text-subhead font-medium text-ink-1">
             {labels.modelLabel}
           </label>
           <select
@@ -125,7 +117,7 @@ export function LlmSelector({
             onChange={(e) => {
               if (e.target.value !== "__custom__") setModel(e.target.value);
             }}
-            className="w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-card)] px-3 py-2 text-sm text-[color:var(--text-primary)]"
+            className="w-full rounded-control border border-stroke bg-glass-1 px-3 py-2 text-subhead text-ink-1"
           >
             {selectedProviderInfo.models.map((m) => (
               <option key={m} value={m}>
@@ -141,10 +133,7 @@ export function LlmSelector({
               the current model isn't in the preset list */}
           {selectedProviderInfo.id === "ollama" || !selectedProviderInfo.models.includes(model) ? (
             <div className="space-y-1">
-              <label
-                htmlFor="llm-model-custom"
-                className="text-xs text-[color:var(--text-tertiary)]"
-              >
+              <label htmlFor="llm-model-custom" className="text-caption text-ink-3">
                 {labels.customModelLabel}
               </label>
               <input
@@ -153,7 +142,7 @@ export function LlmSelector({
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
                 placeholder={labels.customModelPlaceholder}
-                className="w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-card)] px-3 py-2 text-sm text-[color:var(--text-primary)] placeholder:text-[color:var(--text-tertiary)]"
+                className="w-full rounded-control border border-stroke bg-glass-1 px-3 py-2 text-subhead text-ink-1 placeholder:text-ink-3"
               />
             </div>
           ) : null}
@@ -166,14 +155,14 @@ export function LlmSelector({
           type="button"
           onClick={handleSave}
           disabled={isPending || !isDirty}
-          className="rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[color:var(--brand-primary)]/90 disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded-control bg-brand px-4 py-2 text-subhead font-semibold text-brand-ink hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {labels.save}
         </button>
         {showSaved ? (
           <span
-            className="inline-flex items-center gap-1 text-[12.5px] font-medium"
-            style={{ color: "var(--success)" }}
+            className="inline-flex items-center gap-1 text-subhead font-medium"
+            style={{ color: "var(--gain)" }}
           >
             <CheckCircle2 className="h-3.5 w-3.5" />
             {labels.saved}

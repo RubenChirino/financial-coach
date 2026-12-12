@@ -1,12 +1,13 @@
 import "server-only";
 
-import { getMoneyByPurpose, homeCurrencyOf } from "@/lib/accounts/balances";
+import { getMoneyByPurpose } from "@/lib/accounts/balances";
 import { getSpendingStats } from "@/lib/accounts/spending";
+import type { ReadAt } from "@/lib/dashboard/summary";
 import { getDebtPlan } from "@/lib/debts/data";
 import { EXPENSIVE_DEBT_BPS } from "@/lib/debts/payoff";
 import { loadSizingInputs, sizingSettingsOf } from "@/lib/investments/money";
 import { getInvestSettings } from "@/lib/investments/settings";
-import { computeSizing, type SizingGuard } from "@/lib/investments/sizing";
+import { computeSizing, type HistoryEstimate, type SizingGuard } from "@/lib/investments/sizing";
 import type { InvestorProfile } from "@/lib/opportunities/profile";
 
 /**
@@ -49,6 +50,16 @@ export interface AdvisorSizing {
   emergencyFundTarget: number;
   availableToInvestNow: number;
   monthlyContribution: number;
+  /**
+   * Months left out of the history these figures are estimated from (amounts
+   * with no exchange rate). Present only when some are and an estimate is
+   * used, as on the sizing card.
+   */
+  monthsUnconverted?: number;
+  /** With `monthsUnconverted`: the first figure taken from that history. */
+  incompleteEstimate?: HistoryEstimate;
+  /** Goals due soon whose money isn't set aside above (no exchange rate); only when some are. */
+  goalsNotSetAside?: number;
   page: "/investments";
 }
 
@@ -57,11 +68,13 @@ const units = (cents: number) => Math.round(cents / 100);
 export async function advisorMoney(
   userId: number,
   profile: InvestorProfile | null,
+  /** The snapshot's own clock and currency, which states one for all of it. */
+  at: Required<ReadAt>,
 ): Promise<AdvisorMoney> {
-  const home = await homeCurrencyOf(userId);
+  const { home } = at;
   const [money, stats] = await Promise.all([
     getMoneyByPurpose(userId, home),
-    getSpendingStats(userId),
+    getSpendingStats(userId, at),
   ]);
   const plan = await getDebtPlan(userId, { home, stats });
   return {
@@ -114,6 +127,10 @@ async function sizingFor(
       emergencyFundTarget: units(s.emergencyTargetCents),
       availableToInvestNow: units(s.deployableCents),
       monthlyContribution: units(s.monthlyContributionCents),
+      ...(s.incompleteEstimate !== null
+        ? { monthsUnconverted: s.monthsUnconverted, incompleteEstimate: s.incompleteEstimate }
+        : {}),
+      ...(s.goalsUnconverted > 0 ? { goalsNotSetAside: s.goalsUnconverted } : {}),
       page: "/investments",
     };
   } catch (err) {

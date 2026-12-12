@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm";
 import type { NextRequest } from "next/server";
 import { db } from "@/db/client";
 import { users } from "@/db/schema";
+import { contentFromSteps } from "@/lib/advisor/chart-spec";
+import { chartTool } from "@/lib/advisor/chart-tool";
 import { buildAdvisorContext } from "@/lib/advisor/context";
 import {
   appendMessage,
@@ -17,6 +19,7 @@ import {
   LlmRateLimited,
   resolveModelForUser,
 } from "@/lib/llm/gateway";
+import { supportsTools } from "@/lib/llm/provider";
 import { guardCsrf } from "@/lib/security/csrf";
 
 export const runtime = "nodejs";
@@ -63,6 +66,8 @@ function textOf(message: ChatBody["messages"][number]): string {
  */
 /** Output cap per reply: room for a deep analysis, not for a runaway one. */
 const MAX_REPLY_TOKENS = 1500;
+/** A chart call, then the reply that talks about it (and a second chart at most). */
+const MAX_STEPS = 3;
 
 export async function POST(req: NextRequest): Promise<Response> {
   // CSRF: a cross-site form submission would otherwise rack up paid LLM calls
@@ -150,11 +155,12 @@ export async function POST(req: NextRequest): Promise<Response> {
   ]);
 
   const { info } = llm;
+  const charts = supportsTools(info);
   const result = llm.streamText({
     // v7 renamed `system` to `instructions` and `onFinish` to `onEnd`. The old
     // names still work as deprecated aliases; using the current ones keeps the
     // next major from breaking silently.
-    instructions: buildSystemPrompt(language, ctx),
+    instructions: buildSystemPrompt(language, ctx, { charts }),
     messages: chatHistory(persisted),
     temperature: 0.4,
     // The coach answers in a few sentences; the cap bounds a runaway reply.
@@ -162,10 +168,17 @@ export async function POST(req: NextRequest): Promise<Response> {
     // The client closing the stream stops the generation (and its cost). The
     // user's message is already saved; a reply cut short is not.
     abortSignal: req.signal,
-    onEnd: async ({ text, usage }) => {
+    // The tool reads this user's rows only: the id comes from the session.
+    ...(charts && {
+      tools: { show_chart: chartTool(session.userId, language) },
+      maxSteps: MAX_STEPS,
+    }),
+    onEnd: async ({ steps, totalUsage }) => {
       try {
-        await appendMessage(conversationId, "assistant", text, {
-          tokenCount: usage?.totalTokens ?? 0,
+        // The reply's text with a marker where each chart was shown; the
+        // conversation page draws the charts again from it.
+        await appendMessage(conversationId, "assistant", contentFromSteps(steps), {
+          tokenCount: totalUsage?.totalTokens ?? 0,
           providerUsed: `${info.provider}:${info.model}`,
         });
       } catch (err) {

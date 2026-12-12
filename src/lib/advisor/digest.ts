@@ -2,6 +2,7 @@ import "server-only";
 
 import { savedThisMonth } from "@/lib/dashboard/saving";
 import {
+  countBudgets,
   getAccountsTotal,
   getMonthSummary,
   getNeedsReviewCount,
@@ -44,7 +45,6 @@ import {
   getActiveSubscriptionsTotals,
   isCompleteTotal,
   listSubscriptionsInHome,
-  monthlyEquivalentCents,
   subscriptionsTotalsOf,
 } from "@/lib/recurring/list";
 import { getTransactionStats } from "@/lib/transactions/list";
@@ -61,13 +61,21 @@ export interface DigestItem {
   actionHref: string;
 }
 
+/** Transactions it takes for the coach's confidence to be medium, then high. */
+export const CONFIDENCE_MEDIUM = 30;
+export const CONFIDENCE_HIGH = 200;
+
 export interface DigestStat {
   key: string;
   label: string;
   value: string;
-  /** Tailwind-friendly hex/var — used for the icon swatch tint only. */
-  color: string;
   iconKey: "savings" | "subs" | "alerts" | "confidence";
+  /**
+   * The number behind `value`, for the stat tile's mini visual: cents a month
+   * for savings, a count for subscriptions and alerts, the transaction count
+   * for confidence. Null when there is nothing to show.
+   */
+  raw: number | null;
 }
 
 export interface DigestPayload {
@@ -238,20 +246,17 @@ export async function buildDigest(
     (sub) => sub.isActive && now - sub.lastSeenAt.getTime() > 60 * 24 * 60 * 60 * 1000,
   );
   // In the home currency; unknown ("—") when any of them can't be converted.
-  const potentialSavingsCents = stale.some((sub) => sub.homeAverageCents === null)
+  const potentialSavingsCents = stale.some((sub) => sub.homeMonthlyCents === null)
     ? 0
-    : stale.reduce(
-        (sum, sub) => sum + monthlyEquivalentCents(sub.homeAverageCents ?? 0, sub.frequencyDays),
-        0,
-      );
+    : stale.reduce((sum, sub) => sum + (sub.homeMonthlyCents ?? 0), 0);
 
   // Coach confidence — proxy for how much the advisor knows. Scales with
   // total transaction count, since the LLM context tier (3 months window)
   // benefits from density. Thresholds are pragmatic, not scientific.
   const confidence =
-    txStats.count < 30
+    txStats.count < CONFIDENCE_MEDIUM
       ? s.confidenceLow
-      : txStats.count < 200
+      : txStats.count < CONFIDENCE_HIGH
         ? s.confidenceMedium
         : s.confidenceHigh;
 
@@ -260,29 +265,29 @@ export async function buildDigest(
       key: "savings",
       label: s.statSavings,
       value: potentialSavingsCents > 0 ? `${fmt(potentialSavingsCents)}/mo` : "—",
-      color: "#10B981",
       iconKey: "savings",
+      raw: potentialSavingsCents > 0 ? potentialSavingsCents : null,
     },
     {
       key: "subs",
       label: s.statSubs,
       value: String(subs.length),
-      color: "#EC4899",
       iconKey: "subs",
+      raw: subs.length,
     },
     {
       key: "alerts",
       label: s.statAlerts,
       value: String(items.filter((i) => i.kind === "warning").length),
-      color: "#F59E0B",
       iconKey: "alerts",
+      raw: items.filter((i) => i.kind === "warning").length,
     },
     {
       key: "confidence",
       label: s.statConfidence,
       value: confidence,
-      color: "#5389FF",
       iconKey: "confidence",
+      raw: Number(txStats.count) || 0,
     },
   ];
 
@@ -306,16 +311,16 @@ export interface ChatContextSnapshot {
 }
 
 export async function getChatContextSnapshot(userId: number): Promise<ChatContextSnapshot> {
-  const [accountsTotal, txStats, topCats, subsTotals] = await Promise.all([
+  const [accountsTotal, txStats, budgetCount, subsTotals] = await Promise.all([
     getAccountsTotal(userId),
     getTransactionStats(userId),
-    getTopCategoriesThisMonth(userId, 50, 0),
+    countBudgets(userId),
     getActiveSubscriptionsTotals(userId),
   ]);
   return {
     accountCount: accountsTotal.accountCount,
     txCount: Number(txStats.count) || 0,
-    budgetCount: topCats.filter((c) => c.budgetMonthlyCents != null).length,
+    budgetCount,
     subscriptionCount: subsTotals.activeCount,
   };
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { redact } from "@/lib/redact";
+import { chartMarker } from "./chart-spec";
 import type { AdvisorContext } from "./context";
 import { buildSystemPrompt, chatHistory } from "./prompt";
 
@@ -102,6 +103,20 @@ describe("buildSystemPrompt", () => {
     }
   });
 
+  it("tells the coach to qualify every figure that can leave something out", () => {
+    for (const lang of ["en", "es"] as const) {
+      const rules = buildSystemPrompt(lang, ctx).split("USER_FINANCIAL_SNAPSHOT (JSON")[0]!;
+      const rule = (marker: string) => rules.split("\n").find((l) => l.includes(`"${marker}"`));
+      for (const block of ["months", "topMerchants", "budgets"]) {
+        expect(rule("unconverted")).toContain(`"${block}"`);
+      }
+      expect(rule("monthsUnconverted")).toContain('"investmentSizing"');
+      for (const estimate of ["spending", "income", "emergency_months"]) {
+        expect(rule("incompleteEstimate")).toContain(`"${estimate}"`);
+      }
+    }
+  });
+
   it("is the same for every turn of a day — nothing per-request in it", () => {
     expect(buildSystemPrompt("en", { ...ctx })).toBe(buildSystemPrompt("en", ctx));
     expect(buildSystemPrompt("en", ctx)).not.toMatch(/T\d{2}:\d{2}/);
@@ -176,5 +191,12 @@ describe("chatHistory", () => {
     expect(chatHistory(msgs, 4)).toEqual([m("user", "q2"), m("assistant", "a2"), m("user", "q3")]);
     expect(chatHistory(msgs)).toHaveLength(5);
     expect(chatHistory([m("assistant", "hi")])).toEqual([]);
+  });
+
+  it("turns a reply's stored charts into a note of what was shown", () => {
+    const reply = `Here.\n\n${chartMarker({ kind: "net_worth", months: 6 })}`;
+    expect(chatHistory([m("user", "q"), m("assistant", reply)])[1]).toEqual(
+      m("assistant", "Here.\n\n(chart shown: net_worth)"),
+    );
   });
 });

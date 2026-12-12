@@ -1,158 +1,185 @@
 "use client";
 
-import { Pencil, Trash2 } from "lucide-react";
+import { CalendarClock, Check, Pencil, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useTransition } from "react";
-import { ConvertedAmount } from "@/components/converted-amount";
+import { LiquidGauge } from "@/components/charts/liquid-gauge";
+import { Money } from "@/components/money/money";
 import { useToast } from "@/components/toaster";
+import { Badge } from "@/components/ui/badge";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { GlassCard } from "@/components/ui/glass-card";
+import { IconButton } from "@/components/ui/icon-button";
 import type { Goal } from "@/db/schema";
 import { deleteGoalAction } from "@/lib/goals/actions";
-import { cn } from "@/lib/utils";
+import { countdown, type GoalPace, goalPace, wholePercent } from "@/lib/goals/pace";
 
-interface GoalCardProps {
-  goal: Goal;
-  currency: string;
-  intlLocale: string;
-  progressPct: number;
-  deadlineLabel: string | null;
-  labels: {
-    edit: string;
-    delete: string;
-    deleteConfirm: string;
-    saved: string;
-    of: string;
-    completed: string;
-    daysLeft: string;
-    overdue: string;
-  };
-  onEdit: (goal: Goal) => void;
-}
-
+/** One goal as a vessel filling up, with what its deadline asks for. */
 export function GoalCard({
   goal,
-  currency,
+  now,
   intlLocale,
-  progressPct,
-  deadlineLabel,
-  labels,
+  readOnly,
   onEdit,
-}: GoalCardProps) {
+}: {
+  goal: Goal;
+  now: Date;
+  intlLocale: string;
+  readOnly: boolean;
+  onEdit: () => void;
+}) {
+  const t = useTranslations("goals");
+  const tCommon = useTranslations("common");
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
+  const [pending, startTransition] = useTransition();
   const confirm = useConfirm();
   const toast = useToast();
-  const tCommon = useTranslations("common");
-  const done = progressPct >= 100;
+  const p = goalPace(goal, now);
+  const money = (cents: number, round = false) => (
+    <Money cents={cents} currency={goal.currency} intlLocale={intlLocale} round={round} />
+  );
 
-  async function onDelete() {
+  async function remove() {
     const ok = await confirm({
-      title: labels.delete,
-      description: labels.deleteConfirm,
+      title: t("deleteConfirm"),
+      description: t("deleteBody", { title: goal.title }),
       confirmLabel: tCommon("delete"),
       cancelLabel: tCommon("cancel"),
       danger: true,
     });
     if (!ok) return;
     startTransition(async () => {
-      await deleteGoalAction(goal.id);
-      toast.success({ title: tCommon("success"), description: goal.title });
+      const res = await deleteGoalAction(goal.id).catch(() => ({ ok: false }));
+      if (!res.ok) {
+        toast.error({ title: t("errorGeneric") });
+        return;
+      }
+      toast.success({ title: t("deleted"), description: goal.title });
       router.refresh();
     });
   }
 
   return (
-    <div
-      className={cn(
-        "coin-card p-5 transition-shadow",
-        done && "ring-2 ring-[color:var(--brand-primary)]",
-      )}
-    >
-      {/* Header row */}
-      <div className="flex items-start gap-3">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[color:var(--surface-app)] text-[22px]">
-          {goal.emoji}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-[14.5px] font-semibold">{goal.title}</span>
-            {done ? (
-              <span className="shrink-0 rounded-full bg-[color:var(--brand-primary-soft)] px-2 py-0.5 text-[11px] font-semibold text-[color:var(--brand-primary)]">
-                {labels.completed} ✓
-              </span>
-            ) : null}
-          </div>
-          {deadlineLabel ? (
-            <div className="mt-0.5 text-[11.5px] text-[color:var(--text-tertiary)]">
-              {deadlineLabel}
+    <GlassCard asChild className="flex h-full flex-col gap-4">
+      <article aria-labelledby={`goal-${goal.id}`}>
+        <div className="flex items-center gap-4">
+          <LiquidGauge value={p.ratio} size={104} tone={p.done ? "gain" : "hub"}>
+            <span aria-hidden className="text-title">
+              {goal.emoji}
+            </span>
+            <span className="text-subhead font-semibold tnum">
+              {/* Rounded down: 99.7 % isn't there yet. */}
+              {new Intl.NumberFormat(intlLocale, { style: "percent" }).format(
+                wholePercent(goal.savedCents, goal.targetCents) / 100,
+              )}
+            </span>
+          </LiquidGauge>
+          <div className="min-w-0 flex-1">
+            <h3
+              id={`goal-${goal.id}`}
+              className="text-headline text-ink-1 [overflow-wrap:anywhere]"
+            >
+              {goal.title}
+            </h3>
+            <p className="mt-0.5 text-callout text-ink-2">
+              {t.rich("savedOf", {
+                saved: () => (
+                  <span className="font-semibold text-ink-1">{money(goal.savedCents)}</span>
+                ),
+                // As precise as the saved amount: rounded after conversion, the
+                // target could read lower than it.
+                target: () => money(goal.targetCents),
+              })}
+            </p>
+            <div className="mt-2">
+              <Deadline goal={goal} pace={p} intlLocale={intlLocale} />
             </div>
-          ) : null}
+          </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            onClick={() => onEdit(goal)}
-            disabled={isPending}
-            aria-label={labels.edit}
-            className="rounded-md p-1.5 text-[color:var(--text-tertiary)] hover:bg-[color:var(--surface-app)] disabled:opacity-50"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={onDelete}
-            disabled={isPending}
-            aria-label={labels.delete}
-            className="rounded-md p-1.5 text-[color:var(--text-tertiary)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950 disabled:opacity-50"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
 
-      {/* Progress bar */}
-      <div className="mt-4">
-        <div className="mb-1.5 flex items-baseline justify-between text-[12px]">
-          <span className="text-[color:var(--text-secondary)]">
-            <span className="font-semibold text-[color:var(--text-primary)]">
-              <ConvertedAmount
-                cents={goal.savedCents}
-                currency={currency}
-                intlLocale={intlLocale}
-              />
-            </span>{" "}
-            {labels.of}{" "}
-            <ConvertedAmount cents={goal.targetCents} currency={currency} intlLocale={intlLocale} />
-          </span>
-          <span
-            className={cn(
-              "font-semibold tabular-nums",
-              done ? "text-[color:var(--brand-primary)]" : "text-[color:var(--text-secondary)]",
-            )}
-          >
-            {Math.round(progressPct)}%
-          </span>
-        </div>
-        <div className="h-2 overflow-hidden rounded-full bg-[color:var(--surface-app)]">
-          <div
-            className={cn(
-              "h-full rounded-full transition-all duration-500",
-              done
-                ? "bg-[color:var(--brand-primary)]"
-                : "bg-gradient-to-r from-[color:var(--brand-primary)] to-[#86ADFF]",
-            )}
-            style={{ width: `${Math.min(progressPct, 100)}%` }}
-          />
-        </div>
-      </div>
+        {goal.notes ? (
+          <p className="text-subhead whitespace-pre-line text-ink-2 [overflow-wrap:anywhere]">
+            {goal.notes}
+          </p>
+        ) : null}
 
-      {/* Notes */}
-      {goal.notes ? (
-        <p className="mt-3 text-[12px] leading-relaxed text-[color:var(--text-tertiary)] line-clamp-2">
-          {goal.notes}
-        </p>
-      ) : null}
-    </div>
+        <div className="mt-auto flex items-end justify-between gap-3 border-t border-stroke pt-3">
+          <p className="text-subhead text-ink-2">
+            {p.done
+              ? t("reachedBody")
+              : t.rich(p.monthlyCents === null ? "leftToSave" : "needs", {
+                  amount: () => (
+                    <span className="font-semibold text-ink-1">
+                      {money(
+                        p.monthlyCents ?? p.leftCents,
+                        (p.monthlyCents ?? p.leftCents) % 100 === 0,
+                      )}
+                    </span>
+                  ),
+                })}
+          </p>
+          {readOnly ? null : (
+            <div className="flex shrink-0 gap-1">
+              <IconButton
+                label={t("editNamed", { title: goal.title })}
+                variant="plain"
+                size="sm"
+                onClick={onEdit}
+                disabled={pending}
+              >
+                <Pencil aria-hidden />
+              </IconButton>
+              <IconButton
+                label={t("deleteNamed", { title: goal.title })}
+                variant="plain"
+                size="sm"
+                onClick={() => void remove()}
+                disabled={pending}
+              >
+                <Trash2 aria-hidden />
+              </IconButton>
+            </div>
+          )}
+        </div>
+      </article>
+    </GlassCard>
+  );
+}
+
+/** The countdown: how long is left and the date, or that the goal is reached or late. */
+function Deadline({
+  goal,
+  pace: p,
+  intlLocale,
+}: {
+  goal: Goal;
+  pace: GoalPace;
+  intlLocale: string;
+}) {
+  const t = useTranslations("goals");
+  if (p.done) {
+    return (
+      <Badge tone="gain">
+        <Check aria-hidden />
+        {t("completed")}
+      </Badge>
+    );
+  }
+  if (!goal.deadline || p.daysLeft === null) return <Badge>{t("noDeadline")}</Badge>;
+  const date = new Intl.DateTimeFormat(intlLocale, { dateStyle: "medium", timeZone: "UTC" }).format(
+    goal.deadline,
+  );
+  const left = countdown(p.daysLeft);
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-subhead text-ink-3">
+      <Badge tone={p.daysLeft < 0 ? "loss" : p.daysLeft < 30 ? "warn" : "neutral"}>
+        <CalendarClock aria-hidden />
+        {p.daysLeft < 0
+          ? t("overdue")
+          : t(left.unit === "days" ? "daysLeft" : "monthsLeft", { count: left.count })}
+      </Badge>
+      {date}
+    </p>
   );
 }

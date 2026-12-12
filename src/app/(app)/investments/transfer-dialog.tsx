@@ -145,8 +145,8 @@ function TransferForm({
       </DialogHeader>
 
       {blocked ? (
-        <div className="grid gap-3 text-[13px]">
-          <p className="text-[color:var(--text-secondary)]">{blocked}</p>
+        <div className="grid gap-3 text-subhead">
+          <p className="text-ink-2">{blocked}</p>
           <div>
             <Button
               type="button"

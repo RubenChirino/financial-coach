@@ -11,16 +11,36 @@
 // - Nothing is cached at runtime.
 //
 // Bumping CACHE makes `activate` delete every older cache, including the
-// v1 cache that held the dashboard HTML.
-const CACHE = "fc-static-v2";
+// v1 cache that held the dashboard HTML. v3: the Tides icons and offline page.
+const CACHE = "fc-static-v3";
 const OFFLINE_URL = "/offline.html";
-const PRECACHE = [OFFLINE_URL, "/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png"];
+// Caches of older workers that held app pages (financial HTML). They are
+// deleted as install starts, so deleting them never waits on this worker
+// installing or activating: a failed download keeps the old worker, not them.
+const SENSITIVE_CACHES = ["fc-shell-v1"];
+const PRECACHE = [
+  OFFLINE_URL,
+  "/manifest.json",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/icon-maskable-512.png",
+  "/icons/mark.svg",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) => Promise.all(PRECACHE.map((url) => cache.add(url).catch(() => {})))),
+    Promise.all(SENSITIVE_CACHES.map((name) => caches.delete(name)))
+      .then(() => caches.open(CACHE))
+      // The offline page must be stored, or install fails and the previous
+      // worker (with its offline page) stays; the rest is best effort.
+      .then((cache) =>
+        Promise.all([
+          cache.add(OFFLINE_URL),
+          ...PRECACHE.filter((url) => url !== OFFLINE_URL).map((url) =>
+            cache.add(url).catch(() => {}),
+          ),
+        ]),
+      ),
   );
   self.skipWaiting();
 });

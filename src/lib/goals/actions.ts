@@ -5,6 +5,7 @@ import { db } from "@/db/client";
 import type { Goal } from "@/db/schema";
 import { goals } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth/session";
+import { isCurrencyCode } from "@/lib/currency/iso";
 import { recomputeAllGoalsProgress } from "./auto-track";
 
 export interface GoalActionOk<T = undefined> {
@@ -47,6 +48,8 @@ export interface CreateGoalInput {
   emoji: string;
   targetCents: number;
   savedCents: number;
+  /** What both amounts were typed in: the currency the form was labelled with. */
+  currency: string;
   deadline?: number | null;
   categoryId?: number | null;
   notes?: string | null;
@@ -62,6 +65,7 @@ export async function createGoalAction(
     if (!title) return { ok: false, error: "missingTitle" };
     if (input.targetCents <= 0) return { ok: false, error: "invalidTarget" };
     if (input.savedCents < 0) return { ok: false, error: "invalidSaved" };
+    if (!isCurrencyCode(input.currency)) return { ok: false, error: "invalidCurrency" };
 
     const inserted = await db
       .insert(goals)
@@ -71,6 +75,7 @@ export async function createGoalAction(
         emoji: input.emoji || "🎯",
         targetCents: input.targetCents,
         savedCents: Math.min(input.savedCents, input.targetCents),
+        currency: input.currency.toUpperCase(),
         deadline: input.deadline ? new Date(input.deadline) : null,
         categoryId: input.categoryId ?? null,
         notes: input.notes?.trim() || null,
@@ -93,9 +98,11 @@ export interface UpdateGoalInput {
   id: number;
   title: string;
   emoji: string;
+  /** Both amounts are in the goal's own currency, which an edit keeps. */
   targetCents: number;
   savedCents: number;
   deadline?: number | null;
+  /** Left out, the goal keeps the category it is linked to. */
   categoryId?: number | null;
   notes?: string | null;
 }
@@ -108,15 +115,30 @@ export async function updateGoalAction(input: UpdateGoalInput): Promise<GoalActi
     if (!title) return { ok: false, error: "missingTitle" };
     if (input.targetCents <= 0) return { ok: false, error: "invalidTarget" };
 
+    const savedCents = Math.max(0, Math.min(input.savedCents, input.targetCents));
+    // Typing a new saved amount on a goal that follows a category takes it
+    // off the category: "Update progress" would overwrite it otherwise.
+    const [current] = await db
+      .select({ savedCents: goals.savedCents, categoryId: goals.categoryId })
+      .from(goals)
+      .where(and(eq(goals.id, input.id), eq(goals.userId, session.userId)))
+      .limit(1);
+    // Compared before the clamp: lowering only the target clamps the saved
+    // amount without the user having typed one.
+    const unlink =
+      input.categoryId === undefined &&
+      current?.categoryId != null &&
+      current.savedCents !== Math.max(0, input.savedCents);
+
     await db
       .update(goals)
       .set({
         title,
         emoji: input.emoji || "🎯",
         targetCents: input.targetCents,
-        savedCents: Math.max(0, Math.min(input.savedCents, input.targetCents)),
+        savedCents,
         deadline: input.deadline ? new Date(input.deadline) : null,
-        categoryId: input.categoryId ?? null,
+        categoryId: unlink ? null : input.categoryId,
         notes: input.notes?.trim() || null,
         updatedAt: new Date(),
       })

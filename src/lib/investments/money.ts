@@ -3,10 +3,11 @@ import "server-only";
 import { and, eq, gte, lte } from "drizzle-orm";
 import { db } from "@/db/client";
 import { type AccountPurpose, goals, type InvestSettingsRow } from "@/db/schema";
-import { getMoneyByPurpose } from "@/lib/accounts/balances";
+import { getMoneyByPurpose, syncedHomeRates } from "@/lib/accounts/balances";
 import { getSpendingStats } from "@/lib/accounts/spending";
 import { getDebtPlan } from "@/lib/debts/data";
 import type { InvestorProfile } from "@/lib/opportunities/profile-types";
+import { centsInHome } from "@/lib/transactions/totals";
 import { type DebtSummary, GOAL_RESERVE_MONTHS, type SizingInputs } from "./sizing";
 
 export { getSpendingStats, type SpendingStats } from "@/lib/accounts/spending";
@@ -41,20 +42,36 @@ export async function getLiquidBalance(userId: number, home: string): Promise<Li
   };
 }
 
-/** Goals with a deadline in the next 24 months keep their whole target out of investing. */
+/**
+ * Goals with a deadline in the next 24 months keep their whole target out of
+ * investing, in the home currency. `unconverted` counts those in a currency
+ * without a rate, which can't be kept out.
+ */
 export async function getGoalsReserve(
   userId: number,
+  home: string,
   now = Date.now(),
-): Promise<{ cents: number; count: number }> {
+): Promise<{ cents: number; count: number; unconverted: number }> {
   const until = new Date(now);
   until.setUTCMonth(until.getUTCMonth() + GOAL_RESERVE_MONTHS);
   const rows = await db
-    .select({ targetCents: goals.targetCents })
+    .select({ targetCents: goals.targetCents, currency: goals.currency })
     .from(goals)
     .where(
       and(eq(goals.userId, userId), gte(goals.deadline, new Date(now)), lte(goals.deadline, until)),
     );
-  return { cents: rows.reduce((s, r) => s + Math.max(0, r.targetCents), 0), count: rows.length };
+  const rates = await syncedHomeRates(
+    rows.map((r) => r.currency),
+    home,
+  );
+  const targets = rows
+    .map((r) => centsInHome(Math.max(0, r.targetCents), r.currency, rates, home))
+    .filter((cents) => cents !== null);
+  return {
+    cents: targets.reduce((s, cents) => s + cents, 0),
+    count: targets.length,
+    unconverted: rows.length - targets.length,
+  };
 }
 
 export interface SizingSettings {
@@ -95,7 +112,7 @@ export async function loadSizingInputs(
   const [liquid, spending, reserve] = await Promise.all([
     getLiquidBalance(userId, home),
     getSpendingStats(userId),
-    getGoalsReserve(userId),
+    getGoalsReserve(userId, home),
   ]);
   const plan = await getDebtPlan(userId, { home, stats: spending });
   const debts: DebtSummary = {
@@ -111,6 +128,7 @@ export async function loadSizingInputs(
     ...spending,
     goalsReserveCents: reserve.cents,
     goalsReserved: reserve.count,
+    goalsUnconverted: reserve.unconverted,
     debts,
     profile,
     ...settings,

@@ -37,7 +37,7 @@ export default async function BankSettingsPage() {
     <div className="mx-auto max-w-3xl space-y-6">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1>
-        <p className="text-sm text-muted-foreground">{t("subtitle")}</p>
+        <p className="text-subhead text-ink-2">{t("subtitle")}</p>
       </header>
 
       {linkChoices.length > 0 ? <LinkChoicesCard choices={linkChoices} /> : null}

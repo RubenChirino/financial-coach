@@ -314,12 +314,12 @@ function TradeForm({
         </DialogDescription>
       </DialogHeader>
       {fromAlert && !editing ? (
-        <p className="rounded-md border border-[color:var(--warning)]/40 bg-[color:var(--warning)]/10 px-3 py-2 text-[12.5px] text-[color:var(--text-primary)]">
+        <p className="rounded-chip border border-warn/40 bg-warn/10 px-3 py-2 text-subhead text-ink-1">
           {t("fromAlert")}
         </p>
       ) : null}
       {target.fromRecommendation && !editing ? (
-        <p className="rounded-md border border-[color:var(--brand-primary-border)] bg-[color:var(--brand-primary-soft)] px-3 py-2 text-[12.5px] text-[color:var(--text-primary)]">
+        <p className="rounded-chip border border-brand/40 bg-brand-soft px-3 py-2 text-subhead text-ink-1">
           {t("fromRecommendation")}
         </p>
       ) : null}
@@ -341,10 +341,10 @@ function TradeForm({
           badge={instrument ? aiBadge("instrument") : undefined}
         >
           {instrument ? (
-            <div className="flex items-center justify-between gap-3 rounded-md border border-input px-3 py-2">
+            <div className="flex items-center justify-between gap-3 rounded-chip border border-stroke-strong px-3 py-2">
               <div className="min-w-0">
-                <div className="truncate text-[13px] font-medium">{instrument.name}</div>
-                <div className="truncate text-[12px] text-[color:var(--text-tertiary)]">
+                <div className="truncate text-subhead font-medium">{instrument.name}</div>
+                <div className="truncate text-caption text-ink-3">
                   {instrument.symbol} · {instrument.currency}
                 </div>
               </div>
@@ -389,7 +389,7 @@ function TradeForm({
               side === "sell" && target.heldUnitsE8 !== undefined ? (
                 <button
                   type="button"
-                  className="text-[color:var(--brand-primary)] hover:underline"
+                  className="text-brand hover:underline"
                   onClick={() =>
                     edited(
                       "units",
@@ -455,12 +455,12 @@ function TradeForm({
           </Field>
         </div>
 
-        <label className="flex items-center gap-2 text-[13px]">
+        <label className="flex items-center gap-2 text-subhead">
           <input
             type="checkbox"
             checked={includesFees}
             onChange={(e) => edited("includesFees", setIncludesFees)(e.target.checked)}
-            className="h-4 w-4 accent-[color:var(--brand-primary)]"
+            className="h-4 w-4 accent-brand"
           />
           {side === "buy" ? t("includesFeesBuy") : t("includesFeesSell")}
           {aiBadge("includesFees")}
@@ -608,51 +608,45 @@ function PreviewPanel({
       : preview.grossCents - preview.feesCents;
   const basis = t(...basisMessage(preview));
   return (
-    <div className="rounded-xl border border-[color:var(--border-default)] bg-[color:var(--surface-app)] p-3 text-[13px]">
-      <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
+    <div className="rounded-control border border-stroke bg-nest p-3 text-subhead">
+      <div className="mb-2 text-micro font-semibold uppercase tracking-[0.08em] text-ink-3">
         {t("previewTitle")}
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
-        <dt className="text-[color:var(--text-secondary)]">{t("executed")}</dt>
-        <dd className="text-right tabular-nums">
+        <dt className="text-ink-2">{t("executed")}</dt>
+        <dd className="text-right tnum">
           {fmtDateTime(preview.executedAt, intlLocale)}
           {preview.snapped && preview.requestedAt !== null ? (
-            <span className="block text-[12px] text-[color:var(--text-tertiary)]">
+            <span className="block text-caption text-ink-3">
               {t("snapped", { requested: fmtDateTime(preview.requestedAt, intlLocale) })}
             </span>
           ) : null}
         </dd>
-        <dt className="text-[color:var(--text-secondary)]">{t("priceLabel")}</dt>
-        <dd className="text-right tabular-nums">
+        <dt className="text-ink-2">{t("priceLabel")}</dt>
+        <dd className="text-right tnum">
           {fmtPrice(preview.price, preview.quoteCurrency, intlLocale)}
-          <span className="block text-[12px] text-[color:var(--text-tertiary)]">{basis}</span>
+          <span className="block text-caption text-ink-3">{basis}</span>
         </dd>
         {preview.quoteCurrency !== home ? (
           <>
-            <dt className="text-[color:var(--text-secondary)]">{t("fx")}</dt>
-            <dd className="text-right tabular-nums">
+            <dt className="text-ink-2">{t("fx")}</dt>
+            <dd className="text-right tnum">
               1 {preview.quoteCurrency} = {fmtNumber(preview.fx, intlLocale)} {home}
             </dd>
           </>
         ) : null}
-        <dt className="text-[color:var(--text-secondary)]">{t("units")}</dt>
-        <dd className="text-right tabular-nums">{fmtUnits(preview.unitsE8, intlLocale)}</dd>
-        <dt className="text-[color:var(--text-secondary)]">{t("gross")}</dt>
-        <dd className="text-right tabular-nums">
-          {formatAmount(preview.grossCents, home, intlLocale)}
-        </dd>
+        <dt className="text-ink-2">{t("units")}</dt>
+        <dd className="text-right tnum">{fmtUnits(preview.unitsE8, intlLocale)}</dd>
+        <dt className="text-ink-2">{t("gross")}</dt>
+        <dd className="text-right tnum">{formatAmount(preview.grossCents, home, intlLocale)}</dd>
         {preview.feesCents > 0 ? (
           <>
-            <dt className="text-[color:var(--text-secondary)]">{t("feesLabel")}</dt>
-            <dd className="text-right tabular-nums">
-              {formatAmount(preview.feesCents, home, intlLocale)}
-            </dd>
+            <dt className="text-ink-2">{t("feesLabel")}</dt>
+            <dd className="text-right tnum">{formatAmount(preview.feesCents, home, intlLocale)}</dd>
           </>
         ) : null}
         <dt className="font-semibold">{side === "buy" ? t("totalPaid") : t("netReceived")}</dt>
-        <dd className="text-right font-semibold tabular-nums">
-          {formatAmount(total, home, intlLocale)}
-        </dd>
+        <dd className="text-right font-semibold tnum">{formatAmount(total, home, intlLocale)}</dd>
       </dl>
     </div>
   );

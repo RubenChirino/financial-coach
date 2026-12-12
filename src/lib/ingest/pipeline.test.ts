@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
@@ -25,9 +26,8 @@ const {
   users,
 } = await import("@/db/schema");
 const { encrypt } = await import("@/lib/crypto");
-const { AccountNotOwned, SYNC_MAX_DAYS, ingestTransactions, syncWindowStart } = await import(
-  "./pipeline"
-);
+const { AccountNotOwned, SYNC_MAX_DAYS, ingestTransactions, refreshDerivedData, syncWindowStart } =
+  await import("./pipeline");
 const { upsertInstitution } = await import("./institutions");
 const { ensureImportedAccount, importParsedRows } = await import("@/lib/import/ingest");
 const { importBatchState, listImportBatches } = await import("@/lib/import/batches");
@@ -35,6 +35,7 @@ const { syncGoCardlessAccounts } = await import("@/lib/gocardless/sync");
 const { syncTrueLayerAccounts } = await import("@/lib/truelayer/sync");
 const { seedDemoBank } = await import("@/lib/providers/demo/seed");
 const { addManualTransactionAction } = await import("@/app/(app)/import/manual-transaction-action");
+type BalanceUpdate = import("./pipeline").BalanceUpdate;
 type IngestRow = import("./pipeline").IngestRow;
 type GoCardlessClient = import("@/lib/gocardless/client").GoCardlessClient;
 type TrueLayerClient = import("@/lib/truelayer/client").TrueLayerClient;
@@ -58,6 +59,12 @@ const U = {
   truelayer: 12,
   demo: 13,
   manual: 14,
+  transfers: 15,
+  statement: 16,
+  kept: 17,
+  overlap: 18,
+  mixed: 19,
+  mixedCrash: 20,
 } as const;
 
 beforeAll(async () => {
@@ -392,6 +399,14 @@ const sources: Record<"csv" | "gocardless" | "truelayer" | "manual", () => Promi
           },
         };
       },
+      getAccountBalances: async () => ({
+        balances: [
+          {
+            balanceAmount: { amount: "1234.56", currency: "EUR" },
+            balanceType: "interimAvailable",
+          },
+        ],
+      }),
     } as unknown as GoCardlessClient;
     const res = await syncGoCardlessAccounts(client, { userId: U.gocardless, encryptionKey: KEY });
     expect(res).toMatchObject({ inserted: LOGICAL.length, failed: 0 });
@@ -419,6 +434,7 @@ const sources: Record<"csv" | "gocardless" | "truelayer" | "manual", () => Promi
           merchant_name: l.merchant,
         }));
       },
+      getBalance: async () => ({ currency: "EUR", current: 1_234.56 }),
     } as unknown as TrueLayerClient;
     const res = await syncTrueLayerAccounts(client, { userId: U.truelayer, encryptionKey: KEY });
     expect(res).toMatchObject({ inserted: LOGICAL.length, failed: 0 });
@@ -430,6 +446,7 @@ const sources: Record<"csv" | "gocardless" | "truelayer" | "manual", () => Promi
     try {
       for (const l of LOGICAL) {
         const res = await addManualTransactionAction({
+          submissionId: randomUUID(),
           date: isoDay(l.days),
           amountCents: l.cents,
           currency: "eur",
@@ -451,7 +468,7 @@ const userOf = { csv: U.csv, gocardless: U.gocardless, truelayer: U.truelayer, m
 async function postIngestState(userId: number, accountId: number) {
   const rows = await accountRows(accountId);
   const [acc] = await fixture.db
-    .select({ lastSyncedAt: accounts.lastSyncedAt })
+    .select({ lastSyncedAt: accounts.lastSyncedAt, balanceCents: accounts.balanceCents })
     .from(accounts)
     .where(eq(accounts.id, accountId));
   const snapshots = await fixture.db
@@ -467,7 +484,13 @@ async function postIngestState(userId: number, accountId: number) {
     .select({ merchant: recurringSubscriptions.merchantName })
     .from(recurringSubscriptions)
     .where(eq(recurringSubscriptions.userId, userId));
-  return { rows, lastSyncedAt: acc?.lastSyncedAt ?? null, snapshots, recurring };
+  return {
+    rows,
+    lastSyncedAt: acc?.lastSyncedAt ?? null,
+    balanceCents: acc?.balanceCents,
+    snapshots,
+    recurring,
+  };
 }
 
 describe("source parity", () => {
@@ -495,6 +518,10 @@ describe("source parity", () => {
       expect(state.recurring.map((r) => r.merchant.toLowerCase())).toContain("netflix");
       expect(state.snapshots).toHaveLength(1);
       expect(state.lastSyncedAt).not.toBeNull();
+      // A bank's own figure, not what its few transactions add up to.
+      if (source === "gocardless" || source === "truelayer") {
+        expect(state.balanceCents).toBe(123_456);
+      }
     },
   );
 
@@ -518,5 +545,239 @@ describe("source parity", () => {
     expect(state.recurring.length).toBeGreaterThan(0);
     expect(state.snapshots).toHaveLength(1);
     expect(state.lastSyncedAt).not.toBeNull();
+  });
+});
+
+describe("balances", () => {
+  const balanceOf = async (id: number) =>
+    (
+      await fixture.db
+        .select({ cents: accounts.balanceCents })
+        .from(accounts)
+        .where(eq(accounts.id, id))
+    )[0]?.cents;
+
+  it("keep the bank's latest answer when two syncs finish in the other order", async () => {
+    const userId = U.overlap;
+    const accountId = await importedAccount(userId);
+    const synced = (readAt: string, cents: number | null) =>
+      ingestTransactions({
+        userId,
+        source: "truelayer",
+        accounts: [
+          {
+            accountId,
+            rows: [],
+            balance: cents === null ? { mode: "keep" } : { mode: "set", cents },
+            readAt: new Date(readAt),
+          },
+        ],
+      });
+    await synced("2026-03-01T10:00:05Z", 9_000);
+    // Asked first, answered €100, and saved last.
+    await synced("2026-03-01T10:00:00Z", 10_000);
+    expect(await balanceOf(accountId)).toBe(9_000);
+    // One that got no balance says nothing newer: an earlier answer still counts.
+    await synced("2026-03-02T10:00:05Z", null);
+    expect(await balanceOf(accountId)).toBe(9_000);
+    await synced("2026-03-02T10:00:00Z", 8_000);
+    expect(await balanceOf(accountId)).toBe(8_000);
+  });
+
+  it("never add up two currencies in an account that holds both", async () => {
+    const userId = U.mixed;
+    const accountId = await importedAccount(userId);
+    const usd = row(1, { externalId: "usd", amountCents: -3_000, currency: "USD" });
+    const eur = row(2, { externalId: "eur", amountCents: -2_000 });
+    const run = (rows: IngestRow[], balance: BalanceUpdate) =>
+      ingestTransactions({ userId, source: "csv", accounts: [{ accountId, rows, balance }] });
+    await run([usd, eur], { mode: "set", cents: 100_000 });
+    // The same file again, its balance refused for being in the other currency.
+    await run([usd], { mode: "sum" });
+    expect(await balanceOf(accountId)).toBe(100_000);
+    // New payments move it, each only if it is in the account's currency.
+    await run([eur, { ...eur, externalId: "eur-2" }, { ...usd, externalId: "usd-2" }], {
+      mode: "sum",
+    });
+    expect(await balanceOf(accountId)).toBe(98_000);
+    await run([{ ...usd, externalId: "usd-3" }], { mode: "add" });
+    await run([{ ...eur, externalId: "eur-3" }], { mode: "add" });
+    expect(await balanceOf(accountId)).toBe(96_000);
+  });
+
+  it("hold every stored row when an import into such an account dies halfway", async () => {
+    const userId = U.mixedCrash;
+    const accountId = await importedAccount(userId);
+    const run = (rows: IngestRow[], balance: BalanceUpdate) =>
+      ingestTransactions({ userId, source: "csv", accounts: [{ accountId, rows, balance }] });
+    const usd = row(1, { externalId: "usd", amountCents: -3_000, currency: "USD" });
+    await run([usd], { mode: "set", cents: 1_000_000 });
+
+    // 500 rows make a chunk; the second one fails.
+    const rows = Array.from({ length: 600 }, (_, i) =>
+      row(i, { amountCents: -100, ...(i === 550 ? { rawDescription: "BOOM" } : {}) }),
+    );
+    await fixture.client.execute(
+      "CREATE TRIGGER boom BEFORE INSERT ON transactions WHEN NEW.raw_description = 'BOOM' BEGIN SELECT RAISE(ABORT, 'boom'); END",
+    );
+    try {
+      await expect(run(rows, { mode: "sum" })).rejects.toThrow();
+    } finally {
+      await fixture.client.execute("DROP TRIGGER boom");
+    }
+    expect(await accountRows(accountId)).toHaveLength(501);
+    expect(await balanceOf(accountId)).toBe(950_000);
+
+    await run(rows, { mode: "sum" });
+    expect(await accountRows(accountId)).toHaveLength(601);
+    expect(await balanceOf(accountId)).toBe(940_000);
+    await run(rows, { mode: "sum" });
+    expect(await balanceOf(accountId)).toBe(940_000);
+  });
+
+  it("keep a statement's figure when an entry is added by hand, once per entry", async () => {
+    const userId = U.statement;
+    const accountId = await importedAccount(userId);
+    // A statement showing €1,000 and only its latest €20 payment.
+    await ingestTransactions({
+      userId,
+      source: "csv",
+      accounts: [
+        {
+          accountId,
+          rows: [row(0, { amountCents: -2_000 })],
+          balance: { mode: "set", cents: 100_000 },
+        },
+      ],
+    });
+    sessionState.current = { userId, isGuest: false, encryptionKey: KEY };
+    const entry = {
+      submissionId: randomUUID(),
+      date: isoDay(0),
+      amountCents: -1_000,
+      currency: "EUR",
+      merchant: "",
+      description: "Cash",
+      categoryId: null,
+    };
+    try {
+      expect((await addManualTransactionAction(entry)).ok).toBe(true);
+      expect(await balanceOf(accountId)).toBe(99_000);
+      // Its answer was lost and the form sends it again: nothing new.
+      expect((await addManualTransactionAction(entry)).ok).toBe(true);
+      expect(await balanceOf(accountId)).toBe(99_000);
+      expect(await accountRows(accountId)).toHaveLength(2);
+      // The same values typed again are another payment.
+      await addManualTransactionAction({ ...entry, submissionId: randomUUID() });
+      expect(await balanceOf(accountId)).toBe(98_000);
+      expect(
+        await addManualTransactionAction({ ...entry, submissionId: "not-an-id" }),
+      ).toMatchObject({ ok: false });
+    } finally {
+      sessionState.current = null;
+    }
+  });
+});
+
+describe("the daily job", () => {
+  it("repairs a kept subscription's average that a restart forgot to rebuild", async () => {
+    const userId = U.kept;
+    const accountId = await importedAccount(userId);
+    // Stopped long ago, so detection no longer finds it: only its row is left.
+    const days = [700, 730, 760];
+    await ingestTransactions({
+      userId,
+      source: "csv",
+      accounts: [
+        {
+          accountId,
+          rows: days.map((d) =>
+            row(d, { bookingDate: daysAgo(d), amountCents: -1_000, merchantName: "Oldbox" }),
+          ),
+        },
+      ],
+    });
+    const charges = await accountRows(accountId);
+    const last = Math.max(...charges.map((c) => c.bookingDate.getTime()));
+    await fixture.db.insert(recurringSubscriptions).values({
+      userId,
+      seriesKey: "-oldbox",
+      merchantName: "Oldbox",
+      averageAmountCents: 4_000, // from a charge that was undone since
+      currency: "EUR",
+      frequencyDays: 30,
+      lastSeenAt: new Date(last),
+      userStatus: "active",
+    });
+    const average = async () =>
+      (
+        await fixture.db
+          .select({ cents: recurringSubscriptions.averageAmountCents })
+          .from(recurringSubscriptions)
+          .where(eq(recurringSubscriptions.userId, userId))
+      )[0]?.cents;
+    await refreshDerivedData(userId, { newRows: true });
+    expect(await average()).toBe(4_000);
+    await refreshDerivedData(userId, { newRows: false, source: "cron" });
+    expect(await average()).toBe(1_000);
+  });
+});
+
+describe("transfers before recurring detection", () => {
+  it("links monthly transfer pairs and makes no subscription of them", async () => {
+    const userId = U.transfers;
+    const checking = await importedAccount(userId, "ES9121000418450200051332");
+    const savings = await importedAccount(userId, "ES7921000813610123456789");
+    const months = [3, 33, 63, 93];
+    const leg = (side: "out" | "in", days: number): IngestRow => ({
+      externalId: `tr-${side}-${days}`,
+      bookingDate: daysAgo(days),
+      amountCents: side === "out" ? -50_000 : 50_000,
+      currency: "EUR",
+      merchantName: "Traspaso ahorro",
+      rawDescription: "Traspaso ahorro",
+    });
+    const netflix = (days: number): IngestRow => ({
+      externalId: `nf-${days}`,
+      bookingDate: daysAgo(days + 1),
+      amountCents: -1_199,
+      currency: "EUR",
+      merchantName: "Netflix",
+      rawDescription: "Netflix",
+    });
+    await ingestTransactions({
+      userId,
+      source: "csv",
+      accounts: [
+        {
+          accountId: checking,
+          rows: [...months.map((d) => leg("out", d)), ...months.map(netflix)],
+        },
+        { accountId: savings, rows: months.map((d) => leg("in", d)) },
+      ],
+    });
+
+    const legs = (
+      await fixture.db.select().from(transactions).where(eq(transactions.userId, userId))
+    ).filter((r) => r.merchantName === "Traspaso ahorro");
+    expect(legs).toHaveLength(8);
+    // Each month's debit and credit share one group, and no two months do.
+    const groups = months.map((d) => {
+      const [out, into] = ["out", "in"].map(
+        (side) => legs.find((r) => r.externalId === `tr-${side}-${d}`)?.transferGroupId,
+      );
+      expect(out).toBeTruthy();
+      expect(into).toBe(out);
+      return out;
+    });
+    expect(new Set(groups).size).toBe(months.length);
+
+    const recurring = await fixture.db
+      .select({ merchant: recurringSubscriptions.merchantName })
+      .from(recurringSubscriptions)
+      .where(eq(recurringSubscriptions.userId, userId));
+    const names = recurring.map((r) => r.merchant.toLowerCase());
+    expect(names).toContain("netflix");
+    expect(names.some((n) => n.includes("traspaso"))).toBe(false);
   });
 });

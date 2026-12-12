@@ -42,21 +42,21 @@ export function RecalcPredictionsProgress() {
 
   return (
     <div className="w-full">
-      <div className="coin-card border border-[color:var(--border-default)] p-4 shadow-lg">
+      <div className="glass rounded-card border border-stroke p-4 shadow-lg">
         <div className="flex items-start gap-3">
           <div className="mt-0.5 shrink-0">
             {status === "running" ? (
-              <Loader2 className="h-5 w-5 animate-spin text-[color:var(--brand-primary)]" />
+              <Loader2 className="size-5 animate-spin text-brand" />
             ) : status === "done" ? (
-              <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+              <CheckCircle2 className="size-5 text-gain" />
             ) : (
-              <TriangleAlert className="h-5 w-5 text-amber-500" />
+              <TriangleAlert className="size-5 text-warn" />
             )}
           </div>
 
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 text-[13.5px] font-semibold">
-              <TrendingUp className="h-3.5 w-3.5 text-[color:var(--brand-primary)]" />
+            <div className="flex items-center gap-1.5 text-subhead font-semibold">
+              <TrendingUp className="h-3.5 w-3.5 text-brand" />
               {status === "running"
                 ? t("recalcTitle")
                 : status === "done"
@@ -66,25 +66,25 @@ export function RecalcPredictionsProgress() {
 
             {status === "running" ? (
               <>
-                <p className="mt-1 text-[12px] text-[color:var(--text-tertiary)]">
+                <p className="mt-1 text-caption text-ink-3">
                   {t("recalcStepCount", { step: stepIndex + 1, total: RECALC_STEPS.length })}
                 </p>
-                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[color:var(--surface-app)]">
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-nest">
                   <div
-                    className="h-full rounded-full bg-[color:var(--brand-primary)] transition-all"
+                    className="h-full rounded-full bg-brand transition-all"
                     style={{ width: `${pct}%` }}
                   />
                 </div>
-                <p className="mt-2 text-[11.5px] leading-snug text-[color:var(--text-tertiary)]">
+                <p className="mt-2 text-caption leading-snug text-ink-3">
                   {stepLabels[currentStep]}
                 </p>
               </>
             ) : status === "done" ? (
-              <p className="mt-1 text-[12px] text-[color:var(--text-secondary)]">
+              <p className="mt-1 text-caption text-ink-2">
                 {t("recalcDoneDetail", { count: subsDetected })}
               </p>
             ) : (
-              <p className="mt-1 text-[12px] text-[color:var(--text-secondary)]">
+              <p className="mt-1 text-caption text-ink-2">
                 {errorMsg === "guestReadOnly"
                   ? t("recalcGuestNudge")
                   : (errorMsg ?? t("recalcErrorTitle"))}
@@ -97,7 +97,7 @@ export function RecalcPredictionsProgress() {
               type="button"
               onClick={dismiss}
               aria-label={t("recalcClose")}
-              className="shrink-0 rounded-md p-1 text-[color:var(--text-tertiary)] hover:bg-[color:var(--bg-hover)]"
+              className="shrink-0 rounded-chip p-1 text-ink-3 hover:bg-glass-2"
             >
               <X className="h-3.5 w-3.5" />
             </button>

@@ -4,7 +4,7 @@ import { and, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { budgets, categories, transactions } from "@/db/schema";
 import { homeCurrencyOf, syncedHomeRates } from "@/lib/accounts/balances";
-import { type CurrencySums, totalsInHome } from "@/lib/transactions/totals";
+import { type CurrencySums, targetInHome, totalsInHome } from "@/lib/transactions/totals";
 
 export interface CategoryWithSpend {
   id: number;
@@ -13,7 +13,10 @@ export interface CategoryWithSpend {
   nameEn: string;
   icon: string;
   color: string;
+  /** In the home currency; null without a budget, or while its currency has no rate. */
   budgetMonthlyCents: number | null;
+  /** The budget as it was typed; null without one. */
+  budgetSet: { cents: number; currency: string } | null;
   sortOrder: number;
   /** In the user's home currency, like the budget it is compared with. */
   spentThisMonthCents: number;
@@ -22,8 +25,7 @@ export interface CategoryWithSpend {
   unconverted: string[];
 }
 
-function monthStart(): { start: Date; end: Date } {
-  const now = new Date();
+function monthStart(now: Date): { start: Date; end: Date } {
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
   return { start, end };
@@ -34,10 +36,16 @@ function monthStart(): { start: Date; end: Date } {
  * summed per currency in SQL, then each sum converted at the latest stored
  * rate. A currency without a rate is left out and listed in `unconverted`.
  */
-export async function listCategoriesWithSpend(userId: number): Promise<CategoryWithSpend[]> {
-  const { start, end } = monthStart();
+export async function listCategoriesWithSpend(
+  userId: number,
+  /** The caller's clock, so its other figures are for the same month. */
+  now: Date = new Date(),
+  /** The caller's home currency, so its labels match these amounts. */
+  homeCurrency?: string,
+): Promise<CategoryWithSpend[]> {
+  const { start, end } = monthStart(now);
   const [home, rows] = await Promise.all([
-    homeCurrencyOf(userId),
+    homeCurrency ?? homeCurrencyOf(userId),
     db
       .select({
         id: categories.id,
@@ -46,7 +54,8 @@ export async function listCategoriesWithSpend(userId: number): Promise<CategoryW
         nameEn: categories.nameEn,
         icon: categories.icon,
         color: categories.color,
-        budgetMonthlyCents: budgets.monthlyCents,
+        budgetCents: budgets.monthlyCents,
+        budgetCurrency: budgets.currency,
         sortOrder: categories.sortOrder,
         // NULL for a category with no transactions this month.
         currency: transactions.currency,
@@ -69,7 +78,7 @@ export async function listCategoriesWithSpend(userId: number): Promise<CategoryW
       .orderBy(categories.sortOrder, categories.nameEs),
   ]);
   const rates = await syncedHomeRates(
-    rows.flatMap((r) => (r.currency ? [r.currency] : [])),
+    rows.flatMap((r) => [r.currency, r.budgetCurrency].filter((c) => c !== null)),
     home,
   );
 
@@ -92,6 +101,10 @@ export async function listCategoriesWithSpend(userId: number): Promise<CategoryW
   }
   return [...byId.values()].map(({ row: r, sums, count }) => {
     const totals = totalsInHome(sums, rates, home);
+    const budgetSet =
+      r.budgetCents && r.budgetCurrency
+        ? { cents: r.budgetCents, currency: r.budgetCurrency.toUpperCase() }
+        : null;
     return {
       id: r.id,
       slug: r.slug,
@@ -99,7 +112,9 @@ export async function listCategoriesWithSpend(userId: number): Promise<CategoryW
       nameEn: r.nameEn,
       icon: r.icon,
       color: r.color,
-      budgetMonthlyCents: r.budgetMonthlyCents ?? null,
+      budgetMonthlyCents:
+        budgetSet && targetInHome(budgetSet.cents, budgetSet.currency, rates, home),
+      budgetSet,
       sortOrder: r.sortOrder,
       spentThisMonthCents: totals.outCents,
       txCount: count,

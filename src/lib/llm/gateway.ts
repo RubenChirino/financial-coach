@@ -10,7 +10,9 @@ import {
   NoObjectGeneratedError,
   NoOutputGeneratedError,
   Output,
+  stepCountIs,
   streamText,
+  type ToolSet,
 } from "ai";
 import { eq } from "drizzle-orm";
 // `ollama-ai-provider` was archived at the AI SDK v4 provider spec
@@ -182,6 +184,10 @@ export interface StreamCall {
   temperature?: number;
   maxOutputTokens?: number;
   abortSignal?: AbortSignal;
+  /** Only for a model that `supportsTools`. */
+  tools?: ToolSet;
+  /** With tools: model calls in one turn, counting the one after the tool results. */
+  maxSteps?: number;
   onEnd?: Parameters<typeof streamText>[0]["onEnd"];
 }
 
@@ -311,7 +317,13 @@ function startStream(
   purpose: LlmPurpose,
   call: StreamCall,
 ) {
-  return streamText({ model, ...call, ...providerSettings(info, purpose, call) });
+  const { maxSteps, ...rest } = call;
+  return streamText({
+    model,
+    ...rest,
+    ...(maxSteps !== undefined && { stopWhen: stepCountIs(maxSteps) }),
+    ...providerSettings(info, purpose, call),
+  });
 }
 export type LlmStream = ReturnType<typeof startStream>;
 

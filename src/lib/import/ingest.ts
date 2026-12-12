@@ -1,10 +1,11 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { and, eq, isNull, or, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNull, or, type SQL, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { accounts, importBatches, requisitions } from "@/db/schema";
+import { accounts, importBatches, requisitions, transactions } from "@/db/schema";
 import { accountNumberDigest, normalizeAccountNumber } from "@/lib/accounts/link";
+import { IMPORTED_INSTITUTION_GCID, IMPORTED_REFERENCE } from "@/lib/accounts/local-institutions";
 import { decryptField, encryptField, FIELD } from "@/lib/crypto";
 import { formatIban, maskAccountNumber } from "@/lib/format/iban";
 import { upsertInstitution } from "@/lib/ingest/institutions";
@@ -25,8 +26,6 @@ import type { ParsedCsvRow } from "./csv";
  * filters by `requisitions.status = "linked"` AND hits the API — we gate the
  * imported-path elsewhere, below.
  */
-const IMPORTED_INSTITUTION_GCID = "IMPORTED_LOCAL";
-const IMPORTED_REFERENCE = "imported-local";
 const IMPORTED_ACCOUNT_PLACEHOLDER = "imported-local-account";
 
 export interface EnsureImportedAccountResult {
@@ -160,6 +159,97 @@ export async function ensureImportedAccount(opts: {
 }
 
 /**
+ * The account rows in `currency` with no account number go to, from a manual
+ * entry or a CSV without an IBAN: the shared imported account when it is in
+ * that currency, otherwise one imported account per currency ("Imported
+ * Transactions · USD"). Both entry points use it, so neither relabels the
+ * other's account. An account's balance is the sum of its rows, so it only
+ * ever holds rows in its own currency.
+ *
+ * Except where it already doesn't: before currencies had accounts of their
+ * own, every file without an IBAN went to the shared one. A currency already
+ * there stays there, so importing such a file again finds its rows (they are
+ * matched per account) instead of adding them twice elsewhere. `currency` in
+ * the result is the account's own, which differs from the rows' there.
+ */
+export async function ensureManualAccount(opts: {
+  userId: number;
+  encryptionKey: Buffer;
+  currency: string;
+}): Promise<EnsureImportedAccountResult & { currency: string }> {
+  const currency = opts.currency.toUpperCase();
+  const shared = await ensureImportedAccount({ ...opts, currency });
+  const [row] = await db
+    .select({ currency: accounts.currency })
+    .from(accounts)
+    .where(and(eq(accounts.userId, opts.userId), eq(accounts.id, shared.accountRowId)))
+    .limit(1);
+  const sharedCurrency = (row?.currency ?? "EUR").toUpperCase();
+  if (sharedCurrency === currency) return { ...shared, currency };
+  const [legacy] = await db
+    .select({ id: transactions.id })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.userId, opts.userId),
+        eq(transactions.accountId, shared.accountRowId),
+        eq(sql`upper(${transactions.currency})`, currency),
+      ),
+    )
+    .limit(1);
+  if (legacy) return { ...shared, currency: sharedCurrency };
+
+  const name = `Imported Transactions · ${currency}`;
+  const where = and(
+    eq(accounts.userId, opts.userId),
+    eq(accounts.requisitionId, shared.requisitionRowId),
+    eq(accounts.name, name),
+  );
+  const first = async () =>
+    (
+      await db
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(where)
+        .orderBy(asc(accounts.id))
+        .limit(1)
+    )[0]?.id;
+  const found = await first();
+  const created =
+    found ??
+    (
+      await db
+        .insert(accounts)
+        .values({
+          userId: opts.userId,
+          requisitionId: shared.requisitionRowId,
+          providerAccountId: encryptField(
+            `${IMPORTED_ACCOUNT_PLACEHOLDER}:${currency}`,
+            opts.encryptionKey,
+            FIELD.accountRef,
+          ),
+          ibanLast4: null,
+          ibanHash: null,
+          name,
+          ownerName: null,
+          balanceCents: 0,
+          currency,
+        })
+        .returning({ id: accounts.id })
+    )[0]?.id;
+  if (!created) throw new Error("failed to ensure manual account");
+  // Two first entries at once can both miss the lookup: the oldest row wins,
+  // and a request that made a later one removes it before writing to it.
+  const accountRowId = found ?? (await first()) ?? created;
+  if (accountRowId !== created) {
+    await db
+      .delete(accounts)
+      .where(and(eq(accounts.userId, opts.userId), eq(accounts.id, created)));
+  }
+  return { ...shared, accountRowId, currency };
+}
+
+/**
  * A row from before digests: named with the full IBAN, or already masked by
  * `scripts/mask-account-ibans.ts` but without a digest (that script has no
  * data key). A masked name is not an identity (two IBANs can share
@@ -264,6 +354,13 @@ export async function importParsedRows(
   opts: {
     userId: number;
     accountRowId: number;
+    /**
+     * Where rows in another currency go, by upper-case code, instead of
+     * `accountRowId` (a file without an IBAN; see `ensureManualAccount`). All
+     * of them belong to this one import batch.
+     */
+    accountByCurrency?: ReadonlyMap<string, number>;
+    /** Updates `accountRowId`'s currency when set. */
     currency?: string;
     filename?: string;
     /**
@@ -274,7 +371,7 @@ export async function importParsedRows(
      */
     forceReimport?: boolean;
     /**
-     * Authoritative current balance pulled from the export's metadata header
+     * Authoritative current balance of `accountRowId`, pulled from the export's metadata header
      * (e.g. Santander's "Saldo: 2.832,29 EUR"). When set, we trust it as the
      * account's current balance rather than recomputing from the sum of
      * imported transactions — bank exports usually contain only a recent
@@ -300,7 +397,8 @@ export async function importParsedRows(
   // Every row's identity is its content hash; the pipeline gives identical
   // rows in one file occurrence ordinals. Force-reimport makes every row new
   // by appending the batch id and row index instead.
-  const ingestRows: IngestRow[] = rows.map((r, idx) => {
+  const byAccount = new Map<number, IngestRow[]>([[opts.accountRowId, []]]);
+  rows.forEach((r, idx) => {
     const baseId = dedupeIdFor({
       date: r.date,
       amountCents: r.amountCents,
@@ -308,7 +406,10 @@ export async function importParsedRows(
       merchant: r.merchant,
       description: r.description,
     });
-    return {
+    const accountId = opts.accountByCurrency?.get(r.currency.toUpperCase()) ?? opts.accountRowId;
+    const part = byAccount.get(accountId) ?? [];
+    byAccount.set(accountId, part);
+    part.push({
       externalId: opts.forceReimport ? `${baseId}:b${batchId}:${idx}` : baseId,
       externalIdDerived: !opts.forceReimport,
       bookingDate: r.date,
@@ -317,27 +418,29 @@ export async function importParsedRows(
       currency: r.currency,
       merchantName: r.merchant,
       rawDescription: r.description,
-    };
+    });
   });
 
   // Prefer the export's own balance header (a real "current balance" snapshot
   // from the bank). Otherwise sum the account's rows — sensible only when the
-  // import is the user's full ledger, but the best available.
+  // import is the user's full ledger, but the best available. An account with
+  // rows in several currencies has no such sum: see `BalanceUpdate`.
   const result = await ingestTransactions({
     userId: opts.userId,
     source: "csv",
     importBatchId: batchId,
-    accounts: [
-      {
-        accountId: opts.accountRowId,
-        rows: ingestRows,
+    accounts: [...byAccount].map(([accountId, part]) => {
+      const main = accountId === opts.accountRowId;
+      return {
+        accountId,
+        rows: part,
         balance:
-          opts.accountBalanceCents != null
-            ? { mode: "set", cents: opts.accountBalanceCents }
-            : { mode: "sum" },
-        currency: opts.currency ?? null,
-      },
-    ],
+          main && opts.accountBalanceCents != null
+            ? { mode: "set" as const, cents: opts.accountBalanceCents }
+            : { mode: "sum" as const },
+        currency: main ? (opts.currency ?? null) : null,
+      };
+    }),
   });
 
   // Pick a sample from the parsed rows (not just inserted ones) so the user

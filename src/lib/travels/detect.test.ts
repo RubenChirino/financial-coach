@@ -109,7 +109,6 @@ describe("listTravels (location-based)", () => {
     expect(trips).toHaveLength(1);
     expect(trips[0]!.countryCode).toBe("GB");
     expect(trips[0]!.txCount).toBe(3);
-    expect(trips[0]!.totalSpentCents).toBe(7000);
     expect(trips[0]!.city).toBe("London");
     expect(trips[0]!.tripKey.startsWith("GB:")).toBe(true);
   });

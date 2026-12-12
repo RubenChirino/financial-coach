@@ -10,17 +10,31 @@ import { HEADING_KEYS } from "@/components/shell/headings";
 export const CLIENT_MESSAGE_PATHS: readonly string[] = [
   "advisor.chat",
   "bank",
+  "charts",
   "common",
   "debts",
   "investments.ui",
   "lock",
+  "nav",
   "onboarding.pin",
   "predictions",
   "settings",
   "shell",
+  "stories",
   "transactions",
   "travels",
   ...HEADING_KEYS,
+];
+
+/**
+ * Namespaces only one page's client components read. That page hands them
+ * over itself with `<PageMessages>`, so no other page downloads them.
+ */
+export const PAGE_MESSAGE_PATHS: readonly string[] = [
+  "categories",
+  "goals",
+  "import",
+  "opportunities",
 ];
 
 type Catalog = { [key: string]: string | Catalog };

@@ -26,6 +26,8 @@ data/
 coverage/
 playwright-report/
 test-results/
+# visual review snapshots and session (e2e/visual)
+.e2e-visual/
 
 # editors
 .vscode/

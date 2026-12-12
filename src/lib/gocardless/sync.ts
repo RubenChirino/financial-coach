@@ -4,16 +4,19 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, requisitions } from "@/db/schema";
 import { type LinkResult, linkProviderAccounts, normalizeAccountNumber } from "@/lib/accounts/link";
+import { syncedThrough } from "@/lib/accounts/linked";
 import { decryptField, encryptField, FIELD } from "@/lib/crypto";
 import { upsertInstitution as upsertInstitutionRow } from "@/lib/ingest/institutions";
-import {
-  type AccountIngest,
-  type IngestRow,
-  ingestTransactions,
-  syncWindowStart,
-} from "@/lib/ingest/pipeline";
+import { type AccountIngest, ingestTransactions, syncWindowStart } from "@/lib/ingest/pipeline";
 import type { GoCardlessClient } from "./client";
-import { normalizeTransaction, pickPrimaryBalance, toCents } from "./normalize";
+import {
+  hasUnfetchedTransaction,
+  type NormalizedTransaction,
+  normalizeTransaction,
+  pickPrimaryBalance,
+  syncedBalanceCents,
+  toCents,
+} from "./normalize";
 import type { Institution, Requisition } from "./types";
 
 const MAX_HISTORY_DAYS = 730;
@@ -136,16 +139,38 @@ export async function linkRequisitionAccounts(
   });
 }
 
-/** Fetch and normalize one account's booked transactions since `since`. */
+/**
+ * One account's booked transactions since `since`, with the balance they led
+ * to: null when the bank doesn't answer with one in the account's currency.
+ *
+ * The bank is asked twice, so a payment can be booked in between and be in the
+ * balance only. When the balance says so, the transactions are fetched again;
+ * never just in case, as banks allow only a few requests a day.
+ */
 export async function fetchGoCardlessAccount(
   client: GoCardlessClient,
-  opts: { providerAccountId: string; since: Date },
-): Promise<IngestRow[]> {
+  opts: { providerAccountId: string; currency: string; since: Date },
+): Promise<{ rows: NormalizedTransaction[]; balanceCents: number | null; readAt: Date }> {
   const dateFrom = opts.since.toISOString().slice(0, 10);
-  const txs = await client.getAccountTransactions(opts.providerAccountId, { dateFrom });
-  return txs.transactions.booked
+  const fetchBooked = async () =>
+    (await client.getAccountTransactions(opts.providerAccountId, { dateFrom })).transactions.booked;
+  let booked = await fetchBooked();
+  const readAt = new Date();
+  const { balances } = await client
+    .getAccountBalances(opts.providerAccountId)
+    .catch(() => ({ balances: [] }));
+  if (hasUnfetchedTransaction(balances, booked)) booked = await fetchBooked().catch(() => booked);
+
+  const rows = booked
     .map((t) => normalizeTransaction(t, opts.providerAccountId))
     .filter((t): t is NonNullable<typeof t> => t !== null);
+  let balanceCents: number | null = null;
+  try {
+    balanceCents = syncedBalanceCents(balances, opts.currency, { rows, since: opts.since });
+  } catch {
+    // An amount that can't be read: the stored balance stays as it was.
+  }
+  return { rows, balanceCents, readAt };
 }
 
 export interface SyncResult {
@@ -172,16 +197,12 @@ export async function syncGoCardlessAccounts(
       accountRowId: accounts.id,
       cipher: accounts.providerAccountId,
       lastSyncedAt: accounts.lastSyncedAt,
+      currency: accounts.currency,
     })
     .from(accounts)
     .innerJoin(requisitions, eq(accounts.requisitionId, requisitions.id))
-    .where(
-      and(
-        eq(requisitions.userId, opts.userId),
-        eq(requisitions.status, "linked"),
-        eq(requisitions.provider, "gocardless"),
-      ),
-    );
+    // Imported accounts aren't GoCardless's to fetch.
+    .where(syncedThrough(opts.userId, "gocardless"));
 
   const parts: AccountIngest[] = [];
   let failed = 0;
@@ -189,9 +210,17 @@ export async function syncGoCardlessAccounts(
     try {
       const providerAccountId = decryptField(r.cipher, opts.encryptionKey, FIELD.accountRef);
       const since = syncWindowStart(r.lastSyncedAt);
+      // With the new transactions goes the balance they led to. Without it,
+      // the past would be worked back from a balance that doesn't hold them.
+      const { balanceCents, ...fetched } = await fetchGoCardlessAccount(client, {
+        providerAccountId,
+        currency: r.currency,
+        since,
+      });
       parts.push({
         accountId: r.accountRowId,
-        rows: await fetchGoCardlessAccount(client, { providerAccountId, since }),
+        ...fetched,
+        balance: balanceCents === null ? { mode: "keep" } : { mode: "set", cents: balanceCents },
       });
     } catch (err) {
       failed++;

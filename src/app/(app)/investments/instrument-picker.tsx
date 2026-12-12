@@ -128,7 +128,7 @@ export function InstrumentPicker({
 
   if (byHand) {
     return (
-      <div className="grid gap-3 rounded-xl border border-[color:var(--border-default)] p-3">
+      <div className="grid gap-3 rounded-control border border-stroke p-3">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field id="inv-new-symbol" label={t("symbol")} hint={t("symbolHint")}>
             <Input
@@ -205,7 +205,7 @@ export function InstrumentPicker({
   return (
     <div className="grid gap-2">
       <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[color:var(--text-tertiary)]" />
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" />
         <Input
           id="inv-instrument-search"
           value={query}
@@ -217,31 +217,31 @@ export function InstrumentPicker({
           aria-label={t("search")}
         />
         {searching ? (
-          <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-[color:var(--text-tertiary)]" />
+          <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-ink-3" />
         ) : null}
       </div>
       {providerError ? (
-        <p className="text-[12px] text-[color:var(--text-tertiary)]">
+        <p className="text-caption text-ink-3">
           {t("providerUnavailable", { reason: errorText(providerError) })}
         </p>
       ) : null}
       {options.length > 0 ? (
-        <ul className="max-h-60 divide-y divide-[color:var(--border-default)] overflow-y-auto rounded-xl border border-[color:var(--border-default)]">
+        <ul className="max-h-60 divide-y divide-stroke overflow-y-auto rounded-control border border-stroke">
           {options.map((o) => (
             <li key={`${o.symbol}:${o.listingId ?? "new"}`}>
               <button
                 type="button"
                 onClick={() => pick(o)}
                 disabled={isPending}
-                className="flex w-full items-start justify-between gap-3 px-3 py-2 text-left hover:bg-[color:var(--brand-primary-soft)] disabled:opacity-60"
+                className="flex w-full items-start justify-between gap-3 px-3 py-2 text-left hover:bg-brand-soft disabled:opacity-60"
               >
                 <span className="min-w-0">
-                  <span className="block truncate text-[13px] font-medium">{o.name}</span>
-                  <span className="block truncate text-[12px] text-[color:var(--text-tertiary)]">
+                  <span className="block truncate text-subhead font-medium">{o.name}</span>
+                  <span className="block truncate text-caption text-ink-3">
                     {[o.symbol, o.isin, tv(o.vehicle)].filter(Boolean).join(" · ")}
                   </span>
                 </span>
-                <span className="shrink-0 text-[12px] text-[color:var(--text-secondary)]">
+                <span className="shrink-0 text-caption text-ink-2">
                   {o.status === "invalid" ? t("noFeed") : o.currency}
                 </span>
               </button>
@@ -249,7 +249,7 @@ export function InstrumentPicker({
           ))}
         </ul>
       ) : query.trim().length >= 2 && !searching ? (
-        <p className="text-[12px] text-[color:var(--text-tertiary)]">{t("noResults")}</p>
+        <p className="text-caption text-ink-3">{t("noResults")}</p>
       ) : null}
       <FormError message={error ? errorText(error) : null} />
       <div>

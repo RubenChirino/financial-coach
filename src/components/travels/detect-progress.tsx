@@ -4,12 +4,19 @@ import { CheckCircle2, Loader2, Plane, TriangleAlert, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
+import { IconButton } from "@/components/ui/icon-button";
 import { useDetectStore } from "@/lib/travels/detect-store";
 
+const TITLES = {
+  running: "detectTitle",
+  done: "detectDoneTitle",
+  error: "detectErrorTitle",
+} as const;
+
 /**
- * Floating, page-persistent progress card for the background "detect trips" run.
- * Mirrors the categorization card and stacks alongside it. On completion it
- * refreshes the route so newly-detected trips appear, then auto-dismisses.
+ * Floating card for the background "detect trips" run, beside the
+ * categorization one. When it finishes it refreshes the page so new trips
+ * appear, then goes away by itself.
  */
 export function DetectTravelsProgress() {
   const t = useTranslations("travels");
@@ -20,7 +27,6 @@ export function DetectTravelsProgress() {
   const resolved = useDetectStore((s) => s.resolved);
   const errorMsg = useDetectStore((s) => s.error);
   const dismiss = useDetectStore((s) => s.dismiss);
-
   const [msgIndex, setMsgIndex] = useState(0);
 
   useEffect(() => {
@@ -42,68 +48,50 @@ export function DetectTravelsProgress() {
   const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
 
   return (
-    <div className="w-full">
-      <div className="coin-card border border-[color:var(--border-default)] p-4 shadow-lg">
-        <div className="flex items-start gap-3">
-          <div className="mt-0.5 shrink-0">
-            {status === "running" ? (
-              <Loader2 className="h-5 w-5 animate-spin text-[color:var(--brand-primary)]" />
-            ) : status === "done" ? (
-              <CheckCircle2 className="h-5 w-5 text-emerald-500" />
-            ) : (
-              <TriangleAlert className="h-5 w-5 text-amber-500" />
-            )}
-          </div>
-
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 text-[13.5px] font-semibold">
-              <Plane className="h-3.5 w-3.5 text-[color:var(--brand-primary)]" />
-              {status === "running"
-                ? t("detectTitle")
-                : status === "done"
-                  ? t("detectDoneTitle")
-                  : t("detectErrorTitle")}
-            </div>
-
-            {status === "running" ? (
-              <>
-                <p className="mt-1 text-[12px] text-[color:var(--text-tertiary)]">
-                  {total > 0 ? t("detectCount", { done, total }) : t("detectMsg1")}
-                </p>
-                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[color:var(--surface-app)]">
-                  <div
-                    className="h-full rounded-full bg-[color:var(--brand-primary)] transition-all"
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-                <p className="mt-2 text-[11.5px] leading-snug text-[color:var(--text-tertiary)]">
-                  {messages[msgIndex % messages.length]}
-                </p>
-              </>
-            ) : status === "done" ? (
-              <p className="mt-1 text-[12px] text-[color:var(--text-secondary)]">
-                {t("detectDoneDetail", { count: resolved })}
-              </p>
-            ) : (
-              <p className="mt-1 text-[12px] text-[color:var(--text-secondary)]">
-                {errorMsg === "guestReadOnly"
-                  ? t("guestNudge")
-                  : (errorMsg ?? t("detectErrorTitle"))}
-              </p>
-            )}
-          </div>
-
-          {status !== "running" ? (
-            <button
-              type="button"
-              onClick={dismiss}
-              aria-label={t("detectClose")}
-              className="shrink-0 rounded-md p-1 text-[color:var(--text-tertiary)] hover:bg-[color:var(--bg-hover)]"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          ) : null}
+    <div className="w-full rounded-card border border-stroke bg-sheet p-4 text-ink-1 shadow-float glass-blur">
+      <div className="flex items-start gap-3">
+        <div className="mt-0.5 shrink-0">
+          {status === "running" ? (
+            <Loader2 aria-hidden className="size-5 animate-spin text-brand" />
+          ) : status === "done" ? (
+            <CheckCircle2 aria-hidden className="size-5 text-gain" />
+          ) : (
+            <TriangleAlert aria-hidden className="size-5 text-warn" />
+          )}
         </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 text-callout font-semibold">
+            <Plane aria-hidden className="size-4 text-brand" />
+            {t(TITLES[status])}
+          </div>
+          {status === "running" ? (
+            <>
+              <p className="mt-1 text-subhead text-ink-2">
+                {total > 0 ? t("detectCount", { done, total }) : t("detectMsg1")}
+              </p>
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-glass-2">
+                <div
+                  className="h-full rounded-full bg-brand transition-all"
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+              <p className="mt-2 text-caption text-ink-3">{messages[msgIndex % messages.length]}</p>
+            </>
+          ) : (
+            <p className="mt-1 text-subhead text-ink-2">
+              {status === "done"
+                ? t("detectDoneDetail", { count: resolved })
+                : errorMsg === "guestReadOnly"
+                  ? t("guestNudge")
+                  : t("detectErrorBody")}
+            </p>
+          )}
+        </div>
+        {status !== "running" ? (
+          <IconButton label={t("detectClose")} variant="plain" size="sm" onClick={dismiss}>
+            <X aria-hidden />
+          </IconButton>
+        ) : null}
       </div>
     </div>
   );

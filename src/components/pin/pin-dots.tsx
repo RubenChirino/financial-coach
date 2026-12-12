@@ -28,9 +28,9 @@ export function PinDots({ filled, length = 4, error = false }: PinDotsProps) {
             "h-3 w-3 rounded-full transition-all duration-200",
             i < filled
               ? error
-                ? "bg-[color:var(--destructive)] scale-110"
-                : "bg-[color:var(--brand-primary)] scale-110"
-              : "border border-[color:var(--border-strong)] bg-transparent",
+                ? "bg-loss scale-110"
+                : "bg-brand scale-110"
+              : "border border-stroke-strong bg-transparent",
           )}
         />
       ))}

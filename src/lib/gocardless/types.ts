@@ -76,6 +76,8 @@ export interface AccountBalance {
   balanceAmount: { amount: string; currency: string };
   balanceType: string;
   referenceDate?: string;
+  /** `entryReference` of the last transaction in the balance. Few banks send it. */
+  lastCommittedTransaction?: string;
 }
 
 export interface AccountBalances {
@@ -85,6 +87,7 @@ export interface AccountBalances {
 export interface GoCardlessTransaction {
   transactionId?: string;
   internalTransactionId?: string;
+  entryReference?: string;
   bookingDate?: string;
   valueDate?: string;
   transactionAmount: { amount: string; currency: string };

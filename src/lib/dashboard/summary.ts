@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   type AccountPurpose,
@@ -12,8 +12,20 @@ import {
   transactions,
 } from "@/db/schema";
 import { converter, ensureFxRates, homeCurrencyOf, syncedHomeRates } from "@/lib/accounts/balances";
+import { knownConsentExpiry } from "@/lib/accounts/consent";
+import { IMPORTED_INSTITUTION_GCID } from "@/lib/accounts/local-institutions";
 import { monthRange } from "@/lib/dates";
-import { type CurrencySums, totalsInHome } from "@/lib/transactions/totals";
+import { type CurrencySums, targetInHome, totalsInHome } from "@/lib/transactions/totals";
+
+/**
+ * A caller's own clock and home currency. A page reads its figures one after
+ * another: without them, a read past midnight at a month's end, or after the
+ * home currency changed in another tab, would describe something else.
+ */
+export interface ReadAt {
+  now?: Date;
+  home?: string;
+}
 
 export interface MonthSummary {
   month: string;
@@ -36,6 +48,7 @@ export interface CategoryBreakdown {
   color: string;
   /** In the user's home currency, like the budget it is compared with. */
   spentCents: number;
+  /** In the home currency too; null without a budget, or while its currency has no rate. */
   budgetMonthlyCents: number | null;
   txCount: number;
   /** Currencies left out of `spentCents` because no exchange rate is stored yet. */
@@ -63,12 +76,16 @@ export async function getMonthSummaries(
   userId: number,
   from: number,
   to = from,
+  at: ReadAt = {},
 ): Promise<MonthSummary[]> {
-  const first = monthRange(from);
-  const last = monthRange(to);
+  // One reference date for the bounds and the labels: the reads below can
+  // cross into the next month.
+  const now = at.now ?? new Date();
+  const first = monthRange(from, now);
+  const last = monthRange(to, now);
   const month = sql<string>`strftime('%Y-%m', ${transactions.bookingDate} / 1000, 'unixepoch')`;
   const [home, rows] = await Promise.all([
-    homeCurrencyOf(userId),
+    at.home ?? homeCurrencyOf(userId),
     db
       .select({
         month,
@@ -106,7 +123,7 @@ export async function getMonthSummaries(
 
   const out: MonthSummary[] = [];
   for (let offset = from; offset <= to; offset++) {
-    const { label } = monthRange(offset);
+    const { label } = monthRange(offset, now);
     const m = byMonth.get(label);
     const totals = totalsInHome(m?.sums ?? [], rates, home);
     out.push({
@@ -122,50 +139,34 @@ export async function getMonthSummaries(
   return out;
 }
 
-/**
- * One month's net cash flow (income minus spending, transfers left out) in the
- * user's home currency: summed per currency, each sum converted at the latest
- * stored rate. Null when a currency has no rate, rather than a mixed-unit sum.
- */
-export async function getMonthNetInHome(userId: number, offset = 0): Promise<number | null> {
-  const { start, end } = monthRange(offset);
-  const [home, rows] = await Promise.all([
-    homeCurrencyOf(userId),
-    db
-      .select({
-        currency: transactions.currency,
-        net: sql<number>`coalesce(sum(${transactions.amountCents}), 0)`,
-      })
-      .from(transactions)
-      .where(
-        and(
-          eq(transactions.userId, userId),
-          gte(transactions.bookingDate, start),
-          lt(transactions.bookingDate, end),
-          isNull(transactions.transferGroupId),
-        ),
-      )
-      .groupBy(transactions.currency),
-  ]);
-  const currencies = rows.map((r) => r.currency);
-  await ensureFxRates(currencies, home);
-  const convert = await converter(currencies, home);
-  let total = 0;
-  for (const r of rows) {
-    const cents = convert(Number(r.net), r.currency);
-    if (cents === null) return null;
-    total += cents;
-  }
-  return total;
-}
-
-export async function getMonthSummary(userId: number, offset = 0): Promise<MonthSummary> {
-  const [summary] = await getMonthSummaries(userId, offset);
+export async function getMonthSummary(
+  userId: number,
+  offset = 0,
+  at: ReadAt = {},
+): Promise<MonthSummary> {
+  const [summary] = await getMonthSummaries(userId, offset, offset, at);
   if (!summary) throw new Error("unreachable: one month requested");
   return summary;
 }
 
-type CategorySpendRow = Omit<CategoryBreakdown, "unconverted"> & { currency: string };
+/** How many budgets are set, whether or not their currency has a rate or their category spending. */
+export async function countBudgets(userId: number): Promise<number> {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(budgets)
+    .where(and(eq(budgets.userId, userId), gt(budgets.monthlyCents, 0)));
+  return Number(row?.count) || 0;
+}
+
+type CategorySpendRow = Omit<CategoryBreakdown, "unconverted" | "budgetMonthlyCents"> & {
+  currency: string;
+  budgetCents: number | null;
+  budgetCurrency: string | null;
+};
+
+/** The currencies whose rates `topCategories` needs: the spending's and the budgets'. */
+const currenciesOf = (rows: readonly CategorySpendRow[]) =>
+  rows.flatMap((r) => (r.budgetCurrency ? [r.currency, r.budgetCurrency] : [r.currency]));
 
 /**
  * Category spending kept per currency (one row per category and currency) →
@@ -199,7 +200,10 @@ function topCategories(
       icon: row.icon,
       color: row.color,
       spentCents: totals.outCents,
-      budgetMonthlyCents: row.budgetMonthlyCents ?? null,
+      budgetMonthlyCents:
+        row.budgetCents !== null && row.budgetCurrency !== null
+          ? targetInHome(row.budgetCents, row.budgetCurrency, rates, home)
+          : null,
       txCount: count,
       unconverted: totals.unconverted,
     });
@@ -217,7 +221,8 @@ const categorySpendColumns = {
   nameEn: categories.nameEn,
   icon: categories.icon,
   color: categories.color,
-  budgetMonthlyCents: budgets.monthlyCents,
+  budgetCents: budgets.monthlyCents,
+  budgetCurrency: budgets.currency,
   currency: transactions.currency,
   spentCents: sql<number>`coalesce(sum(-${transactions.amountCents}), 0)`,
   txCount: sql<number>`count(${transactions.id})`,
@@ -231,10 +236,11 @@ export async function getTopCategoriesThisMonth(
   userId: number,
   limit = 6,
   offset = 0,
+  at: ReadAt = {},
 ): Promise<CategoryBreakdown[]> {
-  const { start, end } = monthRange(offset);
+  const { start, end } = monthRange(offset, at.now);
   const [home, rows] = await Promise.all([
-    homeCurrencyOf(userId),
+    at.home ?? homeCurrencyOf(userId),
     db
       .select(categorySpendColumns)
       .from(transactions)
@@ -252,10 +258,7 @@ export async function getTopCategoriesThisMonth(
       )
       .groupBy(categories.id, transactions.currency),
   ]);
-  const rates = await syncedHomeRates(
-    rows.map((r) => r.currency),
-    home,
-  );
+  const rates = await syncedHomeRates(currenciesOf(rows), home);
   return topCategories(rows, rates, home, limit);
 }
 
@@ -270,10 +273,12 @@ export async function getTopCategoriesByMonth(
   from: number,
   to: number,
   limit = 6,
+  at: ReadAt = {},
 ): Promise<Map<string, CategoryBreakdown[]>> {
+  const now = at.now ?? new Date();
   const month = sql<string>`strftime('%Y-%m', ${transactions.bookingDate} / 1000, 'unixepoch')`;
   const [home, rows] = await Promise.all([
-    homeCurrencyOf(userId),
+    at.home ?? homeCurrencyOf(userId),
     db
       .select({ month, ...categorySpendColumns })
       .from(transactions)
@@ -282,20 +287,17 @@ export async function getTopCategoriesByMonth(
       .where(
         and(
           eq(transactions.userId, userId),
-          gte(transactions.bookingDate, monthRange(from).start),
-          lt(transactions.bookingDate, monthRange(to).end),
+          gte(transactions.bookingDate, monthRange(from, now).start),
+          lt(transactions.bookingDate, monthRange(to, now).end),
           lt(transactions.amountCents, 0),
           isNull(transactions.transferGroupId),
         ),
       )
       .groupBy(month, categories.id, transactions.currency),
   ]);
-  const rates = await syncedHomeRates(
-    rows.map((r) => r.currency),
-    home,
-  );
+  const rates = await syncedHomeRates(currenciesOf(rows), home);
   const byMonth = new Map<string, CategorySpendRow[]>();
-  for (let offset = from; offset <= to; offset++) byMonth.set(monthRange(offset).label, []);
+  for (let offset = from; offset <= to; offset++) byMonth.set(monthRange(offset, now).label, []);
   for (const { month: m, ...r } of rows) byMonth.get(m)?.push(r);
   const out = new Map<string, CategoryBreakdown[]>();
   for (const [m, list] of byMonth) out.set(m, topCategories(list, rates, home, limit));
@@ -308,15 +310,15 @@ export async function getTopCategoriesByMonth(
  * "Imported Transactions" fallback out of the UI once the user has imported
  * to a real (IBAN-keyed) account instead.
  */
-const accountIsVisible = sql`NOT (${accounts.balanceCents} = 0 AND NOT EXISTS (SELECT 1 FROM ${transactions} WHERE ${transactions.accountId} = ${accounts.id}))`;
+export const accountIsVisible = sql`NOT (${accounts.balanceCents} = 0 AND NOT EXISTS (SELECT 1 FROM ${transactions} WHERE ${transactions.accountId} = ${accounts.id}))`;
 
 /**
  * Net worth: every visible account's balance, each converted from its own
  * currency to the user's home currency at the latest ECB rate, then summed.
  */
-export async function getAccountsTotal(userId: number): Promise<AccountsTotal> {
+export async function getAccountsTotal(userId: number, at: ReadAt = {}): Promise<AccountsTotal> {
   const [home, rows] = await Promise.all([
-    homeCurrencyOf(userId),
+    at.home ?? homeCurrencyOf(userId),
     db
       .select({
         balance: accounts.balanceCents,
@@ -412,8 +414,12 @@ export interface InstitutionGroup {
   institutionLogoUrl: string | null;
   requisitionId: number;
   provider: string;
+  /** A linked bank (or the demo), accounts added by hand, or created by an import. */
+  source: "bank" | "manual" | "imported";
   status: string;
   lastSyncedAt: Date | null;
+  /** When the bank consent ends (the link stops syncing); null if unknown. See `knownConsentExpiry`. */
+  expiresAt: Date | null;
   accounts: {
     id: number;
     name: string;
@@ -447,8 +453,10 @@ export async function listInstitutionGroups(userId: number): Promise<Institution
       requisitionId: requisitions.id,
       provider: requisitions.provider,
       status: requisitions.status,
+      expiresAt: requisitions.expiresAt,
       institutionName: institutions.name,
       institutionLogoUrl: institutions.logoUrl,
+      institutionCode: institutions.providerInstitutionId,
     })
     .from(accounts)
     .innerJoin(requisitions, eq(requisitions.id, accounts.requisitionId))
@@ -467,8 +475,15 @@ export async function listInstitutionGroups(userId: number): Promise<Institution
         institutionLogoUrl: r.institutionLogoUrl,
         requisitionId: r.requisitionId,
         provider: r.provider,
+        source:
+          r.provider === "manual"
+            ? "manual"
+            : r.institutionCode === IMPORTED_INSTITUTION_GCID
+              ? "imported"
+              : "bank",
         status: r.status,
         lastSyncedAt: null,
+        expiresAt: knownConsentExpiry(r.provider, r.expiresAt ?? null),
         accounts: [],
       };
       map.set(r.requisitionId, group);

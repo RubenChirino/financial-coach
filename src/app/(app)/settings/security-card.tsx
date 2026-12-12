@@ -76,14 +76,12 @@ function ChangePinForm({ labels }: { labels: SecurityLabels }) {
   return (
     <form onSubmit={onSubmit} className="space-y-4">
       <div className="flex items-center gap-2.5">
-        <div className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[color:var(--brand-primary-soft)] text-[color:var(--brand-primary)]">
-          <KeyRound className="h-4 w-4" strokeWidth={2} />
+        <div className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-brand-soft text-brand">
+          <KeyRound className="size-4" strokeWidth={2} />
         </div>
         <div>
-          <div className="text-[14px] font-semibold">{labels.changePinTitle}</div>
-          <div className="text-[12px] text-[color:var(--text-tertiary)]">
-            {labels.changePinDescription}
-          </div>
+          <div className="text-headline">{labels.changePinTitle}</div>
+          <div className="text-caption text-ink-3">{labels.changePinDescription}</div>
         </div>
       </div>
 
@@ -101,22 +99,22 @@ function ChangePinForm({ labels }: { labels: SecurityLabels }) {
         <button
           type="submit"
           disabled={isPending}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--brand-primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[color:var(--brand-primary)]/90 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-control bg-brand px-4 py-2 text-subhead font-semibold text-brand-ink hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
           {labels.changePinSubmit}
         </button>
         {showSaved ? (
           <span
-            className="inline-flex items-center gap-1 text-[12.5px] font-medium"
-            style={{ color: "var(--success)" }}
+            className="inline-flex items-center gap-1 text-subhead font-medium"
+            style={{ color: "var(--gain)" }}
           >
             <Check className="h-3.5 w-3.5" />
             {labels.changePinSuccess}
           </span>
         ) : null}
         {error ? (
-          <span className="text-[12.5px] font-medium" style={{ color: "var(--error)" }}>
+          <span className="text-subhead font-medium" style={{ color: "var(--loss)" }}>
             {error}
           </span>
         ) : null}
@@ -136,7 +134,7 @@ function PinField({
 }) {
   return (
     <label className="flex flex-col justify-end gap-1.5">
-      <span className="text-[12px] font-medium text-[color:var(--text-secondary)]">{label}</span>
+      <span className="text-caption font-medium text-ink-2">{label}</span>
       <input
         type="password"
         name={name}
@@ -146,7 +144,7 @@ function PinField({
         minLength={4}
         required
         autoComplete={autoComplete}
-        className="tnum w-full rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-card)] px-3 py-2 text-center text-lg tracking-[0.3em] text-[color:var(--text-primary)] focus:border-[color:var(--brand-primary)] focus:outline-none"
+        className="tnum w-full rounded-control border border-stroke bg-glass-1 px-3 py-2 text-center text-lg tracking-[0.3em] text-ink-1 focus:border-brand focus:outline-none"
       />
     </label>
   );
@@ -176,29 +174,29 @@ function DangerZone({ labels }: { labels: SecurityLabels }) {
 
   return (
     <div
-      className="rounded-xl border p-4"
+      className="rounded-card border p-4"
       style={{
-        borderColor: "color-mix(in srgb, var(--error) 30%, transparent)",
-        background: "color-mix(in srgb, var(--error) 6%, transparent)",
+        borderColor: "color-mix(in srgb, var(--loss) 30%, transparent)",
+        background: "color-mix(in srgb, var(--loss) 6%, transparent)",
       }}
     >
       <div className="flex items-center gap-2.5">
         <div
           className="flex h-9 w-9 items-center justify-center rounded-[10px]"
           style={{
-            background: "color-mix(in srgb, var(--error) 15%, transparent)",
-            color: "var(--error)",
+            background: "color-mix(in srgb, var(--loss) 15%, transparent)",
+            color: "var(--loss)",
           }}
         >
-          <Trash2 className="h-4 w-4" strokeWidth={2} />
+          <Trash2 className="size-4" strokeWidth={2} />
         </div>
         <div>
-          <div className="text-[14px] font-semibold" style={{ color: "var(--error)" }}>
+          <div className="text-headline" style={{ color: "var(--loss)" }}>
             {labels.dangerZone}
           </div>
           <div
-            className="text-[12px]"
-            style={{ color: "color-mix(in srgb, var(--error) 80%, var(--text-secondary))" }}
+            className="text-caption"
+            style={{ color: "color-mix(in srgb, var(--loss) 80%, var(--ink-2))" }}
           >
             {labels.deleteAllDescription}
           </div>
@@ -209,11 +207,11 @@ function DangerZone({ labels }: { labels: SecurityLabels }) {
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="mt-3 rounded-lg border px-3 py-1.5 text-[13px] font-semibold transition-colors hover:opacity-90"
+          className="mt-3 rounded-control border px-3 py-1.5 text-subhead font-semibold transition-colors hover:opacity-90"
           style={{
-            borderColor: "color-mix(in srgb, var(--error) 40%, transparent)",
+            borderColor: "color-mix(in srgb, var(--loss) 40%, transparent)",
             background: "transparent",
-            color: "var(--error)",
+            color: "var(--loss)",
           }}
         >
           {labels.deleteAllTitle}
@@ -221,8 +219,8 @@ function DangerZone({ labels }: { labels: SecurityLabels }) {
       ) : (
         <form onSubmit={onSubmit} className="mt-4 space-y-3">
           <p
-            className="flex items-start gap-2 text-[12.5px] font-medium"
-            style={{ color: "var(--error)" }}
+            className="flex items-start gap-2 text-subhead font-medium"
+            style={{ color: "var(--loss)" }}
           >
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>{labels.deleteAllWarning}</span>
@@ -234,7 +232,7 @@ function DangerZone({ labels }: { labels: SecurityLabels }) {
             <button
               type="submit"
               disabled={isPending}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-control bg-loss px-4 py-2 text-subhead font-semibold text-brand-ink hover:bg-loss/90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
               {labels.deleteAllSubmit}
@@ -246,12 +244,12 @@ function DangerZone({ labels }: { labels: SecurityLabels }) {
                 setError(null);
               }}
               disabled={isPending}
-              className="rounded-lg px-4 py-2 text-sm font-semibold text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-app)]"
+              className="rounded-control px-4 py-2 text-subhead font-semibold text-ink-2 hover:bg-nest"
             >
               {labels.deleteAllCancel}
             </button>
             {error ? (
-              <span className="text-[12.5px] font-medium" style={{ color: "var(--error)" }}>
+              <span className="text-subhead font-medium" style={{ color: "var(--loss)" }}>
                 {error}
               </span>
             ) : null}

@@ -136,19 +136,19 @@ export function BrokersDialog({ open, onClose, brokers, homeCurrency, intlLocale
         </DialogHeader>
 
         {active.length > 0 ? (
-          <ul className="divide-y divide-[color:var(--border-default)] rounded-xl border border-[color:var(--border-default)]">
+          <ul className="divide-y divide-stroke rounded-control border border-stroke">
             {active.map((b) => (
               <li key={b.id} className="flex items-center justify-between gap-3 px-3 py-2">
                 <div className="min-w-0">
-                  <div className="truncate text-[13px] font-medium">{b.name}</div>
-                  <div className="truncate text-[12px] text-[color:var(--text-tertiary)]">
+                  <div className="truncate text-subhead font-medium">{b.name}</div>
+                  <div className="truncate text-caption text-ink-3">
                     {b.fractional ? t("fractional") : t("wholeUnits")}
                     {b.minOrderCents > 0
                       ? ` · ${t("minOrderShort", { amount: formatAmount(b.minOrderCents, b.currency, intlLocale) })}`
                       : ""}
                   </div>
                   {matchCatalog(b.name)?.fees ? (
-                    <div className="truncate text-[12px] text-[color:var(--text-tertiary)]">
+                    <div className="truncate text-caption text-ink-3">
                       {feeText(matchCatalog(b.name)?.fees ?? null)}
                     </div>
                   ) : null}
@@ -189,18 +189,16 @@ export function BrokersDialog({ open, onClose, brokers, homeCurrency, intlLocale
             ))}
           </ul>
         ) : (
-          <p className="text-[13px] text-[color:var(--text-secondary)]">{t("empty")}</p>
+          <p className="text-subhead text-ink-2">{t("empty")}</p>
         )}
 
         {!draft && (popular.europe.length > 0 || popular.others.length > 0) ? (
           <div className="grid gap-2">
-            <div className="text-[12px] font-semibold text-[color:var(--text-secondary)]">
-              {tc("quickAdd")}
-            </div>
+            <div className="text-caption font-semibold text-ink-2">{tc("quickAdd")}</div>
             {[popular.europe, popular.others].map((list, i) =>
               list.length > 0 ? (
                 <div key={i === 0 ? "europe" : "others"} className="grid gap-1.5">
-                  <div className="text-[11px] uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
+                  <div className="text-micro uppercase tracking-[0.08em] text-ink-3">
                     {i === 0 ? tc("popularEurope") : tc("popularOther")}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -211,7 +209,7 @@ export function BrokersDialog({ open, onClose, brokers, homeCurrency, intlLocale
                         disabled={isPending}
                         onClick={() => addPopular(c)}
                         title={feeText(c.fees)}
-                        className="inline-flex items-center gap-1 rounded-full border border-[color:var(--border-default)] bg-[color:var(--surface-card)] px-2.5 py-1 text-[12px] text-[color:var(--text-secondary)] hover:border-[color:var(--brand-primary-border)] hover:text-[color:var(--text-primary)] disabled:opacity-60"
+                        className="inline-flex items-center gap-1 rounded-full border border-stroke bg-glass-1 px-2.5 py-1 text-caption text-ink-2 hover:border-brand/40 hover:text-ink-1 disabled:opacity-60"
                       >
                         <Plus className="h-3 w-3" />
                         {c.name}
@@ -225,13 +223,13 @@ export function BrokersDialog({ open, onClose, brokers, homeCurrency, intlLocale
         ) : null}
 
         {archived.length > 0 ? (
-          <p className="text-[12px] text-[color:var(--text-tertiary)]">
+          <p className="text-caption text-ink-3">
             {t("archived", { names: archived.map((b) => b.name).join(", ") })}
           </p>
         ) : null}
 
         {draft ? (
-          <div className="grid gap-3 rounded-xl border border-[color:var(--border-default)] p-3">
+          <div className="grid gap-3 rounded-control border border-stroke p-3">
             <Field id="inv-broker-name" label={t("name")}>
               <Input
                 id="inv-broker-name"
@@ -261,12 +259,12 @@ export function BrokersDialog({ open, onClose, brokers, homeCurrency, intlLocale
                 />
               </Field>
             </div>
-            <label className="flex items-center gap-2 text-[13px]">
+            <label className="flex items-center gap-2 text-subhead">
               <input
                 type="checkbox"
                 checked={draft.fractional}
                 onChange={(e) => setDraft({ ...draft, fractional: e.target.checked })}
-                className="h-4 w-4 accent-[color:var(--brand-primary)]"
+                className="h-4 w-4 accent-brand"
               />
               {t("fractionalLabel")}
             </label>

@@ -1,8 +1,9 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Check, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { AuthFrame } from "@/components/brand/auth-frame";
 import { PinDots } from "@/components/pin/pin-dots";
 import { PinPad } from "@/components/pin/pin-pad";
 import { Button } from "@/components/ui/button";
@@ -95,9 +96,8 @@ export function OnboardingFlow({ dict, initialLocale }: { dict: Dict; initialLoc
   }
 
   return (
-    <div className="min-h-dvh bg-[color:var(--surface-app)] px-4 py-10 flex items-center justify-center">
-      <div className="w-full max-w-md coin-card p-8">
-        <Brand name={dict.app.name} tagline={dict.app.tagline} />
+    <AuthFrame name={dict.app.name} tagline={dict.app.tagline}>
+      <div>
         <Steps step={step} />
 
         {step === "lang" && (
@@ -146,26 +146,7 @@ export function OnboardingFlow({ dict, initialLocale }: { dict: Dict; initialLoc
 
         {step === "done" && <Done dict={dict} onGo={() => router.replace("/")} />}
       </div>
-    </div>
-  );
-}
-
-function Brand({ name, tagline }: { name: string; tagline: string }) {
-  return (
-    <div className="mb-5 flex items-center gap-2.5">
-      <div
-        className="flex h-10 w-10 items-center justify-center rounded-xl text-white shadow-[0_2px_6px_rgba(83,137,255,0.3)]"
-        style={{
-          background: "linear-gradient(135deg, #5389FF 0%, #86ADFF 100%)",
-        }}
-      >
-        <Sparkles className="h-5 w-5" strokeWidth={2.5} />
-      </div>
-      <div className="min-w-0">
-        <div className="text-[15px] font-bold tracking-tight">{name}</div>
-        <div className="text-[11px] text-[color:var(--text-tertiary)] truncate">{tagline}</div>
-      </div>
-    </div>
+    </AuthFrame>
   );
 }
 
@@ -180,11 +161,7 @@ function Steps({ step }: { step: Step }) {
           key={s}
           className={cn(
             "h-1 flex-1 rounded-full transition-all",
-            i < idx
-              ? "bg-[color:var(--brand-primary)]"
-              : i === idx
-                ? "bg-[color:var(--brand-primary)]"
-                : "bg-[color:var(--brand-primary-soft)]",
+            i < idx ? "bg-brand" : i === idx ? "bg-brand" : "bg-brand-soft",
           )}
         />
       ))}
@@ -220,10 +197,10 @@ function LanguageScreen({
 
   return (
     <div className="space-y-3">
-      <h1 className="text-[22px] font-semibold leading-tight tracking-tight">
+      <h1 className="text-title font-semibold leading-tight tracking-tight">
         {dict.welcome.title}
       </h1>
-      <p className="text-[14px] text-[color:var(--text-secondary)]">{dict.welcome.subtitle}</p>
+      <p className="text-callout text-ink-2">{dict.welcome.subtitle}</p>
 
       <div className="pt-1 space-y-2">
         {options.map((o) => (
@@ -233,27 +210,23 @@ function LanguageScreen({
             onClick={() => onChange(o.code)}
             aria-pressed={value === o.code}
             className={cn(
-              "flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors",
+              "flex w-full items-center gap-3 rounded-card border p-3 text-left transition-colors",
               value === o.code
-                ? "border-[color:var(--brand-primary)] bg-[color:var(--brand-primary-soft)]"
-                : "border-[color:var(--border-default)] hover:border-[color:var(--brand-primary-border)]",
+                ? "border-brand bg-brand-soft"
+                : "border-stroke hover:border-brand/40",
             )}
           >
             <span className="text-2xl leading-none" aria-hidden>
               {o.flag}
             </span>
             <span className="flex-1 min-w-0">
-              <span className="block text-[14px] font-semibold">{o.title}</span>
-              <span className="block text-[12px] text-[color:var(--text-tertiary)] truncate">
-                {o.sub}
-              </span>
+              <span className="block text-headline">{o.title}</span>
+              <span className="block text-caption text-ink-3 truncate">{o.sub}</span>
             </span>
             <span
               className={cn(
                 "flex h-5 w-5 items-center justify-center rounded-full border transition-colors",
-                value === o.code
-                  ? "border-[color:var(--brand-primary)] bg-[color:var(--brand-primary)] text-white"
-                  : "border-[color:var(--border-default)]",
+                value === o.code ? "border-brand bg-brand text-brand-ink" : "border-stroke",
               )}
               aria-hidden
             >
@@ -268,9 +241,7 @@ function LanguageScreen({
         <ArrowRight className="h-4 w-4" />
       </Button>
 
-      <p className="pt-3 text-center text-[12px] text-[color:var(--text-tertiary)]">
-        {dict.languageCaption}
-      </p>
+      <p className="pt-3 text-center text-caption text-ink-3">{dict.languageCaption}</p>
     </div>
   );
 }
@@ -300,13 +271,11 @@ function PinStep({
 }) {
   return (
     <div className="space-y-4">
-      <h1 className="text-[22px] font-semibold leading-tight tracking-tight">{title}</h1>
-      <p className="text-[14px] text-[color:var(--text-secondary)]">{subtitle}</p>
+      <h1 className="text-title font-semibold leading-tight tracking-tight">{title}</h1>
+      <p className="text-callout text-ink-2">{subtitle}</p>
 
       <PinDots filled={pin.length} length={length} error={!!error} />
-      <div className="h-5 text-center text-[13px] text-[color:var(--destructive)]">
-        {error ?? " "}
-      </div>
+      <div className="h-5 text-center text-subhead text-loss">{error ?? " "}</div>
 
       <PinPad onKey={onDigit} onDelete={onBackspace} disabled={disabled} />
 
@@ -327,12 +296,12 @@ function PinStep({
 function Done({ dict, onGo }: { dict: Dict; onGo: () => void }) {
   return (
     <div className="space-y-5 text-center">
-      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[color:var(--brand-primary-soft)] text-[color:var(--brand-primary)]">
+      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-brand-soft text-brand">
         <Check className="h-7 w-7" strokeWidth={2.5} />
       </div>
       <div className="space-y-1.5">
-        <h2 className="text-[20px] font-semibold tracking-tight">{dict.done.title}</h2>
-        <p className="text-[13px] text-[color:var(--text-secondary)]">{dict.done.subtitle}</p>
+        <h2 className="text-title font-semibold tracking-tight">{dict.done.title}</h2>
+        <p className="text-subhead text-ink-2">{dict.done.subtitle}</p>
       </div>
       <Button onClick={onGo} size="lg" className="w-full justify-center">
         {dict.done.goDashboard}

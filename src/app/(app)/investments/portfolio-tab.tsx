@@ -1,401 +1,332 @@
 "use client";
 
-import {
-  ArrowRightLeft,
-  ChartCandlestick,
-  ChevronDown,
-  ChevronRight,
-  Minus,
-  Pencil,
-  PenLine,
-  Plus,
-} from "lucide-react";
+import { ChartCandlestick, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState } from "react";
-import { ConvertedAmount } from "@/components/converted-amount";
-import { PrivacyAmount } from "@/components/privacy-amount";
-import { formatAmount } from "@/lib/format";
-import { useDisplayTimeZone } from "@/lib/i18n/use-display-time-zone";
-import type { HoldingView, LotView, PortfolioView, XirrState } from "@/lib/investments/portfolio";
-import { usePrivacy } from "@/lib/privacy/use-privacy";
-import { ActionButton, Tile } from "./fields";
-import { fmtDateTime, fmtDay, fmtPct, fmtPrice, fmtUnits, pnlColor } from "./format";
-import { PriceReturn } from "./price-return";
-
-/** The annual return's caption says what it is, or why it isn't shown yet. */
-const XIRR_CAPTION: Record<XirrState, string> = {
-  ok: "xirrHint",
-  needs_prices: "needsPrices",
-  too_recent: "xirrPending",
-  unavailable: "xirrUnavailable",
-};
+import { type ReactNode, useMemo, useState } from "react";
+import { Bullet } from "@/components/charts/bullet";
+import { ChartFrame } from "@/components/charts/chart-frame";
+import { Treemap } from "@/components/charts/treemap";
+import { Delta } from "@/components/money/delta";
+import { Money } from "@/components/money/money";
+import { Monogram } from "@/components/money/monogram";
+import { SensitiveText } from "@/components/money/sensitive-text";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { GlassCard } from "@/components/ui/glass-card";
+import { GroupCard } from "@/components/ui/group-card";
+import { ListRow } from "@/components/ui/list-row";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { formatSignedPct } from "@/lib/format/percent";
+import { sleeveDrift } from "@/lib/investments/drift";
+import {
+  GROUPINGS,
+  type Grouping,
+  groupHoldings,
+  type HoldingGroup,
+} from "@/lib/investments/grouping";
+import type { HoldingView, PortfolioView } from "@/lib/investments/portfolio";
+import type { RecommendationsView } from "@/lib/investments/recommendations";
+import { fmtPrice, fmtUnits } from "./format";
 
 interface Props {
   portfolio: PortfolioView;
+  /** Null when the read model failed: no drift card then. */
+  recommendations: RecommendationsView | null;
   intlLocale: string;
   canWrite: boolean;
-  canTransfer: boolean;
-  onBuy: (holding?: HoldingView) => void;
-  onSell: (holding: HoldingView) => void;
-  onTransfer: (holding: HoldingView) => void;
-  onPrice: (holding: HoldingView) => void;
-  /** Opens the edit dialog for the buy that opened a lot. */
-  onEditLot: (buyTxnId: number) => void;
-  /** The by-broker card, shown under the totals. */
-  byBroker?: ReactNode;
+  /** The value, its chart and the quick actions. */
+  hero: ReactNode;
+  /** The hero's quick actions, shown alone while there's no ledger. */
+  actions?: ReactNode;
+  /** Cards beside the holdings: currency mix, brokers. */
+  aside?: ReactNode;
+  onFirstBuy: () => void;
+  /** Opens the holding sheet. */
+  onOpen: (holding: HoldingView) => void;
 }
 
-export function PortfolioTab({ portfolio, intlLocale, canWrite, byBroker, ...actions }: Props) {
+export function PortfolioTab({
+  portfolio,
+  recommendations,
+  intlLocale,
+  canWrite,
+  hero,
+  actions,
+  aside,
+  onFirstBuy,
+  onOpen,
+}: Props) {
   const t = useTranslations("investments.ui.portfolio");
-  const { totals, holdings, homeCurrency: home } = portfolio;
-  const money = (cents: number, signed = false) => (
-    <ConvertedAmount
-      cents={cents}
-      currency={home}
-      intlLocale={intlLocale}
-      signDisplay={signed ? "exceptZero" : undefined}
-    />
-  );
+  const tg = useTranslations("investments.ui.groups");
+  const [grouping, setGrouping] = useState<Grouping>("broker");
+  const { holdings, homeCurrency: home } = portfolio;
+  const groups = useMemo(() => groupHoldings(holdings, grouping), [holdings, grouping]);
+  // Shares are of what has a price: with something unpriced, they say so.
+  const incomplete = holdings.some((h) => h.valueCents === null);
 
   if (!portfolio.hasTransactions) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-xl border border-dashed bg-[color:var(--surface-card)]/30 px-6 py-16 text-center">
-        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[color:var(--surface-app)] text-[color:var(--text-tertiary)]">
-          <ChartCandlestick className="h-6 w-6" />
-        </div>
-        <h3 className="mt-4 text-[14.5px] font-semibold">{t("emptyTitle")}</h3>
-        <p className="mt-2 max-w-md text-[13px] text-[color:var(--text-secondary)]">
-          {t("emptyBody")}
-        </p>
-        {canWrite ? (
-          <div className="mt-6">
-            <ActionButton primary icon={<Plus />} onClick={() => actions.onBuy()}>
-              {t("firstBuy")}
-            </ActionButton>
-          </div>
-        ) : null}
+      <div className="flex flex-col gap-4">
+        {/* The hero needs a ledger; its menu (brokers, settings) doesn't. */}
+        {actions}
+        <EmptyState
+          Icon={ChartCandlestick}
+          title={t("emptyTitle")}
+          description={t("emptyBody")}
+          action={
+            canWrite ? (
+              <Button onClick={onFirstBuy}>
+                <Plus aria-hidden />
+                {t("firstBuy")}
+              </Button>
+            ) : undefined
+          }
+        />
       </div>
     );
   }
 
-  const unrealizedPct =
-    totals.unrealizedCents !== null && totals.costCents > 0
-      ? totals.unrealizedCents / totals.costCents
-      : null;
-
   return (
-    <div className="grid grid-cols-1 gap-5">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-        <Tile
-          label={t("value")}
-          sub={
-            <>
-              {t("invested")} {money(totals.costCents)}
-            </>
-          }
-        >
-          {totals.valueCents !== null ? money(totals.valueCents) : "—"}
-        </Tile>
-        <Tile
-          label={t("unrealized")}
-          sub={unrealizedPct !== null ? fmtPct(unrealizedPct, intlLocale) : t("needsPrices")}
-        >
-          <span style={{ color: pnlColor(totals.unrealizedCents) }}>
-            {totals.unrealizedCents !== null ? money(totals.unrealizedCents, true) : "—"}
-          </span>
-        </Tile>
-        <Tile label={t("realized")}>
-          <span style={{ color: pnlColor(totals.realizedCents) }}>
-            {money(totals.realizedCents, true)}
-          </span>
-        </Tile>
-        <Tile
-          label={t("dividends")}
-          sub={
-            <>
-              {t("fees")} {money(totals.feesCents)}
-            </>
-          }
-        >
-          {money(totals.dividendsNetCents)}
-        </Tile>
-        <Tile label={t("xirr")} sub={t(XIRR_CAPTION[totals.xirrState])}>
-          <span style={{ color: pnlColor(totals.xirr) }}>
-            {totals.xirr !== null ? fmtPct(totals.xirr, intlLocale) : "—"}
-          </span>
-        </Tile>
-      </div>
-
-      {byBroker}
-
-      {holdings.length === 0 ? (
-        <p className="rounded-xl border border-dashed px-4 py-8 text-center text-[13px] text-[color:var(--text-secondary)]">
-          {t("allClosed")}
-        </p>
-      ) : (
-        <ul className="grid grid-cols-1 gap-2">
-          {holdings.map((h) => (
-            <HoldingCard
-              key={h.key}
-              holding={h}
-              home={home}
-              intlLocale={intlLocale}
-              canWrite={canWrite}
-              {...actions}
+    <div className="flex flex-col gap-6">
+      {hero}
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
+        <section aria-labelledby="holdings-title" className="min-w-0 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="holdings-title" className="text-title text-ink-1">
+              {t("holdings")}
+            </h2>
+            <SegmentedControl
+              label={tg("label")}
+              size="sm"
+              value={grouping}
+              onChange={setGrouping}
+              options={GROUPINGS.map((g) => ({ value: g, label: tg(g) }))}
             />
-          ))}
-        </ul>
-      )}
+          </div>
+          {holdings.length === 0 ? (
+            <EmptyState Icon={ChartCandlestick} title={t("allClosed")} compact />
+          ) : (
+            groups.map((g) => (
+              <HoldingGroupCard
+                key={g.key}
+                group={g}
+                incomplete={incomplete}
+                home={home}
+                intlLocale={intlLocale}
+                onOpen={onOpen}
+              />
+            ))
+          )}
+        </section>
+        <div className="min-w-0 space-y-4">
+          <HoldingsMap holdings={holdings} home={home} intlLocale={intlLocale} />
+          {recommendations ? (
+            <DriftCard
+              holdings={holdings}
+              recommendations={recommendations}
+              intlLocale={intlLocale}
+            />
+          ) : null}
+          {aside}
+        </div>
+      </div>
     </div>
   );
 }
 
-function HoldingCard({
-  holding: h,
-  home,
-  intlLocale,
-  canWrite,
-  canTransfer,
-  onBuy,
-  onSell,
-  onTransfer,
-  onPrice,
-  onEditLot,
-}: Omit<Props, "portfolio" | "byBroker"> & { holding: HoldingView; home: string }) {
-  const t = useTranslations("investments.ui.portfolio");
-  const tz = useDisplayTimeZone();
-  const tv = useTranslations("investments.ui.vehicles");
-  const to = useTranslations("investments.ui.ownership");
-  const [open, setOpen] = useState(false);
-  const [hidden] = usePrivacy();
-
-  // The price/FX split shows on hover; never while balances are hidden.
-  const effects =
-    !hidden && h.priceEffectCents !== null && h.fxEffectCents !== null && h.quoteCurrency !== home
-      ? t("effects", {
-          price: formatAmount(h.priceEffectCents, home, intlLocale),
-          fx: formatAmount(h.fxEffectCents, home, intlLocale),
-        })
-      : undefined;
-
-  let priceNote: string | null = null;
-  if (h.price?.at != null) {
-    priceNote =
-      h.price.source === "quote"
-        ? t("priceQuote", { time: fmtDateTime(h.price.at, intlLocale, tz) })
-        : h.price.source === "manual"
-          ? t("priceManual", { day: fmtDay(h.price.at, intlLocale, "UTC") })
-          : t("priceClose", { day: fmtDay(h.price.at, intlLocale, "UTC") });
-  }
-
-  return (
-    <li className="coin-card p-4">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[14px] font-semibold">{h.name}</div>
-          <div className="truncate text-[12px] text-[color:var(--text-tertiary)]">
-            {[h.symbol, h.isin, tv(h.vehicle), h.ownership === "joint" ? to("joint") : null]
-              .filter(Boolean)
-              .join(" · ")}
-          </div>
-        </div>
-        <div className="text-right">
-          <div className="text-[15px] font-bold tabular-nums">
-            {h.valueCents !== null ? (
-              <ConvertedAmount cents={h.valueCents} currency={home} intlLocale={intlLocale} />
-            ) : (
-              "—"
-            )}
-          </div>
-          {h.unrealizedCents !== null ? (
-            <div
-              className="text-[12px] tabular-nums"
-              style={{ color: pnlColor(h.unrealizedCents) }}
-              title={effects}
-            >
-              <ConvertedAmount
-                cents={h.unrealizedCents}
-                currency={home}
-                intlLocale={intlLocale}
-                signDisplay="exceptZero"
-              />
-              {h.unrealizedPct !== null ? ` (${fmtPct(h.unrealizedPct, intlLocale)})` : null}
-            </div>
-          ) : null}
-          <PriceReturn
-            pct={h.priceReturnPct}
-            currency={h.quoteCurrency}
-            home={home}
-            intlLocale={intlLocale}
-            className="text-[11.5px]"
-          />
-        </div>
-      </div>
-
-      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-[color:var(--text-secondary)]">
-        <span>
-          {t("units")}{" "}
-          <PrivacyAmount value={fmtUnits(h.unitsE8, intlLocale)} className="tabular-nums" />
-        </span>
-        <span>
-          {t("cost")}{" "}
-          <ConvertedAmount
-            cents={h.costCents}
-            currency={home}
-            intlLocale={intlLocale}
-            className="tabular-nums"
-          />
-        </span>
-        {h.price ? (
-          <span className="tabular-nums">
-            {fmtPrice(h.price.value, h.price.currency, intlLocale)}
-            {h.price.dayChangePct !== null ? (
-              <span style={{ color: pnlColor(h.price.dayChangePct) }}>
-                {" "}
-                {fmtPct(h.price.dayChangePct, intlLocale)}
-              </span>
-            ) : null}
-            {priceNote ? (
-              <span className="text-[color:var(--text-tertiary)]"> · {priceNote}</span>
-            ) : null}
-          </span>
-        ) : (
-          <span style={{ color: "var(--warning)" }}>{t("noPrice")}</span>
-        )}
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setOpen((o) => !o)}
-          aria-expanded={open}
-          className="inline-flex items-center gap-1 text-[12px] font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)]"
-        >
-          {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-          {t("lots", { count: h.lots.length })}
-        </button>
-        {canWrite ? (
-          <div className="ml-auto flex flex-wrap gap-2">
-            <ActionButton icon={<Plus />} onClick={() => onBuy(h)}>
-              {t("buyMore")}
-            </ActionButton>
-            <ActionButton icon={<Minus />} onClick={() => onSell(h)}>
-              {t("sell")}
-            </ActionButton>
-            {canTransfer ? (
-              <ActionButton icon={<ArrowRightLeft />} onClick={() => onTransfer(h)}>
-                {t("transfer")}
-              </ActionButton>
-            ) : null}
-            <ActionButton icon={<PenLine />} onClick={() => onPrice(h)}>
-              {t("addPrice")}
-            </ActionButton>
-          </div>
-        ) : null}
-      </div>
-
-      {open ? (
-        <LotsTable
-          lots={h.lots}
-          quoteCurrency={h.quoteCurrency}
-          home={home}
-          intlLocale={intlLocale}
-          onEdit={canWrite ? onEditLot : undefined}
-        />
-      ) : null}
-    </li>
-  );
+function groupTitle(group: HoldingGroup<HoldingView>, tg: (key: string) => string): string {
+  if (group.kind === "broker") return group.name ?? tg("noBroker");
+  return tg(`kinds.${group.key}`);
 }
 
-function LotsTable({
-  lots,
-  quoteCurrency,
+/** One group: its value and share, and a row per holding with only its lots in it. */
+function HoldingGroupCard({
+  group,
+  incomplete,
   home,
   intlLocale,
-  onEdit,
+  onOpen,
 }: {
-  lots: LotView[];
-  quoteCurrency: string;
+  group: HoldingGroup<HoldingView>;
+  incomplete: boolean;
   home: string;
   intlLocale: string;
-  onEdit?: (buyTxnId: number) => void;
+  onOpen: (h: HoldingView) => void;
+}) {
+  const tg = useTranslations("investments.ui.groups");
+  const tp = useTranslations("investments.ui.portfolio");
+  const pct = (v: number) =>
+    new Intl.NumberFormat(intlLocale, { style: "percent", maximumFractionDigits: 0 }).format(v);
+  return (
+    <GroupCard
+      heading="h3"
+      title={groupTitle(group, tg)}
+      subtitle={
+        group.share === null
+          ? tg("unpriced")
+          : tg(incomplete ? "sharePriced" : "share", { pct: pct(group.share) })
+      }
+      trailing={
+        <Money
+          // Like the hero: each holding's value, or its cost while it has no price.
+          cents={group.items.reduce((sum, i) => sum + (i.valueCents ?? i.costCents), 0)}
+          currency={home}
+          intlLocale={intlLocale}
+          className="text-callout font-semibold"
+        />
+      }
+    >
+      <ul className="m-0 list-none p-0 pb-2">
+        {group.items.map(({ holding: h, unitsE8, costCents, valueCents }) => {
+          const ratio =
+            valueCents !== null && costCents > 0 ? (valueCents - costCents) / costCents : null;
+          return (
+            <li key={h.key} className="px-2">
+              <ListRow
+                leading={<Monogram name={h.name} code={h.symbol} />}
+                title={h.name}
+                subtitle={
+                  <>
+                    <SensitiveText>{fmtUnits(unitsE8, intlLocale)}</SensitiveText> {h.symbol}
+                    {h.price ? ` · ${fmtPrice(h.price.value, h.price.currency, intlLocale)}` : ""}
+                  </>
+                }
+                value={
+                  valueCents === null ? (
+                    tp("noPrice")
+                  ) : (
+                    <Money cents={valueCents} currency={home} intlLocale={intlLocale} />
+                  )
+                }
+                valueSub={<Delta ratio={ratio} intlLocale={intlLocale} />}
+                onClick={() => onOpen(h)}
+              />
+            </li>
+          );
+        })}
+      </ul>
+    </GroupCard>
+  );
+}
+
+/** Every priced holding as a tile sized by its value. */
+function HoldingsMap({
+  holdings,
+  home,
+  intlLocale,
+}: {
+  holdings: readonly HoldingView[];
+  home: string;
+  intlLocale: string;
 }) {
   const t = useTranslations("investments.ui.portfolio");
-  const tz = useDisplayTimeZone();
+  const priced = holdings
+    .filter((h) => h.valueCents !== null && h.valueCents > 0)
+    .sort((a, b) => (b.valueCents ?? 0) - (a.valueCents ?? 0));
   return (
-    <div className="mt-3 overflow-x-auto">
-      <table className="w-full min-w-[560px] text-[12px]">
-        <thead>
-          <tr className="text-left text-[color:var(--text-tertiary)]">
-            <th className="py-1 pr-3 font-medium">{t("opened")}</th>
-            <th className="py-1 pr-3 font-medium">{t("broker")}</th>
-            <th className="py-1 pr-3 text-right font-medium">{t("units")}</th>
-            <th className="py-1 pr-3 text-right font-medium">{t("entryPrice")}</th>
-            <th className="py-1 pr-3 text-right font-medium">{t("cost")}</th>
-            <th className="py-1 pr-3 text-right font-medium">{t("value")}</th>
-            <th className="py-1 text-right font-medium">{t("pnl")}</th>
-            {onEdit ? (
-              <th className="w-8 py-1">
-                <span className="sr-only">{t("editLot")}</span>
-              </th>
-            ) : null}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-[color:var(--border-default)] tabular-nums">
-          {lots.map((l, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a static list in server order; a transfer there and back can repeat (buy, broker).
-            <tr key={`${l.buyTxnId}:${l.brokerId ?? "none"}:${i}`}>
-              <td className="py-1.5 pr-3">{fmtDay(l.openedAt, intlLocale, tz)}</td>
-              <td className="py-1.5 pr-3">
-                {l.brokerName ?? (
-                  <span className="italic text-[color:var(--warning)]">{t("noBroker")}</span>
-                )}
-              </td>
-              <td className="py-1.5 pr-3 text-right">
-                <PrivacyAmount value={fmtUnits(l.unitsE8, intlLocale)} />
-              </td>
-              <td className="py-1.5 pr-3 text-right">
-                {l.entryPrice !== null ? fmtPrice(l.entryPrice, quoteCurrency, intlLocale) : "—"}
-              </td>
-              <td className="py-1.5 pr-3 text-right">
-                <ConvertedAmount cents={l.costCents} currency={home} intlLocale={intlLocale} />
-              </td>
-              <td className="py-1.5 pr-3 text-right">
-                {l.valueCents !== null ? (
-                  <ConvertedAmount cents={l.valueCents} currency={home} intlLocale={intlLocale} />
-                ) : (
-                  "—"
-                )}
-              </td>
-              <td className="py-1.5 text-right" style={{ color: pnlColor(l.unrealizedCents) }}>
-                {l.unrealizedCents !== null ? (
-                  <ConvertedAmount
-                    cents={l.unrealizedCents}
-                    currency={home}
-                    intlLocale={intlLocale}
-                    signDisplay="exceptZero"
-                  />
-                ) : (
-                  "—"
-                )}
-              </td>
-              {onEdit ? (
-                <td className="py-1 pl-1 text-right">
-                  <button
-                    type="button"
-                    onClick={() => onEdit(l.buyTxnId)}
-                    aria-label={t("editLot")}
-                    title={t("editLot")}
-                    className="rounded-md p-1 text-[color:var(--text-tertiary)] hover:bg-[color:var(--brand-primary-soft)] hover:text-[color:var(--text-primary)]"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                </td>
-              ) : null}
-            </tr>
+    <GlassCard>
+      <ChartFrame
+        title={t("mapTitle")}
+        showTitle
+        readable
+        empty={priced.length === 0}
+        emptyText={{ title: t("mapEmpty") }}
+        table={{
+          columns: [t("holding"), t("value")],
+          rows: priced.map((h) => ({
+            key: h.key,
+            cells: [
+              h.name,
+              <Money key="v" cents={h.valueCents ?? 0} currency={home} intlLocale={intlLocale} />,
+            ],
+          })),
+        }}
+      >
+        <Treemap
+          className="mt-3"
+          items={priced.map((h, i) => ({
+            key: h.key,
+            label: h.symbol,
+            value: h.valueCents ?? 0,
+            tone: (i % 7) + 1,
+            display: (
+              <Money cents={h.valueCents ?? 0} currency={home} intlLocale={intlLocale} round />
+            ),
+          }))}
+        />
+      </ChartFrame>
+    </GlassCard>
+  );
+}
+
+/** Each sleeve against the plan of the user's tier. */
+function DriftCard({
+  holdings,
+  recommendations,
+  intlLocale,
+}: {
+  holdings: readonly HoldingView[];
+  recommendations: RecommendationsView;
+  intlLocale: string;
+}) {
+  const t = useTranslations("investments.ui.drift");
+  const ts = useTranslations("investments.ui.recs.sleeves");
+  const tier = recommendations.tiers.find((x) => x.tier === recommendations.tierChoice.tier);
+  if (!tier) return null;
+  const rows = sleeveDrift(holdings, tier.weights);
+  if (rows.length === 0) return null;
+  const pct = (v: number) =>
+    new Intl.NumberFormat(intlLocale, { style: "percent", maximumFractionDigits: 0 }).format(v);
+  return (
+    <GlassCard>
+      <ChartFrame
+        title={t("title")}
+        showTitle
+        summary={
+          holdings.some((h) => h.valueCents === null)
+            ? `${t("body")} ${t("incomplete")}`
+            : t("body")
+        }
+        table={{
+          columns: [t("sleeve"), t("now"), t("plan")],
+          rows: rows.map((r) => ({
+            key: r.sleeve,
+            cells: [
+              r.sleeve === "outside" ? t("outside") : ts(r.sleeve),
+              pct(r.current),
+              pct(r.target),
+            ],
+          })),
+        }}
+      >
+        <ul className="m-0 mt-3 list-none space-y-3 p-0">
+          {rows.map((r) => (
+            <li key={r.sleeve}>
+              <div className="flex items-baseline justify-between gap-3 text-callout">
+                <span className="text-ink-2">
+                  {r.sleeve === "outside" ? t("outside") : ts(r.sleeve)}
+                </span>
+                <span className="text-subhead text-ink-3">
+                  <span className="font-semibold text-ink-1">{pct(r.current)}</span> ·{" "}
+                  {t("of", { pct: pct(r.target) })}{" "}
+                  {r.target > 0 ? (
+                    <span className="text-ink-2">
+                      ({formatSignedPct(r.current - r.target, intlLocale, { digits: 0 })})
+                    </span>
+                  ) : null}
+                </span>
+              </div>
+              <Bullet
+                className="mt-1.5"
+                value={r.current}
+                target={r.target}
+                max={1}
+                tone={Math.abs(r.current - r.target) > 0.05 ? "warn" : "gain"}
+              />
+            </li>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </ul>
+      </ChartFrame>
+    </GlassCard>
   );
 }

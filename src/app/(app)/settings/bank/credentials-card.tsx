@@ -65,14 +65,14 @@ export function BankCredentialsCard({ hasCredentials }: { hasCredentials: boolea
       <CardHeader className="flex-row items-start justify-between gap-4">
         <div className="flex flex-col gap-1.5">
           <CardTitle className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4" aria-hidden />
+            <KeyRound className="size-4" aria-hidden />
             {t("title")}
           </CardTitle>
           <CardDescription>{t("subtitle")}</CardDescription>
         </div>
         {hasCredentials && !editing ? (
-          <div className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400">
-            <ShieldCheck className="h-4 w-4" aria-hidden />
+          <div className="flex items-center gap-2 text-subhead text-gain">
+            <ShieldCheck className="size-4" aria-hidden />
             {t("configured")}
           </div>
         ) : null}
@@ -102,8 +102,8 @@ export function BankCredentialsCard({ hasCredentials }: { hasCredentials: boolea
                 spellCheck={false}
               />
             </div>
-            <p className="text-xs text-muted-foreground">{t("storedEncrypted")}</p>
-            {error ? <p className="text-sm text-destructive">{error}</p> : null}
+            <p className="text-caption text-ink-3">{t("storedEncrypted")}</p>
+            {error ? <p className="text-subhead text-loss">{error}</p> : null}
             <div className="flex gap-2">
               <Button type="submit" disabled={isPending}>
                 {isPending ? tCommon("loading") : t("save")}
@@ -128,7 +128,7 @@ export function BankCredentialsCard({ hasCredentials }: { hasCredentials: boolea
             <Button variant="ghost" onClick={onDelete} disabled={isPending}>
               {tCommon("delete")}
             </Button>
-            {error ? <p className="text-sm text-destructive">{error}</p> : null}
+            {error ? <p className="text-subhead text-loss">{error}</p> : null}
           </div>
         )}
       </CardContent>

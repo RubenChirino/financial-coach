@@ -60,6 +60,31 @@ describe("payoff simulation", () => {
     expect(plan.balancePoints).toEqual([100_000, 70_000, 40_000, 10_000, 0]);
   });
 
+  it("splits what is owed by debt, in payoff order, adding up to the total", () => {
+    const plan = simulatePayoff(
+      [
+        debt({ id: 1, balanceCents: 60_000, rateBps: 0 }),
+        debt({ id: 2, balanceCents: 30_000, rateBps: 0 }),
+      ],
+      30_000,
+    );
+    expect(plan.debts.map((d) => d.id)).toEqual([2, 1]);
+    expect(plan.owedPoints).toEqual([
+      { month: 0, owedCents: [30_000, 60_000] },
+      { month: 1, owedCents: [0, 60_000] },
+      { month: 2, owedCents: [0, 30_000] },
+      { month: 3, owedCents: [0, 0] },
+    ]);
+  });
+
+  it("thins a long plan but keeps its first and last month", () => {
+    const plan = simulatePayoff([debt({ id: 1, balanceCents: 200_000, rateBps: 0 })], 1_000);
+    expect(plan.owedPoints).toHaveLength(61);
+    expect(plan.owedPoints[0]).toEqual({ month: 0, owedCents: [200_000] });
+    expect(plan.owedPoints.at(-1)).toEqual({ month: 200, owedCents: [0] });
+    expect(plan.owedPoints.map((p) => p.owedCents[0])).toEqual(plan.balancePoints);
+  });
+
   it("charges monthly interest and clears the expensive debt first", () => {
     const plan = simulatePayoff(
       [

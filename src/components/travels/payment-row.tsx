@@ -1,100 +1,69 @@
-"use client";
-
-import { ChevronDown, MapPin } from "lucide-react";
-import { useState } from "react";
-import { ConvertedAmount } from "@/components/converted-amount";
-
-export interface PaymentRowLabels {
-  description: string;
-  city: string;
-  date: string;
-  amount: string;
-}
+import { ChevronDown } from "lucide-react";
+import { useTranslations } from "next-intl";
+import type { ReactNode } from "react";
+import { Money } from "@/components/money/money";
+import type { TravelTransaction } from "@/lib/travels/detect";
 
 /**
- * A single payment in a trip's payment list. Collapsed it shows merchant / date
- * / amount; clicking expands the row to reveal the full (untruncated) bank
- * description, the parsed city, the exact date and the amount — the common
- * "inspect this transaction" interaction.
+ * A payment in a trip. Opening it shows what the merchant name hides: the
+ * bank's full description, the city read from it and the exact date.
  */
 export function PaymentRow({
-  title,
-  description,
-  city,
-  dateShort,
-  dateFull,
-  amountCents,
-  currency,
+  payment: p,
   intlLocale,
-  labels,
 }: {
-  title: string;
-  description: string;
-  city: string | null;
-  dateShort: string;
-  dateFull: string;
-  amountCents: number;
-  currency: string;
+  payment: TravelTransaction;
   intlLocale: string;
-  labels: PaymentRowLabels;
 }) {
-  const [open, setOpen] = useState(false);
-
+  const t = useTranslations("travels");
+  const date = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(intlLocale, { ...options, timeZone: "UTC" }).format(p.bookingDate);
   return (
-    <li className="py-1">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="flex w-full items-center gap-3 rounded-lg py-1.5 text-left transition-colors hover:bg-[color:var(--bg-hover)]"
-      >
-        <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 text-[color:var(--text-tertiary)] transition-transform ${
-            open ? "rotate-180" : ""
-          }`}
-          aria-hidden
-        />
-        <div className="flex-1 min-w-0 truncate text-[13px] font-medium">{title}</div>
-        <div className="text-[11px] text-[color:var(--text-tertiary)]">{dateShort}</div>
-        <div className="tnum text-[13px] font-semibold whitespace-nowrap">
-          <ConvertedAmount cents={amountCents} currency={currency} intlLocale={intlLocale} />
-        </div>
-      </button>
-
-      {open ? (
-        <dl className="ml-6 mt-1 mb-2 space-y-1.5 rounded-lg bg-[color:var(--surface-app)] p-3 text-[12px]">
-          <DetailField label={labels.description}>
-            <span className="break-words text-[color:var(--text-secondary)]">{description}</span>
-          </DetailField>
-          {city ? (
-            <DetailField label={labels.city}>
-              <span className="inline-flex items-center gap-1 text-[color:var(--text-secondary)]">
-                <MapPin className="h-3 w-3" />
-                {city}
-              </span>
-            </DetailField>
-          ) : null}
-          <DetailField label={labels.date}>
-            <span className="text-[color:var(--text-secondary)]">{dateFull}</span>
-          </DetailField>
-          <DetailField label={labels.amount}>
-            <span className="tnum font-semibold">
-              <ConvertedAmount cents={amountCents} currency={currency} intlLocale={intlLocale} />
+    <li>
+      <details className="group">
+        <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 rounded-control px-1 py-2 hover:bg-glass-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-callout font-medium text-ink-1">
+              {p.merchantName ?? p.rawDescription}
             </span>
-          </DetailField>
+            <span className="block text-subhead text-ink-2">
+              {date({ day: "numeric", month: "short" })}
+            </span>
+          </span>
+          <Money
+            cents={p.amountCents}
+            currency={p.currency}
+            intlLocale={intlLocale}
+            className="shrink-0 text-callout font-semibold"
+          />
+          <ChevronDown
+            aria-hidden
+            className="size-4 shrink-0 text-ink-3 transition-transform duration-(--dur-2) group-open:rotate-180"
+          />
+        </summary>
+        <dl className="mb-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-control bg-nest px-3.5 py-3 text-subhead">
+          <Detail label={t("detailDescription")}>{p.rawDescription}</Detail>
+          {p.city ? <Detail label={t("city")}>{p.city}</Detail> : null}
+          <Detail label={t("detailDate")}>{date({ dateStyle: "full" })}</Detail>
+          <Detail label={t("detailAmount")}>
+            <Money
+              cents={p.amountCents}
+              currency={p.currency}
+              intlLocale={intlLocale}
+              convert={false}
+            />
+          </Detail>
         </dl>
-      ) : null}
+      </details>
     </li>
   );
 }
 
-function DetailField({ label, children }: { label: string; children: React.ReactNode }) {
+function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex gap-2">
-      <dt className="w-20 shrink-0 font-medium uppercase tracking-[0.04em] text-[10px] text-[color:var(--text-tertiary)]">
-        {label}
-      </dt>
-      <dd className="min-w-0 flex-1">{children}</dd>
-    </div>
+    <>
+      <dt className="text-ink-3">{label}</dt>
+      <dd className="m-0 min-w-0 break-words text-ink-1">{children}</dd>
+    </>
   );
 }

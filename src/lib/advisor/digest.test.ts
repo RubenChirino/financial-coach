@@ -33,7 +33,6 @@ vi.mock("@/lib/recurring/list", () => ({
   isCompleteTotal: (t: { unconverted: string[]; unknownCurrency: number }) =>
     t.unconverted.length === 0 && t.unknownCurrency === 0,
   listSubscriptionsInHome: async () => ({ home: "EUR", rows: data.subs }),
-  monthlyEquivalentCents: (cents: number) => cents,
   subscriptionsTotalsOf: () => data.subsTotals,
 }));
 vi.mock("@/lib/transactions/list", () => ({ getTransactionStats: async () => ({ count: 50 }) }));
@@ -83,13 +82,20 @@ describe("buildDigest with amounts in a currency that has no rate", () => {
 
 describe("buildDigest with a subscription that can't be converted", () => {
   const DAY = 24 * 60 * 60 * 1000;
-  const sub = (homeAverageCents: number | null, lastSeenDaysAgo: number): SubscriptionInHome => ({
+  // `months` charges apart: a quarterly one costs three times its monthly figure.
+  const sub = (
+    homeAverageCents: number | null,
+    lastSeenDaysAgo: number,
+    months = 1,
+  ): SubscriptionInHome => ({
     id: 1,
     merchantName: "Teabox",
-    averageAmountCents: 1_000,
+    averageAmountCents: 1_000 * months,
     currency: homeAverageCents === null ? "GBP" : "EUR",
     homeAverageCents,
-    frequencyDays: 30,
+    homeMonthlyCents: homeAverageCents === null ? null : homeAverageCents / months,
+    homeYearlyCents: homeAverageCents === null ? null : (homeAverageCents / months) * 12,
+    frequencyDays: 30 * months,
     lastSeenAt: new Date(Date.now() - lastSeenDaysAgo * DAY),
     isActive: true,
     categoryId: null,
@@ -101,7 +107,8 @@ describe("buildDigest with a subscription that can't be converted", () => {
 
   it("shows the monthly cost and potential savings only when every one converts", async () => {
     data.months = { 0: month(300_000, -100_000), [-1]: month(300_000, -100_000) };
-    data.subs = [sub(1_000, 90), sub(2_000, 5), sub(500, 5)];
+    // A stale quarterly charge: €30 each time, €10 a month. The saving is the latter.
+    data.subs = [sub(3_000, 100, 3), sub(2_000, 5), sub(500, 5)];
     data.subsTotals = {
       activeCount: 3,
       monthlyTotalCents: 3_500,

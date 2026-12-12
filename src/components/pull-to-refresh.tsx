@@ -86,15 +86,15 @@ export function PullToRefresh({ onRefresh, threshold = 70, children }: PullToRef
         }}
       >
         <span
-          className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[color:var(--surface-card)] text-[color:var(--brand-primary)] shadow"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-stroke bg-sheet text-brand shadow-float"
           style={{
             transform: refreshing ? undefined : `rotate(${(pull / threshold) * 360}deg)`,
           }}
         >
           {refreshing ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <Loader2 className="size-4 animate-spin" />
           ) : (
-            <RefreshCw className="h-4 w-4" />
+            <RefreshCw className="size-4" />
           )}
         </span>
       </div>

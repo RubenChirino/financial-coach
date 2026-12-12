@@ -1,9 +1,10 @@
 import "server-only";
 
-import { and, desc, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, type SQL, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, categories, institutions, requisitions, transactions } from "@/db/schema";
 import { ensureFxRates, homeCurrencyOf, homeRates } from "@/lib/accounts/balances";
+import { searchPattern } from "./search-match";
 import { type HomeTotals, totalsInHome } from "./totals";
 
 export interface TransactionRow {
@@ -28,6 +29,11 @@ export interface TransactionRow {
 }
 
 const PAGE_SIZE = 50;
+/**
+ * One day in one account (where a ⌘K result links) loads whole, up to this
+ * many rows, so the chosen transaction is on the page even on a busy day.
+ */
+const DAY_PAGE_SIZE = 500;
 
 /**
  * Keyset cursor: the LAST row of the page just returned. The next page holds
@@ -46,6 +52,8 @@ export interface TransactionFilters {
   needsReviewOnly?: boolean;
   /** Search across merchant name and raw description (case-insensitive). */
   query?: string;
+  /** Only these calendar days (YYYY-MM-DD, UTC). */
+  dates?: string[];
 }
 
 /**
@@ -55,13 +63,6 @@ export interface TransactionFilters {
 export interface TransactionScope extends TransactionFilters {
   /** Owner whose transactions to read — every query is scoped to this user. */
   userId: number;
-  /** Only these calendar days (YYYY-MM-DD, UTC). */
-  dates?: string[];
-}
-
-/** Escape LIKE's wildcards (and the escape character itself) with a backslash. */
-function escapeLike(text: string): string {
-  return text.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
 /** WHERE conditions for one user's transactions under the given filters. */
@@ -70,14 +71,14 @@ function transactionConditions(opts: TransactionScope): SQL[] {
   if (opts.accountId) conds.push(eq(transactions.accountId, opts.accountId));
   if (opts.categoryId) conds.push(eq(transactions.categoryId, opts.categoryId));
   if (opts.needsReviewOnly) conds.push(eq(transactions.needsReview, true));
-  if (opts.query?.trim()) {
-    // `%` and `_` the user types are literal characters, as in the list's
-    // own quick search, not LIKE wildcards.
-    const pattern = `%${escapeLike(opts.query.trim().toLowerCase())}%`;
+  const pattern = searchPattern(opts.query ?? "");
+  if (pattern) {
+    // The list's quick search matches the same way (see `searchPattern`);
+    // wildcards the user types are literal characters.
     conds.push(
       or(
-        sql`lower(${transactions.merchantName}) LIKE ${pattern} ESCAPE '\\'`,
-        sql`lower(${transactions.rawDescription}) LIKE ${pattern} ESCAPE '\\'`,
+        sql`lower(${transactions.merchantName}) GLOB ${pattern.glob}`,
+        sql`lower(${transactions.rawDescription}) GLOB ${pattern.glob}`,
       ) ?? sql`1=1`,
     );
   }
@@ -93,16 +94,19 @@ function transactionConditions(opts: TransactionScope): SQL[] {
   return conds;
 }
 
+function pageSizeFor(opts: TransactionScope & { limit?: number }): number {
+  if (opts.limit) return opts.limit;
+  return opts.accountId && opts.dates?.length === 1 ? DAY_PAGE_SIZE : PAGE_SIZE;
+}
+
 export async function listTransactions(
   opts: TransactionScope & {
     cursor?: TransactionCursor | null;
     limit?: number;
-    // When `dates` is non-empty, pagination is disabled: the result set is
-    // small by definition (at most 31 days).
   },
 ): Promise<{ rows: TransactionRow[]; nextCursor: TransactionCursor | null }> {
   const conds = transactionConditions(opts);
-  if (opts?.cursor && !opts?.dates?.length) {
+  if (opts?.cursor) {
     // Strict row comparison: (booking_date, id) < (cursor.date, cursor.id).
     const cursorDate = new Date(opts.cursor.bookingDate);
     conds.push(
@@ -142,9 +146,9 @@ export async function listTransactions(
     .leftJoin(categories, eq(categories.id, transactions.categoryId))
     .where(where)
     .orderBy(desc(transactions.bookingDate), desc(transactions.id))
-    .limit((opts?.limit ?? PAGE_SIZE) + 1);
+    .limit(pageSizeFor(opts) + 1);
 
-  const pageSize = opts?.limit ?? PAGE_SIZE;
+  const pageSize = pageSizeFor(opts);
   const slice = rows.slice(0, pageSize);
   // A row beyond the page means more exist; the cursor is the page's last row.
   const last = slice.at(-1);
@@ -157,6 +161,8 @@ export async function listTransactions(
 }
 
 export interface TransactionTotals extends HomeTotals {
+  /** Rows the filters match, transfers included. */
+  count: number;
   /**
    * The rates the totals used, per foreign currency (units of the home
    * currency per unit), so the view converts its quick-filter totals the
@@ -178,18 +184,22 @@ export async function getTransactionTotals(opts: TransactionScope): Promise<Tran
     db
       .select({
         currency: transactions.currency,
-        inCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} > 0 then ${transactions.amountCents} else 0 end), 0)`,
-        outCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} < 0 then -${transactions.amountCents} else 0 end), 0)`,
+        count: sql<number>`count(*)`,
+        inCents: sql<number>`coalesce(sum(case when ${transactions.transferGroupId} is null and ${transactions.amountCents} > 0 then ${transactions.amountCents} else 0 end), 0)`,
+        outCents: sql<number>`coalesce(sum(case when ${transactions.transferGroupId} is null and ${transactions.amountCents} < 0 then -${transactions.amountCents} else 0 end), 0)`,
       })
       .from(transactions)
       // Same joins as the listing, so a row the list can't show isn't counted.
       .innerJoin(accounts, eq(accounts.id, transactions.accountId))
       .innerJoin(requisitions, eq(requisitions.id, accounts.requisitionId))
       .innerJoin(institutions, eq(institutions.id, requisitions.institutionId))
-      .where(and(...transactionConditions(opts), isNull(transactions.transferGroupId)))
+      .where(and(...transactionConditions(opts)))
       .groupBy(transactions.currency),
   ]);
-  const currencies = rows.map((r) => r.currency);
+  // A currency with only transfers adds nothing: no rate to fetch for it.
+  const currencies = rows
+    .filter((r) => Number(r.inCents) !== 0 || Number(r.outCents) !== 0)
+    .map((r) => r.currency);
   await ensureFxRates(currencies, home);
   const rates = await homeRates(currencies, home);
   const sums = rows.map((r) => ({
@@ -197,7 +207,8 @@ export async function getTransactionTotals(opts: TransactionScope): Promise<Tran
     inCents: Number(r.inCents),
     outCents: Number(r.outCents),
   }));
-  return { ...totalsInHome(sums, rates, home), rates };
+  const count = rows.reduce((n, r) => n + Number(r.count), 0);
+  return { ...totalsInHome(sums, rates, home), rates, count };
 }
 
 export async function getTransactionStats(userId: number) {

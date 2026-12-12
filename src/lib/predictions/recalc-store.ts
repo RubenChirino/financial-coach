@@ -26,6 +26,9 @@ interface RecalcState {
   dismiss: () => void;
 }
 
+/** What a thrown action counts as: a failure with no reason given. */
+const failed = () => ({ ok: false as const, error: undefined, detected: undefined });
+
 /**
  * Global "recalculate predictions" run state. Module-scope (like the
  * categorization and travels stores) so the pipeline keeps running while the
@@ -48,25 +51,27 @@ export const useRecalcStore = create<RecalcState>((set, get) => ({
     set({ status: "idle" });
   },
 
+  // An action that throws (a dropped request, a server error) ends in the
+  // error state like one that says it failed, so Recalculate comes back.
   start: async () => {
     if (get().status === "running") return;
     set({ status: "running", stepIndex: 0, subsDetected: 0, transfersDetected: 0, error: null });
 
-    const transfers = await runTransferDetectionAction();
+    const transfers = await runTransferDetectionAction().catch(failed);
     if (!transfers.ok) {
       set({ status: "error", error: transfers.error ?? "failed" });
       return;
     }
     set({ transfersDetected: transfers.detected ?? 0, stepIndex: 1 });
 
-    const recurring = await runRecurringDetectionAction();
+    const recurring = await runRecurringDetectionAction().catch(failed);
     if (!recurring.ok) {
       set({ status: "error", error: recurring.error ?? "failed" });
       return;
     }
     set({ subsDetected: recurring.detected ?? 0, stepIndex: 2 });
 
-    const forecast = await rebuildForecastAction();
+    const forecast = await rebuildForecastAction().catch(failed);
     if (!forecast.ok) {
       set({ status: "error", error: forecast.error ?? "failed" });
       return;

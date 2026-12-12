@@ -267,6 +267,7 @@ export async function syncTrueLayerAccounts(
       accountRowId: accounts.id,
       cipher: accounts.providerAccountId,
       lastSyncedAt: accounts.lastSyncedAt,
+      currency: accounts.currency,
       requisitionId: requisitions.id,
     })
     .from(accounts)
@@ -293,13 +294,24 @@ export async function syncTrueLayerAccounts(
         });
         tokenByRequisition.set(r.requisitionId, accessToken);
       }
+      const tlAccountId = decryptField(r.cipher, opts.encryptionKey, FIELD.accountRef);
+      const rows = await fetchTrueLayerAccount(client, {
+        tlAccountId,
+        accessToken,
+        since: syncWindowStart(r.lastSyncedAt),
+      });
+      // With the new transactions goes the balance they led to; when the bank
+      // doesn't answer with one in the account's currency, it stays as it was.
+      const readAt = new Date();
+      const balance = await client.getBalance(accessToken, tlAccountId).catch(() => null);
       parts.push({
         accountId: r.accountRowId,
-        rows: await fetchTrueLayerAccount(client, {
-          tlAccountId: decryptField(r.cipher, opts.encryptionKey, FIELD.accountRef),
-          accessToken,
-          since: syncWindowStart(r.lastSyncedAt),
-        }),
+        rows,
+        balance:
+          balance?.currency?.toUpperCase() === r.currency.toUpperCase()
+            ? { mode: "set", cents: decimalToCents(balance.current) }
+            : { mode: "keep" },
+        readAt,
       });
     } catch (err) {
       failed++;

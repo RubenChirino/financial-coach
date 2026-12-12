@@ -275,6 +275,12 @@ export const accounts = sqliteTable(
     /** Debts (`loan`) only: the minimum monthly payment, in the account's cents. */
     debtMinPaymentCents: integer("debt_min_payment_cents"),
     lastSyncedAt: integer("last_synced_at", { mode: "timestamp_ms" }),
+    /**
+     * When the bank was asked for `balanceCents`, so that of two overlapping
+     * syncs the later answer stays. Not `lastSyncedAt`: a sync can bring
+     * transactions and no balance. NULL until a sync brings one.
+     */
+    balanceReadAt: integer("balance_read_at", { mode: "timestamp_ms" }),
     createdAt: timestamp("created_at"),
     /**
      * `blindIndex(IBAN or sort code + number, dataKey, "account-number")`:
@@ -386,6 +392,8 @@ export const budgets = sqliteTable(
       .notNull()
       .references(() => categories.id, { onDelete: "cascade" }),
     monthlyCents: integer("monthly_cents", { mode: "number" }).notNull(),
+    /** What the amount was typed in: the home currency then, which may have changed since. */
+    currency: text("currency").notNull().default("EUR"),
     createdAt: timestamp("created_at"),
     updatedAt: timestamp("updated_at"),
   },
@@ -588,7 +596,9 @@ export const recurringSubscriptions = sqliteTable(
     /**
      * Upper-case ISO 4217 code of `average_amount_cents`: detection averages
      * one currency's charges per series (see `detect.ts`) and stores which.
-     * NULL only for rows from before this column, until the next run.
+     * NULL means the unit is unknown, so the amount can't be shown as money or
+     * added up: a row from before this column, or one kept for the user's
+     * pause/resume whose charges were all deleted. Another run may not fix it.
      */
     currency: text("currency"),
   },
@@ -670,6 +680,8 @@ export const goals = sqliteTable(
     emoji: text("emoji").notNull().default("🎯"),
     targetCents: integer("target_cents", { mode: "number" }).notNull(),
     savedCents: integer("saved_cents", { mode: "number" }).notNull().default(0),
+    /** Of both amounts: the home currency when the goal was made. Never changes. */
+    currency: text("currency").notNull().default("EUR"),
     /** Optional soft deadline shown as a countdown. */
     deadline: integer("deadline", { mode: "timestamp_ms" }),
     /** Optional link to a category — e.g. "reduce Dining spend toward this goal". */

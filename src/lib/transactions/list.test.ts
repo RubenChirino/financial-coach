@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
@@ -123,6 +124,7 @@ describe("listTransactions keyset pagination", () => {
     ["search query", () => ({ query: "mercadona" })],
     ["needs review", () => ({ needsReviewOnly: true })],
     ["one account", () => ({ accountId: accountA2 })],
+    ["picked days", () => ({ dates: ["2026-10-02", "2026-10-04"], needsReviewOnly: true })],
     [
       "account + review + query",
       () => ({ accountId: accountA1, needsReviewOnly: true, query: "shop" }),
@@ -160,6 +162,34 @@ describe("listTransactions keyset pagination", () => {
     const page = await listTransactions({ userId: USER_A, limit: total });
     expect(page.rows).toHaveLength(total);
     expect(page.nextCursor).toBeNull();
+  });
+
+  it("loads one day in one account whole, where a ⌘K result links", async () => {
+    // 60 rows on one day in their own account: past the 50-row page, so a
+    // chosen row there would otherwise be on page two.
+    const busy = await createAccount(USER_A, "busy");
+    const day = "2026-11-03";
+    await fixture.db.insert(transactions).values(
+      Array.from({ length: 60 }, (_, i) => ({
+        userId: USER_A,
+        accountId: busy,
+        externalId: `busy-${i}`,
+        bookingDate: new Date(`${day}T00:00:00Z`),
+        amountCents: -100 - i,
+        currency: "EUR",
+        merchantName: `Busy ${i}`,
+        rawDescription: `Busy ${i}`,
+        needsReview: false,
+      })),
+    );
+    const one = await listTransactions({ userId: USER_A, accountId: busy, dates: [day] });
+    expect(one.rows).toHaveLength(60);
+    expect(one.nextCursor).toBeNull();
+    // The same day across every account keeps the usual page.
+    const all = await listTransactions({ userId: USER_A, dates: [day] });
+    expect(all.rows).toHaveLength(50);
+    expect(all.nextCursor).not.toBeNull();
+    await fixture.db.delete(transactions).where(eq(transactions.accountId, busy));
   });
 
   it("never returns another user's rows", async () => {
@@ -228,6 +258,7 @@ describe("getTransactionTotals", () => {
       currency: "EUR",
       unconverted: [],
       rates: {},
+      count: 4,
     });
   });
 
@@ -257,6 +288,7 @@ describe("getTransactionTotals", () => {
       currency: "EUR",
       unconverted: [],
       rates: {},
+      count: 0,
     });
   });
 

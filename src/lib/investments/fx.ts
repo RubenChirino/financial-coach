@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { investFxRates } from "@/db/schema";
 import { ECB_CURRENCIES } from "@/lib/currency/codes";
@@ -263,14 +263,36 @@ export async function loadFxTable(
 ): Promise<FxTable> {
   const list = ecbCurrencies(currencies);
   if (list.length === 0) return buildFxTable([]);
-  const where = [eq(investFxRates.base, "EUR"), inArray(investFxRates.quote, list)];
-  // Reach back a few days so the first day asked for has a rate on or before it.
-  if (fromDay) where.push(gte(investFxRates.day, addDays(fromDay, -10)));
-  const rows = await db
-    .select({ quote: investFxRates.quote, day: investFxRates.day, rate: investFxRates.rate })
+  const inList = and(eq(investFxRates.base, "EUR"), inArray(investFxRates.quote, list));
+  const columns = {
+    quote: investFxRates.quote,
+    day: investFxRates.day,
+    rate: investFxRates.rate,
+  };
+  if (!fromDay) return buildFxTable(await db.select(columns).from(investFxRates).where(inList));
+  // Plus each currency's last rate before the first day, however old: that
+  // day has a rate on or before it whenever one is stored at all.
+  const carryIn = db
+    .select({ quote: investFxRates.quote, day: sql<string>`max(${investFxRates.day})`.as("last") })
     .from(investFxRates)
-    .where(and(...where));
-  return buildFxTable(rows);
+    .where(and(inList, lt(investFxRates.day, fromDay)))
+    .groupBy(investFxRates.quote)
+    .as("carry_in");
+  const [before, since] = await Promise.all([
+    db
+      .select(columns)
+      .from(investFxRates)
+      .innerJoin(
+        carryIn,
+        and(eq(carryIn.quote, investFxRates.quote), eq(carryIn.day, investFxRates.day)),
+      )
+      .where(eq(investFxRates.base, "EUR")),
+    db
+      .select(columns)
+      .from(investFxRates)
+      .where(and(inList, gte(investFxRates.day, fromDay))),
+  ]);
+  return buildFxTable([...before, ...since]);
 }
 
 /** One conversion rate on a day, from stored rates only. */

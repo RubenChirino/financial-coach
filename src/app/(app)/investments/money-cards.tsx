@@ -2,6 +2,8 @@
 
 import { Coins, Landmark } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { Donut } from "@/components/charts/donut";
+import { Money } from "@/components/money/money";
 import { formatAmount } from "@/lib/format";
 import { useDisplayTimeZone } from "@/lib/i18n/use-display-time-zone";
 import type { CurrencyExposure } from "@/lib/investments/exposure";
@@ -13,16 +15,6 @@ import { Badge } from "./rec-line-card";
  * Two read-only cards: the look-through currency mix (Portfolio tab) and
  * the Spanish tax estimate (History tab). Both are approximations and say so.
  */
-
-const SHADES = [
-  "var(--brand-primary)",
-  "var(--success)",
-  "var(--warning)",
-  "#8b5cf6",
-  "#0ea5e9",
-  "#f97316",
-  "var(--text-tertiary)",
-];
 
 export function CurrencyExposureCard({
   exposure,
@@ -36,61 +28,42 @@ export function CurrencyExposureCard({
   const t = useTranslations("investments.ui.currency");
   const name = (c: string) => (c === "other" ? t("other") : c);
   return (
-    <section className="coin-card p-4">
+    <section aria-labelledby="currency-mix" className="glass rounded-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-[14px] font-semibold">
-          <Coins className="h-4 w-4 text-[color:var(--brand-primary)]" aria-hidden />
+        <h3 id="currency-mix" className="flex items-center gap-2 text-headline text-ink-1">
+          <Coins className="size-4 text-brand" aria-hidden />
           {t("title")}
         </h3>
         <Badge>
           {t("foreign", { pct: fmtPct(exposure.foreignBps / 10_000, intlLocale, false) })}
         </Badge>
       </div>
-      <p className="mt-1 text-[12.5px] leading-snug text-[color:var(--text-tertiary)]">
-        {t("intro")}
-      </p>
-      <div
-        className="mt-3 flex h-3 w-full overflow-hidden rounded-full bg-[color:var(--surface-app)]"
-        role="img"
-        aria-label={exposure.shares
-          .map((s) => `${name(s.currency)} ${fmtPct(s.bps / 10_000, intlLocale, false)}`)
-          .join(", ")}
-      >
-        {exposure.shares.map((s, i) => (
-          <span
-            key={s.currency}
-            style={{
-              width: `${s.bps / 100}%`,
-              background: SHADES[Math.min(i, SHADES.length - 1)],
-            }}
-          />
-        ))}
-      </div>
-      <ul className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-[12.5px] sm:grid-cols-3">
-        {exposure.shares.map((s, i) => (
-          <li key={s.currency} className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5">
-              <span
-                aria-hidden
-                className="h-2 w-2 rounded-full"
-                style={{ background: SHADES[Math.min(i, SHADES.length - 1)] }}
-              />
-              <span className={s.currency === home ? "font-semibold" : undefined}>
-                {name(s.currency)}
-              </span>
-            </span>
-            <span className="tabular-nums text-[color:var(--text-secondary)]">
-              {fmtPct(s.bps / 10_000, intlLocale, false)} ·{" "}
-              {formatAmount(s.cents, home, intlLocale)}
-            </span>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-3 text-[11.5px] leading-relaxed text-[color:var(--text-tertiary)]">
+      <p className="mt-1 text-subhead text-ink-2">{t("intro")}</p>
+      <Donut
+        className="mt-4"
+        intlLocale={intlLocale}
+        size={132}
+        segments={exposure.shares.map((s, i) => ({
+          key: s.currency,
+          label: name(s.currency),
+          value: s.bps,
+          tone: s.currency === "other" ? "ink" : i + 1,
+          display: <Money cents={s.cents} currency={home} intlLocale={intlLocale} round />,
+        }))}
+        center={<span className="text-micro font-semibold text-ink-2">{home}</span>}
+      />
+      <p className="mt-4 text-caption text-ink-3">
         {t("method", { asOf: exposure.asOf })}
-        {exposure.guessedCents > 0
-          ? ` ${t("guessed", { amount: formatAmount(exposure.guessedCents, home, intlLocale) })}`
-          : ""}
+        {exposure.guessedCents > 0 ? (
+          <>
+            {" "}
+            {t.rich("guessed", {
+              amount: () => (
+                <Money cents={exposure.guessedCents} currency={home} intlLocale={intlLocale} />
+              ),
+            })}
+          </>
+        ) : null}
       </p>
     </section>
   );
@@ -102,26 +75,24 @@ export function TaxCard({ tax, intlLocale }: { tax: TaxView; intlLocale: string 
   if (tax.status === "not_modelled") return null;
   const eur = (cents: number) => formatAmount(cents, "EUR", intlLocale);
   return (
-    <section className="coin-card p-4">
+    <section className="glass rounded-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-[14px] font-semibold">
-          <Landmark className="h-4 w-4 text-[color:var(--brand-primary)]" aria-hidden />
+        <h3 className="flex items-center gap-2 text-headline">
+          <Landmark className="h-4 w-4 text-brand" aria-hidden />
           {t("title")}
         </h3>
         <Badge tone="warning">{t("estimate")}</Badge>
       </div>
       {tax.status === "needs_eur" ? (
-        <p className="mt-2 text-[13px] text-[color:var(--text-secondary)]">
-          {t("needsEur", { home: tax.home })}
-        </p>
+        <p className="mt-2 text-subhead text-ink-2">{t("needsEur", { home: tax.home })}</p>
       ) : tax.years.length === 0 ? (
-        <p className="mt-2 text-[13px] text-[color:var(--text-secondary)]">{t("empty")}</p>
+        <p className="mt-2 text-subhead text-ink-2">{t("empty")}</p>
       ) : (
         <>
           <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[560px] text-[12.5px] tabular-nums">
+            <table className="w-full min-w-[560px] text-subhead tnum">
               <thead>
-                <tr className="text-left text-[11px] uppercase tracking-[0.06em] text-[color:var(--text-tertiary)]">
+                <tr className="text-left text-micro uppercase tracking-[0.06em] text-ink-3">
                   <th className="py-1 pr-2 font-semibold">{t("year")}</th>
                   <th className="py-1 pr-2 text-right font-semibold">{t("gains")}</th>
                   <th className="py-1 pr-2 text-right font-semibold">{t("losses")}</th>
@@ -132,14 +103,11 @@ export function TaxCard({ tax, intlLocale }: { tax: TaxView; intlLocale: string 
               </thead>
               <tbody>
                 {[...tax.years].reverse().map((y) => (
-                  <tr
-                    key={y.year}
-                    className="border-t border-[color:var(--border-default)] align-top"
-                  >
+                  <tr key={y.year} className="border-t border-stroke align-top">
                     <td className="py-1.5 pr-2 font-semibold">
                       {y.year}
                       {y.scaleAssumed ? (
-                        <span className="block text-[11px] font-normal text-[color:var(--text-tertiary)]">
+                        <span className="block text-micro font-normal text-ink-3">
                           {t("scaleAssumed", { year: y.scaleYear })}
                         </span>
                       ) : null}
@@ -148,12 +116,12 @@ export function TaxCard({ tax, intlLocale }: { tax: TaxView; intlLocale: string 
                     <td className="py-1.5 pr-2 text-right">
                       {eur(y.lossesCents)}
                       {y.deferredCents !== 0 ? (
-                        <span className="block text-[11px] text-[color:var(--text-tertiary)]">
+                        <span className="block text-micro text-ink-3">
                           {t("deferredIn", { amount: eur(Math.abs(y.deferredCents)) })}
                         </span>
                       ) : null}
                       {y.releasedCents !== 0 ? (
-                        <span className="block text-[11px] text-[color:var(--text-tertiary)]">
+                        <span className="block text-micro text-ink-3">
                           {t("releasedIn", { amount: eur(Math.abs(y.releasedCents)) })}
                         </span>
                       ) : null}
@@ -161,7 +129,7 @@ export function TaxCard({ tax, intlLocale }: { tax: TaxView; intlLocale: string 
                     <td className="py-1.5 pr-2 text-right">
                       {eur(y.dividendsCents)}
                       {y.withheldCents > 0 ? (
-                        <span className="block text-[11px] text-[color:var(--text-tertiary)]">
+                        <span className="block text-micro text-ink-3">
                           {t("withheld", { amount: eur(y.withheldCents) })}
                         </span>
                       ) : null}
@@ -169,7 +137,7 @@ export function TaxCard({ tax, intlLocale }: { tax: TaxView; intlLocale: string 
                     <td className="py-1.5 pr-2 text-right">
                       {eur(y.baseCents)}
                       {y.carriedUsedCents > 0 || y.crossOffsetCents > 0 ? (
-                        <span className="block text-[11px] text-[color:var(--text-tertiary)]">
+                        <span className="block text-micro text-ink-3">
                           {t("offsets", {
                             carried: eur(y.carriedUsedCents),
                             cross: eur(y.crossOffsetCents),
@@ -177,7 +145,7 @@ export function TaxCard({ tax, intlLocale }: { tax: TaxView; intlLocale: string 
                         </span>
                       ) : null}
                       {y.carryOutCents > 0 ? (
-                        <span className="block text-[11px] text-[color:var(--text-tertiary)]">
+                        <span className="block text-micro text-ink-3">
                           {t("carryOut", { amount: eur(y.carryOutCents) })}
                         </span>
                       ) : null}
@@ -190,10 +158,10 @@ export function TaxCard({ tax, intlLocale }: { tax: TaxView; intlLocale: string 
           </div>
           {tax.deferrals.length > 0 ? (
             <div className="mt-4">
-              <h4 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
+              <h4 className="text-caption font-semibold uppercase tracking-[0.08em] text-ink-3">
                 {t("washTitle")}
               </h4>
-              <ul className="mt-1.5 grid gap-1.5 text-[12.5px] leading-snug">
+              <ul className="mt-1.5 grid gap-1.5 text-subhead leading-snug">
                 {tax.deferrals.map((d) => (
                   <li key={d.sellTxnId}>
                     <span className="font-mono font-semibold">{d.symbol}</span>{" "}
@@ -203,7 +171,7 @@ export function TaxCard({ tax, intlLocale }: { tax: TaxView; intlLocale: string 
                       deferred: eur(Math.abs(d.deferredCents)),
                       months: d.windowMonths,
                     })}{" "}
-                    <span className="text-[color:var(--text-tertiary)]">
+                    <span className="text-ink-3">
                       {d.pendingCents !== 0
                         ? t("washPending", { amount: eur(Math.abs(d.pendingCents)) })
                         : t("washReleased")}
@@ -216,9 +184,7 @@ export function TaxCard({ tax, intlLocale }: { tax: TaxView; intlLocale: string 
           ) : null}
         </>
       )}
-      <p className="mt-3 text-[11.5px] leading-relaxed text-[color:var(--text-tertiary)]">
-        {t("disclaimer")}
-      </p>
+      <p className="mt-3 text-caption leading-relaxed text-ink-3">{t("disclaimer")}</p>
     </section>
   );
 }

@@ -136,7 +136,7 @@ export function RouteProgress() {
       style={{ opacity: visible ? 1 : 0, transition: "opacity 200ms ease-out" }}
     >
       <div
-        className="h-full bg-[color:var(--brand-primary)] shadow-[0_0_10px_color-mix(in_srgb,var(--brand-primary)_60%,transparent)]"
+        className="h-full bg-brand shadow-[0_0_10px_color-mix(in_srgb,var(--brand)_60%,transparent)]"
         style={{
           width: `${progress}%`,
           transition: "width 200ms ease-out",

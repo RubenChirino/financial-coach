@@ -4,6 +4,8 @@ import { and, desc, eq } from "drizzle-orm";
 import { cookies, headers } from "next/headers";
 import { db } from "@/db/client";
 import { accounts, institutions, requisitions, users } from "@/db/schema";
+import { knownConsentExpiry } from "@/lib/accounts/consent";
+import { hasLinkedAccounts, NOTHING_LINKED } from "@/lib/accounts/linked";
 import { getCurrentSession } from "@/lib/auth/session";
 import { decryptField, FIELD } from "@/lib/crypto";
 import { env } from "@/lib/env";
@@ -198,19 +200,28 @@ export async function syncAllAccountsAction(): Promise<
     inserted: number;
     skipped: number;
     accounts: number;
+    failed: number;
     ruleMatched: number;
   }>
 > {
   try {
     const session = await requireSession();
+    // Without keys there is nothing to sync, unless accounts were linked
+    // with them: then this sync failed, and says so.
+    if (!(await hasLinkedAccounts(session.userId, "gocardless"))) {
+      return { ok: true, data: NOTHING_LINKED };
+    }
     const client = await requireClient(session.userId, session.encryptionKey);
     // Only real GoCardless-backed requisitions are polled; demo rows are
     // self-contained seeds with no network to call.
-    const { inserted, skipped, accounts, ruleMatched } = await syncGoCardlessAccounts(client, {
-      userId: session.userId,
-      encryptionKey: session.encryptionKey,
-    });
-    return { ok: true, data: { inserted, skipped, accounts, ruleMatched } };
+    const { inserted, skipped, accounts, failed, ruleMatched } = await syncGoCardlessAccounts(
+      client,
+      {
+        userId: session.userId,
+        encryptionKey: session.encryptionKey,
+      },
+    );
+    return { ok: true, data: { inserted, skipped, accounts, failed, ruleMatched } };
   } catch (err) {
     return { ok: false, error: humanizeError(err) };
   }
@@ -224,6 +235,8 @@ export interface BankConnectionSummary {
   institutionLogo: string | null;
   accountCount: number;
   lastSyncedAt: number | null;
+  /** When the bank consent ends, epoch ms; null if unknown. See `knownConsentExpiry`. */
+  expiresAt: number | null;
   createdAt: number;
 }
 
@@ -237,6 +250,7 @@ export async function listBankConnectionsAction(): Promise<BankConnectionSummary
       provider: requisitions.provider,
       institutionName: institutions.name,
       institutionLogo: institutions.logoUrl,
+      expiresAt: requisitions.expiresAt,
       createdAt: requisitions.createdAt,
     })
     .from(requisitions)
@@ -261,6 +275,7 @@ export async function listBankConnectionsAction(): Promise<BankConnectionSummary
       institutionLogo: r.institutionLogo,
       accountCount: acc.length,
       lastSyncedAt: lastSyncedAt || null,
+      expiresAt: knownConsentExpiry(r.provider, r.expiresAt)?.getTime() ?? null,
       createdAt: r.createdAt.getTime(),
     });
   }

@@ -1,64 +1,63 @@
 import { redirect } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { getMessages } from "next-intl/server";
+import { PageMessages } from "@/components/page-messages";
+import { homeCurrencyOf, syncedHomeRates } from "@/lib/accounts/balances";
+import { getSpendingStats } from "@/lib/accounts/spending";
 import { getCurrentSession } from "@/lib/auth/session";
-import { getUser } from "@/lib/auth/user";
 import { listGoalsAction } from "@/lib/goals/actions";
+import { goalTotals } from "@/lib/goals/pace";
+import { intlLocaleFor } from "@/lib/i18n/intl";
 import { getLocale } from "@/lib/i18n/locale";
 import { GoalsView } from "./goals-view";
 
 export const dynamic = "force-dynamic";
 
 export default async function GoalsPage() {
-  if (!(await getCurrentSession())) redirect("/lock");
+  const session = await getCurrentSession();
+  if (!session) redirect("/lock");
 
-  const [t, goals, locale, user] = await Promise.all([
-    getTranslations("goals"),
+  const now = new Date();
+  const [messages, goals, locale, currency] = await Promise.all([
+    getMessages(),
     listGoalsAction(),
     getLocale(),
-    getUser(),
+    homeCurrencyOf(session.userId),
   ]);
-
-  const intlLocale = locale === "es" ? "es-ES" : "en-GB";
-  const currency = user?.currency ?? "EUR";
+  // Only the deadlines' pace uses it, so only when one is ahead. The goals
+  // don't need it: without it they show, and the pace says it's unknown.
+  // Neither while a deadline's goal can't be converted: there is nothing to compare.
+  const rates = await syncedHomeRates(
+    goals.map((g) => g.currency),
+    currency,
+  );
+  const totals = goalTotals(goals, now, currency, rates);
+  const paced = totals.monthlyCents !== null && totals.monthlyUnconverted.length === 0;
+  const stats = paced
+    ? await getSpendingStats(session.userId, { now, home: currency }).catch((err: unknown) => {
+        console.warn("goals: savings estimate failed", err instanceof Error ? err.name : "error");
+        return null;
+      })
+    : null;
 
   return (
-    <div className="mx-auto max-w-3xl">
-      <GoalsView
-        goals={goals}
-        currency={currency}
-        intlLocale={intlLocale}
-        labels={{
-          empty: t("emptyTitle"),
-          emptyHint: t("emptyBody"),
-          newGoal: t("newGoal"),
-          addFirst: t("addFirst"),
-          edit: t("edit"),
-          delete: t("delete"),
-          deleteConfirm: t("deleteConfirm"),
-          saved: t("saved"),
-          totalGoals: t("totalGoals"),
-          of: t("of"),
-          completed: t("completed"),
-          daysLeft: t("daysLeft"),
-          overdue: t("overdue"),
-          syncProgress: t("syncProgress"),
-          syncDone: t("syncDone"),
-          // form
-          titleLabel: t("form.titleLabel"),
-          emojiLabel: t("form.emojiLabel"),
-          targetLabel: t("form.targetLabel"),
-          savedLabel: t("form.savedLabel"),
-          deadlineLabel: t("form.deadlineLabel"),
-          notesLabel: t("form.notesLabel"),
-          save: t("form.save"),
-          cancel: t("form.cancel"),
-          editGoal: t("editGoal"),
-          titlePlaceholder: t("form.titlePlaceholder"),
-          notesPlaceholder: t("form.notesPlaceholder"),
-          missingTitle: t("form.missingTitle"),
-          invalidTarget: t("form.invalidTarget"),
-        }}
-      />
-    </div>
+    <PageMessages messages={{ goals: messages.goals }}>
+      <div className="mx-auto max-w-6xl">
+        <GoalsView
+          goals={goals}
+          totals={totals}
+          now={now}
+          usual={
+            stats && {
+              cents: stats.monthsOfData === 0 ? null : stats.monthlySurplusCents,
+              monthsUsed: stats.monthsOfData,
+              monthsMissing: stats.monthsUnconverted,
+            }
+          }
+          currency={currency}
+          intlLocale={intlLocaleFor(locale)}
+          readOnly={session.isGuest === true}
+        />
+      </div>
+    </PageMessages>
   );
 }

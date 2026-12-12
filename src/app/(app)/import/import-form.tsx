@@ -1,456 +1,471 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, Loader2, Sparkles, Upload } from "lucide-react";
+import {
+  ArrowRight,
+  CheckCircle2,
+  FileText,
+  Loader2,
+  Sparkles,
+  TriangleAlert,
+  Upload,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type ChangeEvent, useRef, useState, useTransition } from "react";
+import { useTranslations } from "next-intl";
+import { type DragEvent, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { type AiDetectionInfo, excelToCsvAction, importCsvAction } from "@/lib/import/actions";
+import { IconButton } from "@/components/ui/icon-button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Switch } from "@/components/ui/switch";
+import {
+  type AiDetectionInfo,
+  excelToCsvAction,
+  type ImportActionOk,
+  importCsvAction,
+} from "@/lib/import/actions";
+import { MAX_IMPORT_BYTES } from "@/lib/import/limits";
+import { rowErrorKey } from "@/lib/import/row-error";
+import { cn } from "@/lib/utils";
 
-export interface ImportFormLabels {
-  pasteLabel: string;
-  pastePlaceholder: string;
-  orPickFile: string;
-  submit: string;
-  submitting: string;
-  successTitle: string;
-  successBody: string;
-  duplicatesSuffix: string;
-  categorizedSuffix: string;
-  errorsTitle: string;
-  errorLine: string;
-  genericError: string;
-  /** Shown when a read-only guest tries to write — retrying never helps. */
-  guestNudge: string;
-  viewTransactions: string;
-  emptyError: string;
-  fileTooLargeError: string;
-  headerErrorPrefix: string;
-  /** AI mode picker */
-  modeLabel: string;
-  modeAuto: string;
-  modeAutoHint: string;
-  modeAi: string;
-  modeAiHint: string;
-  modeStrict: string;
-  modeStrictHint: string;
-  /** AI feedback */
-  aiUsedTitle: string;
-  aiUsedBody: string;
-  aiUnavailableError: string;
-  allRowsFailedError: string;
-  aiSpecLabel: string;
-  cloudConsentRequiredError: string;
-  rateLimitedError: string;
-  /** Force-reimport toggle */
-  forceReimportLabel: string;
-  forceReimportHint: string;
-  /** Diagnostic surface */
-  parsedSampleTitle: string;
-  parsedSampleHint: string;
-  duplicatesBreakdownIntra: string;
-  duplicatesBreakdownExisting: string;
-  zeroInsertedHint: string;
-}
-
-interface SuccessState {
-  inserted: number;
-  duplicates: number;
-  intraBatchDuplicates: number;
-  existingDuplicates: number;
-  ruleMatched: number;
-  rowErrors: { lineNumber: number; message: string }[];
-  ai: AiDetectionInfo;
-  sampleRow?: {
-    date: string;
-    amountCents: number;
-    currency: string;
-    merchant: string | null;
-    description: string;
-  };
-}
-
+type Result = ImportActionOk["data"];
 type Mode = "auto" | "ai" | "strict";
+type Problem = { text: string; detail?: string };
+
+const ACCEPT =
+  ".csv,.xls,.xlsx,text/csv,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/** Error codes with a message of their own; the rest get the generic one. */
+const ERROR_KEYS = {
+  guestReadOnly: "guestNudge",
+  emptyFile: "emptyError",
+  fileTooLarge: "fileTooLargeError",
+  aiUnavailable: "aiUnavailableError",
+  cloudConsentRequired: "cloudConsentRequiredError",
+  rateLimited: "rateLimitedError",
+  allRowsFailed: "allRowsFailedError",
+} as const;
+
+const HINTS = { auto: "modeAutoHint", ai: "modeAiHint", strict: "modeStrictHint" } as const;
 
 /**
- * Three import modes:
- *  - "auto" (default) — try the strict parser first; fall back to AI when the
- *    header doesn't look canonical. Best for most users — they paste a CSV
- *    and we figure it out.
- *  - "ai"   — skip the strict path. Forces an LLM round-trip, useful when the
- *    user knows their bank's format is unusual.
- *  - "strict" — never touch the LLM. The escape hatch for offline use or when
- *    a user wants the previous (rigid) behavior.
+ * Import a CSV or Excel export: pick, drop or paste it, choose how its format
+ * is read, then see what came in. Three modes:
+ *  - "auto" (default): the standard format first, the AI when it doesn't match.
+ *  - "ai": always the AI, for a file the user knows is unusual.
+ *  - "strict": never the AI, for offline use or a file in the standard format.
  */
-export function ImportForm({ labels }: { labels: ImportFormLabels }) {
+export function ImportForm() {
+  const t = useTranslations("import");
   const router = useRouter();
   const [text, setText] = useState("");
-  const [filename, setFilename] = useState<string | undefined>(undefined);
+  const [filename, setFilename] = useState<string>();
+  const [editing, setEditing] = useState(false);
   const [mode, setMode] = useState<Mode>("auto");
-  const [forceReimport, setForceReimport] = useState(false);
-  const [pending, startTransition] = useTransition();
-  const [success, setSuccess] = useState<SuccessState | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [errorAi, setErrorAi] = useState<AiDetectionInfo | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [force, setForce] = useState(false);
+  const [reading, startReading] = useTransition();
+  const [importing, startImport] = useTransition();
+  const [result, setResult] = useState<Result | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const busy = reading || importing;
+  const loaded = text.trim() !== "";
 
-  function handleFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setFilename(file.name);
-    setError(null);
-    const isExcel = /\.(xls|xlsx)$/i.test(file.name);
-    if (isExcel) {
-      // Parsed server-side: SheetJS is not shipped to every /import visitor.
-      // The file goes as-is in FormData (no base64), capped at 2 MB there.
-      const form = new FormData();
-      form.set("file", file);
-      startTransition(async () => {
-        try {
+  function explain(raw: string, ai?: AiDetectionInfo): Problem {
+    const key = ERROR_KEYS[raw as keyof typeof ERROR_KEYS];
+    if (key) return { text: t(key), detail: ai?.error };
+    if (raw.startsWith("header:")) {
+      const missing = /missing required column\(s\): ([^.]+)\./.exec(raw)?.[1];
+      return {
+        text: t("headerErrorPrefix"),
+        detail: missing ? t("headerMissing", { columns: missing }) : raw.slice("header:".length),
+      };
+    }
+    // The server's own words help find out why a write failed.
+    return { text: t("genericError"), detail: raw || undefined };
+  }
+
+  function readFile(file: File | undefined) {
+    if (!file || busy) return;
+    setResult(null);
+    // Before reading it: the server refuses it anyway, after a long wait.
+    if (file.size > MAX_IMPORT_BYTES) {
+      setProblem(explain("fileTooLarge"));
+      return;
+    }
+    setProblem(null);
+    startReading(async () => {
+      try {
+        let content: string;
+        if (/\.(xls|xlsx)$/i.test(file.name)) {
+          // Read on the server: SheetJS isn't shipped to every visitor.
+          const form = new FormData();
+          form.set("file", file);
           const res = await excelToCsvAction(form);
           if (!res.ok) {
-            setError(humanizeError(res.error));
+            setProblem(explain(res.error));
             return;
           }
-          setText(res.csv);
-        } catch (err) {
-          console.error("excel parse failed", err);
-          setError(labels.genericError);
+          content = res.csv;
+        } else {
+          content = await file.text();
         }
-      });
-      return;
-    }
-    const reader = new FileReader();
-    reader.onerror = () => {
-      console.error("file read failed", reader.error);
-      setError(labels.genericError);
-    };
-    reader.onload = () => {
-      const content = typeof reader.result === "string" ? reader.result : "";
-      if (!content) {
-        setError(labels.emptyError);
-        return;
+        if (!content.trim()) {
+          setProblem({ text: t("emptyError") });
+          return;
+        }
+        setText(content);
+        setFilename(file.name);
+      } catch (err) {
+        console.error("could not read the file", err);
+        setProblem({ text: t("genericError") });
       }
-      setText(content);
-    };
-    reader.readAsText(file);
+    });
   }
 
-  function humanizeError(raw: string): string {
-    if (raw === "guestReadOnly") return labels.guestNudge;
-    if (raw === "emptyFile") return labels.emptyError;
-    if (raw === "fileTooLarge") return labels.fileTooLargeError;
-    if (raw === "aiUnavailable") return labels.aiUnavailableError;
-    if (raw === "cloudConsentRequired") return labels.cloudConsentRequiredError;
-    if (raw === "rateLimited") return labels.rateLimitedError;
-    if (raw === "allRowsFailed") return labels.allRowsFailedError;
-    if (raw.startsWith("header:")) {
-      return `${labels.headerErrorPrefix} ${raw.slice("header:".length)}`;
-    }
-    // Surface the raw server-side error message instead of swallowing it.
-    // Helps diagnose issues like DB writes failing, encryption errors, etc.
-    return raw ? `${labels.genericError} (${raw})` : labels.genericError;
+  function clear() {
+    setText("");
+    setFilename(undefined);
+    setEditing(false);
   }
 
-  function handleSubmit() {
-    setSuccess(null);
-    setError(null);
-    setErrorAi(null);
-
-    const payload = text.trim();
-    if (!payload) {
-      setError(labels.emptyError);
-      return;
-    }
-
-    startTransition(async () => {
-      const res = await importCsvAction(payload, mode, filename, forceReimport);
-      if (!res.ok) {
-        setError(humanizeError(res.error));
-        if (res.ai) setErrorAi(res.ai);
-        return;
+  function submit() {
+    setResult(null);
+    setProblem(null);
+    startImport(async () => {
+      try {
+        const res = await importCsvAction(text.trim(), mode, filename, force);
+        if (!res.ok) {
+          setProblem(explain(res.error, res.ai));
+          return;
+        }
+        setResult(res.data);
+        clear();
+        router.refresh();
+      } catch (err) {
+        console.error("import failed", err);
+        setProblem({ text: t("genericError") });
       }
-      setSuccess({
-        inserted: res.data.inserted,
-        duplicates: res.data.duplicates,
-        intraBatchDuplicates: res.data.intraBatchDuplicates,
-        existingDuplicates: res.data.existingDuplicates,
-        ruleMatched: res.data.ruleMatched,
-        rowErrors: res.data.rowErrors,
-        ai: res.data.ai,
-        sampleRow: res.data.sampleRow,
-      });
-      // Clear the textarea and filename after a successful import so the
-      // user starts fresh for any follow-up file.
-      setText("");
-      setFilename(undefined);
-      router.refresh();
     });
   }
 
   return (
-    <div className="space-y-4">
-      <div className="space-y-2">
-        <label htmlFor="csv-paste" className="block text-sm font-medium">
-          {labels.pasteLabel}
-        </label>
-        <textarea
-          id="csv-paste"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder={labels.pastePlaceholder}
-          rows={10}
-          spellCheck={false}
-          className="w-full rounded-md border bg-background px-3 py-2 font-mono text-xs leading-relaxed shadow-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
-          disabled={pending}
+    <div className="space-y-5">
+      {loaded && !editing ? (
+        <LoadedFile
+          name={filename ?? t("historyPasted")}
+          lines={text.trim().split(/\r?\n/).length}
+          disabled={busy}
+          onEdit={() => setEditing(true)}
+          onClear={clear}
         />
+      ) : editing ? (
+        <PasteBox
+          value={text}
+          onChange={setText}
+          // An emptied editor is no longer that file: its name goes with it.
+          onBack={() => (text.trim() ? setEditing(false) : clear())}
+          disabled={busy}
+          loaded={loaded}
+        />
+      ) : (
+        <Dropzone
+          onFile={readFile}
+          reading={reading}
+          onPaste={() => {
+            setFilename(undefined);
+            setEditing(true);
+          }}
+        />
+      )}
+
+      <div className="flex flex-col items-start gap-2">
+        <p aria-hidden className="text-subhead font-medium text-ink-2">
+          {t("modeLabel")}
+        </p>
+        <SegmentedControl
+          label={t("modeLabel")}
+          value={mode}
+          onChange={setMode}
+          // The running import uses the mode it started with: the form can't say otherwise.
+          disabled={importing}
+          options={[
+            { value: "auto", label: t("modeAuto") },
+            { value: "ai", label: t("modeAi") },
+            { value: "strict", label: t("modeStrict") },
+          ]}
+          className="max-w-full"
+        />
+        <p className="text-subhead text-ink-3" aria-live="polite">
+          {t(HINTS[mode])}
+        </p>
       </div>
 
-      <fieldset className="space-y-2 rounded-md border bg-muted/30 p-3">
-        <legend className="px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          {labels.modeLabel}
-        </legend>
-        <div className="grid gap-2 sm:grid-cols-3">
-          <ModeOption
-            id="mode-auto"
-            value="auto"
-            checked={mode === "auto"}
-            onChange={() => setMode("auto")}
-            title={labels.modeAuto}
-            hint={labels.modeAutoHint}
-            disabled={pending}
-            icon={<Sparkles className="h-3.5 w-3.5" />}
-          />
-          <ModeOption
-            id="mode-ai"
-            value="ai"
-            checked={mode === "ai"}
-            onChange={() => setMode("ai")}
-            title={labels.modeAi}
-            hint={labels.modeAiHint}
-            disabled={pending}
-            icon={<Sparkles className="h-3.5 w-3.5" />}
-          />
-          <ModeOption
-            id="mode-strict"
-            value="strict"
-            checked={mode === "strict"}
-            onChange={() => setMode("strict")}
-            title={labels.modeStrict}
-            hint={labels.modeStrictHint}
-            disabled={pending}
-          />
-        </div>
-      </fieldset>
-
-      <label className="flex cursor-pointer items-start gap-2 rounded-md border border-[color:var(--border-default)] bg-muted/20 p-2.5 text-xs">
-        <input
-          type="checkbox"
-          checked={forceReimport}
-          onChange={(e) => setForceReimport(e.target.checked)}
-          disabled={pending}
-          className="mt-0.5 accent-current"
-        />
+      <label htmlFor="import-duplicates" className="flex cursor-pointer items-start gap-4">
         <span className="min-w-0 flex-1">
-          <span className="font-medium">{labels.forceReimportLabel}</span>
-          <span className="block text-[11.5px] text-muted-foreground">
-            {labels.forceReimportHint}
+          <span className="block text-callout font-medium text-ink-1">
+            {t("forceReimportLabel")}
           </span>
+          <span className="mt-0.5 block text-subhead text-ink-3">{t("forceReimportHint")}</span>
         </span>
+        <Switch
+          id="import-duplicates"
+          checked={force}
+          onChange={(e) => setForce(e.target.checked)}
+          disabled={busy}
+          aria-label={t("forceReimportLabel")}
+        />
       </label>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={pending}
+      <Button
+        type="button"
+        onClick={submit}
+        disabled={busy || !loaded}
+        className="w-full sm:w-auto"
+      >
+        {importing ? <Loader2 aria-hidden className="animate-spin" /> : <Upload aria-hidden />}
+        {importing ? t("submitting") : t("submit")}
+      </Button>
+
+      {problem ? (
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-card bg-loss-soft px-4 py-3 text-callout text-ink-1"
         >
-          <Upload className="h-4 w-4" />
-          {labels.orPickFile}
-        </Button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".csv,.xls,.xlsx,text/csv,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-          className="hidden"
-          onChange={handleFile}
-        />
-        <div className="ml-auto">
-          <Button type="button" onClick={handleSubmit} disabled={pending || text.trim() === ""}>
-            {pending ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Upload className="h-4 w-4" />
-            )}
-            {pending ? labels.submitting : labels.submit}
-          </Button>
-        </div>
-      </div>
-
-      {error ? (
-        <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          <div className="flex items-start gap-2">
-            <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span>{error}</span>
-          </div>
-          {errorAi?.error ? <p className="pl-6 text-xs opacity-80">{errorAi.error}</p> : null}
-        </div>
-      ) : null}
-
-      {success ? (
-        <div className="space-y-3 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm">
-          <div className="flex items-start gap-2 font-medium text-emerald-700 dark:text-emerald-400">
-            <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
-            <span>{labels.successTitle}</span>
-          </div>
-          <p className="text-muted-foreground">
-            {labels.successBody.replace("{count}", String(success.inserted))}
-            {success.duplicates > 0
-              ? ` ${labels.duplicatesSuffix.replace("{count}", String(success.duplicates))}`
-              : ""}
-            {success.ruleMatched > 0
-              ? ` ${labels.categorizedSuffix.replace("{count}", String(success.ruleMatched))}`
-              : ""}
-          </p>
-
-          {/* Diagnostic: when 0 inserted with many duplicates, surface the
-              breakdown + a parsed sample so the user can see what happened. */}
-          {success.inserted === 0 && success.duplicates > 0 ? (
-            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs">
-              <div className="mb-2 font-medium text-amber-700 dark:text-amber-400">
-                {labels.zeroInsertedHint}
-              </div>
-              <ul className="ml-4 list-disc space-y-0.5 text-muted-foreground">
-                <li>
-                  {labels.duplicatesBreakdownIntra.replace(
-                    "{n}",
-                    String(success.intraBatchDuplicates),
-                  )}
-                </li>
-                <li>
-                  {labels.duplicatesBreakdownExisting.replace(
-                    "{n}",
-                    String(success.existingDuplicates),
-                  )}
-                </li>
-              </ul>
-              {success.sampleRow ? (
-                <details className="mt-2">
-                  <summary className="cursor-pointer text-muted-foreground">
-                    {labels.parsedSampleTitle}
-                  </summary>
-                  <p className="mt-1 text-[10.5px] text-muted-foreground">
-                    {labels.parsedSampleHint}
-                  </p>
-                  <pre className="mt-2 overflow-x-auto rounded border bg-muted/50 p-2 text-[10.5px] leading-snug">
-                    {JSON.stringify(success.sampleRow, null, 2)}
-                  </pre>
-                </details>
-              ) : null}
-            </div>
-          ) : null}
-
-          {success.ai.used && success.ai.spec ? (
-            <div className="rounded-md border border-emerald-500/30 bg-background/40 p-2 text-xs">
-              <div className="flex items-center gap-1.5 font-medium">
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>
-                  {labels.aiUsedTitle.replace(
-                    "{provider}",
-                    `${success.ai.provider ?? ""}${
-                      success.ai.model ? ` · ${success.ai.model}` : ""
-                    }`,
-                  )}
-                </span>
-              </div>
-              <p className="mt-1 text-muted-foreground">{labels.aiUsedBody}</p>
-              <p className="mt-1 italic text-muted-foreground">{success.ai.spec.notes}</p>
-              <details className="mt-2">
-                <summary className="cursor-pointer text-muted-foreground">
-                  {labels.aiSpecLabel}
-                </summary>
-                <pre className="mt-2 overflow-x-auto rounded border bg-muted/50 p-2 text-[10.5px] leading-snug">
-                  {JSON.stringify(success.ai.spec, null, 2)}
-                </pre>
-              </details>
-            </div>
-          ) : null}
-
-          {success.rowErrors.length > 0 ? (
-            <details className="text-xs">
-              <summary className="cursor-pointer text-muted-foreground">
-                {labels.errorsTitle.replace("{count}", String(success.rowErrors.length))}
-              </summary>
-              <ul className="mt-2 space-y-1 pl-4 list-disc">
-                {success.rowErrors.slice(0, 20).map((e) => (
-                  <li key={`${e.lineNumber}-${e.message}`}>
-                    {labels.errorLine
-                      .replace("{line}", String(e.lineNumber))
-                      .replace("{message}", e.message)}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ) : null}
-          <div>
-            <Link
-              href="/transactions"
-              className="text-sm font-medium text-primary underline-offset-4 hover:underline"
-            >
-              {labels.viewTransactions} →
-            </Link>
+          <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-loss" />
+          <div className="min-w-0">
+            <p>{problem.text}</p>
+            {problem.detail ? (
+              <p className="mt-1 text-subhead break-words text-ink-2">{problem.detail}</p>
+            ) : null}
           </div>
         </div>
       ) : null}
+
+      {result ? <ImportResult result={result} /> : null}
     </div>
   );
 }
 
-function ModeOption({
-  id,
-  value,
-  checked,
-  onChange,
-  title,
-  hint,
-  disabled,
-  icon,
+/** Drop a file here, or click anywhere on it to pick one. */
+function Dropzone({
+  onFile,
+  onPaste,
+  reading,
 }: {
-  id: string;
-  value: Mode;
-  checked: boolean;
-  onChange: () => void;
-  title: string;
-  hint: string;
-  disabled: boolean;
-  icon?: React.ReactNode;
+  onFile: (file: File | undefined) => void;
+  onPaste: () => void;
+  reading: boolean;
 }) {
+  const t = useTranslations("import");
+  const [over, setOver] = useState(false);
+  function drop(e: DragEvent) {
+    e.preventDefault();
+    setOver(false);
+    onFile(e.dataTransfer.files[0]);
+  }
   return (
-    <label
-      htmlFor={id}
-      className={`flex cursor-pointer flex-col gap-0.5 rounded-md border p-2 text-xs transition-colors ${
-        checked
-          ? "border-primary bg-primary/5"
-          : "border-[color:var(--border-default)] hover:bg-muted/40"
-      } ${disabled ? "pointer-events-none opacity-60" : ""}`}
-    >
-      <div className="flex items-center gap-1.5">
+    <div className="space-y-2 text-center">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: dropping is an extra; the same label picks the file by click or keyboard. */}
+      <label
+        onDragOver={(e) => {
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={drop}
+        className={cn(
+          "flex min-h-44 cursor-pointer flex-col items-center justify-center gap-1 rounded-card border border-dashed px-6 py-8 transition-colors duration-(--dur-1) has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand",
+          over ? "border-brand bg-brand-soft" : "border-stroke-strong bg-nest hover:bg-glass-2",
+        )}
+      >
         <input
-          id={id}
-          type="radio"
-          name="import-mode"
-          value={value}
-          checked={checked}
-          onChange={onChange}
-          disabled={disabled}
-          className="h-3 w-3 accent-current"
+          type="file"
+          accept={ACCEPT}
+          disabled={reading}
+          className="sr-only"
+          onChange={(e) => {
+            onFile(e.target.files?.[0]);
+            // So picking the same file again still counts as a change.
+            e.target.value = "";
+          }}
         />
-        {icon}
-        <span className="font-medium">{title}</span>
+        <span className="mb-2 flex size-12 items-center justify-center rounded-full bg-glass-2 text-hub-accent">
+          {reading ? (
+            <Loader2 aria-hidden className="size-6 animate-spin" />
+          ) : (
+            <Upload aria-hidden className="size-6" />
+          )}
+        </span>
+        <span className="text-headline text-ink-1">{reading ? t("reading") : t("orPickFile")}</span>
+        <span className="text-subhead text-ink-2">{t("dropHint")}</span>
+      </label>
+      <Button type="button" variant="ghost" size="sm" onClick={onPaste} disabled={reading}>
+        {t("pasteInstead")}
+      </Button>
+    </div>
+  );
+}
+
+function LoadedFile({
+  name,
+  lines,
+  disabled,
+  onEdit,
+  onClear,
+}: {
+  name: string;
+  lines: number;
+  disabled: boolean;
+  onEdit: () => void;
+  onClear: () => void;
+}) {
+  const t = useTranslations("import");
+  return (
+    <div className="flex items-center gap-3 rounded-card border border-stroke bg-nest px-4 py-3">
+      <span className="flex size-11 shrink-0 items-center justify-center rounded-control bg-glass-2 text-hub-accent">
+        <FileText aria-hidden className="size-5" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-callout font-semibold text-ink-1">{name}</p>
+        <p className="text-subhead text-ink-2">{t("lineCount", { count: lines })}</p>
       </div>
-      <span className="pl-5 text-muted-foreground">{hint}</span>
-    </label>
+      <Button type="button" variant="ghost" size="sm" onClick={onEdit} disabled={disabled}>
+        {t("editText")}
+      </Button>
+      <IconButton label={t("removeFile")} variant="plain" onClick={onClear} disabled={disabled}>
+        <X aria-hidden />
+      </IconButton>
+    </div>
+  );
+}
+
+function PasteBox({
+  value,
+  onChange,
+  onBack,
+  disabled,
+  loaded,
+}: {
+  value: string;
+  onChange: (text: string) => void;
+  onBack: () => void;
+  disabled: boolean;
+  loaded: boolean;
+}) {
+  const t = useTranslations("import");
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor="csv-paste" className="text-subhead font-medium text-ink-2">
+          {t("pasteLabel")}
+        </label>
+        <Button type="button" variant="ghost" size="sm" onClick={onBack} disabled={disabled}>
+          {loaded ? t("doneEditing") : t("pickInstead")}
+        </Button>
+      </div>
+      <textarea
+        id="csv-paste"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={t("pastePlaceholder")}
+        rows={9}
+        spellCheck={false}
+        disabled={disabled}
+        className="w-full rounded-control border border-stroke bg-nest px-3.5 py-3 font-mono text-subhead leading-relaxed text-ink-1 placeholder:text-ink-3 focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 disabled:opacity-50"
+      />
+    </div>
+  );
+}
+
+function ImportResult({ result: r }: { result: Result }) {
+  const t = useTranslations("import");
+  return (
+    <div
+      role="status"
+      className="space-y-4 rounded-card bg-gain-soft px-4 py-4 text-callout text-ink-1"
+    >
+      <div className="flex items-start gap-3">
+        <CheckCircle2 aria-hidden className="mt-0.5 size-5 shrink-0 text-gain" />
+        <div className="min-w-0">
+          <p className="font-semibold">{t("successTitle")}</p>
+          <p className="text-ink-2">
+            {t("successBody", { count: r.inserted })}
+            {r.duplicates > 0 ? ` ${t("duplicatesSuffix", { count: r.duplicates })}` : ""}
+            {r.ruleMatched > 0 ? ` ${t("categorizedSuffix", { count: r.ruleMatched })}` : ""}
+          </p>
+        </div>
+      </div>
+
+      {/* Nothing came in: say why, and show how the first row was read. */}
+      {r.inserted === 0 && r.duplicates > 0 ? (
+        <div className="space-y-2 rounded-control bg-warn-soft px-3.5 py-3 text-subhead">
+          <p className="font-semibold">{t("zeroInsertedHint")}</p>
+          <ul className="m-0 list-disc space-y-0.5 pl-4 text-ink-2">
+            <li>{t("duplicatesBreakdownIntra", { n: r.intraBatchDuplicates })}</li>
+            <li>{t("duplicatesBreakdownExisting", { n: r.existingDuplicates })}</li>
+          </ul>
+          {r.sampleRow ? (
+            <More summary={t("parsedSampleTitle")}>
+              <p className="text-ink-2">{t("parsedSampleHint")}</p>
+              <Code>{JSON.stringify(r.sampleRow, null, 2)}</Code>
+            </More>
+          ) : null}
+        </div>
+      ) : null}
+
+      {r.ai.used && r.ai.spec ? (
+        <div className="space-y-1 rounded-control bg-glass-1 px-3.5 py-3 text-subhead">
+          <p className="flex items-center gap-1.5 font-semibold">
+            <Sparkles aria-hidden className="size-4 text-brand" />
+            {t("aiUsedTitle", {
+              provider: [r.ai.provider, r.ai.model].filter(Boolean).join(" · "),
+            })}
+          </p>
+          <p className="text-ink-2">{t("aiUsedBody")}</p>
+          {r.ai.spec.notes ? <p className="text-ink-2 italic">{r.ai.spec.notes}</p> : null}
+          <More summary={t("aiSpecLabel")}>
+            <Code>{JSON.stringify(r.ai.spec, null, 2)}</Code>
+          </More>
+        </div>
+      ) : null}
+
+      {r.rowErrors.length > 0 ? (
+        <More summary={t("errorsTitle", { count: r.rowErrors.length })}>
+          <ul className="m-0 list-disc space-y-1 pl-4 text-ink-2">
+            {r.rowErrors.slice(0, 20).map((e) => (
+              <li key={`${e.lineNumber}-${e.message}`}>
+                {t("errorLine", { line: e.lineNumber, message: t(rowErrorKey(e.message)) })}
+              </li>
+            ))}
+          </ul>
+        </More>
+      ) : null}
+
+      <Button asChild variant="glass" size="sm">
+        <Link href="/transactions">
+          {t("viewTransactions")}
+          <ArrowRight aria-hidden />
+        </Link>
+      </Button>
+    </div>
+  );
+}
+
+function More({ summary, children }: { summary: string; children: React.ReactNode }) {
+  return (
+    <details className="text-subhead">
+      <summary className="w-fit cursor-pointer rounded-control font-medium text-ink-2 hover:text-ink-1 focus-visible:outline-2 focus-visible:outline-brand">
+        {summary}
+      </summary>
+      <div className="mt-2 space-y-2">{children}</div>
+    </details>
+  );
+}
+
+function Code({ children }: { children: string }) {
+  return (
+    <pre className="m-0 overflow-x-auto rounded-control bg-nest p-3 text-caption text-ink-2">
+      {children}
+    </pre>
   );
 }

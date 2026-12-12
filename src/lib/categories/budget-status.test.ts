@@ -18,11 +18,11 @@ describe("budgetStatus", () => {
     ).toEqual({ kind: "unknown", currencies: ["GBP"] });
   });
 
-  it("is over budget on the converted part alone, complete or not", () => {
+  it("is over budget on the converted part alone, and says the excess is a minimum", () => {
     for (const unconverted of [[], ["GBP"]]) {
       expect(
         budgetStatus({ budgetMonthlyCents: 10_000, spentThisMonthCents: 10_800, unconverted }),
-      ).toEqual({ kind: "over", overCents: 800 });
+      ).toEqual({ kind: "over", overCents: 800, atLeast: unconverted.length > 0 });
     }
   });
 

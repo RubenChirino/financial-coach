@@ -68,3 +68,215 @@ jobs:
       - uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ==== The visual review: BEFORE / AFTER / DIFF of every page ====
+  #
+  # For a PR that changes how pages can look (scripts/ci/visual.mjs lists the
+  # files), every page is photographed on the PR's base and on the branch, and
+  # the pairs that differ go into the PR's description. Both sides run on a
+  # copy of one database, onboarded and filled with the fictional showcase
+  # seed by the branch's code (e2e/visual/setup.ts), so only the code differs.
+  # Assumes the branch's migrations are additive: the base reads their schema.
+  #
+  # Two jobs, because this one runs the PR's app and its dependencies: its
+  # token can only read, and it hands over a folder of images. `visual-report`
+  # has the token that writes, on a machine where none of that code ran.
+  #
+  # Only for PRs from this repository: the report pushes the images to the
+  # `ci-screenshots` branch and edits the PR, which a fork's token can't.
+  visual:
+    name: visual review (before / after)
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      PR_TARGET: ${{ github.event.pull_request.base.ref }}
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Compared with where the branch left its base, not with the base's tip:
+      # the images then show this PR's changes and nobody else's.
+      - name: Anything visual?
+        id: scope
+        run: |
+          base=$(git merge-base "origin/$PR_TARGET" HEAD)
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "BASE_SHA=$base" >> "$GITHUB_ENV"
+          if node scripts/ci/visual-scope.mjs "$base"; then
+            echo "ui=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ui=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Nothing to compare
+        if: steps.scope.outputs.ui == 'false'
+        run: node scripts/ci/visual-collect.mjs "$RUNNER_TEMP/visual-result" no-ui
+
+      # One throwaway secret and one instant for both sides, and where the
+      # databases, the session and the BEFORE images go.
+      - name: Prepare
+        if: steps.scope.outputs.ui == 'true'
+        run: |
+          secret=$(openssl rand -hex 32)
+          echo "::add-mask::$secret"
+          dir="$RUNNER_TEMP/visual"
+          mkdir -p "$dir"
+          {
+            echo "APP_SECRET=$secret"
+            echo "E2E_NOW=$(date -u +%Y-%m-%dT12:00:00Z)"
+            echo "E2E_TEMPLATE=$dir/scratch-template.db"
+            echo "E2E_STATE=$dir/state.json"
+            echo "E2E_VISUAL_DIR=$dir/before"
+            echo "BASE_DIR=$RUNNER_TEMP/base"
+          } >> "$GITHUB_ENV"
+
+      - uses: pnpm/action-setup@v6
+        if: steps.scope.outputs.ui == 'true'
+        with:
+          version: 12.26.0
+
+      - uses: actions/setup-node@v7
+        if: steps.scope.outputs.ui == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        if: steps.scope.outputs.ui == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Playwright version
+        if: steps.scope.outputs.ui == 'true'
+        id: playwright
+        run: echo "version=$(node -p 'require("@playwright/test/package.json").version')" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        if: steps.scope.outputs.ui == 'true'
+        id: browsers
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      - name: Install Chromium
+        if: steps.scope.outputs.ui == 'true' && steps.browsers.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Install Chromium's system libraries
+        if: steps.scope.outputs.ui == 'true' && steps.browsers.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps chromium
+
+      - name: Build this branch
+        if: steps.scope.outputs.ui == 'true'
+        run: pnpm build
+
+      # The data both sides show: migrated, onboarded and seeded by this branch.
+      - name: Seed the showcase data
+        if: steps.scope.outputs.ui == 'true'
+        run: |
+          DATABASE_URL="$E2E_TEMPLATE" pnpm db:migrate
+          E2E_DB="$E2E_TEMPLATE" pnpm exec playwright test --project=setup
+
+      - name: Build the base
+        if: steps.scope.outputs.ui == 'true'
+        id: base
+        continue-on-error: true
+        run: |
+          git worktree add --detach "$BASE_DIR" "$BASE_SHA"
+          cd "$BASE_DIR"
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      # BEFORE: the base's build, photographed by this branch's harness, so
+      # both sides are taken the same way. Each side gets its own copy of the
+      # seeded database, since a page view can write to it.
+      - name: Photograph the base
+        if: steps.scope.outputs.ui == 'true' && steps.base.outcome == 'success'
+        id: before
+        continue-on-error: true
+        run: |
+          db="$RUNNER_TEMP/visual/scratch-base.db"
+          for ext in "" -wal -shm; do [ ! -f "$E2E_TEMPLATE$ext" ] || cp "$E2E_TEMPLATE$ext" "$db$ext"; done
+          E2E_APP_DIR="$BASE_DIR" E2E_DB="$db" pnpm exec playwright test --project=visual --update-snapshots=all
+
+      # AFTER: this branch, compared with the base's photographs. A difference
+      # fails the comparison by design; the report says what it was.
+      - name: Photograph this branch
+        if: steps.scope.outputs.ui == 'true' && steps.before.outcome == 'success'
+        id: after
+        continue-on-error: true
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/visual.json
+        run: |
+          db="$RUNNER_TEMP/visual/scratch-head.db"
+          for ext in "" -wal -shm; do [ ! -f "$E2E_TEMPLATE$ext" ] || cp "$E2E_TEMPLATE$ext" "$db$ext"; done
+          E2E_DB="$db" pnpm exec playwright test --project=visual --update-snapshots=none --reporter=list,json
+
+      - name: Collect
+        if: steps.scope.outputs.ui == 'true'
+        run: |
+          out="$RUNNER_TEMP/visual-result"
+          if [ "${{ steps.base.outcome }}" != "success" ]; then
+            node scripts/ci/visual-collect.mjs "$out" base-build
+          elif [ "${{ steps.before.outcome }}" != "success" ]; then
+            node scripts/ci/visual-collect.mjs "$out" base-photos
+          elif [ ! -s "$RUNNER_TEMP/visual.json" ]; then
+            node scripts/ci/visual-collect.mjs "$out" branch-photos
+          else
+            node scripts/ci/visual-collect.mjs "$out" compared "$RUNNER_TEMP/visual.json"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: visual-result
+          path: ${{ runner.temp }}/visual-result/
+          retention-days: 1
+          if-no-files-found: error
+
+      # Traces of whatever went wrong, for a week.
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.scope.outputs.ui == 'true'
+        with:
+          name: visual-review
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Publishes what `visual` found. Also when it broke, so the description
+  # never keeps an older push's result as if it were this one's.
+  visual-report:
+    name: visual review report
+    needs: visual
+    if: ${{ !cancelled() && needs.visual.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+
+      # Missing when the capture stopped early; the report then says so.
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: visual-result
+          path: ${{ runner.temp }}/visual-result
+
+      - name: Report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TARGET: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci/visual-report.mjs "$RUNNER_TEMP/visual-result"
