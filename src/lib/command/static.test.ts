@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { HUBS } from "@/components/shell/hubs";
+import { rankMatches } from "./match";
+import { SECTION_SYNONYMS, type StaticLabels, staticCommands } from "./static";
+
+const labels: StaticLabels = {
+  nav: (key) => key,
+  action: (a) => a,
+  actionKeywords: () => [],
+  settings: (a) => a,
+  settingsHub: "Settings",
+  links: { bank: "Link a bank", coach: "Ask the coach", import: "Import a file" },
+};
+
+describe("staticCommands", () => {
+  it("has a command for every section, each with synonyms", () => {
+    const commands = staticCommands(HUBS, labels, { hasTour: false, hasData: true });
+    for (const hub of HUBS) {
+      for (const s of hub.sections) {
+        expect(commands.some((c) => c.id === `section:${s.href}`)).toBe(true);
+        expect(SECTION_SYNONYMS[s.href]?.length ?? 0).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("finds a section by a word in the other language", () => {
+    const commands = staticCommands(HUBS, labels, { hasTour: false, hasData: true });
+    const [first] = rankMatches("movimientos", commands, (c) => [c.label, ...c.keywords]);
+    expect(first?.run).toEqual({ kind: "href", href: "/transactions" });
+  });
+
+  it("offers the tour only on a page with one, and privacy only with data", () => {
+    const ids = (o: { hasTour: boolean; hasData: boolean }) =>
+      staticCommands(HUBS, labels, o).map((c) => c.id);
+    expect(ids({ hasTour: false, hasData: false })).not.toContain("action:tour");
+    expect(ids({ hasTour: false, hasData: false })).not.toContain("action:privacy");
+    expect(ids({ hasTour: true, hasData: true })).toEqual(
+      expect.arrayContaining(["action:tour", "action:privacy"]),
+    );
+  });
+});

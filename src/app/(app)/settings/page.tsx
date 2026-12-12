@@ -75,7 +75,7 @@ export default async function SettingsPage() {
       </Card>
 
       {!isOAuth && (
-        <Card>
+        <Card id="llm">
           <CardHeader>
             <CardTitle>{t("llm")}</CardTitle>
             <CardDescription>{t("llmDescription")}</CardDescription>
@@ -115,7 +115,7 @@ export default async function SettingsPage() {
         </CardHeader>
       </Card>
 
-      <Card>
+      <Card id="rules">
         <CardHeader>
           <CardTitle>{t("rulesTitle")}</CardTitle>
           <CardDescription>{t("rulesDescription")}</CardDescription>
@@ -126,7 +126,7 @@ export default async function SettingsPage() {
       </Card>
 
       {user?.email ? (
-        <Card>
+        <Card id="digest">
           <CardHeader>
             <CardTitle>{t("digestTitle")}</CardTitle>
             <CardDescription>{t("digestDescription")}</CardDescription>
@@ -137,7 +137,7 @@ export default async function SettingsPage() {
         </Card>
       ) : null}
 
-      <Card>
+      <Card id="backup">
         <CardHeader>
           <CardTitle>{t("backupTitle")}</CardTitle>
           <CardDescription>{t("backupDescription")}</CardDescription>
@@ -157,7 +157,7 @@ export default async function SettingsPage() {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card id="security">
         <CardHeader>
           <CardTitle>{t("security")}</CardTitle>
           <CardDescription>{t("securityDescription")}</CardDescription>

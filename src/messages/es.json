@@ -38,8 +38,6 @@
     "guestWelcomeTitle": "Estás en modo invitado",
     "guestWelcomeBody": "Explora toda la app con datos de ejemplo. Es solo lectura — nada de lo que hagas se guarda y todo desaparece al cerrar la pestaña. Inicia sesión con Google o GitHub para conservar tus datos.",
     "guestWelcomeCta": "Entendido, quiero echar un vistazo",
-    "searchPlaceholder": "Buscar movimientos, bancos, insights…",
-    "searchLabel": "Buscar",
     "currency": "Moneda de visualización",
     "showBalances": "Mostrar saldos",
     "hideBalances": "Ocultar saldos",
@@ -68,6 +66,79 @@
       "settings": "Ajustes",
       "bankConnections": "Conexiones bancarias",
       "tour": "Hacer el tour de esta página"
+    },
+    "command": {
+      "pill": "Busca o ve a…",
+      "title": "Buscar",
+      "description": "Ve a una sección, ejecuta una acción o encuentra un movimiento, inversión, cuenta, objetivo o categoría.",
+      "inputLabel": "Busca o escribe una orden",
+      "placeholder": "Busca o escribe una orden…",
+      "resultsLabel": "Resultados",
+      "none": "No hay coincidencias.",
+      "count": "{count, plural, =0 {Sin resultados} one {# resultado} other {# resultados}}",
+      "searchAll": "Buscar «{query}» en todos los movimientos",
+      "settingsHub": "Ajustes",
+      "groups": {
+        "sections": "Ir a",
+        "actions": "Acciones",
+        "settings": "Ajustes",
+        "transactions": "Movimientos",
+        "holdings": "Inversiones",
+        "accounts": "Cuentas",
+        "goals": "Objetivos",
+        "categories": "Categorías",
+        "all": "Todo"
+      },
+      "actions": {
+        "theme-light": {
+          "label": "Tema claro",
+          "keywords": "tema,claro,theme,light"
+        },
+        "theme-dark": {
+          "label": "Tema oscuro",
+          "keywords": "tema,oscuro,noche,theme,dark"
+        },
+        "theme-system": {
+          "label": "Tema como el sistema",
+          "keywords": "tema,sistema,auto,theme,system"
+        },
+        "privacy": {
+          "label": "Ocultar o mostrar saldos",
+          "keywords": "privacidad,ocultar,mostrar,privacy,hide"
+        },
+        "currency-EUR": {
+          "label": "Ver importes en euros",
+          "keywords": "moneda,eur,euro,currency"
+        },
+        "currency-USD": {
+          "label": "Ver importes en dólares",
+          "keywords": "moneda,usd,dólar,dolar,currency"
+        },
+        "language": {
+          "label": "Switch to English",
+          "keywords": "idioma,inglés,ingles,english,language"
+        },
+        "tour": {
+          "label": "Ver la guía de esta página",
+          "keywords": "guía,guia,ayuda,tour,help"
+        },
+        "lock": {
+          "label": "Bloquear la app",
+          "keywords": "bloquear,pin,salir,lock"
+        }
+      },
+      "settings": {
+        "llm": "Modelo de IA",
+        "security": "Seguridad",
+        "backup": "Copia de seguridad",
+        "rules": "Reglas de categorización",
+        "digest": "Resumen semanal"
+      },
+      "links": {
+        "bank": "Conectar un banco",
+        "coach": "Preguntar al coach",
+        "import": "Importar un archivo"
+      }
     }
   },
   "common": {

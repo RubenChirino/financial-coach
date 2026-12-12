@@ -59,7 +59,13 @@ export function TidesShell({
       <AmbientBackdrop hub={hub} />
       <Rail hubs={hubs} appName={appName} />
       <div className="flex min-h-dvh min-w-0 flex-col md:pl-19">
-        <TopBar hasData={hasData} insights={insights} account={account} locale={locale} />
+        <TopBar
+          hasData={hasData}
+          insights={insights}
+          account={account}
+          locale={locale}
+          hubs={hubs}
+        />
         <main
           id="main"
           tabIndex={-1}

@@ -38,8 +38,6 @@
     "guestWelcomeTitle": "You're in Guest mode",
     "guestWelcomeBody": "Explore the whole app with sample data. This is read-only — nothing you do is saved, and it all disappears when you close the tab. Sign in with Google or GitHub to keep your data.",
     "guestWelcomeCta": "Got it, let me look around",
-    "searchPlaceholder": "Search transactions, banks, insights…",
-    "searchLabel": "Search",
     "currency": "Display currency",
     "showBalances": "Show balances",
     "hideBalances": "Hide balances",
@@ -68,6 +66,79 @@
       "settings": "Settings",
       "bankConnections": "Bank connections",
       "tour": "Take the tour of this page"
+    },
+    "command": {
+      "pill": "Search or jump to…",
+      "title": "Search",
+      "description": "Jump to a section, run an action, or find a transaction, holding, account, goal or category.",
+      "inputLabel": "Search or type a command",
+      "placeholder": "Search or type a command…",
+      "resultsLabel": "Results",
+      "none": "Nothing matches.",
+      "count": "{count, plural, =0 {No results} one {# result} other {# results}}",
+      "searchAll": "Search all transactions for “{query}”",
+      "settingsHub": "Settings",
+      "groups": {
+        "sections": "Go to",
+        "actions": "Actions",
+        "settings": "Settings",
+        "transactions": "Transactions",
+        "holdings": "Holdings",
+        "accounts": "Accounts",
+        "goals": "Goals",
+        "categories": "Categories",
+        "all": "Everything"
+      },
+      "actions": {
+        "theme-light": {
+          "label": "Light theme",
+          "keywords": "theme,light,tema,claro"
+        },
+        "theme-dark": {
+          "label": "Dark theme",
+          "keywords": "theme,dark,tema,oscuro,night"
+        },
+        "theme-system": {
+          "label": "Theme like the system",
+          "keywords": "theme,system,auto,tema,sistema"
+        },
+        "privacy": {
+          "label": "Hide or show balances",
+          "keywords": "privacy,hide,show,blur,privacidad,ocultar,mostrar"
+        },
+        "currency-EUR": {
+          "label": "Show amounts in euros",
+          "keywords": "currency,eur,euro,moneda"
+        },
+        "currency-USD": {
+          "label": "Show amounts in dollars",
+          "keywords": "currency,usd,dollar,moneda,dólar"
+        },
+        "language": {
+          "label": "Cambiar a español",
+          "keywords": "language,spanish,idioma,español,english"
+        },
+        "tour": {
+          "label": "Take this page's tour",
+          "keywords": "tour,help,guide,ayuda,guía"
+        },
+        "lock": {
+          "label": "Lock the app",
+          "keywords": "lock,pin,bloquear,salir,exit"
+        }
+      },
+      "settings": {
+        "llm": "AI model",
+        "security": "Security",
+        "backup": "Backup",
+        "rules": "Categorization rules",
+        "digest": "Weekly digest"
+      },
+      "links": {
+        "bank": "Link a bank",
+        "coach": "Ask the coach",
+        "import": "Import a file"
+      }
     }
   },
   "common": {
