@@ -224,9 +224,14 @@ export function TransactionsView(props: TransactionsViewProps) {
     const first = new Set(rows.map((r) => r.id));
     return [...rows, ...extraRows.filter((r) => !first.has(r.id))];
   }, [rows, extraRows]);
+  // The chosen bank stays an option with no rows left, so the filter that
+  // empties the list can still be seen and changed.
   const banks = useMemo(
-    () => [...new Set(allRows.map((r) => r.institutionName))].sort((a, b) => a.localeCompare(b)),
-    [allRows],
+    () =>
+      [
+        ...new Set([...allRows.map((r) => r.institutionName), ...(bank === "all" ? [] : [bank])]),
+      ].sort((a, b) => a.localeCompare(b)),
+    [allRows, bank],
   );
   const q = search.trim().toLowerCase();
   const filtered = useMemo(
@@ -545,7 +550,10 @@ function Filters(props: {
   note: string | null;
 }) {
   const t = useTranslations("transactions");
-  const { query, term } = props;
+  // Never an old link's search term: it moves into memory, and this render
+  // may still have it in the URL.
+  const query = { ...props.query, q: "" };
+  const { term } = props;
   // What the URL narrows to, each with a link that drops only that filter.
   const chips = [
     query.accountId && {
