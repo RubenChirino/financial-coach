@@ -1,10 +1,22 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
 const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
+// The portfolio the net-worth chart adds, as Home loads it.
+const portfolio = vi.hoisted(() => ({
+  value: {
+    valueCents: null as number | null,
+    history: [] as { date: string; cents: number }[],
+    historyKnown: true,
+    historyFrom: null as string | null,
+    unpriced: false,
+  },
+}));
+vi.mock("@/lib/home/data", () => ({ loadHomePortfolio: async () => portfolio.value }));
 
 const { goals, users } = await import("@/db/schema");
+const { eq } = await import("drizzle-orm");
 const { buildChatChart, messagesWithCharts } = await import("./chat-charts");
 const { chartMarker } = await import("./chart-spec");
 const { chartTool } = await import("./chart-tool");
@@ -123,5 +135,96 @@ describe("spending trend", () => {
     await fixture.db.insert(transactions).values([tx("Pay", 200_000), tx("Rent", -50_000)]);
     const chart = await buildChatChart(USER, { kind: "spending_trend", months: 2 }, "en");
     expect(chart.shape?.type === "bars" && chart.shape.values.at(-1)).toEqual([200_000, 50_000]);
+  });
+});
+
+describe("what a chart leaves out", () => {
+  // No rate is fetched: a currency without a stored one stays unconverted.
+  beforeAll(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    );
+  });
+  afterAll(() => vi.unstubAllGlobals());
+
+  async function account() {
+    const { accounts } = await import("@/db/schema");
+    const [acc] = await fixture.db.select().from(accounts).where(eq(accounts.userId, USER));
+    return acc!.id;
+  }
+
+  it("says spending was left out even when its category is past the top eight", async () => {
+    const { categories, transactions } = await import("@/db/schema");
+    const accountId = await account();
+    const made = await fixture.db
+      .insert(categories)
+      .values(
+        Array.from({ length: 9 }, (_, i) => ({
+          slug: `c${i}`,
+          nameEs: `C${i}`,
+          nameEn: `C${i}`,
+          icon: "x",
+          color: "#000",
+        })),
+      )
+      .returning({ id: categories.id });
+    await fixture.db.insert(transactions).values(
+      made.map((c, i) => ({
+        userId: USER,
+        accountId,
+        externalId: `cat-${i}`,
+        bookingDate: new Date(),
+        amountCents: -(1_000 + i),
+        // The last one in a currency with no stored rate: it converts to zero.
+        currency: i === 8 ? "JPY" : "EUR",
+        merchantName: `Shop ${i}`,
+        rawDescription: `Shop ${i}`,
+        categoryId: c.id,
+        needsReview: false,
+      })),
+    );
+    const chart = await buildChatChart(USER, { kind: "category_breakdown" }, "en");
+    expect(chart.shape?.type === "list" && chart.shape.items).toHaveLength(8);
+    expect(chart.unconverted).toEqual(["JPY"]);
+  });
+
+  it("says the forecast left out a subscription of unknown currency", async () => {
+    const { recurringSubscriptions } = await import("@/db/schema");
+    await fixture.db.insert(recurringSubscriptions).values({
+      userId: USER,
+      merchantName: "Mystery",
+      seriesKey: "-mystery",
+      averageAmountCents: 999,
+      currency: null,
+      frequencyDays: 30,
+      lastSeenAt: new Date(),
+    });
+    const chart = await buildChatChart(USER, { kind: "forecast" }, "en");
+    expect(chart.unconverted.length).toBeGreaterThan(0);
+  });
+
+  it("counts the portfolio in net worth, as Home does", async () => {
+    const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+    const without = await buildChatChart(USER, { kind: "net_worth", months: 2 }, "en");
+    portfolio.value = {
+      valueCents: 70_000,
+      history: [5, 4, 3, 2, 1, 0].map((ago) => ({ date: day(ago), cents: 70_000 })),
+      historyKnown: true,
+      historyFrom: day(5),
+      unpriced: false,
+    };
+    const withIt = await buildChatChart(USER, { kind: "net_worth", months: 2 }, "en");
+    const last = (c: typeof without) =>
+      c.shape?.type === "line" ? (c.shape.points.at(-1)?.value ?? 0) : 0;
+    expect(last(withIt) - last(without)).toBe(70_000);
+    // This account's past is worked back from its transactions: the chart says so.
+    expect(withIt.estimated).toBe(true);
+
+    portfolio.value = { ...portfolio.value, unpriced: true };
+    const unpriced = await buildChatChart(USER, { kind: "net_worth", months: 2 }, "en");
+    expect(unpriced.unconverted.length).toBeGreaterThan(0);
   });
 });

@@ -39,7 +39,8 @@ export function Bullet({
       <div className="absolute inset-x-0 top-1/2 h-2 -translate-y-1/2 overflow-hidden rounded-full bg-glass-2">
         <span
           className={cn(
-            "absolute inset-y-0 left-0 origin-left rounded-full",
+            // Privacy hides the fill and the target: together they are a ratio.
+            "sensitive-shape absolute inset-y-0 left-0 origin-left rounded-full",
             animate && "animate-grow-x",
           )}
           style={{ width: at(value), background: toneVar(resolved) }}
@@ -52,7 +53,7 @@ export function Bullet({
         />
       ) : null}
       <span
-        className="absolute inset-y-0 w-0.5 -translate-x-1/2 rounded-full bg-ink-1"
+        className="sensitive-shape absolute inset-y-0 w-0.5 -translate-x-1/2 rounded-full bg-ink-1"
         style={{ left: at(target) }}
       />
     </div>

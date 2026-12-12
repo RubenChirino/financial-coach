@@ -57,7 +57,8 @@ export function BarList({
               ) : null}
               <span
                 className={cn(
-                  "absolute inset-y-0 rounded-full",
+                  // Privacy leaves only the empty track: the length is an amount.
+                  "sensitive-shape absolute inset-y-0 rounded-full",
                   animate && "animate-grow-x",
                   diverging && item.value < 0 ? "origin-right" : "origin-left",
                 )}

@@ -1003,7 +1003,8 @@
           "amount": "Amount",
           "target": "Target",
           "date": "Date"
-        }
+        },
+        "estimated": "Earlier balances are estimated from your transactions."
       }
     }
   },

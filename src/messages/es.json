@@ -1003,7 +1003,8 @@
           "amount": "Importe",
           "target": "Objetivo",
           "date": "Fecha"
-        }
+        },
+        "estimated": "Los saldos más antiguos se calculan a partir de tus movimientos."
       }
     }
   },
