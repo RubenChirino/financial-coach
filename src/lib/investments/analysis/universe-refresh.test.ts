@@ -4,6 +4,9 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/db/client", () => ({ db: {} }));
 
 const { rotationOrder, secondaryListings } = await import("./universe-refresh");
+const { lastClosedWeekday } = await import("../refresh");
+const { addDays } = await import("../exchanges");
+const { isFresh } = await import("./freshness");
 type UniverseListing = import("./inputs").UniverseListing;
 
 const item = (over: Partial<UniverseListing>): UniverseListing =>
@@ -50,36 +53,29 @@ describe("secondaryListings", () => {
 });
 
 describe("rotationOrder", () => {
-  it("refreshes core sleeves first, then the stalest price, second listings last", () => {
+  it("refreshes holdings, then the stalest price; core first and second listings last at the same age", () => {
+    const sat = { sleeve: "satellite" as const };
     const order = rotationOrder(
       [
-        item({
-          listingId: 1,
-          securityId: 1,
-          symbol: "SAT1.XETRA",
-          sleeve: "satellite",
-          priceDay: "2026-12-01",
-        }),
-        item({ listingId: 2, securityId: 2, symbol: "CORE1.XETRA", priceDay: "2026-12-10" }),
-        item({ listingId: 3, securityId: 3, symbol: "CORE2.XETRA", priceDay: null }),
-        item({
-          listingId: 4,
-          securityId: 4,
-          symbol: "SAT2.XETRA",
-          sleeve: "satellite",
-          priceDay: "2026-11-20",
-        }),
+        item({ listingId: 1, securityId: 1, symbol: "SAT.OLD", ...sat, priceDay: "2026-12-01" }),
+        item({ listingId: 2, securityId: 2, symbol: "CORE.NEW", priceDay: "2026-12-10" }),
+        item({ listingId: 3, securityId: 3, symbol: "SAT.NONE", ...sat, priceDay: null }),
+        item({ listingId: 4, securityId: 4, symbol: "CORE.NONE", priceDay: null }),
         item({ listingId: 5, securityId: 7, symbol: "B.AS" }),
         item({ listingId: 6, securityId: 7, symbol: "A.AS" }),
+        item({ listingId: 7, securityId: 8, symbol: "SAT.NEW", ...sat, priceDay: "2026-12-10" }),
+        item({ listingId: 8, securityId: 9, symbol: "HELD", ...sat, held: true }),
       ],
       "EUR",
     );
     expect(order.map((o) => o.symbol)).toEqual([
-      "CORE2.XETRA",
+      "HELD",
+      "CORE.NONE",
+      "SAT.NONE",
+      "SAT.OLD",
       "A.AS",
-      "CORE1.XETRA",
-      "SAT2.XETRA",
-      "SAT1.XETRA",
+      "CORE.NEW",
+      "SAT.NEW",
       "B.AS",
     ]);
   });
@@ -115,10 +111,30 @@ describe("rotationOrder", () => {
       "EUR",
     );
     expect(order.map((o) => o.symbol)).toEqual([
-      "ANCHOR.XETRA",
       "SHORT.XETRA",
       "V.US",
       "TILT.XETRA",
+      "ANCHOR.XETRA",
     ]);
+  });
+
+  it("reaches every listing within the week on a small plan, however many core funds there are", () => {
+    // More core funds than calls a day: ordered by sleeve first, satellites never got one.
+    const items = Array.from({ length: 56 }, (_, i) =>
+      item({
+        listingId: i + 1,
+        securityId: i + 1,
+        symbol: `S${i}`,
+        sleeve: i < 26 ? "core_equity" : "satellite",
+        priceDay: null,
+      }),
+    );
+    let day = "2026-01-01";
+    for (let d = 0; d < 30; d++, day = addDays(day, 1)) {
+      const closed = lastClosedWeekday(day);
+      const due = rotationOrder(items, "EUR").filter((i) => (i.priceDay ?? "") < closed);
+      for (const i of due.slice(0, 16)) i.priceDay = closed;
+      if (d >= 7) expect(items.filter((i) => !isFresh(i.priceDay, day))).toEqual([]);
+    }
   });
 });

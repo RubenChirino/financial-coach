@@ -61,7 +61,13 @@ import {
 import { positionCosts } from "./costs";
 import { type CurrentRecRow, currentPlanRows } from "./current";
 import { scoreFactors } from "./factors";
-import { completeness, completenessLine, type DataCompleteness, isFresh } from "./freshness";
+import {
+  baselineItems,
+  completeness,
+  completenessLine,
+  type DataCompleteness,
+  isFresh,
+} from "./freshness";
 import { type AnalysisInputs, loadAnalysisInputs, type UniverseListing } from "./inputs";
 import { netOrders, ordersFor, planLines } from "./plans";
 import {
@@ -100,7 +106,7 @@ import {
  * started it (`after()`), so the page never waits for the model.
  *
  *  1. Market data: what the user holds, then every recommendable listing and
- *     the VIX (core sleeves first), each skipped while fresh, within the
+ *     the VIX (stalest first), each skipped while fresh, within the
  *     day's call budget (`providers/budget.ts`). Without a provider the cache
  *     as it is (manual prices) is used. Instruments left without a current
  *     price are kept out of the candidates (`freshness.ts`).
@@ -255,7 +261,7 @@ function errorText(err: unknown): string {
 }
 
 /**
- * Refreshes what the user holds, then the rest of the universe, core sleeves
+ * Refreshes what the user holds, then the rest of the universe, stalest
  * first, within the day's call budget. Complete when nothing stopped it.
  */
 async function refreshMarket(
@@ -350,7 +356,8 @@ async function buildMarket(inputs: AnalysisInputs, refresh: DataRefresh): Promis
     const f = fundamentals.get(u.securityId)?.fundamentals;
     return f ? { ...f, earningsYield: earningsYield(f, u.price, u.quoteCurrency) } : null;
   };
-  const bench = pickCore(universe, "core_equity", baselineOptions(inputs))?.item ?? null;
+  const opts = baselineOptions(inputs);
+  const bench = pickCore(baselineItems(universe, today, opts), "core_equity", opts)?.item ?? null;
   const benchTotal = bench ? series.get(bench.listingId)?.total : undefined;
   const measured: Source[] = universe.map((u) => {
     const own = series.get(u.listingId);
@@ -795,7 +802,11 @@ function quantFor(
 
 async function analyzeTier(ctx: RunContext, tier: Tier, llm: LlmUse): Promise<TierOutcome> {
   const opts = baselineOptions(ctx.inputs);
-  const baseline = buildBaseline(tier, ctx.market.sources, opts);
+  const baseline = buildBaseline(
+    tier,
+    baselineItems(ctx.market.sources, ctx.inputs.today, opts),
+    opts,
+  );
   const candidates = selectCandidates(tier, ctx.market.sources, baseline, opts);
   const quant = quantFor(ctx, tier, baseline, candidates);
   const outcome: TierOutcome = {
@@ -1158,7 +1169,8 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
   const { userId, analysisId } = opts;
   steps.set(analysisId, "market_data");
   await ensureUniverse();
-  const provider = deps.provider === undefined ? marketData() : deps.provider;
+  const base = deps.provider === undefined ? marketData() : deps.provider;
+  const { provider, budget } = base ? await budgeted(base, now) : { provider: null, budget: null };
   const refresh = await refreshMarket(userId, provider, now);
   // Public data that no provider quota limits: each skipped while fresh, never fatal.
   await refreshMacro(now, { fetchImpl: deps.dataFetch }).catch((err) => {
@@ -1199,9 +1211,20 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
   const digest = llm.info
     ? await (deps.modelDigest ?? ((info) => ollamaDigest(info)))(llm.info)
     : null;
-  await persist(ctx, outcomes, llm, digest);
+  // Before the run is stored, so its record counts these calls too. They're at
+  // most three and may spend the reserve: on a small plan the refresh has
+  // usually used up the rest, and no proposal would ever be checked.
   const known = new Set(inputs.universe.map((u) => u.symbol));
-  await stageProposals(userId, collectProposals(outcomes, known), provider, now);
+  const proposals = collectProposals(outcomes, known);
+  if (base && proposals.length > 0) {
+    const check = await budgeted(base, now, { useReserve: true });
+    await stageProposals(userId, proposals, check.provider, now);
+    if (budget) {
+      const callsUsed = budget.used + (check.budget?.used ?? 0);
+      market.data = { ...market.data, callsUsed, callsLeft: budget.left };
+    }
+  }
+  await persist(ctx, outcomes, llm, digest);
 }
 
 /**

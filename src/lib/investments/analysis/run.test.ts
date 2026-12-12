@@ -22,6 +22,7 @@ const { runAnalysis, startAnalysisRow, regimeLines, STALE_RUN_MS } = await impor
 const { getRecommendations } = await import("../recommendations");
 const decisions = await import("./decisions");
 type LlmHandle = import("@/lib/llm/gateway").LlmHandle;
+type MarketDataProvider = import("../providers/market-data").MarketDataProvider;
 type AnalysisAnswer = import("./schema").AnalysisAnswer;
 type Tier = import("../types").Tier;
 
@@ -391,12 +392,13 @@ async function analyze(
   useLlm: boolean,
   resolveModel?: () => Promise<LlmHandle>,
   now = NOW,
+  provider: MarketDataProvider | null = null,
 ) {
   const { analysisId } = await startAnalysisRow(userId, "manual", now);
   await runAnalysis(
     { userId, analysisId, useLlm, now },
     {
-      provider: null,
+      provider,
       resolveModel,
       modelDigest: async () => "abc123def456",
       newsFetch,
@@ -545,6 +547,92 @@ describe("analysis run", () => {
       "reconfirmed",
       "analysis_run",
     ]);
+  });
+
+  it("never builds the plan on a cheaper fund whose price is old", async () => {
+    const d = fixture.db;
+    const [sec] = await d
+      .insert(schema.investSecurities)
+      .values({
+        name: "Old world fund",
+        vehicle: "etf",
+        domicile: "IE",
+        isUcits: true,
+        distribution: "acc",
+        terBps: 3,
+        exposureKey: "eq_global",
+        sleeve: "core_equity",
+        metadataSource: "seed",
+      })
+      .returning();
+    const [listing] = await d
+      .insert(schema.investListings)
+      .values({
+        symbol: "OLDW.XETRA",
+        securityId: sec!.id,
+        exchange: "XETRA",
+        quoteCurrency: "EUR",
+        timezone: "Europe/Berlin",
+        status: "active",
+      })
+      .returning();
+    const bar = (day: string) => ({ listingId: listing!.id, day, close: 100 });
+    try {
+      await d.insert(schema.investPriceBars).values([bar("2026-11-10"), bar("2026-11-11")]);
+      const user = await newUser();
+      const preview = await getRecommendations(user, { now: NOW });
+      await analyze(user, false);
+      const funds = (await recs(user)).filter((r) => r.sleeve === "core_equity");
+      expect(new Set(funds.map((r) => r.symbol))).toEqual(new Set(["WRLD.XETRA"]));
+      expect(JSON.stringify(preview.tiers)).not.toContain("OLDW.XETRA");
+
+      // The same fund with a current price is the cheapest one, and wins.
+      await d.insert(schema.investPriceBars).values(bar("2026-11-19"));
+      const later = await newUser();
+      await analyze(later, false);
+      expect((await recs(later)).map((r) => r.symbol)).toContain("OLDW.XETRA");
+    } finally {
+      await d
+        .update(schema.investListings)
+        .set({ status: "invalid" })
+        .where(eq(schema.investListings.id, listing!.id));
+    }
+  });
+
+  it("records every provider call, the check of proposed symbols included", async () => {
+    const user = await newUser({ holds: true });
+    let spent = 0;
+    const searched: string[] = [];
+    const call = async () => {
+      spent += 1;
+      return [];
+    };
+    const provider: MarketDataProvider = {
+      id: "fake",
+      usage: async () => ({ used: 15, dailyLimit: 20, extra: 0, day: "2026-11-20" }),
+      dailyBars: call,
+      intraday: async () => [],
+      quotes: async () => new Map(),
+      splits: call,
+      dividends: call,
+      search: async (query) => {
+        searched.push(query);
+        return call();
+      },
+    };
+    // The refresh uses up the day but the reserve, which the check may spend.
+    await fixture.db
+      .update(schema.investListings)
+      .set({ actionsFetchedAt: null, historyFetchedAt: null });
+    const model = scripted((tier) => ({
+      ...ANSWERS[tier],
+      proposals: tier === "moderate" ? [{ symbol: "NEWCO.US", reason: "growth" }] : [],
+    }));
+    const row = await analyze(user, true, model.resolveModel, NOW, provider);
+    expect(searched).toEqual(["NEWCO"]);
+    const { data } = JSON.parse(row.inputsJson ?? "{}");
+    expect(spent).toBe(4);
+    expect(data).toMatchObject({ callsUsed: 4, callsLeft: 0 });
   });
 
   it("asks for a repair when an answer breaks the rules", async () => {

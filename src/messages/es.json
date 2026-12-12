@@ -1994,7 +1994,7 @@
           "modelLocal": "Modelo de IA: {model}, en este ordenador.",
           "modelCloud": "Modelo de IA: {model} de {provider}, en la nube.",
           "dataAll": "Datos de mercado: los {total} instrumentos tienen precios al día.",
-          "dataPartial": "Datos de mercado: {fresh} de {total} instrumentos tienen precios al día. Fuera de las ideas: {stale}.",
+          "dataPartial": "Datos de mercado: {fresh} de {total} instrumentos tienen precios al día. Sin precio al día: {stale}.",
           "done": "Análisis terminado.",
           "doneSkipped": "Análisis terminado sin el modelo de IA.",
           "doneFailed": "El análisis falló. Se mantienen los planes anteriores.",
