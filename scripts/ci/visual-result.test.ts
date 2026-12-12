@@ -103,6 +103,20 @@ describe("the capture job's result", () => {
     expect(() => readResult(dir)).toThrow("Unknown outcome");
   });
 
+  it("refuses a base that is not a commit, and a total that is not a count of screens", () => {
+    write([]);
+    const path = join(dir, "result.json");
+    const json = readFileSync(path, "utf8");
+    writeFileSync(path, json.replace(BASE, `${BASE.slice(0, 39)}\``));
+    expect(() => readResult(dir)).toThrow("not a commit");
+    for (const total of ["-1", "1.5", "501", '"4"', "1e3"]) {
+      writeFileSync(path, json.replace('"total":4', `"total":${total}`));
+      expect(() => readResult(dir)).toThrow("Bad total");
+    }
+    writeFileSync(path, json.replace('"total":4', '"total":0'));
+    expect(readResult(dir).found?.total).toBe(0);
+  });
+
   it("keeps an error's text inside its code span", () => {
     write([], [{ name: "goals", error: "`</details>\n@someone" }]);
     expect(readResult(dir).found?.broken).toEqual([
