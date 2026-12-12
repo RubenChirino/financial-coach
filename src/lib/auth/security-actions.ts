@@ -9,12 +9,13 @@ import { users } from "@/db/schema";
 import { CryptoError, derivePinKek, generateSalt, wrapDataKey } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { pinKeySource, readDataKey } from "./keys";
-import { countPeople, isOwner } from "./people";
+import { getPersonForUnlock, isOwner } from "./people";
 import { checkPin, pinVerifier } from "./pin";
 import { confirmOwnPin } from "./pin-confirm";
 import {
   clearSessionCookie,
   getCurrentSession,
+  getUnlockedSession,
   replaceSessionsIfPinHash,
   setSessionCookie,
 } from "./session";
@@ -137,20 +138,19 @@ async function storeNewPin(
  * First unlock after the owner chose this person's PIN (adding them or
  * resetting it): they choose their own. The session they just opened with
  * that PIN proves it, and its data key is re-wrapped under the new PIN, so
- * the owner's PIN for them stops working. Only while `must_change_pin` is set.
+ * the owner's PIN for them stops working. Only while `must_change_pin` is set,
+ * when that session opens nothing but this (`getUnlockedSession`).
  */
 export async function chooseOwnPinAction(formData: FormData): Promise<SecurityActionResult> {
-  const session = await getCurrentSession();
+  if (env().AUTH_MODE === "oauth") return { ok: false, error: "notAvailable" };
+  const session = await getUnlockedSession();
   if (!session) return { ok: false, error: "notAuthenticated" };
-  if (env().AUTH_MODE === "oauth" || session.isGuest) {
-    return { ok: false, error: "notAvailable" };
-  }
 
   const newPin = String(formData.get("newPin") ?? "");
   if (!PinDigits.safeParse(newPin).success) return { ok: false, error: "invalidNewPin" };
   if (newPin !== String(formData.get("confirmPin") ?? "")) return { ok: false, error: "mismatch" };
 
-  const user = await getUser();
+  const user = await getPersonForUnlock(session.userId);
   if (!user?.pinHash || !user.pinSalt) return { ok: false, error: "pinNotConfigured" };
   if (!user.mustChangePin) return { ok: false, error: "notAvailable" };
   // Choosing the PIN they were given would leave the owner knowing it.
@@ -195,7 +195,8 @@ export async function deleteAllDataAction(formData: FormData): Promise<SecurityA
   const pinError = await confirmOwnPin(session.userId, String(formData.get("pin") ?? ""));
   if (pinError) return { ok: false, error: pinError };
 
-  await wipeLocalInstallation();
+  // No longer the owner by the time it ran: nothing was deleted.
+  if (!(await wipeLocalInstallation(session.userId))) return { ok: false, error: "ownerOnly" };
 
   await clearSessionCookie();
   redirect("/onboarding");
@@ -218,8 +219,12 @@ export async function deleteMyProfileAction(formData: FormData): Promise<Securit
   if (pinError) return { ok: false, error: pinError };
 
   if (await isOwner(session.userId)) {
-    if ((await countPeople()) > 1) return { ok: false, error: "transferOwnershipFirst" };
-    await wipeLocalInstallation();
+    // The wipe itself checks that they are alone, so someone added at the
+    // last moment is never wiped with them.
+    if (!(await wipeLocalInstallation(session.userId, { onlyPerson: true }))) {
+      const stillOwner = await isOwner(session.userId);
+      return { ok: false, error: stillOwner ? "transferOwnershipFirst" : "notAuthenticated" };
+    }
     await clearSessionCookie();
     redirect("/onboarding");
   }

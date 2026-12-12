@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq, lt, type SQL, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { cache } from "react";
 import { db } from "@/db/client";
@@ -57,6 +57,12 @@ export interface SessionData {
   lastActivityAt: number;
   /** True for an ephemeral, read-only "try it" guest session (OAuth mode). */
   isGuest?: boolean;
+  /**
+   * True while the person still has the PIN the owner chose for them. Such a
+   * session only lets them choose their own: `getCurrentSession` hides it and
+   * `getUnlockedSession` returns it.
+   */
+  mustChangePin?: boolean;
 }
 
 function now(): number {
@@ -148,6 +154,35 @@ export async function createSession(userId: number, encryptionKey: Buffer): Prom
   return token;
 }
 
+/** True (in SQL) while `pinHash` is still the user's PIN verifier. */
+function pinIsCurrent(userId: number, pinHash: string): SQL {
+  return sql`exists (select 1 from "users" where "users"."id" = ${userId} and "users"."pin_hash" = ${pinHash})`;
+}
+
+/** Insert a session only if `condition` holds when the statement runs. */
+function insertSessionIf(values: ReturnType<typeof newSession>["values"], condition: SQL) {
+  const at = values.createdAt.getTime();
+  return db.run(
+    sql`insert into "sessions" ("token_hash", "user_id", "wrapped_key", "created_at", "last_activity_at") select ${values.tokenHash}, ${values.userId}, ${values.wrappedKey}, ${at}, ${at} where ${condition}`,
+  );
+}
+
+/**
+ * Open a session for a PIN that was checked against `pinHash`, only while that
+ * is still the stored verifier. A PIN change revokes the sessions it can see;
+ * without this guard, an unlock already under way with the old PIN could add
+ * one right after. Null when the PIN changed (or the person is gone).
+ */
+export async function createSessionIfPinHash(
+  userId: number,
+  encryptionKey: Buffer,
+  pinHash: string,
+): Promise<string | null> {
+  const { token, values } = newSession(userId, encryptionKey);
+  const result = await insertSessionIf(values, pinIsCurrent(userId, pinHash));
+  return result.rowsAffected > 0 ? token : null;
+}
+
 /**
  * Two statements that replace every session of `userId` with one new
  * session, each taking effect only while `users.pin_hash = pinHash`. Batched
@@ -156,14 +191,11 @@ export async function createSession(userId: number, encryptionKey: Buffer): Prom
  */
 export function replaceSessionsIfPinHash(userId: number, encryptionKey: Buffer, pinHash: string) {
   const { token, values } = newSession(userId, encryptionKey);
-  const pinIsCurrent = sql`exists (select 1 from "users" where "users"."id" = ${userId} and "users"."pin_hash" = ${pinHash})`;
-  const at = values.createdAt.getTime();
+  const current = pinIsCurrent(userId, pinHash);
   return {
     token,
-    revoke: db.delete(sessions).where(and(eq(sessions.userId, userId), pinIsCurrent)),
-    insert: db.run(
-      sql`insert into "sessions" ("token_hash", "user_id", "wrapped_key", "created_at", "last_activity_at") select ${values.tokenHash}, ${userId}, ${values.wrappedKey}, ${at}, ${at} where ${pinIsCurrent}`,
-    ),
+    revoke: db.delete(sessions).where(and(eq(sessions.userId, userId), current)),
+    insert: insertSessionIf(values, current),
   };
 }
 
@@ -173,9 +205,14 @@ export const ACTIVITY_WRITE_EVERY_MS = 60_000;
 export async function getSessionByToken(token: string | undefined): Promise<SessionData | null> {
   if (!token) return null;
   const tokenHash = hashToken(token);
-  const rows = await db.select().from(sessions).where(eq(sessions.tokenHash, tokenHash)).limit(1);
-  const row = rows[0];
-  if (!row) return null;
+  const [found] = await db
+    .select({ session: sessions, mustChangePin: users.mustChangePin })
+    .from(sessions)
+    .leftJoin(users, eq(users.id, sessions.userId))
+    .where(eq(sessions.tokenHash, tokenHash))
+    .limit(1);
+  if (!found) return null;
+  const row = found.session;
 
   const lastActivity = row.lastActivityAt.getTime();
   if (now() - lastActivity > INACTIVITY_MS) {
@@ -208,6 +245,7 @@ export async function getSessionByToken(token: string | undefined): Promise<Sess
     encryptionKey,
     createdAt: row.createdAt.getTime(),
     lastActivityAt: activityAt,
+    ...(found.mustChangePin ? { mustChangePin: true } : {}),
   };
 }
 
@@ -288,12 +326,30 @@ async function purgeStaleGuests(): Promise<void> {
 }
 
 /**
+ * The local (PIN-mode) session for this request, even while the person still
+ * has to replace the PIN the owner chose for them. Only for the step where
+ * they do that (`chooseOwnPinAction` and its page); everything else uses
+ * `getCurrentSession`, which treats them as signed out until then. Always null
+ * in OAuth mode.
+ */
+export const getUnlockedSession = cache(async (): Promise<SessionData | null> => {
+  if (env().AUTH_MODE === "oauth") return null;
+  const store = await cookies();
+  return getSessionByToken(store.get(SESSION_COOKIE)?.value);
+});
+
+/**
  * The session for the current request, resolved once per server render:
  * React's `cache()` memoizes it for the request (the page, the shell and every
  * helper they call share one lookup). Outside a render — route handlers,
  * tests — it simply runs each time. No request reads the session after
  * changing it (sign-in, lock and guest mode redirect), so a memo never hands
  * back a stale one.
+ *
+ * A person who still has the PIN the owner chose has no session here: the
+ * owner knows that PIN, so it opens nothing until they choose their own (see
+ * `getUnlockedSession`). Enforced here so pages, actions and API routes all
+ * get it.
  */
 export const getCurrentSession = cache(async (): Promise<SessionData | null> => {
   // OAuth mode: defer to Auth.js's JWT session. The userId travels on the
@@ -309,9 +365,8 @@ export const getCurrentSession = cache(async (): Promise<SessionData | null> => 
     const guest = await getSessionByToken(store.get(SESSION_COOKIE)?.value);
     return guest ? { ...guest, isGuest: true } : null;
   }
-  const store = await cookies();
-  const token = store.get(SESSION_COOKIE)?.value;
-  return getSessionByToken(token);
+  const session = await getUnlockedSession();
+  return session?.mustChangePin ? null : session;
 });
 
 /**

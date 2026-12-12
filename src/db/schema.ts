@@ -99,6 +99,11 @@ export const users = sqliteTable(
     oauthProvider: text("oauth_provider"),
     emailVerifiedAt: integer("email_verified_at", { mode: "timestamp_ms" }),
     name: text("name"),
+    /**
+     * `name` folded for comparing people on a local install (`personNameKey`).
+     * NULL for OAuth users and guests, whose display names may repeat.
+     */
+    nameKey: text("name_key"),
     image: text("image"),
     language: text("language", { enum: ["es", "en"] })
       .notNull()
@@ -151,10 +156,8 @@ export const users = sqliteTable(
     uniqueIndex("users_email_idx").on(t.email),
     uniqueIndex("users_one_owner_idx").on(t.role).where(sql`${t.role} = 'owner'`),
     // Two people with one name would be indistinguishable on the lock screen.
-    // PIN users only: OAuth display names come from the provider and may repeat.
-    uniqueIndex("users_person_name_idx")
-      .on(sql`lower(${t.name})`)
-      .where(sql`${t.pinHash} is not null and ${t.isGuest} = 0 and ${t.name} is not null`),
+    // Only PIN users have a key, so OAuth display names may repeat.
+    uniqueIndex("users_person_name_idx").on(t.nameKey),
   ],
 );
 

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "cb595b43-6f9c-4048-a2a4-5b47b87a970e",
+  "id": "de34effa-7ded-4c6e-b3f1-8e21fa0ccfd4",
   "prevId": "9cbc284f-ac7d-481f-abe4-da216771fb62",
   "tables": {
     "account_link_choices": {
@@ -4757,6 +4757,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "name_key": {
+          "name": "name_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "image": {
           "name": "image",
           "type": "text",
@@ -4892,10 +4899,9 @@
         "users_person_name_idx": {
           "name": "users_person_name_idx",
           "columns": [
-            "lower(\"name\")"
+            "name_key"
           ],
-          "isUnique": true,
-          "where": "\"users\".\"pin_hash\" is not null and \"users\".\"is_guest\" = 0 and \"users\".\"name\" is not null"
+          "isUnique": true
         }
       },
       "foreignKeys": {},
@@ -4912,14 +4918,6 @@
     "columns": {}
   },
   "internal": {
-    "indexes": {
-      "users_person_name_idx": {
-        "columns": {
-          "lower(\"name\")": {
-            "isExpression": true
-          }
-        }
-      }
-    }
+    "indexes": {}
   }
 }

@@ -103,6 +103,6 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     ok: true,
     staged: "data/financial-coach.db.restore",
-    next: "Stop the server, run `mv data/financial-coach.db.restore data/financial-coach.db`, then restart.",
+    next: "Stop the server, run `mv data/financial-coach.db.restore data/financial-coach.db`, then `pnpm db:migrate` (an older backup lacks newer columns), then restart.",
   });
 }

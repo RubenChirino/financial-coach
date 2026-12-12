@@ -15,7 +15,7 @@ import {
   consumeQuota,
   recordFailure,
   recordSuccess,
-  SHARED_BACKOFF_MS,
+  SHARED_POLICY,
 } from "@/lib/security/rate-limit";
 import { PROFILE_COOKIE, SESSION_COOKIE } from "./constants";
 import { pinKeySource, resolveDataKey } from "./keys";
@@ -31,6 +31,7 @@ import { upgradeLegacyCiphertextsOnce } from "./reencrypt";
 import {
   clearSessionCookie,
   createSession,
+  createSessionIfPinHash,
   destroySession,
   enterGuestMode,
   getCurrentSession,
@@ -91,7 +92,7 @@ export async function setupPinAction(formData: FormData): Promise<ActionResult> 
   // First run only. Later people are added by the owner (`./people-actions.ts`).
   if (await userExists()) return { ok: false, error: "alreadySetup" };
 
-  let created: { userId: number; encryptionKey: Buffer };
+  let created: Awaited<ReturnType<typeof provisionPinUser>>;
   try {
     created = await provisionPinUser({
       name,
@@ -105,6 +106,7 @@ export async function setupPinAction(formData: FormData): Promise<ActionResult> 
     if (isUniqueViolation(err)) return { ok: false, error: "alreadySetup" };
     throw err;
   }
+  if (!created) return { ok: false, error: "alreadySetup" };
 
   const token = await createSession(created.userId, created.encryptionKey);
   await setSessionCookie(token);
@@ -153,11 +155,15 @@ export async function unlockWithPinAction(formData: FormData): Promise<UnlockRes
   // only counts against the shared bucket (no per-id state for made-up ids).
   const fail = (bucket?: string): UnlockResult => {
     if (bucket) recordFailure(bucket);
-    recordFailure(PIN_UNLOCK_ALL, SHARED_BACKOFF_MS);
+    recordFailure(PIN_UNLOCK_ALL, SHARED_POLICY);
     return { ok: false, error: "wrongPin" };
   };
 
   const user = target === null ? null : await getPersonForUnlock(target);
+  // Again after the lookups: an install-wide backoff that began while this
+  // request waited applies to it too. Nothing awaits from here until the
+  // outcome is recorded, so parallel guesses can't outrun either bucket.
+  if (!checkAttempt(PIN_UNLOCK_ALL).allowed) return { ok: false, error: "lockedOut" };
   if (!user?.pinHash || !user.pinSalt) return fail();
 
   const bucket = pinUnlockBucket(user.id);
@@ -169,12 +175,15 @@ export async function unlockWithPinAction(formData: FormData): Promise<UnlockRes
   const check = checkPin(pin, user.pinSalt, user.pinHash);
   if (!check.ok) return fail(bucket);
 
+  // Only their own bucket: this PIN says nothing about the guesses at other
+  // people's. The shared one expires on its own (`SHARED_POLICY`).
   recordSuccess(bucket);
-  recordSuccess(PIN_UNLOCK_ALL);
 
   // A legacy (unpeppered) verifier, or one under the previous APP_SECRET:
   // replace it now that the PIN is proven.
-  if (check.upgrade) await upgradePinVerifier(user.id, pin, user.pinSalt, user.pinHash);
+  const pinHash = check.upgrade
+    ? await upgradePinVerifier(user.id, pin, user.pinSalt, user.pinHash)
+    : user.pinHash;
 
   // The PIN is proven; now unwrap the data key (wrapping it first for a
   // legacy user). A stored key that does not unwrap fails closed.
@@ -187,7 +196,9 @@ export async function unlockWithPinAction(formData: FormData): Promise<UnlockRes
     return { ok: false, error: "keyUnavailable" };
   }
   await upgradeLegacyCiphertextsOnce(user.id, encryptionKey);
-  const token = await createSession(user.id, encryptionKey);
+  // The PIN changed since it was checked: the old one opens nothing.
+  const token = await createSessionIfPinHash(user.id, encryptionKey, pinHash);
+  if (!token) return { ok: false, error: "wrongPin" };
   await setSessionCookie(token);
   await setProfileCookie(user.id);
   // Each person reads the app in their own language.

@@ -27,6 +27,11 @@ export async function confirmOwnPin(userId: number, pin: string): Promise<string
     .limit(1);
   if (!user?.pinHash || !user.pinSalt) return "pinNotConfigured";
 
+  // Again after the lookup: a backoff that began while this request waited
+  // applies to it too. Nothing awaits from here until the outcome is
+  // recorded, so a burst of parallel requests can't each slip past the first
+  // check with a guess of its own.
+  if (!checkAttempt(bucket).allowed) return "lockedOut";
   if (!checkPin(pin, user.pinSalt, user.pinHash).ok) {
     recordFailure(bucket);
     return "wrongPin";

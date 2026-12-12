@@ -15,6 +15,7 @@ import {
   NewPinSchema,
   nameTaken,
   PersonNameSchema,
+  personNameKey,
   provisionPinUser,
 } from "./people";
 import { confirmOwnPin } from "./pin-confirm";
@@ -88,24 +89,30 @@ export async function createPersonAction(formData: FormData): Promise<PeopleActi
     .where(eq(users.id, guard.session.userId))
     .limit(1);
 
-  let id: number;
+  let created: Awaited<ReturnType<typeof provisionPinUser>>;
   try {
-    ({ userId: id } = await provisionPinUser({
+    created = await provisionPinUser({
       name: name.data,
       pin,
       language: language as Locale,
       role: "member",
+      addedBy: guard.session.userId,
       mustChangePin: true,
       currency: owner?.currency,
-    }));
+    });
   } catch (err) {
     // Someone took the name between the check and the insert.
     if (isUniqueViolation(err)) return { ok: false, error: "nameTaken" };
     throw err;
   }
+  if (!created) {
+    // The insert's own checks refused: the install filled up, or was wiped.
+    const stillOwner = await isOwner(guard.session.userId);
+    return { ok: false, error: stillOwner ? "tooManyPeople" : "ownerOnly" };
+  }
 
   revalidatePath("/settings");
-  return { ok: true, id };
+  return { ok: true, id: created.userId };
 }
 
 async function rename(id: number, raw: string): Promise<PeopleActionResult> {
@@ -116,7 +123,7 @@ async function rename(id: number, raw: string): Promise<PeopleActionResult> {
   try {
     await db
       .update(users)
-      .set({ name: name.data, updatedAt: new Date() })
+      .set({ name: name.data, nameKey: personNameKey(name.data), updatedAt: new Date() })
       .where(and(eq(users.id, id), isNotNull(users.pinHash), eq(users.isGuest, false)));
   } catch (err) {
     if (isUniqueViolation(err)) return { ok: false, error: "nameTaken" };

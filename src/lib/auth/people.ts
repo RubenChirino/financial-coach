@@ -1,12 +1,12 @@
 import "server-only";
 
-import { and, asc, count, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNotNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { type UserRole, users } from "@/db/schema";
-import { generateDataKey, generateSalt } from "@/lib/crypto";
+import { generateDataKey, generateSalt, wrapDataKey } from "@/lib/crypto";
 import type { Locale } from "@/lib/i18n/config";
-import { pinKeySource, resolveDataKey } from "./keys";
+import { pinKeySource } from "./keys";
 import { pinVerifier } from "./pin";
 
 /**
@@ -44,6 +44,15 @@ export interface Person {
 
 /** A local person: a non-guest row with a PIN. */
 const isPerson = and(isNotNull(users.pinHash), eq(users.isGuest, false));
+
+/**
+ * SQL conditions for writes that must still be allowed when they commit, not
+ * just when the request checked: `userId` is the owner, and how many people
+ * there are.
+ */
+export const ownerExists = (userId: number): SQL =>
+  sql`exists (select 1 from ${users} where ${users.id} = ${userId} and ${users.role} = 'owner' and ${isPerson})`;
+export const peopleCount: SQL = sql`(select count(*) from ${users} where ${isPerson})`;
 
 /** Everyone who can unlock this install, oldest first (the owner usually leads). */
 export async function listPeople(): Promise<Person[]> {
@@ -85,62 +94,109 @@ export async function isOwner(userId: number): Promise<boolean> {
   return !!row;
 }
 
-/** Whether another person already uses this name (case-insensitive). */
+/**
+ * What makes two names the same person's: case and Unicode form are ignored,
+ * accents are not. Stored in `users.name_key`, whose unique index settles a
+ * race; SQLite's own `lower()` folds ASCII only, so it would tell "María" and
+ * "MARÍA" apart. Upper before lower case, so "ß" and "SS" match too.
+ */
+export function personNameKey(name: string): string {
+  return name.normalize("NFKC").toUpperCase().toLowerCase().normalize("NFC");
+}
+
+/**
+ * Whether another person already uses this name. Compares the names rather
+ * than `name_key`, which is NULL for someone named before it existed.
+ */
 export async function nameTaken(name: string, exceptId?: number): Promise<boolean> {
-  const rows = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(and(isPerson, sql`lower(${users.name}) = lower(${name})`));
-  return rows.some((r) => r.id !== exceptId);
+  const key = personNameKey(name);
+  const people = await listPeople();
+  return people.some((p) => p.id !== exceptId && p.name !== null && personNameKey(p.name) === key);
 }
 
-/** SQLite's message for a UNIQUE index violation, as libSQL reports it. */
-export function isUniqueViolation(err: unknown): boolean {
+/**
+ * SQLite's message for a UNIQUE index violation, as libSQL reports it;
+ * optionally only for one `table.column`.
+ */
+export function isUniqueViolation(err: unknown, column?: string): boolean {
   const text = `${(err as { message?: string })?.message ?? ""} ${(err as { cause?: { message?: string } })?.cause?.message ?? ""}`;
-  return /UNIQUE constraint failed/i.test(text);
+  return text.includes(`UNIQUE constraint failed${column ? `: ${column}` : ""}`);
 }
 
-export interface NewPerson {
+interface NewPersonFields {
   name: string | null;
   pin: string;
   language: Locale;
-  role: UserRole;
   /** True when someone else chose the PIN: they pick their own on first unlock. */
   mustChangePin: boolean;
   currency?: string;
 }
 
 /**
+ * Who may be created, checked by the insert itself:
+ *  - the owner, on a first run: only while the install has no users at all;
+ *  - a member: only while `addedBy` is still the owner and there is room.
+ */
+export type NewPerson = NewPersonFields & ({ role: "owner" } | { role: "member"; addedBy: number });
+
+/** Tries at an id before giving up; each lost one means someone else was just added. */
+const ID_ATTEMPTS = 5;
+
+/**
  * Create a PIN user with fresh salts and a random data key wrapped under
  * their PIN. Onboarding (the owner) and the owner adding someone both come
  * through here, so the two can't drift. Returns the new id and data key; it
- * opens no session.
+ * opens no session. Null when the person may not be created (see `NewPerson`).
+ *
+ * One INSERT … SELECT … WHERE writes the row, its wrapped key and the check
+ * together: there is never a person without a key, a ninth person, or a member
+ * added to an install whose owner just wiped it. The wrapped key is bound to
+ * the user's id, so the id is picked first; if another insert takes it, the
+ * next one is tried.
  */
 export async function provisionPinUser(
   person: NewPerson,
-): Promise<{ userId: number; encryptionKey: Buffer }> {
+): Promise<{ userId: number; encryptionKey: Buffer } | null> {
   const pinSalt = generateSalt();
   const encryptionSalt = generateSalt();
-  const [inserted] = await db
-    .insert(users)
-    .values({
-      name: person.name,
-      role: person.role,
-      mustChangePin: person.mustChangePin,
-      pinHash: pinVerifier(person.pin, pinSalt),
-      pinSalt,
-      encryptionSalt,
-      language: person.language,
-      currency: person.currency ?? "EUR",
-      llmProvider: "ollama",
-      llmModel: "qwen2.5:14b-instruct-q4_K_M",
-    })
-    .returning({ id: users.id });
-  if (!inserted) throw new Error("insertFailed");
+  const pinHash = pinVerifier(person.pin, pinSalt);
+  const encryptionKey = generateDataKey();
+  const { kek } = pinKeySource({ id: 0, encryptionSalt, wrappedDek: null }, person.pin);
+  const nameKey = person.name === null ? null : personNameKey(person.name);
+  const allowed =
+    person.role === "owner"
+      ? sql`not exists (select 1 from ${users})`
+      : sql`${ownerExists(person.addedBy)} and ${peopleCount} < ${MAX_PEOPLE}`;
 
-  const encryptionKey = await resolveDataKey({
-    ...pinKeySource({ id: inserted.id, encryptionSalt, wrappedDek: null }, person.pin),
-    initialKey: generateDataKey,
-  });
-  return { userId: inserted.id, encryptionKey };
+  for (let attempt = 1; ; attempt++) {
+    const userId = await nextUserId();
+    try {
+      const inserted = await db.all<{ id: number }>(sql`
+        insert into "users" (
+          "id", "name", "name_key", "role", "must_change_pin", "pin_hash", "pin_salt",
+          "encryption_salt", "wrapped_dek", "language", "currency", "llm_provider", "llm_model"
+        )
+        select
+          ${userId}, ${person.name}, ${nameKey}, ${person.role}, ${person.mustChangePin ? 1 : 0},
+          ${pinHash}, ${pinSalt}, ${encryptionSalt}, ${wrapDataKey(encryptionKey, kek, userId)},
+          ${person.language}, ${person.currency ?? "EUR"}, 'ollama', 'qwen2.5:14b-instruct-q4_K_M'
+        where ${allowed}
+        returning "id"`);
+      return inserted.length > 0 ? { userId, encryptionKey } : null;
+    } catch (err) {
+      if (attempt < ID_ATTEMPTS && isUniqueViolation(err, "users.id")) continue;
+      throw err;
+    }
+  }
+}
+
+/** The id AUTOINCREMENT would give next: above every id ever used, removed people's too. */
+async function nextUserId(): Promise<number> {
+  const [row] = await db.all<{ id: number }>(sql`
+    select 1 + max(
+      coalesce((select "seq" from "sqlite_sequence" where "name" = 'users'), 0),
+      coalesce((select max("id") from "users"), 0)
+    ) as "id"`);
+  if (!row) throw new Error("nextUserId");
+  return row.id;
 }

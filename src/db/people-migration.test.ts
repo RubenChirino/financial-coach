@@ -4,7 +4,7 @@ import { applyMigration, createDbAt, indexNames } from "@/test/migrations";
 /**
  * Migration 0041 adds people to local installs: the person who set the
  * install up becomes its owner, everyone else stays a member, and the new
- * indexes allow one owner and one PIN user per name.
+ * indexes allow one owner and one person per name key.
  */
 describe("0041_people", () => {
   it("makes the oldest PIN user the owner and nobody else", async () => {
@@ -33,10 +33,10 @@ describe("0041_people", () => {
     );
   });
 
-  it("allows one owner and one PIN user per name, but repeated OAuth names", async () => {
+  it("allows one owner and one person per name key, but repeated OAuth names", async () => {
     const client = await createDbAt("0041_people");
     await client.execute(
-      "INSERT INTO users (encryption_salt, pin_hash, name, role) VALUES ('s', 'h', 'Ana', 'owner')",
+      "INSERT INTO users (encryption_salt, pin_hash, name, name_key, role) VALUES ('s', 'h', 'Ana', 'ana', 'owner')",
     );
     await expect(
       client.execute(
@@ -45,7 +45,7 @@ describe("0041_people", () => {
     ).rejects.toThrow(/UNIQUE/);
     await expect(
       client.execute(
-        "INSERT INTO users (encryption_salt, pin_hash, name) VALUES ('s', 'h', 'ana')",
+        "INSERT INTO users (encryption_salt, pin_hash, name, name_key) VALUES ('s', 'h', 'ANA', 'ana')",
       ),
     ).rejects.toThrow(/UNIQUE/);
     await client.execute("INSERT INTO users (encryption_salt, name) VALUES ('s', 'John Smith')");

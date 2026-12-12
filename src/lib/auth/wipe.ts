@@ -1,8 +1,10 @@
 import "server-only";
 
-import { eq, isNotNull, ne } from "drizzle-orm";
+import { and, eq, isNotNull, ne, type SQL, sql } from "drizzle-orm";
+import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { db } from "@/db/client";
 import * as s from "@/db/schema";
+import { ownerExists, peopleCount } from "./people";
 
 /**
  * "Wipe this install" for a local installation (the owner's action): every row
@@ -21,42 +23,57 @@ import * as s from "@/db/schema";
  * written before the per-user columns existed go too. Children are deleted
  * before parents. One person leaving deletes only their own user row instead
  * (the cascades take their data); see `deleteMyProfileAction`.
+ *
+ * Every statement also requires that `ownerId` is still the owner (and, with
+ * `onlyPerson`, still alone), so the batch applies whole or not at all: it can
+ * never take an install set up again after another wipe, or a member added
+ * since the caller checked. The owner's row goes last, so the condition holds
+ * throughout. Returns whether it applied.
  */
-export async function wipeLocalInstallation(): Promise<void> {
-  await db.batch([
-    db.delete(s.advisorMessages),
-    db.delete(s.advisorConversations),
-    db.delete(s.insightDismissals),
-    db.delete(s.insights),
-    db.delete(s.goals),
-    db.delete(s.investJournal),
-    db.delete(s.investTransactions),
-    db.delete(s.investAlerts),
-    db.delete(s.investRecommendations),
-    db.delete(s.investAnalyses),
-    db.delete(s.investBrokers),
-    db.delete(s.investSettings),
-    db.delete(s.investJobs),
+export async function wipeLocalInstallation(
+  ownerId: number,
+  { onlyPerson = false }: { onlyPerson?: boolean } = {},
+): Promise<boolean> {
+  const allowed = onlyPerson
+    ? sql`${ownerExists(ownerId)} and ${peopleCount} = 1`
+    : ownerExists(ownerId);
+  const wipe = (table: SQLiteTable, rows?: SQL) => db.delete(table).where(and(allowed, rows));
+  const results = await db.batch([
+    wipe(s.advisorMessages),
+    wipe(s.advisorConversations),
+    wipe(s.insightDismissals),
+    wipe(s.insights),
+    wipe(s.goals),
+    wipe(s.investJournal),
+    wipe(s.investTransactions),
+    wipe(s.investAlerts),
+    wipe(s.investRecommendations),
+    wipe(s.investAnalyses),
+    wipe(s.investBrokers),
+    wipe(s.investSettings),
+    wipe(s.investJobs),
     // Cascades to their listings, price bars, corporate actions and news.
-    db.delete(s.investSecurities).where(ne(s.investSecurities.metadataSource, "seed")),
-    db.delete(s.budgets),
-    db.delete(s.recurringSubscriptions),
-    db.delete(s.travelCityLabels),
-    db.delete(s.balanceHistory),
-    db.delete(s.transactions),
-    db.delete(s.importBatches),
-    db.delete(s.accountLinkChoices),
-    db.delete(s.accounts),
-    db.delete(s.requisitions),
-    db.delete(s.institutions),
-    db.delete(s.providerCredentials),
-    db.delete(s.investorProfiles),
-    db.delete(s.categoryRules).where(isNotNull(s.categoryRules.userId)),
-    db.delete(s.categories).where(eq(s.categories.isSystem, false)),
-    db.delete(s.auditLog),
-    db.delete(s.sessions),
-    db.delete(s.users),
+    wipe(s.investSecurities, ne(s.investSecurities.metadataSource, "seed")),
+    wipe(s.budgets),
+    wipe(s.recurringSubscriptions),
+    wipe(s.travelCityLabels),
+    wipe(s.balanceHistory),
+    wipe(s.transactions),
+    wipe(s.importBatches),
+    wipe(s.accountLinkChoices),
+    wipe(s.accounts),
+    wipe(s.requisitions),
+    wipe(s.institutions),
+    wipe(s.providerCredentials),
+    wipe(s.investorProfiles),
+    wipe(s.categoryRules, isNotNull(s.categoryRules.userId)),
+    wipe(s.categories, eq(s.categories.isSystem, false)),
+    wipe(s.auditLog),
+    wipe(s.sessions),
+    wipe(s.users).returning({ id: s.users.id }),
   ]);
+  // The last statement deletes the owner's own row whenever the wipe applied.
+  return (results.at(-1) as { id: number }[]).length > 0;
 }
 
 /**

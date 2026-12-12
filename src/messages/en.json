@@ -1110,7 +1110,7 @@
     "backupDownload": "Download backup",
     "backupDownloadHint": "Downloads the full database as an encrypted .fcbk file. Restoring it needs this installation's APP_SECRET, so keep a copy of that secret somewhere safe too.",
     "backupRestore": "Restore from file",
-    "backupRestoreHint": "Upload a previous .fcbk (or older .db) backup. It is staged next to the live database — stop the server, swap the file in, then restart.",
+    "backupRestoreHint": "Upload a previous .fcbk (or older .db) backup. It is staged next to the live database — stop the server, swap the file in, run pnpm db:migrate, then restart.",
     "backupRestoreStaged": "Backup staged.",
     "backupRestoreFailed": "Restore failed.",
     "backupPickFile": "Pick backup file",

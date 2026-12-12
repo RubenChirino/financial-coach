@@ -26,20 +26,38 @@ interface AttemptState {
   failures: number;
   /** ms epoch — next time an attempt is allowed. */
   nextAllowedAt: number;
+  /** ms epoch of the latest failure, for policies whose failures expire. */
+  lastFailureAt: number;
+}
+
+/** How a bucket escalates: its backoff schedule, and when old failures stop counting. */
+export interface BackoffPolicy {
+  schedule: readonly number[];
+  /**
+   * Failures older than this (since the latest one) are forgotten. Unset: they
+   * count until a success clears the bucket.
+   */
+  forgetAfterMs?: number;
 }
 
 // Backoff schedule indexed by consecutive failure count.
 // Index 0..3 → free retries, 4 → 5s, 5 → 15s, 6 → 30s, 7 → 60s, 8+ → 5min.
 const BACKOFF_MS = [0, 0, 0, 0, 5_000, 15_000, 30_000, 60_000, 300_000];
 
+const DEFAULT_POLICY: BackoffPolicy = { schedule: BACKOFF_MS };
+
 /**
- * Looser schedule for a bucket shared by several people's attempts (the
+ * Looser policy for a bucket shared by several people's attempts (the
  * install-wide PIN bucket): more free failures, then the same escalation.
  * It stops someone from multiplying their guesses by trying every person.
+ * One person's success never clears it (that would let anyone who knows
+ * their own PIN wipe the pressure from guesses at everyone else's), so its
+ * failures expire on their own after a quiet quarter of an hour instead.
  */
-export const SHARED_BACKOFF_MS = [
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5_000, 15_000, 30_000, 60_000, 300_000,
-] as const;
+export const SHARED_POLICY: BackoffPolicy = {
+  schedule: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5_000, 15_000, 30_000, 60_000, 300_000],
+  forgetAfterMs: 15 * 60_000,
+};
 
 const state = new Map<string, AttemptState>();
 
@@ -84,18 +102,26 @@ export function checkAttempt(bucket: string): RateLimitDecision {
  * Record a failed attempt. Increments the failure counter and pushes the
  * `nextAllowedAt` timestamp out by the schedule above.
  */
-export function recordFailure(bucket: string, schedule: readonly number[] = BACKOFF_MS): void {
-  const prev = state.get(bucket) ?? { failures: 0, nextAllowedAt: 0 };
-  const failures = prev.failures + 1;
+export function recordFailure(bucket: string, policy: BackoffPolicy = DEFAULT_POLICY): void {
+  const t = now();
+  const prev = state.get(bucket);
+  const expired =
+    prev !== undefined &&
+    policy.forgetAfterMs !== undefined &&
+    t - prev.lastFailureAt > policy.forgetAfterMs;
+  const failures = (prev && !expired ? prev.failures : 0) + 1;
   state.set(bucket, {
     failures,
-    nextAllowedAt: now() + backoffFor(failures, schedule),
+    nextAllowedAt: t + backoffFor(failures, policy.schedule),
+    lastFailureAt: t,
   });
 }
 
 /**
  * Clear all state for a bucket on a successful attempt — we don't want a
  * legitimate user who typoed twice to be punished after they finally get in.
+ * Only for a bucket that belongs to the person who succeeded, never a shared
+ * one (see `SHARED_POLICY`).
  */
 export function recordSuccess(bucket: string): void {
   state.delete(bucket);
