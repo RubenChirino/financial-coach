@@ -128,7 +128,9 @@ export function ProfileForm({
   }
 
   return (
-    <form onSubmit={onSubmit}>
+    // POST, so a submit before the page is interactive can't put the answers
+    // in the URL (a form's default is GET, with the fields in the query).
+    <form method="post" onSubmit={onSubmit}>
       <fieldset disabled={readOnly} className="m-0 border-0 p-0">
         <legend className="sr-only">{t("profileTitle")}</legend>
         <div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
