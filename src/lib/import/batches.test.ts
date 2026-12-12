@@ -121,6 +121,31 @@ describe("deleteImportBatch", () => {
     expect(await txCount(USER_A)).toBe(0);
   });
 
+  it("leaves transfers and zero amounts out of the series to rebuild", async () => {
+    const undo = await newBatch(USER_A);
+    await seedTx(USER_A, accountA, -999, undo);
+    await seedTx(USER_A, accountA, 0, undo);
+    await seedTx(USER_A, accountA, -500, undo);
+    const rows = await fixture.db
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(eq(transactions.importBatchId, undo));
+    await fixture.db
+      .update(transactions)
+      .set({ merchantName: "Netflix" })
+      .where(eq(transactions.importBatchId, undo));
+    await fixture.db
+      .update(transactions)
+      .set({ transferGroupId: "t" })
+      .where(eq(transactions.id, rows[2]!.id));
+    detection.fail = true;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect((await deleteImportBatch(USER_A, undo)).pendingSeries).toEqual([
+      seriesKeyFor("Netflix", -999),
+    ]);
+  });
+
   it("is scoped to the caller: another user's batch id deletes nothing", async () => {
     const theirs = await newBatch(USER_B);
     await seedTx(USER_B, accountB, -700, theirs);
