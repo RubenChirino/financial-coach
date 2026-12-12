@@ -9,15 +9,18 @@ import { users } from "@/db/schema";
 import { CryptoError, derivePinKek, generateSalt, wrapDataKey } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { pinKeySource, readDataKey } from "./keys";
+import { getPersonForUnlock, isOwner } from "./people";
 import { checkPin, pinVerifier } from "./pin";
+import { confirmOwnPin } from "./pin-confirm";
 import {
   clearSessionCookie,
   getCurrentSession,
+  getUnlockedSession,
   replaceSessionsIfPinHash,
   setSessionCookie,
 } from "./session";
 import { getUser } from "./user";
-import { wipeLocalInstallation } from "./wipe";
+import { deletePerson, wipeLocalInstallation } from "./wipe";
 
 const PinDigits = z.string().regex(/^\d{4}$/, "invalidPin");
 
@@ -43,10 +46,7 @@ export interface SecurityActionResult {
 export async function changePinAction(formData: FormData): Promise<SecurityActionResult> {
   const session = await getCurrentSession();
   if (!session) return { ok: false, error: "notAuthenticated" };
-  // PIN-mode only. `destroyAllSessions()` below is global — in a multi-user
-  // (oauth) deployment it would sign every other user out. See the note on
-  // `deleteAllDataAction` for why we gate on the mode rather than on whether
-  // this particular caller happens to have a PIN.
+  // PIN-mode only: OAuth users have no PIN, and a guest never writes.
   if (env().AUTH_MODE === "oauth" || session.isGuest) {
     return { ok: false, error: "notAvailable" };
   }
@@ -70,9 +70,8 @@ export async function changePinAction(formData: FormData): Promise<SecurityActio
     return { ok: false, error: "pinNotConfigured" };
   }
 
-  if (!checkPin(currentPin, user.pinSalt, user.pinHash).ok) {
-    return { ok: false, error: "wrongPin" };
-  }
+  const pinError = await confirmOwnPin(user.id, currentPin);
+  if (pinError) return { ok: false, error: pinError };
 
   let dataKey: Buffer;
   try {
@@ -83,6 +82,30 @@ export async function changePinAction(formData: FormData): Promise<SecurityActio
     return { ok: false, error: "keyUnavailable" };
   }
 
+  const changed = await storeNewPin(
+    { id: user.id, encryptionSalt: user.encryptionSalt, pinHash: user.pinHash },
+    dataKey,
+    newPin,
+  );
+  // The PIN changed between verification and the batch: nothing applied.
+  if (!changed) return { ok: false, error: "wrongPin" };
+
+  revalidatePath("/settings");
+  return { ok: true };
+}
+
+/**
+ * Store a new PIN for `user`: new salt and verifier, the same data key
+ * re-wrapped under the new PIN's KEK, `must_change_pin` cleared, and this
+ * user's sessions replaced by one new session (cookie set). One batch,
+ * guarded on the old verifier: if a concurrent change won, nothing applies
+ * and this returns false.
+ */
+async function storeNewPin(
+  user: { id: number; encryptionSalt: string; pinHash: string },
+  dataKey: Buffer,
+  newPin: string,
+): Promise<boolean> {
   const newPinSalt = generateSalt();
   const newPinHash = pinVerifier(newPin, newPinSalt);
   const wrappedDek = wrapDataKey(
@@ -94,36 +117,72 @@ export async function changePinAction(formData: FormData): Promise<SecurityActio
   const [changed] = await db.batch([
     db
       .update(users)
-      .set({ pinHash: newPinHash, pinSalt: newPinSalt, wrappedDek, updatedAt: new Date() })
+      .set({
+        pinHash: newPinHash,
+        pinSalt: newPinSalt,
+        wrappedDek,
+        mustChangePin: false,
+        updatedAt: new Date(),
+      })
       .where(and(eq(users.id, user.id), eq(users.pinHash, user.pinHash)))
       .returning({ id: users.id }),
     next.revoke,
     next.insert,
   ]);
-  // The PIN changed between verification and the batch: nothing applied.
-  if (changed.length === 0) return { ok: false, error: "wrongPin" };
-
+  if (changed.length === 0) return false;
   await setSessionCookie(next.token);
+  return true;
+}
 
-  revalidatePath("/settings");
+/**
+ * First unlock after the owner chose this person's PIN (adding them or
+ * resetting it): they choose their own. The session they just opened with
+ * that PIN proves it, and its data key is re-wrapped under the new PIN, so
+ * the owner's PIN for them stops working. Only while `must_change_pin` is set,
+ * when that session opens nothing but this (`getUnlockedSession`).
+ */
+export async function chooseOwnPinAction(formData: FormData): Promise<SecurityActionResult> {
+  if (env().AUTH_MODE === "oauth") return { ok: false, error: "notAvailable" };
+  const session = await getUnlockedSession();
+  if (!session) return { ok: false, error: "notAuthenticated" };
+
+  const newPin = String(formData.get("newPin") ?? "");
+  if (!PinDigits.safeParse(newPin).success) return { ok: false, error: "invalidNewPin" };
+  if (newPin !== String(formData.get("confirmPin") ?? "")) return { ok: false, error: "mismatch" };
+
+  const user = await getPersonForUnlock(session.userId);
+  if (!user?.pinHash || !user.pinSalt) return { ok: false, error: "pinNotConfigured" };
+  if (!user.mustChangePin) return { ok: false, error: "notAvailable" };
+  // Choosing the PIN they were given would leave the owner knowing it.
+  if (checkPin(newPin, user.pinSalt, user.pinHash).ok) return { ok: false, error: "samePin" };
+
+  const changed = await storeNewPin(
+    { id: user.id, encryptionSalt: user.encryptionSalt, pinHash: user.pinHash },
+    session.encryptionKey,
+    newPin,
+  );
+  if (!changed) return { ok: false, error: "wrongPin" };
+
+  revalidatePath("/", "layout");
   return { ok: true };
 }
 
 /**
- * Nuclear "delete all my data" action.
+ * Nuclear "wipe this install" action — the owner's.
  *
- * Requires the current PIN as a confirmation gate. Deletes the user row
- * (cascades through all foreign keys — accounts, transactions, institutions
- * via requisitions, goals, insights, categories rules, advisor conversations,
- * sessions). Clears the session cookie. Redirects to /onboarding.
+ * Requires the owner's PIN as a confirmation gate. Deletes every person's
+ * data, every person and every session (`wipeLocalInstallation`), clears the
+ * session cookie and redirects to /onboarding.
  *
- * SINGLE-USER (local/PIN) MODE ONLY. The cleanup pass at the bottom issues
- * unscoped `DELETE FROM <table>` statements — correct on a self-hosted install
- * where the one user *is* the database, catastrophic on a shared oauth
+ * LOCAL (PIN) MODE AND OWNER ONLY. The wipe issues unscoped `DELETE FROM
+ * <table>` statements — right for the owner of a self-hosted install, where
+ * the people on it are the database, catastrophic on a shared oauth
  * deployment where it would erase every other user's financial history. The
- * PIN check alone is not a sufficient guard: it only holds while no PIN-bearing
- * row can exist in an oauth database, which a local→hosted migration would
- * break. Gate on the mode, exactly like `/api/backup` and `/api/backup/restore`.
+ * PIN check alone is not a sufficient guard: it only holds while no
+ * PIN-bearing row can exist in an oauth database, which a local→hosted
+ * migration would break. Gate on the mode, exactly like `/api/backup` and
+ * `/api/backup/restore`, and on the owner role. A member deletes only their
+ * own profile (`deleteMyProfileAction`).
  */
 export async function deleteAllDataAction(formData: FormData): Promise<SecurityActionResult> {
   const session = await getCurrentSession();
@@ -131,25 +190,46 @@ export async function deleteAllDataAction(formData: FormData): Promise<SecurityA
   if (env().AUTH_MODE === "oauth" || session.isGuest) {
     return { ok: false, error: "notAvailable" };
   }
+  if (!(await isOwner(session.userId))) return { ok: false, error: "ownerOnly" };
 
-  const pin = String(formData.get("pin") ?? "");
-  if (!PinDigits.safeParse(pin).success) return { ok: false, error: "invalidPin" };
+  const pinError = await confirmOwnPin(session.userId, String(formData.get("pin") ?? ""));
+  if (pinError) return { ok: false, error: pinError };
 
-  const user = await getUser();
-  if (!user) return { ok: false, error: "notAuthenticated" };
-
-  // OAuth users have no PIN — this delete-everything action is gated behind
-  // the PIN settings UI which is hidden in oauth mode. Defensive check.
-  if (!user.pinHash || !user.pinSalt) {
-    return { ok: false, error: "pinNotConfigured" };
-  }
-
-  if (!checkPin(pin, user.pinSalt, user.pinHash).ok) {
-    return { ok: false, error: "wrongPin" };
-  }
-
-  await wipeLocalInstallation(user.id);
+  // No longer the owner by the time it ran: nothing was deleted.
+  if (!(await wipeLocalInstallation(session.userId))) return { ok: false, error: "ownerOnly" };
 
   await clearSessionCookie();
   redirect("/onboarding");
+}
+
+/**
+ * Delete my own profile: all my data, my user row and my sessions
+ * (`deletePerson`). Other people are untouched. The owner can do this only when
+ * they are the only person left (then it is the install wipe); with others
+ * on the install they hand over ownership first.
+ */
+export async function deleteMyProfileAction(formData: FormData): Promise<SecurityActionResult> {
+  const session = await getCurrentSession();
+  if (!session) return { ok: false, error: "notAuthenticated" };
+  if (env().AUTH_MODE === "oauth" || session.isGuest) {
+    return { ok: false, error: "notAvailable" };
+  }
+
+  const pinError = await confirmOwnPin(session.userId, String(formData.get("pin") ?? ""));
+  if (pinError) return { ok: false, error: pinError };
+
+  if (await isOwner(session.userId)) {
+    // The wipe itself checks that they are alone, so someone added at the
+    // last moment is never wiped with them.
+    if (!(await wipeLocalInstallation(session.userId, { onlyPerson: true }))) {
+      const stillOwner = await isOwner(session.userId);
+      return { ok: false, error: stillOwner ? "transferOwnershipFirst" : "notAuthenticated" };
+    }
+    await clearSessionCookie();
+    redirect("/onboarding");
+  }
+
+  await deletePerson(session.userId);
+  await clearSessionCookie();
+  redirect("/lock");
 }

@@ -7,11 +7,11 @@ import { users } from "@/db/schema";
 import { getCurrentSession } from "./session";
 
 /**
- * The user for the current request. When a session exists (always true on
- * authenticated pages, and the only case in OAuth mode) this is strictly the
- * session's own user — never another user's row. The fallback to the sole user
- * applies only pre-session in local/PIN mode (e.g. the PIN-unlock action runs
- * before a session cookie is set), where there is exactly one user anyway.
+ * The user for the current request: strictly the session's own user, never
+ * another user's row, and null without a session. (It used to fall back to
+ * "the only user" before a session existed; a local install can now hold
+ * several people, so the unlock path names the person instead — see
+ * `getPersonForUnlock` in `./people.ts`.)
  *
  * Memoized per server render, like `getCurrentSession`: the shell and the page
  * share one row. A request that updates the user (settings) re-reads only on
@@ -19,11 +19,8 @@ import { getCurrentSession } from "./session";
  */
 export const getUser = cache(async () => {
   const session = await getCurrentSession();
-  if (session) {
-    const rows = await db.select().from(users).where(eq(users.id, session.userId)).limit(1);
-    return rows[0] ?? null;
-  }
-  const rows = await db.select().from(users).limit(1);
+  if (!session) return null;
+  const rows = await db.select().from(users).where(eq(users.id, session.userId)).limit(1);
   return rows[0] ?? null;
 });
 
