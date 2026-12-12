@@ -20,11 +20,16 @@ export function realizedByMonth(groups: readonly RealizedGroup[]): MonthBar[] {
   });
 }
 
-/** Dividends a month, oldest first: what arrived, and what was withheld on top. */
-export function dividendsByMonth(rows: readonly DividendRow[]): MonthBar[] {
+/**
+ * Dividends a month, oldest first: what arrived, and what was withheld on top.
+ * Months in `timeZone`, the one the payment list shows its days in: a payment
+ * recorded on March 1 east of UTC is stored on February 28 in UTC.
+ */
+export function dividendsByMonth(rows: readonly DividendRow[], timeZone?: string): MonthBar[] {
+  const month = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit" });
   const by = new Map<string, [number, number]>();
   for (const d of rows) {
-    const key = new Date(d.paidAt).toISOString().slice(0, 7);
+    const key = month.format(d.paidAt);
     const sum = by.get(key) ?? [0, 0];
     sum[0] += d.netCents;
     sum[1] += d.withholdingCents;

@@ -61,6 +61,8 @@ export function PortfolioTab({
   const [grouping, setGrouping] = useState<Grouping>("broker");
   const { holdings, homeCurrency: home } = portfolio;
   const groups = useMemo(() => groupHoldings(holdings, grouping), [holdings, grouping]);
+  // Shares are of what has a price: with something unpriced, they say so.
+  const incomplete = holdings.some((h) => h.valueCents === null);
 
   if (!portfolio.hasTransactions) {
     return (
@@ -108,6 +110,7 @@ export function PortfolioTab({
               <HoldingGroupCard
                 key={g.key}
                 group={g}
+                incomplete={incomplete}
                 home={home}
                 intlLocale={intlLocale}
                 onOpen={onOpen}
@@ -139,11 +142,13 @@ function groupTitle(group: HoldingGroup<HoldingView>, tg: (key: string) => strin
 /** One group: its value and share, and a row per holding with only its lots in it. */
 function HoldingGroupCard({
   group,
+  incomplete,
   home,
   intlLocale,
   onOpen,
 }: {
   group: HoldingGroup<HoldingView>;
+  incomplete: boolean;
   home: string;
   intlLocale: string;
   onOpen: (h: HoldingView) => void;
@@ -156,7 +161,11 @@ function HoldingGroupCard({
     <GroupCard
       heading="h3"
       title={groupTitle(group, tg)}
-      subtitle={group.share === null ? tg("unpriced") : tg("share", { pct: pct(group.share) })}
+      subtitle={
+        group.share === null
+          ? tg("unpriced")
+          : tg(incomplete ? "sharePriced" : "share", { pct: pct(group.share) })
+      }
       trailing={
         <Money
           cents={group.valueCents ?? group.costCents}
@@ -272,7 +281,11 @@ function DriftCard({
       <ChartFrame
         title={t("title")}
         showTitle
-        summary={t("body")}
+        summary={
+          holdings.some((h) => h.valueCents === null)
+            ? `${t("body")} ${t("incomplete")}`
+            : t("body")
+        }
         table={{
           columns: [t("sleeve"), t("now"), t("plan")],
           rows: rows.map((r) => ({

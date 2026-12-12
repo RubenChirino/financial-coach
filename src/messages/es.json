@@ -2452,7 +2452,8 @@
           "other": "Otros",
           "robo": "Sugerido en Ideas",
           "self": "Elegido por ti"
-        }
+        },
+        "sharePriced": "{pct} de lo que tiene precio"
       },
       "drift": {
         "title": "Frente a tu plan",
@@ -2461,7 +2462,8 @@
         "now": "Ahora",
         "plan": "Plan",
         "of": "plan {pct}",
-        "outside": "Fuera del plan"
+        "outside": "Fuera del plan",
+        "incomplete": "Lo que no tiene precio queda fuera de lo que pesa ahora cada parte."
       },
       "holding": {
         "loading": "Cargando…",

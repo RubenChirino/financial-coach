@@ -2452,7 +2452,8 @@
           "other": "Other",
           "robo": "Suggested in Ideas",
           "self": "Your own picks"
-        }
+        },
+        "sharePriced": "{pct} of what has a price"
       },
       "drift": {
         "title": "Against your plan",
@@ -2461,7 +2462,8 @@
         "now": "Now",
         "plan": "Plan",
         "of": "plan {pct}",
-        "outside": "Outside the plan"
+        "outside": "Outside the plan",
+        "incomplete": "Holdings without a price are left out of what each part weighs now."
       },
       "holding": {
         "loading": "Loading…",

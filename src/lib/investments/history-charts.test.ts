@@ -33,15 +33,29 @@ describe("dividendsByMonth", () => {
       netCents,
     });
     expect(
-      dividendsByMonth([
-        paid("2026-01-15", 300, 50),
-        paid("2026-01-30", 100, 0),
-        paid("2026-03-01", 80, 20),
-      ]),
+      dividendsByMonth(
+        [paid("2026-01-15", 300, 50), paid("2026-01-30", 100, 0), paid("2026-03-01", 80, 20)],
+        "UTC",
+      ),
     ).toEqual([
       { key: "2026-01", values: [400, 50] },
       { key: "2026-02", values: [0, 0] },
       { key: "2026-03", values: [80, 20] },
     ]);
+  });
+
+  it("puts a payment in the month the list shows it in", () => {
+    // March 1 at noon in Kiritimati (UTC+14) is February 28 in UTC.
+    const row = {
+      txnId: 0,
+      symbol: "X",
+      name: "X",
+      paidAt: Date.parse("2026-02-28T22:00:00Z"),
+      grossCents: 100,
+      withholdingCents: 0,
+      netCents: 100,
+    };
+    expect(dividendsByMonth([row], "Pacific/Kiritimati").map((m) => m.key)).toEqual(["2026-03"]);
+    expect(dividendsByMonth([row], "UTC").map((m) => m.key)).toEqual(["2026-02"]);
   });
 });
