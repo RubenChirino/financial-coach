@@ -10,7 +10,7 @@
  * (visual-result.mjs). Nothing is installed in this job either.
  *
  * The images are kept in this repository, on an orphan branch of their own
- * (`ci-screenshots`, one folder per PR and commit), and linked from the
+ * (`ci-screenshots`, one folder per PR and comparison), and linked from the
  * description. The repository is public, and so are they: they show only the
  * fictional showcase data. `visual-cleanup.yml` deletes a PR's folder when the
  * PR closes.
@@ -145,7 +145,9 @@ if (!result || !found) {
   process.exit(1);
 }
 
-const folder = `pr-${pullNumber}/${head}`;
+// Both commits: the same head compared with another base (its target moved on)
+// gets images of its own, and never replaces those a description still shows.
+const folder = `pr-${pullNumber}/${head}-${base}`;
 const images = [...found.changed, ...found.added].flatMap((screen) =>
   [screen.expected, screen.actual, screen.diff].filter((name) => name !== undefined),
 );
