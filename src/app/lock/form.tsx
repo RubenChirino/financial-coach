@@ -69,7 +69,8 @@ export function LockForm({ redirectTo, profileId, onBusyChange }: LockFormProps)
         setPin("");
         return;
       }
-      if (profileId !== undefined) announcePerson(profileId);
+      // Also without a choice of people: other tabs may show someone who was removed.
+      if (result.personId !== undefined) announcePerson(result.personId);
       // The owner chose this PIN: pick your own before going in.
       router.replace(
         result.mustChangePin

@@ -127,6 +127,8 @@ const pinUnlockBucket = (userId: number) => `pin-unlock:${userId}`;
 export interface UnlockResult extends ActionResult {
   /** The PIN was chosen by the owner: choose your own before going on. */
   mustChangePin?: boolean;
+  /** Who was let in, for the browser's other tabs. */
+  personId?: number;
 }
 
 /** Which person is unlocking: the form's `profileId`, or the only person there is. */
@@ -204,7 +206,7 @@ export async function unlockWithPinAction(formData: FormData): Promise<UnlockRes
   // Each person reads the app in their own language.
   if (isLocale(user.language)) await setLocale(user.language);
 
-  return user.mustChangePin ? { ok: true, mustChangePin: true } : { ok: true };
+  return { ok: true, personId: user.id, ...(user.mustChangePin ? { mustChangePin: true } : {}) };
 }
 
 async function setProfileCookie(userId: number): Promise<void> {

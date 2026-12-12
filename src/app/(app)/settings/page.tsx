@@ -146,6 +146,7 @@ export default async function SettingsPage() {
 
       <SettingsGroup id="security" title={t("security")} description={t("securityDescription")}>
         <SecurityCard
+          personId={user?.id ?? 0}
           deleteMode={isOAuth || isOwner ? "wipe" : "self"}
           labels={securityLabels(t, people.length > 1)}
         />

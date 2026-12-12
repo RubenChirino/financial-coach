@@ -47,21 +47,24 @@ interface SecurityLabels {
  * account); "self" deletes only this person's profile (a member).
  */
 export function SecurityCard({
+  personId,
   labels,
   deleteMode = "wipe",
 }: {
+  /** Whose PIN and data these forms are about; the actions refuse anyone else's session. */
+  personId: number;
   labels: SecurityLabels;
   deleteMode?: "wipe" | "self";
 }) {
   return (
     <div className="space-y-6">
-      <ChangePinForm labels={labels} />
-      <DangerZone labels={labels} mode={deleteMode} />
+      <ChangePinForm personId={personId} labels={labels} />
+      <DangerZone personId={personId} labels={labels} mode={deleteMode} />
     </div>
   );
 }
 
-function ChangePinForm({ labels }: { labels: SecurityLabels }) {
+function ChangePinForm({ personId, labels }: { personId: number; labels: SecurityLabels }) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [showSaved, setShowSaved] = useState(false);
@@ -83,6 +86,7 @@ function ChangePinForm({ labels }: { labels: SecurityLabels }) {
     setError(null);
     const form = e.currentTarget;
     const fd = new FormData(form);
+    fd.set("profileId", String(personId));
     startTransition(async () => {
       const result = await changePinAction(fd);
       if (result.ok) {
@@ -171,7 +175,15 @@ function PinField({
   );
 }
 
-function DangerZone({ labels, mode }: { labels: SecurityLabels; mode: "wipe" | "self" }) {
+function DangerZone({
+  personId,
+  labels,
+  mode,
+}: {
+  personId: number;
+  labels: SecurityLabels;
+  mode: "wipe" | "self";
+}) {
   const self = mode === "self";
   const text = {
     title: self ? labels.deleteSelfTitle : labels.deleteAllTitle,
@@ -193,6 +205,7 @@ function DangerZone({ labels, mode }: { labels: SecurityLabels; mode: "wipe" | "
     e.preventDefault();
     setError(null);
     const fd = new FormData(e.currentTarget);
+    fd.set("profileId", String(personId));
     startTransition(async () => {
       const result = self ? await deleteMyProfileAction(fd) : await deleteAllDataAction(fd);
       // Successful delete redirects; we only get here on error.

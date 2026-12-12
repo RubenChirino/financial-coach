@@ -30,6 +30,16 @@ export interface SecurityActionResult {
 }
 
 /**
+ * Whether the form was rendered for this person (`profileId`). All tabs share
+ * one session cookie, so a form left open in another tab would otherwise act
+ * on whoever signed in since; the PIN alone doesn't stop it, two people may
+ * have the same one.
+ */
+function madeFor(formData: FormData, userId: number): boolean {
+  return formData.get("profileId") === String(userId);
+}
+
+/**
  * Change the PIN without touching any ciphertext (envelope encryption, see
  * `./keys.ts`): the data key stays the same and is only re-wrapped under the
  * new PIN's KEK, so bank links and every encrypted column stay readable.
@@ -50,6 +60,7 @@ export async function changePinAction(formData: FormData): Promise<SecurityActio
   if (env().AUTH_MODE === "oauth" || session.isGuest) {
     return { ok: false, error: "notAvailable" };
   }
+  if (!madeFor(formData, session.userId)) return { ok: false, error: "notAuthenticated" };
 
   const currentPin = String(formData.get("currentPin") ?? "");
   const newPin = String(formData.get("newPin") ?? "");
@@ -146,7 +157,7 @@ async function storeNewPin(
 export async function chooseOwnPinAction(formData: FormData): Promise<SecurityActionResult> {
   if (env().AUTH_MODE === "oauth") return { ok: false, error: "notAvailable" };
   const session = await getUnlockedSession();
-  if (!session || formData.get("profileId") !== String(session.userId)) {
+  if (!session || !madeFor(formData, session.userId)) {
     return { ok: false, error: "notAuthenticated" };
   }
 
@@ -194,6 +205,7 @@ export async function deleteAllDataAction(formData: FormData): Promise<SecurityA
   if (env().AUTH_MODE === "oauth" || session.isGuest) {
     return { ok: false, error: "notAvailable" };
   }
+  if (!madeFor(formData, session.userId)) return { ok: false, error: "notAuthenticated" };
   if (!(await isOwner(session.userId))) return { ok: false, error: "ownerOnly" };
 
   const pinError = await confirmOwnPin(session.userId, String(formData.get("pin") ?? ""));
@@ -218,6 +230,7 @@ export async function deleteMyProfileAction(formData: FormData): Promise<Securit
   if (env().AUTH_MODE === "oauth" || session.isGuest) {
     return { ok: false, error: "notAvailable" };
   }
+  if (!madeFor(formData, session.userId)) return { ok: false, error: "notAuthenticated" };
 
   const pinError = await confirmOwnPin(session.userId, String(formData.get("pin") ?? ""));
   if (pinError) return { ok: false, error: pinError };
