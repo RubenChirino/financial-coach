@@ -329,6 +329,54 @@ function isRecurring(
   return currencies === "any" || (currencies?.has(currency.toUpperCase()) ?? false);
 }
 
+/** The keys of `rows`' active series; see `RecurringKeys`. */
+function recurringKeysOf(
+  rows: readonly {
+    isActive: boolean;
+    averageAmountCents: number;
+    merchantName: string;
+    currency: string | null;
+  }[],
+): RecurringKeys {
+  const keys: RecurringKeys = new Map();
+  for (const s of rows) {
+    if (!s.isActive) continue;
+    const key = recurringKey(s.averageAmountCents < 0 ? "in" : "out", s.merchantName);
+    const known = keys.get(key);
+    if (s.currency === null) keys.set(key, "any");
+    else if (known !== "any") {
+      keys.set(key, (known ?? new Set<string>()).add(s.currency.toUpperCase()));
+    }
+  }
+  return keys;
+}
+
+/**
+ * Per month, in `home`: what this account's rows paid or received in series
+ * that are recurring for the household but counted on another account now
+ * (a paycheck that moved). Those months' totals still hold them, and the
+ * other account already projects them.
+ */
+function movedAwayByMonth(
+  rows: readonly HabitualRow[],
+  direction: "in" | "out",
+  household: RecurringKeys,
+  here: RecurringKeys,
+  rates: Readonly<Record<string, number>>,
+  home: string,
+): Map<string, number> {
+  const byMonth = new Map<string, number>();
+  for (const r of rows) {
+    const party = (r.merchant ?? r.rawDescription ?? "").trim();
+    if (!party || !isRecurring(household, direction, party, r.currency)) continue;
+    if (isRecurring(here, direction, party, r.currency)) continue;
+    const rate = rateOf(r.currency.toUpperCase(), rates, home);
+    if (rate === undefined) continue;
+    byMonth.set(r.month, (byMonth.get(r.month) ?? 0) + Math.round(r.cents * rate));
+  }
+  return byMonth;
+}
+
 type PartyMonths = Map<string, { display: string; perMonth: Map<string, Map<string, number>> }>;
 
 /** Rows grouped by party (normalized name) → month → currency → total cents. */
@@ -436,17 +484,11 @@ function recurringInHome(rows: readonly SubscriptionInHome[]) {
   let inCents = 0;
   const outflows: ForecastInputs["recurringSubscriptions"] = [];
   const inflows: RecurringInflow[] = [];
-  const keys: RecurringKeys = new Map();
+  const keys = recurringKeysOf(rows);
   const unconverted = new Set<string>();
   let unknownCurrency = 0;
   for (const s of rows) {
     if (!s.isActive) continue;
-    const key = recurringKey(s.averageAmountCents < 0 ? "in" : "out", s.merchantName);
-    const known = keys.get(key);
-    if (s.currency === null) keys.set(key, "any");
-    else if (known !== "any") {
-      keys.set(key, (known ?? new Set<string>()).add(s.currency.toUpperCase()));
-    }
     const monthlyEquiv = s.homeMonthlyCents;
     if (monthlyEquiv === null) {
       if (s.currency) unconverted.add(s.currency.toUpperCase());
@@ -592,8 +634,14 @@ export async function getSpendingForecast(opts: {
   const recurring = recurringInHome(subscriptionsInHome(subscriptions, rates, home));
   const { outCents: recurringMonthlyOutCents, inCents: recurringMonthlyInCents, keys } = recurring;
 
-  const habitualOut = detectHabitualParties(habitualOutRows, "out", keys, rates, home);
-  const habitualIn = detectHabitualParties(habitualInRows, "in", keys, rates, home);
+  // For one account, a series the household pays or receives elsewhere now
+  // (a paycheck that moved) isn't habitual here either: amounts come from
+  // this account's series, exclusions from all of them.
+  const household = accountId === undefined ? keys : recurringKeysOf(allSubscriptions);
+  const habitualOut = detectHabitualParties(habitualOutRows, "out", household, rates, home);
+  const habitualIn = detectHabitualParties(habitualInRows, "in", household, rates, home);
+  const movedOut = movedAwayByMonth(habitualOutRows, "out", household, keys, rates, home);
+  const movedIn = movedAwayByMonth(habitualInRows, "in", household, keys, rates, home);
   const unconverted = new Set([
     ...historyUnconverted,
     ...recurring.unconverted,
@@ -626,7 +674,13 @@ export async function getSpendingForecast(opts: {
   // about an unusual high-spend April skewing the next-month projection is
   // exactly the case median solves.
   const variableExpenseSamples = history.map((m) =>
-    Math.max(0, m.expenseCents - recurringMonthlyOutCents - habitualMonthlyOutCents),
+    Math.max(
+      0,
+      m.expenseCents -
+        (movedOut.get(m.month) ?? 0) -
+        recurringMonthlyOutCents -
+        habitualMonthlyOutCents,
+    ),
   );
   const variableMonthlyExpenseCents =
     variableExpenseSamples.length > 0 ? Math.round(median(variableExpenseSamples)) : 0;
@@ -643,7 +697,9 @@ export async function getSpendingForecast(opts: {
     fixedIncomeFromDetection > 0
       ? fixedIncomeFromDetection
       : months > 0
-        ? Math.round(median(history.map((m) => m.incomeCents)))
+        ? Math.round(
+            median(history.map((m) => Math.max(0, m.incomeCents - (movedIn.get(m.month) ?? 0)))),
+          )
         : 0;
 
   const projectedMonths: ForecastMonth[] = [];

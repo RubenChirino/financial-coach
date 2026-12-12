@@ -360,6 +360,46 @@ describe("getSpendingForecast", () => {
     expect(await of()).toEqual([["Gym", "Cloudbox"], 1]);
   });
 
+  it("doesn't project a paycheck that moved on the account it left", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    const [first] = await fixture.db.select().from(accounts).where(eq(accounts.id, accountId));
+    const [other] = await fixture.db
+      .insert(accounts)
+      .values({
+        userId: USER,
+        requisitionId: first!.requisitionId,
+        providerAccountId: "enc-payroll",
+        name: "Payroll account",
+      })
+      .returning({ id: accounts.id });
+    await fixture.db
+      .insert(recurringSubscriptions)
+      .values({ ...sub("Payroll", -200_000, "EUR"), seriesKey: "+payroll" });
+    // January to March on Everyday, April on the new account.
+    await fixture.db.insert(transactions).values({
+      userId: USER,
+      accountId: other!.id,
+      externalId: "payroll-april",
+      bookingDate: new Date(Date.UTC(2026, 3, 1, 12)),
+      amountCents: 200_000,
+      currency: "EUR",
+      merchantName: "Payroll",
+      rawDescription: "Payroll",
+      needsReview: false,
+    });
+    const income = async (id: number) =>
+      (await getSpendingForecast({ userId: USER, accountId: id })).months[0]?.projectedIncomeCents;
+
+    expect(await income(other!.id)).toBe(200_000);
+    // Everyday keeps Gigco's €400, not the paycheck again.
+    expect(await income(accountId)).toBe(40_000);
+    // Nor through the fallback, once nothing else is detected there.
+    await fixture.db.delete(transactions).where(eq(transactions.merchantName, "Gigco"));
+    expect(await income(accountId)).toBe(0);
+  });
+
   it("finds overlapping subscriptions, and counts each category's saving once", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(APRIL_15);
