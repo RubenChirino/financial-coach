@@ -22,8 +22,7 @@ export interface CategoryWithSpend {
   unconverted: string[];
 }
 
-function monthStart(): { start: Date; end: Date } {
-  const now = new Date();
+function monthStart(now: Date): { start: Date; end: Date } {
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
   return { start, end };
@@ -34,8 +33,12 @@ function monthStart(): { start: Date; end: Date } {
  * summed per currency in SQL, then each sum converted at the latest stored
  * rate. A currency without a rate is left out and listed in `unconverted`.
  */
-export async function listCategoriesWithSpend(userId: number): Promise<CategoryWithSpend[]> {
-  const { start, end } = monthStart();
+export async function listCategoriesWithSpend(
+  userId: number,
+  /** The caller's clock, so its other figures are for the same month. */
+  now: Date = new Date(),
+): Promise<CategoryWithSpend[]> {
+  const { start, end } = monthStart(now);
   const [home, rows] = await Promise.all([
     homeCurrencyOf(userId),
     db

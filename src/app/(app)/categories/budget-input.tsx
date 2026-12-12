@@ -33,8 +33,10 @@ export function BudgetInput({
   // failure. Each save is numbered: only the latest one's answer is shown.
   const sent = useRef<number | null | undefined>(budgetCents || null);
   const latest = useRef(0);
-  // Typing since a save was sent: its answer is about a value no longer shown.
+  // Typing since a save was sent: its answer is about a value no longer shown,
+  // unless the field went back to it. `shown` is what the field holds now.
   const edits = useRef(0);
+  const shown = useRef(value);
   const [state, setState] = useState<"idle" | "saved" | "invalid" | "failed">("idle");
   const [pending, startTransition] = useTransition();
 
@@ -45,9 +47,8 @@ export function BudgetInput({
   }, [state]);
 
   function commit() {
-    const typed = value.trim() === "" ? null : parseCents(value);
-    if (typed === undefined) return setState("invalid");
-    const cents = typed || null; // a budget of zero is no budget
+    const cents = centsOf(value);
+    if (cents === undefined) return setState("invalid");
     if (cents === sent.current) return setState("idle");
     sent.current = cents;
     const request = ++latest.current;
@@ -62,7 +63,7 @@ export function BudgetInput({
       if (latest.current !== request) return;
       // Still retryable after a failure, whatever the field holds now.
       if (!ok) sent.current = undefined;
-      if (edits.current !== edit) return;
+      if (edits.current !== edit && centsOf(shown.current) !== cents) return;
       setState(ok ? "saved" : "failed");
     });
   }
@@ -79,6 +80,7 @@ export function BudgetInput({
           value={value}
           onChange={(e) => {
             edits.current++;
+            shown.current = e.currentTarget.value;
             setValue(e.currentTarget.value);
             setState("idle");
           }}
@@ -113,4 +115,11 @@ export function BudgetInput({
       </p>
     </div>
   );
+}
+
+/** The budget a field's text stands for: null for none (empty or zero), undefined if unreadable. */
+function centsOf(text: string): number | null | undefined {
+  const typed = text.trim() === "" ? null : parseCents(text);
+  if (typed === undefined) return undefined;
+  return typed || null;
 }

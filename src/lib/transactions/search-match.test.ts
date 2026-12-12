@@ -25,6 +25,15 @@ describe("search matching", () => {
     expect(textMatches("axb", searchPattern("a.b"))).toBe(false);
   });
 
+  it("takes hyphens, slashes and brackets literally without throwing", () => {
+    expect(textMatches("Co-op market", searchPattern("co-op"))).toBe(true);
+    expect(textMatches("coop", searchPattern("co-op"))).toBe(false);
+    expect(textMatches("a - b", searchPattern("-"))).toBe(true);
+    expect(textMatches("[a-b]", searchPattern("[a-b]"))).toBe(true);
+    expect(textMatches("a/b", searchPattern("a/b"))).toBe(true);
+    expect(textMatches("x^y\\z", searchPattern("^y\\"))).toBe(true);
+  });
+
   it("matches everything without a term, and nothing without text", () => {
     expect(textMatches(null, searchPattern("  "))).toBe(true);
     expect(textMatches(null, searchPattern("x"))).toBe(false);

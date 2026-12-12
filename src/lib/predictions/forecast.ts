@@ -584,11 +584,19 @@ async function inAccount(
     // A series in a known currency goes by its own payments only; a payment in
     // another currency is another series. And by payments of about its amount:
     // a small purchase from the same merchant isn't the charge moving.
+    // When no payment is near the average (an average of spread-out charges,
+    // like 10 and 30 averaging 20), that is no sign the charge moved: the
+    // series' own latest payment says where it is paid.
     const average = Math.abs(s.averageAmountCents);
-    const last = (byKey.get(s.currency ? `${key} ${s.currency.toUpperCase()}` : key) ?? [])
-      .filter((p) => Math.abs(p.cents - average) <= average * SERIES_AMOUNT_BAND)
-      .reduce<Seen | null>((a, p) => (a === null || p.at > a.at ? p : a), null);
-    return last?.accountId === accountId;
+    const payments = byKey.get(s.currency ? `${key} ${s.currency.toUpperCase()}` : key) ?? [];
+    const near = payments.filter(
+      (p) => Math.abs(p.cents - average) <= average * SERIES_AMOUNT_BAND,
+    );
+    const latest = (near.length > 0 ? near : payments).reduce<Seen | null>(
+      (a, p) => (a === null || p.at > a.at ? p : a),
+      null,
+    );
+    return latest?.accountId === accountId;
   });
 }
 

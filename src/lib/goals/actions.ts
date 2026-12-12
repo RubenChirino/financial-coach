@@ -117,10 +117,12 @@ export async function updateGoalAction(input: UpdateGoalInput): Promise<GoalActi
       .from(goals)
       .where(and(eq(goals.id, input.id), eq(goals.userId, session.userId)))
       .limit(1);
+    // Compared before the clamp: lowering only the target clamps the saved
+    // amount without the user having typed one.
     const unlink =
       input.categoryId === undefined &&
       current?.categoryId != null &&
-      current.savedCents !== savedCents;
+      current.savedCents !== Math.max(0, input.savedCents);
 
     await db
       .update(goals)

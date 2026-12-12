@@ -33,12 +33,15 @@ export default async function CategoriesPage({
   if (!session) redirect("/lock");
   const { userId } = session;
   const sp = (await searchParams) ?? {};
+  // One clock for the list and the history: across midnight at a month's
+  // end, this month's totals must stay with this month.
+  const now = new Date();
 
   const [t, messages, locale, rows, month, lastMonth, spending, lastSpending] = await Promise.all([
     getTranslations("categories"),
     getMessages(),
     getLocale(),
-    listCategoriesWithSpend(userId),
+    listCategoriesWithSpend(userId, now),
     getMonthSummary(userId, 0),
     getMonthSummary(userId, -1),
     getDailyCumulativeSpend(userId, 0),
@@ -61,6 +64,7 @@ export default async function CategoriesPage({
   const selected = picked ?? (stableDefault(listed) as CategoryWithSpend);
   const [history, { rows: payments }] = await Promise.all([
     getCategoryHistory(userId, selected.id, {
+      now,
       current: { spentCents: selected.spentThisMonthCents, unconverted: selected.unconverted },
     }),
     listTransactions({ userId, categoryId: selected.id, limit: RECENT }),

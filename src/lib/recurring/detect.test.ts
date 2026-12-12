@@ -10,7 +10,9 @@ vi.mock("@/lib/auth/session", () => ({
 
 const { accounts, categories, institutions, recurringSubscriptions, requisitions, transactions } =
   await import("@/db/schema");
-const { detectRecurringSubscriptions, evaluateMerchant } = await import("./detect");
+const { detectRecurringSubscriptions, evaluateMerchant, pendingRebuildFor } = await import(
+  "./detect"
+);
 const { setSubscriptionActiveAction } = await import("./actions");
 const { and, eq, lte } = await import("drizzle-orm");
 
@@ -819,5 +821,21 @@ describe("detectRecurringSubscriptions (DB)", () => {
           .where(eq(recurringSubscriptions.merchantName, "Old Gym")),
       ).toEqual([]);
     });
+  });
+});
+
+describe("rebuild keys after a failed run", () => {
+  it("keeps them owed until a run for that user succeeds", async () => {
+    const batch = vi.spyOn(fixture.db, "batch").mockRejectedValueOnce(new Error("disk full"));
+    await expect(
+      detectRecurringSubscriptions({ userId: 77, now: NOW, rebuild: new Set(["gym|3000"]) }),
+    ).rejects.toThrow("disk full");
+    expect([...pendingRebuildFor(77)]).toEqual(["gym|3000"]);
+    expect(pendingRebuildFor(USER).size).toBe(0);
+
+    // The next ordinary run takes them over, and clears them once it succeeds.
+    await detectRecurringSubscriptions({ userId: 77, now: NOW });
+    expect(pendingRebuildFor(77).size).toBe(0);
+    batch.mockRestore();
   });
 });

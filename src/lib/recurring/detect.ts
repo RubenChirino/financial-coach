@@ -227,9 +227,44 @@ interface DetectOptions {
  * need a much longer window to accumulate 3 occurrences) — pass a larger
  * `lookbackDays` explicitly if that's needed.
  */
+/**
+ * Series a run was asked to rebuild but failed to, by user. The next run for
+ * that user rebuilds them too, whoever starts it (a sync, an import, another
+ * edit), so a failed refresh after an edit is repaired by the next one. Kept
+ * in memory: a restart loses them, and "kept" runs rebuild every series.
+ */
+const pendingRebuild = new Map<number, Set<string>>();
+
 export async function detectRecurringSubscriptions(
   opts: DetectOptions,
 ): Promise<DetectedSubscription[]> {
+  const { userId } = opts;
+  const owed = pendingRebuild.get(userId);
+  const rebuild: ReadonlySet<string> | "kept" =
+    opts.rebuild === "kept" ? "kept" : new Set([...(owed ?? []), ...(opts.rebuild ?? [])]);
+  try {
+    const detected = await detectOnce({ ...opts, rebuild });
+    // Only what this run was given: keys a run started meanwhile added stay owed.
+    const left = pendingRebuild.get(userId);
+    if (left) {
+      if (rebuild !== "kept") for (const key of rebuild) left.delete(key);
+      if (rebuild === "kept" || left.size === 0) pendingRebuild.delete(userId);
+    }
+    return detected;
+  } catch (err) {
+    if (rebuild !== "kept" && rebuild.size > 0) {
+      pendingRebuild.set(userId, new Set([...(pendingRebuild.get(userId) ?? []), ...rebuild]));
+    }
+    throw err;
+  }
+}
+
+/** Test hook: the keys still owed to a user. */
+export function pendingRebuildFor(userId: number): ReadonlySet<string> {
+  return pendingRebuild.get(userId) ?? new Set();
+}
+
+async function detectOnce(opts: DetectOptions): Promise<DetectedSubscription[]> {
   const { userId } = opts;
   const lookbackDays = opts.lookbackDays ?? 270;
   const now = opts.now ?? new Date();

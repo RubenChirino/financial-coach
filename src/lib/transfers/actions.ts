@@ -16,7 +16,8 @@ export interface TransferActionResult {
 
 /**
  * Recurring detection leaves transfers out, so a series can appear or vanish
- * when one changes. A failure leaves the next run to do it.
+ * when one changes. A failure leaves the next run to do it, rebuild keys
+ * included (detection keeps them owed until a run succeeds).
  */
 /** `rebuild`: series whose charges changed, so a kept row's average is redone. */
 async function refreshRecurring(userId: number, rebuild?: ReadonlySet<string>) {
@@ -86,6 +87,9 @@ export async function unlinkTransferAction(txId: number): Promise<TransferAction
   if (session.isGuest) return { ok: false, error: "guestReadOnly" };
 
   const ids = await legsInGroup(session.userId, txId);
+  // Read before the change: a failed lookup then leaves the transfer as it
+  // was, and the user can simply try again.
+  const rebuild = await seriesOf(session.userId, ids);
   for (const id of ids) {
     await db
       .update(transactions)
@@ -94,7 +98,7 @@ export async function unlinkTransferAction(txId: number): Promise<TransferAction
   }
   // The legs are charges again: a stopped series they belong to is rebuilt
   // with them, even when they're older than detection looks.
-  await refreshRecurring(session.userId, await seriesOf(session.userId, ids));
+  await refreshRecurring(session.userId, rebuild);
   revalidateMoneyViews();
   revalidatePath("/subscriptions");
   return { ok: true };
