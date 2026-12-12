@@ -1398,7 +1398,8 @@
     "goalReaches": "Si pusieras todo lo que te queda cada mes (<amount></amount>), llegarías en {date}.",
     "goalShort": "Para llegar en {date} necesitas <amount></amount> al mes más de lo que te queda.",
     "profileUnsaved": "Son respuestas de ejemplo hasta que guardes las tuyas.",
-    "profileGuest": "El modo invitado es de solo lectura: inicia sesión para guardar tu perfil."
+    "profileGuest": "El modo invitado es de solo lectura: inicia sesión para guardar tu perfil.",
+    "goalBeyond": "Poniendo todo lo que te sobra cada mes (<amount></amount>) tardarías más de 50 años."
   },
   "investments": {
     "title": "Inversiones",

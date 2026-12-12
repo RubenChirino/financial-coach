@@ -223,12 +223,15 @@ function OutlookRow({
   } else {
     const p = o.projection;
     title = o.goal.title;
-    body = p
-      ? t.rich(p.reaches ? "goalReaches" : "goalShort", {
-          amount: () => money(p.monthlyCents),
-          date: month(p.reaches ? p.by : p.deadline),
-        })
-      : t("goalProjectionStalled");
+    const date = p ? (p.reaches ? p.by : p.deadline) : null;
+    body = !p
+      ? t("goalProjectionStalled")
+      : date === null
+        ? t.rich("goalBeyond", { amount: () => money(p.monthlyCents) })
+        : t.rich(p.reaches ? "goalReaches" : "goalShort", {
+            amount: () => money(p.monthlyCents),
+            date: month(date),
+          });
   }
   return (
     <Link

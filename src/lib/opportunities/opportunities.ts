@@ -56,8 +56,11 @@ export type Outlook =
         | null
         /** The deadline needs `monthlyCents` more than is left over. */
         | { reaches: false; deadline: Date; monthlyCents: number }
-        /** Putting all of `monthlyCents` in gets there by `by`. */
-        | { reaches: true; by: Date; monthlyCents: number };
+        /**
+         * Putting all of `monthlyCents` in gets there by `by`; null when that
+         * is more than `GOAL_HORIZON_MONTHS` away.
+         */
+        | { reaches: true; by: Date | null; monthlyCents: number };
     }
   | { kind: "emergency_gap"; threeMonthsCents: number; sixMonthsCents: number };
 
@@ -191,8 +194,20 @@ function outlookOf(
   return out;
 }
 
-function projectGoal(
-  goal: typeof goals.$inferSelect,
+/** Fifty years: a completion date further out is no date to show. */
+export const GOAL_HORIZON_MONTHS = 600;
+
+/**
+ * Where a goal gets to if everything left over each month goes into it. One
+ * schedule for both answers: what is left over at the end of a month counts on
+ * the first of the next, so a deadline gets the contributions of the months
+ * that start before it.
+ */
+export function projectGoal(
+  goal: Pick<
+    typeof goals.$inferSelect,
+    "id" | "title" | "emoji" | "targetCents" | "savedCents" | "deadline"
+  >,
   monthlyNetCents: number,
   now: Date,
 ): Outlook | null {
@@ -203,20 +218,34 @@ function projectGoal(
     goal: { id: goal.id, title: goal.title, emoji: goal.emoji },
   };
   if (monthlyNetCents <= 0) return { ...base, projection: null };
-  const short = (pace.monthlyCents ?? 0) - monthlyNetCents;
-  if (goal.deadline && short > 0) {
-    return {
-      ...base,
-      projection: { reaches: false, deadline: goal.deadline, monthlyCents: short },
-    };
-  }
   const months = Math.ceil(pace.leftCents / monthlyNetCents);
+  if (goal.deadline) {
+    const fit =
+      goal.deadline.getUTCFullYear() * 12 +
+      goal.deadline.getUTCMonth() -
+      (now.getUTCFullYear() * 12 + now.getUTCMonth());
+    if (months > fit) {
+      // None fit when the deadline is this month: all of it is short.
+      const needed = Math.ceil(pace.leftCents / Math.max(1, fit));
+      return {
+        ...base,
+        projection: {
+          reaches: false,
+          deadline: goal.deadline,
+          monthlyCents: fit > 0 ? needed - monthlyNetCents : pace.leftCents,
+        },
+      };
+    }
+  }
   return {
     ...base,
     projection: {
       reaches: true,
       // The first of the month: the 31st plus a month would skip one.
-      by: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + months, 1)),
+      by:
+        months > GOAL_HORIZON_MONTHS
+          ? null
+          : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + months, 1)),
       monthlyCents: monthlyNetCents,
     },
   };

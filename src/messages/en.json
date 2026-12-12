@@ -1398,7 +1398,8 @@
     "goalReaches": "Putting in everything you have left each month (<amount></amount>) would get you there by {date}.",
     "goalShort": "To make it by {date} you need <amount></amount> a month more than you have left.",
     "profileUnsaved": "These are sample answers until you save yours.",
-    "profileGuest": "Guest mode is read-only: sign in to save your profile."
+    "profileGuest": "Guest mode is read-only: sign in to save your profile.",
+    "goalBeyond": "Putting in everything you have left each month (<amount></amount>) would take more than 50 years."
   },
   "investments": {
     "title": "Investments",

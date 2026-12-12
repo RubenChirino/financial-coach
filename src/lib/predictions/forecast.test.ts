@@ -18,7 +18,9 @@ const {
 } = await import("@/db/schema");
 const { eq } = await import("drizzle-orm");
 const { getSpendingForecast, isCompleteForecast, summarizeForecast } = await import("./forecast");
-const { buildOpportunities, savingsTotal } = await import("@/lib/opportunities/opportunities");
+const { buildOpportunities, projectGoal, savingsTotal } = await import(
+  "@/lib/opportunities/opportunities"
+);
 
 // Home is EUR. 1 EUR = 1.25 USD, so $1 = €0.80; no GBP rate is stored.
 const USER = 1;
@@ -610,5 +612,46 @@ describe("getSpendingForecast", () => {
     // £1,000 = €1,250 a month; 10 francs = €5 a month.
     expect(f.inputs.avgMonthlyIncomeCents).toBe(125_000);
     expect(f.inputs.recurringMonthlyOutCents).toBe(500);
+  });
+});
+
+describe("projectGoal", () => {
+  const APRIL = new Date("2026-04-15T12:00:00Z");
+  const goal = (leftCents: number, deadline: string | null) => ({
+    id: 1,
+    title: "Trip",
+    emoji: "✈️",
+    targetCents: leftCents,
+    savedCents: 0,
+    deadline: deadline ? new Date(`${deadline}T00:00:00Z`) : null,
+  });
+  const projection = (o: ReturnType<typeof projectGoal>) =>
+    o?.kind === "goal_projection" ? o.projection : undefined;
+
+  it("checks a deadline on the schedule it dates completion with", () => {
+    // €140 at €100 a month needs two months: June 1, after a May 29 deadline.
+    expect(projection(projectGoal(goal(14_000, "2026-05-29"), 10_000, APRIL))).toEqual({
+      reaches: false,
+      deadline: new Date("2026-05-29T00:00:00Z"),
+      monthlyCents: 4_000,
+    });
+    expect(projection(projectGoal(goal(14_000, "2026-06-03"), 10_000, APRIL))).toMatchObject({
+      reaches: true,
+      by: new Date("2026-06-01T00:00:00Z"),
+    });
+  });
+
+  it("is all short when no month starts before the deadline", () => {
+    expect(projection(projectGoal(goal(14_000, "2026-04-28"), 10_000, APRIL))).toMatchObject({
+      reaches: false,
+      monthlyCents: 14_000,
+    });
+  });
+
+  it("gives no date more than fifty years away", () => {
+    expect(projection(projectGoal(goal(5_000_000, null), 1, APRIL))).toMatchObject({
+      reaches: true,
+      by: null,
+    });
   });
 });
