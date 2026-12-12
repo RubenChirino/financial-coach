@@ -41,7 +41,9 @@ const KEPT = new Set([
 ]);
 
 async function seed() {
-  await fixture.db.insert(users).values({ id: USER, encryptionSalt: "a" });
+  await fixture.db
+    .insert(users)
+    .values({ id: USER, encryptionSalt: "a", pinHash: "h", pinSalt: "p", role: "owner" });
   const [sys] = await fixture.db
     .insert(categories)
     .values({ slug: "groceries", nameEs: "x", nameEn: "x", icon: "x", color: "#000" })
@@ -169,7 +171,7 @@ describe("wipeLocalInstallation", () => {
       "CREATE TRIGGER fail_wipe BEFORE DELETE ON users BEGIN SELECT RAISE(ABORT, 'boom'); END",
     );
     try {
-      await expect(wipeLocalInstallation()).rejects.toThrow(/boom/);
+      await expect(wipeLocalInstallation(USER)).rejects.toThrow(/boom/);
     } finally {
       await fixture.client.execute("DROP TRIGGER fail_wipe");
     }
@@ -177,8 +179,14 @@ describe("wipeLocalInstallation", () => {
     expect(before).toEqual(expect.arrayContaining(["accounts", "transactions", "users"]));
   });
 
+  it("does nothing for anyone but the current owner", async () => {
+    const before = await nonEmptyTables();
+    expect(await wipeLocalInstallation(USER + 1)).toBe(false);
+    expect(await nonEmptyTables()).toEqual(before);
+  });
+
   it("empties every user table and keeps the system taxonomy and built-in rules", async () => {
-    await wipeLocalInstallation();
+    expect(await wipeLocalInstallation(USER)).toBe(true);
     expect((await nonEmptyTables()).filter((t) => !KEPT.has(t))).toEqual([]);
     const cats = await fixture.db
       .select({ slug: categories.slug, isSystem: categories.isSystem })
