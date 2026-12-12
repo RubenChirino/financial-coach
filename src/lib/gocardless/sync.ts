@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, requisitions } from "@/db/schema";
 import { type LinkResult, linkProviderAccounts, normalizeAccountNumber } from "@/lib/accounts/link";
+import { syncedThrough } from "@/lib/accounts/linked";
 import { decryptField, encryptField, FIELD } from "@/lib/crypto";
 import { upsertInstitution as upsertInstitutionRow } from "@/lib/ingest/institutions";
 import {
@@ -175,13 +176,8 @@ export async function syncGoCardlessAccounts(
     })
     .from(accounts)
     .innerJoin(requisitions, eq(accounts.requisitionId, requisitions.id))
-    .where(
-      and(
-        eq(requisitions.userId, opts.userId),
-        eq(requisitions.status, "linked"),
-        eq(requisitions.provider, "gocardless"),
-      ),
-    );
+    // Imported accounts aren't GoCardless's to fetch.
+    .where(syncedThrough(opts.userId, "gocardless"));
 
   const parts: AccountIngest[] = [];
   let failed = 0;

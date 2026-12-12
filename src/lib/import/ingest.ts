@@ -5,7 +5,7 @@ import { and, asc, eq, isNull, or, type SQL } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, importBatches, requisitions } from "@/db/schema";
 import { accountNumberDigest, normalizeAccountNumber } from "@/lib/accounts/link";
-import { IMPORTED_INSTITUTION_GCID } from "@/lib/accounts/local-institutions";
+import { IMPORTED_INSTITUTION_GCID, IMPORTED_REFERENCE } from "@/lib/accounts/local-institutions";
 import { decryptField, encryptField, FIELD } from "@/lib/crypto";
 import { formatIban, maskAccountNumber } from "@/lib/format/iban";
 import { upsertInstitution } from "@/lib/ingest/institutions";
@@ -26,7 +26,6 @@ import type { ParsedCsvRow } from "./csv";
  * filters by `requisitions.status = "linked"` AND hits the API — we gate the
  * imported-path elsewhere, below.
  */
-const IMPORTED_REFERENCE = "imported-local";
 const IMPORTED_ACCOUNT_PLACEHOLDER = "imported-local-account";
 
 export interface EnsureImportedAccountResult {

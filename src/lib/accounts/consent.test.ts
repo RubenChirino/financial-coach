@@ -17,7 +17,7 @@ describe("knownConsentExpiry", () => {
 
 describe("consentNotice", () => {
   const now = new Date("2026-12-11T12:00:00Z");
-  const on = (iso: string, status = "linked") => consentNotice(new Date(iso), status, now);
+  const on = (iso: string, status = "linked") => consentNotice(new Date(iso), status, now, "UTC");
 
   it("says nothing while the end is far off or unknown", () => {
     expect(on("2027-02-01T00:00:00Z")).toBeNull();
@@ -27,6 +27,19 @@ describe("consentNotice", () => {
   it("warns in the last two weeks, down to the last day", () => {
     expect(on("2026-12-25T12:00:00Z")).toEqual({ state: "soon", days: 14 });
     expect(on("2026-12-11T18:00:00Z")).toEqual({ state: "soon", days: 0 });
+  });
+
+  it("counts calendar days: early tomorrow is tomorrow, not today", () => {
+    expect(on("2026-12-12T06:00:00Z")).toEqual({ state: "soon", days: 1 });
+    const late = new Date("2026-12-11T23:00:00Z");
+    expect(consentNotice(new Date("2026-12-12T01:00:00Z"), "linked", late, "UTC")).toEqual({
+      state: "soon",
+      days: 1,
+    });
+    // The same instants in Madrid (UTC+1) are both on December 12.
+    expect(
+      consentNotice(new Date("2026-12-12T01:00:00Z"), "linked", late, "Europe/Madrid"),
+    ).toEqual({ state: "soon", days: 0 });
   });
 
   it("reports an ended one, by its date or by the bank's own word", () => {
