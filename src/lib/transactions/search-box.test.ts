@@ -17,4 +17,15 @@ describe("transactionSearch", () => {
     transactionSearch.arrived("/goals");
     expect(transactionSearch.take()).toBeNull();
   });
+
+  it("marks a reveal, once, and only for the term it came with", () => {
+    transactionSearch.reveal();
+    expect(transactionSearch.takeReveal()).toBe(true);
+    expect(transactionSearch.take()).toBe("");
+    expect(transactionSearch.takeReveal()).toBe(false);
+    transactionSearch.reveal();
+    transactionSearch.send("luna");
+    expect(transactionSearch.takeReveal()).toBe(false);
+    expect(transactionSearch.take()).toBe("luna");
+  });
 });

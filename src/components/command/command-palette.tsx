@@ -112,8 +112,11 @@ export default function CommandPalette({
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<{ query: string; results: CommandResults } | null>(null);
   const [loading, setLoading] = useState(false);
-  const [active, setActive] = useState(0);
+  // The chosen row, by id: results arriving for the same query keep it
+  // chosen even when they move it; a new query starts at the first row.
+  const [activeId, setActiveId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const tourPending = useRef(false);
 
   const commands = useMemo(
     () =>
@@ -202,9 +205,13 @@ export default function CommandPalette({
     return out;
   }, [trimmed, commands, found, hasData, t]);
 
-  // A new list starts at its first row.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the rows change
-  useEffect(() => setActive(0), [rows]);
+  const active = Math.max(
+    0,
+    rows.findIndex((r) => r.id === activeId),
+  );
+  const setActive = (index: number) => setActiveId(rows[index]?.id ?? null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the query changes
+  useEffect(() => setActiveId(null), [trimmed]);
   useEffect(() => {
     if (!open) {
       setQuery("");
@@ -238,8 +245,9 @@ export default function CommandPalette({
         });
         return;
       case "tour":
-        // After the dialog has closed, so the tour's first step gets the focus.
-        setTimeout(() => tourStore.get()?.(), 0);
+        // Started once the dialog has closed (onCloseAutoFocus), so the tour's
+        // first step gets the focus, not the button that opened ⌘K.
+        tourPending.current = true;
         return;
       case "lock":
         startTransition(() => lockAction());
@@ -251,8 +259,8 @@ export default function CommandPalette({
     onOpenChange(false);
     if (row.run.kind === "href") {
       // A result shown on /transactions (a day in an account) must not stay
-      // hidden behind a term typed there earlier: clear it, in memory.
-      if (row.run.href.startsWith("/transactions")) transactionSearch.send("");
+      // hidden behind a term or filter chosen there earlier: clear them.
+      if (row.run.href.startsWith("/transactions")) transactionSearch.reveal();
       router.push(row.run.href);
     } else if (row.run.kind === "search-all") {
       // The search text travels in memory, never in the URL.
@@ -281,6 +289,13 @@ export default function CommandPalette({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        onCloseAutoFocus={(e) => {
+          if (!tourPending.current) return;
+          // This close only: the tour takes the focus instead of the opener.
+          tourPending.current = false;
+          e.preventDefault();
+          tourStore.get()?.();
+        }}
         hideClose
         className="top-[12vh] max-w-xl translate-y-0 gap-0 overflow-hidden p-0"
         aria-describedby={`${ids}-desc`}

@@ -118,7 +118,7 @@ export async function searchCommands(
         amount: { cents: t.amountCents, currency: t.currency },
       };
     }),
-    holdings: rankMatches(query, holdings, (h) => [h.name, h.symbol])
+    holdings: rankMatches(query, holdings, (h) => [h.name, ...h.symbols])
       .slice(0, RESULT_LIMITS.holdings)
       .map((h) => ({
         id: `holding:${h.key}`,
@@ -153,18 +153,30 @@ export async function searchCommands(
   };
 }
 
-/** The holdings the user has open, by the key the holding sheet opens. */
+/**
+ * The holdings the user has open, by the key the holding sheet opens. Named
+ * and labelled as the portfolio shows them, by the listing with the most open
+ * units; found by any of their open listings' symbols.
+ */
 async function openHoldings(
   userId: number,
-): Promise<{ key: string; name: string; symbol: string }[]> {
+): Promise<{ key: string; name: string; symbol: string; symbols: string[] }[]> {
   const ledger = await loadLedger(userId);
   const { open } = buildLots(toLedgerTxns(ledger));
-  const out = new Map<string, { key: string; name: string; symbol: string }>();
+  const unitsByKey = new Map<string, Map<number, number>>();
   for (const lot of open) {
     const key = `${lot.securityId}:${lot.ownership}`;
-    const listing = ledger.listings.get(lot.listingId);
-    if (!listing || out.has(key)) continue;
-    out.set(key, { key, name: listing.name, symbol: listing.symbol });
+    const byListing = unitsByKey.get(key) ?? new Map<number, number>();
+    byListing.set(lot.listingId, (byListing.get(lot.listingId) ?? 0) + lot.unitsE8);
+    unitsByKey.set(key, byListing);
   }
-  return [...out.values()];
+  return [...unitsByKey].flatMap(([key, byListing]) => {
+    const listings = [...byListing]
+      .sort((a, b) => b[1] - a[1])
+      .flatMap(([id]) => ledger.listings.get(id) ?? []);
+    const primary = listings[0];
+    if (!primary) return [];
+    const symbols = [...new Set(listings.map((l) => l.symbol))];
+    return [{ key, name: primary.name, symbol: primary.symbol, symbols }];
+  });
 }

@@ -985,6 +985,7 @@
           "spending_trend": "Income and spending by month",
           "category_breakdown": "This month by category",
           "category_trend": "{category} by month",
+          "category_trend_none": "A category by month",
           "budget_status": "Budgets this month",
           "subscriptions": "Subscriptions by monthly cost",
           "forecast": "Income and spending ahead",

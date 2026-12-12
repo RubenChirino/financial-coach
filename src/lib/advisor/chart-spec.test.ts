@@ -61,9 +61,9 @@ describe("contentFromSteps", () => {
       {
         content: [
           { type: "text", text: "Your subscriptions:" },
-          { type: "tool-call", toolName: "show_chart", input: spec },
+          { type: "tool-call", toolName: "show_chart", toolCallId: "c1", input: spec },
         ],
-        toolResults: [{ toolName: "show_chart", input: spec, output: drawn(spec) }],
+        toolResults: [{ toolName: "show_chart", toolCallId: "c1", output: drawn(spec) }],
       },
       { content: [{ type: "text", text: "Gym is the biggest." }] },
     ]);
@@ -78,14 +78,19 @@ describe("contentFromSteps", () => {
     const content = contentFromSteps([
       {
         content: [
-          { type: "tool-call", toolName: "show_chart", input: spec },
-          { type: "tool-call", toolName: "show_chart", input: { kind: "net_worth" } },
+          { type: "tool-call", toolName: "show_chart", toolCallId: "c1", input: spec },
+          {
+            type: "tool-call",
+            toolName: "show_chart",
+            toolCallId: "c2",
+            input: { kind: "net_worth" },
+          },
         ],
         toolResults: [
-          { toolName: "show_chart", input: spec, output: empty },
+          { toolName: "show_chart", toolCallId: "c1", output: empty },
           {
             toolName: "show_chart",
-            input: { kind: "net_worth" },
+            toolCallId: "c2",
             output: { ...drawn({ kind: "net_worth" }), shape: null, refused: "limit" },
           },
         ],
@@ -93,5 +98,37 @@ describe("contentFromSteps", () => {
       { content: [{ type: "text", text: "You have no goals yet." }] },
     ]);
     expect(content).toBe("You have no goals yet.");
+  });
+
+  it("matches each call to its own result: of three identical calls, the refused one leaves none", () => {
+    const spec = { kind: "net_worth" };
+    const call = (id: string) => ({
+      type: "tool-call",
+      toolName: "show_chart",
+      toolCallId: id,
+      input: spec,
+    });
+    const content = contentFromSteps([
+      {
+        content: [call("a"), call("b"), call("c")],
+        toolResults: [
+          { toolName: "show_chart", toolCallId: "a", output: drawn(spec) },
+          { toolName: "show_chart", toolCallId: "b", output: drawn(spec) },
+          {
+            toolName: "show_chart",
+            toolCallId: "c",
+            output: { ...drawn(spec), shape: null, refused: "limit" },
+          },
+        ],
+      },
+    ]);
+    expect(splitChartMarkers(content).filter((p) => p.type === "chart")).toHaveLength(2);
+  });
+
+  it("keeps marker text the model wrote as text, never a chart", () => {
+    const quoted = `A marker looks like ${chartMarker({ kind: "net_worth" })}.`;
+    const content = contentFromSteps([{ content: [{ type: "text", text: quoted }] }]);
+    expect(splitChartMarkers(content)).toEqual([{ type: "text", text: quoted }]);
+    expect(describeChartMarkers(content)).not.toContain("chart shown");
   });
 });
