@@ -92,13 +92,7 @@ export function RecLineCard({
     ...(line.isin ? [line.isin] : []),
   ];
 
-  const reason =
-    line.rationale ??
-    (line.pick.length > 0
-      ? t("line.picked", {
-          reasons: line.pick.map((p) => t(`pick.${p}`, { currency: home })).join(", "),
-        })
-      : null);
+  const reason = line.rationale ?? rulesReason(line, t, home);
 
   return (
     <article className={cn("glass rounded-card p-4", !line.inPlan && "opacity-75")}>
@@ -193,6 +187,24 @@ export function RecLineCard({
       </div>
     </article>
   );
+}
+
+/** Why code chose the line, when no model wrote a reason. */
+function rulesReason(
+  line: RecLine,
+  t: ReturnType<typeof useTranslations<"investments.ui.recs">>,
+  home: string,
+): string | null {
+  if (line.pick.length > 0) {
+    const reasons = line.pick.map((p) => t(`pick.${p}`, { currency: home })).join(", ");
+    return t("line.picked", { reasons });
+  }
+  if (!line.quant) return null;
+  const factors = line.quant.factors.map((f) => t(`factors.${f}`)).join(", ");
+  // Only a score above its peers is a reason to hold it; otherwise yield or cost was.
+  return line.quant.score !== null && line.quant.score > 0 && factors
+    ? t("line.optimized", { factors })
+    : t("line.optimizedPlain");
 }
 
 function StatusBadges({ line }: { line: RecLine }) {

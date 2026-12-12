@@ -15,7 +15,7 @@ import type { RecLine, TierOrders, TierProjection } from "@/lib/investments/reco
 import type { SleeveWeights } from "@/lib/investments/tiers";
 import { BPS, SLEEVES, type Sleeve } from "@/lib/investments/types";
 import { Field, FormError, useErrorText } from "./fields";
-import { fmtPct, fmtUnits } from "./format";
+import { fmtIsoDay, fmtPct, fmtUnits } from "./format";
 
 /** The plan as a whole: its mix, today's orders and where it could go. */
 
@@ -355,7 +355,12 @@ export function ProjectionCard({
           {t("perYear", { value: pct(p.volatility) })}
         </SummaryRow>
       </dl>
-      <p className="mt-3 text-caption leading-relaxed text-ink-3">{t("footnote")}</p>
+      <p className="mt-3 text-caption leading-relaxed text-ink-3">
+        {p.assumptions.source === "live"
+          ? t("assumptionsLive", { day: fmtIsoDay(p.assumptions.asOf, intlLocale) })
+          : t(p.assumptions.source === "custom" ? "assumptionsCustom" : "assumptionsDefault")}{" "}
+        {t("footnote")}
+      </p>
     </section>
   );
 }

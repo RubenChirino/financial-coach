@@ -8,7 +8,7 @@ import {
   type SleeveWeights,
   type TierSpec,
 } from "../tiers";
-import { BPS, type Sleeve, type Tier } from "../types";
+import { BPS, type RecOrigin, type Sleeve, type Tier } from "../types";
 import type { Candidate, CandidateSource } from "./candidates";
 import type { AnalysisAnswer } from "./schema";
 import { DEFAULT_STATS, isStatKey, type StatValue, statValues } from "./stat-keys";
@@ -85,7 +85,7 @@ export interface PlanHolding {
 
 export interface TierPlan {
   tier: Tier;
-  origin: "baseline" | "llm";
+  origin: RecOrigin;
   holdings: PlanHolding[];
   /** Money kept uninvested. */
   cashBps: number;

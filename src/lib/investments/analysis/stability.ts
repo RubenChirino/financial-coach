@@ -1,5 +1,6 @@
 import { emptyWeights, type SleeveWeights } from "../tiers";
-import { BPS, SLEEVES, type Sleeve } from "../types";
+import { BPS, type RecOrigin, SLEEVES, type Sleeve } from "../types";
+import type { SwitchValue } from "./quant";
 import { planWeights, type TierPlan } from "./validate";
 
 /**
@@ -9,10 +10,14 @@ import { planWeights, type TierPlan } from "./validate";
  * and taxes. So the current set is replaced only when there is none yet, one
  * of its instruments can no longer be recommended, a sleeve moves by at least
  * three percentage points, a tilt fund inside a core sleeve moves by as much,
- * or a model-reviewed plan arrives for a set the
- * rules alone produced. A rules-only plan never replaces a model-reviewed
- * set unless an instrument became invalid: a model that is down for one run
- * must not undo its last review. Otherwise the set is kept and the run is
+ * or a plan of a higher kind arrives (the optimizer's for a set the rules
+ * alone produced, the model's for either). A plan of a lower kind never
+ * replaces a set unless an instrument became invalid: a model that is down
+ * for one run must not undo its last review.
+ *
+ * A move must also pay for itself: when the risk model can compare the two
+ * plans, the new one has to add more expected utility than the change costs
+ * in fees and tax (`switchValue`). Otherwise the set is kept and the run is
  * journaled as a reconfirmation.
  */
 
@@ -22,7 +27,7 @@ export interface CurrentRec {
   listingId: number;
   sleeve: Sleeve;
   weightBps: number;
-  origin: "baseline" | "llm";
+  origin: RecOrigin;
 }
 
 export type ReplaceReason =
@@ -30,7 +35,11 @@ export type ReplaceReason =
   | "invalid_instrument"
   | "sleeve_moved"
   | "tilt_moved"
+  | "quant_plan"
   | "model_review";
+
+/** Which plans may replace which: each kind builds on the one before. */
+const RANK: Readonly<Record<RecOrigin, number>> = { baseline: 0, quant: 1, llm: 2 };
 
 const TILTED: readonly Sleeve[] = ["core_equity", "fixed_income"];
 
@@ -64,7 +73,12 @@ function tiltMoveBps(current: readonly CurrentRec[], plan: Pick<TierPlan, "holdi
 
 export type StabilityDecision =
   | { action: "replace"; reason: ReplaceReason; movedBps: number }
-  | { action: "keep"; movedBps: number };
+  | {
+      action: "keep";
+      movedBps: number;
+      /** Set when the change was large enough but not worth its cost. */
+      notWorthIt?: SwitchValue;
+    };
 
 /** Sleeve weights of a stored set; what the rows don't cover is cash. */
 export function currentWeights(
@@ -84,6 +98,7 @@ export function decideStability(
   current: readonly CurrentRec[],
   plan: TierPlan,
   blockedListings: ReadonlySet<number>,
+  value: SwitchValue | null = null,
 ): StabilityDecision {
   const after = planWeights(plan);
   if (current.length === 0) return { action: "replace", reason: "first", movedBps: 0 };
@@ -92,16 +107,23 @@ export function decideStability(
   if (current.some((r) => blockedListings.has(r.listingId))) {
     return { action: "replace", reason: "invalid_instrument", movedBps };
   }
-  if (plan.origin === "baseline" && current.some((r) => r.origin === "llm")) {
-    return { action: "keep", movedBps };
+  const currentRank = Math.max(...current.map((r) => RANK[r.origin]));
+  const rank = RANK[plan.origin];
+  if (rank < currentRank) return { action: "keep", movedBps };
+  if (rank > currentRank) {
+    const reason = plan.origin === "llm" ? "model_review" : "quant_plan";
+    return {
+      action: "replace",
+      reason: movedBps >= SLEEVE_MOVE_BPS ? "sleeve_moved" : reason,
+      movedBps,
+    };
   }
-  if (movedBps >= SLEEVE_MOVE_BPS) return { action: "replace", reason: "sleeve_moved", movedBps };
   const tiltBps = tiltMoveBps(current, plan);
-  if (tiltBps >= SLEEVE_MOVE_BPS) {
-    return { action: "replace", reason: "tilt_moved", movedBps: tiltBps };
+  if (movedBps < SLEEVE_MOVE_BPS && tiltBps < SLEEVE_MOVE_BPS) return { action: "keep", movedBps };
+  if (value && value.gainBps <= value.costBps) {
+    return { action: "keep", movedBps, notWorthIt: value };
   }
-  if (plan.origin === "llm" && current.every((r) => r.origin === "baseline")) {
-    return { action: "replace", reason: "model_review", movedBps };
-  }
-  return { action: "keep", movedBps };
+  return movedBps >= SLEEVE_MOVE_BPS
+    ? { action: "replace", reason: "sleeve_moved", movedBps }
+    : { action: "replace", reason: "tilt_moved", movedBps: tiltBps };
 }
