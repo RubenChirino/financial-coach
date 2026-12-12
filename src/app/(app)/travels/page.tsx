@@ -1,47 +1,43 @@
-import { MapPin, Plane } from "lucide-react";
+import { House, Plane, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { ConvertedAmount } from "@/components/converted-amount";
-import { EmptyState } from "@/components/empty-state";
+import type { ReactNode } from "react";
+import { BarList } from "@/components/charts/bar-list";
+import { ChartFrame } from "@/components/charts/chart-frame";
+import { Timeline } from "@/components/charts/timeline";
+import { HeroAmount } from "@/components/money/hero-amount";
+import { Money } from "@/components/money/money";
 import { NoDataState } from "@/components/no-data-state";
 import { CityEditor } from "@/components/travels/city-editor";
 import { HomeLocationForm } from "@/components/travels/home-location-form";
-import { PaymentRow } from "@/components/travels/payment-row";
 import { SyncButton } from "@/components/travels/sync-button";
-import { TripRow } from "@/components/travels/trip-row";
+import { TripCard } from "@/components/travels/trip-card";
+import { TripDetail } from "@/components/travels/trip-detail";
+import { TripSheet } from "@/components/travels/trip-sheet";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { GlassCard } from "@/components/ui/glass-card";
 import { hasFinancialData } from "@/lib/accounts/has-data";
 import { getAdvisorProviderStateAction } from "@/lib/advisor/actions";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getUser } from "@/lib/auth/user";
+import { intlLocaleFor } from "@/lib/i18n/intl";
 import { getLocale } from "@/lib/i18n/locale";
 import { getCityLabels } from "@/lib/travels/city";
-import { countryName, countryOptions } from "@/lib/travels/countries";
+import { countryName, countryOptions, flagFromCode } from "@/lib/travels/countries";
 import { listTravels, type Travel } from "@/lib/travels/detect";
 import { inferHomeLocation } from "@/lib/travels/sync";
+import { tripsInHome } from "@/lib/travels/totals";
+import { spendByPlace, type TripStats, timelineRange, tripTotals } from "@/lib/travels/trip-stats";
 
 export const dynamic = "force-dynamic";
 
-function resolveSelected(travels: Travel[], id: string | undefined): Travel | null {
-  if (id) {
-    const match = travels.find((t) => t.tripKey === id);
-    if (match) return match;
-  }
-  return travels[0] ?? null;
-}
+/** Places in the spending card; the trip list below has every one. */
+const MAX_PLACES = 6;
 
-function formatRange(start: Date, end: Date, intlLocale: string): string {
-  const sameDay = start.toDateString() === end.toDateString();
-  const dm = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short" });
-  const dmy = new Intl.DateTimeFormat(intlLocale, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-  return sameDay ? dmy.format(start) : `${dm.format(start)} – ${dmy.format(end)}`;
-}
-
-/** "Italy" for a foreign trip, "Galicia, Spain" for a domestic (regional) one. */
-function placeLabel(trip: Travel, locale: string): string {
+/** "Italy" for a trip abroad, "Galicia, Spain" for one inside the home country. */
+function placeLabel(trip: Pick<Travel, "countryCode" | "region">, locale: string): string {
   const country = countryName(trip.countryCode, locale);
   return trip.region ? `${trip.region}, ${country}` : country;
 }
@@ -53,260 +49,297 @@ export default async function TravelsPage({
 }) {
   const session = await getCurrentSession();
   if (!session) redirect("/lock");
+  const { userId, isGuest } = session;
   const sp = (await searchParams) ?? {};
 
-  const [t, tCommon, locale, user, providerState] = await Promise.all([
+  const [t, locale, user, hasData] = await Promise.all([
     getTranslations("travels"),
-    getTranslations("common"),
     getLocale(),
     getUser(),
-    getAdvisorProviderStateAction(),
+    hasFinancialData(userId),
   ]);
-  const intlLocale = locale === "en" ? "en-US" : "es-ES";
-  const shortDate = new Intl.DateTimeFormat(intlLocale, { day: "2-digit", month: "2-digit" });
-  const longDate = new Intl.DateTimeFormat(intlLocale, {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
-  const aiAvailable = !providerState.consentNeeded;
-  const options = countryOptions(locale);
-  const homeLabels = {
-    cityLabel: t("homeCity"),
-    cityPlaceholder: t("homeCityPlaceholder"),
-    countryLabel: t("homeCountry"),
-    save: tCommon("save"),
-    saved: t("saved"),
-  };
+  const intlLocale = intlLocaleFor(locale);
 
-  // ── Nothing to work with yet. Trip detection needs transactions, and the
-  // home location only exists to tell home from abroad — asking for it before
-  // there is anything to classify is a dead end that reads like the feature is
-  // broken. Explain what to do first instead.
-  if (!(await hasFinancialData(session.userId))) {
+  // Finding trips needs transactions; asking where the user lives before
+  // there are any to classify would be a dead end.
+  if (!hasData) {
     return (
-      <div className="mx-auto max-w-6xl space-y-5">
-        <header>
-          <h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1>
-          <p className="mt-0.5 text-[12.5px] text-[color:var(--text-tertiary)]">{t("subtitle")}</p>
-        </header>
+      <Screen>
         <NoDataState Icon={Plane} title={t("noDataTitle")} description={t("noDataBody")} />
-      </div>
+      </Screen>
     );
   }
 
-  // ── First run: no home location set → auto-detect a guess and ask to confirm.
-  if (!user?.homeCountry) {
-    const guess = await inferHomeLocation(session.userId);
-    return (
-      <div className="mx-auto max-w-6xl space-y-5">
-        <header>
-          <h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1>
-          <p className="mt-0.5 text-[12.5px] text-[color:var(--text-tertiary)]">{t("subtitle")}</p>
-        </header>
-        <div className="coin-card max-w-2xl space-y-4 p-6">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[color:var(--brand-primary-soft)] text-[color:var(--brand-primary)]">
-              <MapPin className="h-5 w-5" />
-            </div>
+  let homeCountry = user?.homeCountry ?? null;
+  let homeCity = user?.homeCity ?? null;
+  if (!homeCountry) {
+    const guess = await inferHomeLocation(userId);
+    if (!isGuest || !guess.countryCode) {
+      return (
+        <Screen>
+          <GlassCard className="max-w-2xl space-y-5">
             <div>
-              <h2 className="text-[16px] font-semibold">{t("homeTitle")}</h2>
-              <p className="text-[12.5px] text-[color:var(--text-tertiary)]">{t("homeBody")}</p>
+              <h2 className="text-title text-ink-1">{t("homeTitle")}</h2>
+              <p className="mt-1 text-callout text-ink-2">{t("homeBody")}</p>
             </div>
-          </div>
-          <HomeLocationForm
-            initialCity={guess.city}
-            initialCountry={guess.countryCode}
-            countryOptions={options}
-            labels={homeLabels}
-            saveLabel={t("homeConfirm")}
-          />
-        </div>
-      </div>
-    );
+            <HomeLocationForm
+              initialCity={guess.city}
+              initialCountry={guess.countryCode}
+              countryOptions={countryOptions(locale)}
+              saveLabel={t("homeConfirm")}
+            />
+          </GlassCard>
+        </Screen>
+      );
+    }
+    // A guest can't save a home, so the guess stands in for it.
+    homeCountry = guess.countryCode;
+    homeCity = guess.city;
   }
 
-  const homeCountryName = countryName(user.homeCountry, locale);
-  const travels = await listTravels({
-    userId: session.userId,
-    homeCountry: user.homeCountry,
-    homeCity: user.homeCity,
-  });
-
-  const header = (
-    <header className="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1>
-        <p className="mt-0.5 text-[12.5px] text-[color:var(--text-tertiary)]">
-          {t("homeBadge", { city: user.homeCity ?? homeCountryName, country: homeCountryName })}
-        </p>
-      </div>
-      <SyncButton labels={{ sync: t("syncButton"), syncing: t("syncing") }} />
-    </header>
-  );
+  const homeCountryName = countryName(homeCountry, locale);
+  const travels = await listTravels({ userId, homeCountry, homeCity });
 
   if (travels.length === 0) {
     return (
-      <div className="mx-auto max-w-6xl space-y-5">
-        {header}
+      <Screen>
         <EmptyState
           Icon={Plane}
           title={t("emptyTitle")}
           description={t("emptyBody", { country: homeCountryName })}
+          action={isGuest ? undefined : <SyncButton primary />}
         />
-      </div>
+      </Screen>
     );
   }
 
-  const labels = await getCityLabels(
-    session.userId,
-    travels.map((tr) => tr.tripKey),
-  );
-  const selected = resolveSelected(travels, sp.id);
-  if (!selected) redirect("/travels");
-
-  const selectedLabel = labels.get(selected.tripKey) ?? null;
-  const selectedCity = selectedLabel?.city ?? selected.city ?? null;
-  const selectedCountry = placeLabel(selected, locale);
+  const [{ home, trips }, labels, providerState] = await Promise.all([
+    tripsInHome(userId, travels),
+    getCityLabels(
+      userId,
+      travels.map((tr) => tr.tripKey),
+    ),
+    getAdvisorProviderStateAction(),
+  ]);
+  const dates = new Intl.DateTimeFormat(intlLocale, { dateStyle: "medium", timeZone: "UTC" });
+  const cityOf = (trip: Travel) => labels.get(trip.tripKey)?.city ?? trip.city ?? null;
+  /** "Lisbon" over "Portugal · 13–17 Jul 2026"; just the dates when no city is known. */
+  const naming = (trip: Travel) => {
+    const city = cityOf(trip);
+    const place = placeLabel(trip, locale);
+    const range = dates.formatRange(trip.startDate, trip.endDate);
+    return { title: city ?? place, subtitle: city ? `${place} · ${range}` : range };
+  };
+  const selected = sp.id ? trips.find(({ trip }) => trip.tripKey === sp.id) : undefined;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
-      {header}
+    <Screen>
+      <Summary trips={trips} home={home} intlLocale={intlLocale}>
+        {isGuest ? null : <SyncButton />}
+        <Button asChild size="sm" variant="ghost">
+          <Link href="/settings">
+            <House aria-hidden />
+            {t("homeBadge", { city: homeCity ?? homeCountryName, country: homeCountryName })}
+          </Link>
+        </Button>
+      </Summary>
 
-      <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
-        {/* Trip list */}
-        <div className="coin-card min-w-0 p-2.5">
-          <div className="flex items-center justify-between px-2.5 py-2.5">
-            <h3 className="text-[14px] font-semibold">{t("allTrips")}</h3>
-            <span className="text-[11.5px] text-[color:var(--text-tertiary)]">
-              {t("tripCount", { count: travels.length })}
-            </span>
-          </div>
-          <div className="space-y-0.5">
-            {travels.map((trip) => {
-              const city = labels.get(trip.tripKey)?.city ?? trip.city ?? null;
-              const place = placeLabel(trip, locale);
-              const range = formatRange(trip.startDate, trip.endDate, intlLocale);
-              return (
-                <TripRow
-                  key={trip.tripKey}
-                  tripKey={trip.tripKey}
-                  flag={trip.flag}
-                  title={city ?? place}
-                  subtitle={`${place} · ${range}`}
-                  totalCents={trip.totalSpentCents}
-                  currency={trip.currency}
-                  intlLocale={intlLocale}
-                  metaLabel={t("payments", { count: trip.txCount })}
-                  selected={trip.tripKey === selected.tripKey}
-                />
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Detail panel */}
-        <div className="min-w-0 space-y-4">
-          <div className="coin-card min-w-0 overflow-hidden p-5">
-            <div className="flex items-center gap-3.5">
-              <div
-                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[color:var(--surface-app)] text-[24px]"
-                aria-hidden
-              >
-                {selected.flag}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="truncate text-[18px] font-semibold tracking-[-0.01em]">
-                  {selectedCity ?? selectedCountry}
-                </div>
-                <div className="text-[11.5px] text-[color:var(--text-tertiary)]">
-                  {selectedCity ? `${selectedCountry} · ` : ""}
-                  {formatRange(selected.startDate, selected.endDate, intlLocale)}
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-4 grid grid-cols-3 gap-3">
-              <div>
-                <div className="text-[11px] font-medium uppercase tracking-[0.05em] text-[color:var(--text-tertiary)]">
-                  {t("totalSpent")}
-                </div>
-                <div className="tnum mt-0.5 text-[18px] font-semibold">
-                  <ConvertedAmount
-                    cents={selected.totalSpentCents}
-                    currency={selected.currency}
-                    intlLocale={intlLocale}
-                  />
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] font-medium uppercase tracking-[0.05em] text-[color:var(--text-tertiary)]">
-                  {t("paymentsLabel")}
-                </div>
-                <div className="tnum mt-0.5 text-[18px] font-semibold">{selected.txCount}</div>
-              </div>
-              <div>
-                <div className="text-[11px] font-medium uppercase tracking-[0.05em] text-[color:var(--text-tertiary)]">
-                  {t("currency")}
-                </div>
-                <div className="mt-0.5 text-[18px] font-semibold">{selected.currency}</div>
-              </div>
-            </div>
-
-            <hr className="my-5 border-t border-[color:var(--border-default)]" />
-
-            <CityEditor
-              key={selected.tripKey}
-              tripKey={selected.tripKey}
-              initialCity={selectedCity}
-              initialSource={selectedLabel?.source ?? null}
-              aiAvailable={aiAvailable}
-              labels={{
-                cityLabel: t("city"),
-                placeholder: t("cityPlaceholder"),
-                guess: t("guessCity"),
-                guessing: t("guessing"),
-                save: tCommon("save"),
-                saved: t("saved"),
-                aiSourceNote: t("aiSourceNote"),
-                consentNote: t("consentNote"),
-              }}
-            />
-
-            <hr className="my-5 border-t border-[color:var(--border-default)]" />
-
-            <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[color:var(--text-tertiary)]">
-              {t("paymentsHeading")}
-            </div>
-            <ul className="mt-2 divide-y divide-[color:var(--border-default)]">
-              {selected.transactions.map((tx) => (
-                <PaymentRow
-                  key={tx.id}
-                  title={tx.merchantName ?? tx.rawDescription.slice(0, 48)}
-                  description={tx.rawDescription}
-                  city={tx.city}
-                  dateShort={shortDate.format(tx.bookingDate)}
-                  dateFull={longDate.format(tx.bookingDate)}
-                  amountCents={tx.amountCents}
-                  currency={tx.currency}
-                  intlLocale={intlLocale}
-                  labels={{
-                    description: t("detailDescription"),
-                    city: t("city"),
-                    date: t("detailDate"),
-                    amount: t("detailAmount"),
-                  }}
-                />
-              ))}
-            </ul>
-          </div>
-
-          <p className="px-1 text-[11px] leading-relaxed text-[color:var(--text-tertiary)]">
-            {t("limitationNote", { country: homeCountryName })}
-          </p>
-        </div>
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
+        <TripTimeline
+          trips={travels.map((trip) => ({ trip, label: naming(trip).title }))}
+          intlLocale={intlLocale}
+        />
+        <Places trips={trips} home={home} locale={locale} intlLocale={intlLocale} />
       </div>
-    </div>
+
+      <section aria-labelledby="all-trips">
+        <div className="mb-3 flex items-baseline justify-between gap-3">
+          <h2 id="all-trips" className="text-title text-ink-1">
+            {t("allTrips")}
+          </h2>
+          <span className="text-callout text-ink-2">{t("tripCount", { count: trips.length })}</span>
+        </div>
+        <ul className="m-0 grid list-none grid-cols-1 gap-4 p-0 md:grid-cols-2 xl:grid-cols-3">
+          {trips.map(({ trip, stats }) => (
+            <li key={trip.tripKey} className="min-w-0 [&>a]:h-full">
+              <TripCard
+                tripKey={trip.tripKey}
+                flag={trip.flag}
+                {...naming(trip)}
+                payments={trip.txCount}
+                stats={stats}
+                currency={home}
+                intlLocale={intlLocale}
+              />
+            </li>
+          ))}
+        </ul>
+        <p className="mt-4 max-w-3xl text-subhead text-ink-3">
+          {t("limitationNote", { country: homeCountryName })}
+        </p>
+      </section>
+
+      {selected ? (
+        <TripSheet
+          key={selected.trip.tripKey}
+          tripKey={selected.trip.tripKey}
+          flag={selected.trip.flag}
+          {...naming(selected.trip)}
+        >
+          <TripDetail {...selected} currency={home} intlLocale={intlLocale}>
+            {isGuest ? null : (
+              <CityEditor
+                tripKey={selected.trip.tripKey}
+                initialCity={cityOf(selected.trip)}
+                initialSource={labels.get(selected.trip.tripKey)?.source ?? null}
+                aiAvailable={!providerState.consentNeeded}
+              />
+            )}
+          </TripDetail>
+        </TripSheet>
+      ) : null}
+    </Screen>
+  );
+}
+
+function Screen({ children }: { children: ReactNode }) {
+  return <div className="mx-auto max-w-6xl space-y-6">{children}</div>;
+}
+
+type TripWithStats = { trip: Travel; stats: TripStats };
+
+/** What every trip cost together, and how much travelling that was. */
+async function Summary({
+  trips,
+  home,
+  intlLocale,
+  children,
+}: {
+  trips: TripWithStats[];
+  home: string;
+  intlLocale: string;
+  children: ReactNode;
+}) {
+  const t = await getTranslations("travels");
+  const { daysAway, spentCents, perDayCents, unconverted } = tripTotals(trips);
+  const places = spendByPlace(trips).length;
+  return (
+    <section aria-labelledby="trips-total" className="space-y-4">
+      <div>
+        <h2 id="trips-total" className="text-callout font-medium text-ink-2">
+          {t("spentOnTrips")}
+        </h2>
+        <HeroAmount cents={spentCents} currency={home} intlLocale={intlLocale} />
+        <p className="mt-1 text-callout text-ink-2">
+          {t("tripCount", { count: trips.length })} · {t("placeCount", { count: places })} ·{" "}
+          {t("daysAwayCount", { count: daysAway })} ·{" "}
+          {t.rich("perDayShort", {
+            amt: () => (
+              <Money
+                cents={perDayCents}
+                currency={home}
+                intlLocale={intlLocale}
+                round
+                className="font-semibold text-ink-1"
+              />
+            ),
+          })}
+        </p>
+        {unconverted.length > 0 ? (
+          <p className="mt-2 flex items-start gap-2 text-subhead text-ink-2">
+            <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warn" />
+            {t("unconverted", { currencies: unconverted.join(", ") })}
+          </p>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">{children}</div>
+    </section>
+  );
+}
+
+/** A year of trips on one line of months. */
+async function TripTimeline({
+  trips,
+  intlLocale,
+}: {
+  trips: { trip: Travel; label: string }[];
+  intlLocale: string;
+}) {
+  const t = await getTranslations("travels");
+  const now = new Date();
+  const range = timelineRange(
+    trips.map(({ trip }) => trip),
+    now,
+  );
+  const months = new Intl.DateTimeFormat(intlLocale, {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  return (
+    <GlassCard>
+      <h2 className="text-headline text-ink-1">{t("timelineTitle")}</h2>
+      <p className="mb-4 text-subhead text-ink-2">
+        {months.formatRange(Date.parse(range.from), Date.parse(range.to))}
+      </p>
+      <ChartFrame title={t("timelineTitle")} readable>
+        <Timeline
+          items={trips.map(({ trip, label }) => ({
+            key: trip.tripKey,
+            label,
+            start: trip.startDate.toISOString().slice(0, 10),
+            end: trip.endDate.toISOString().slice(0, 10),
+            tone: "hub",
+            href: `/travels?id=${encodeURIComponent(trip.tripKey)}`,
+            scroll: false,
+          }))}
+          from={range.from}
+          to={range.to}
+          today={range.current ? now.toISOString().slice(0, 10) : undefined}
+          todayLabel={t("today")}
+          intlLocale={intlLocale}
+        />
+      </ChartFrame>
+    </GlassCard>
+  );
+}
+
+/** Where the money went: a bar per country, or per region at home. */
+async function Places({
+  trips,
+  home,
+  locale,
+  intlLocale,
+}: {
+  trips: TripWithStats[];
+  home: string;
+  locale: string;
+  intlLocale: string;
+}) {
+  const t = await getTranslations("travels");
+  const places = spendByPlace(trips);
+  const more = places.length - MAX_PLACES;
+  return (
+    <GlassCard>
+      <ChartFrame title={t("placesTitle")} showTitle readable>
+        <BarList
+          className="mt-3"
+          items={places.slice(0, MAX_PLACES).map((p) => ({
+            key: p.key,
+            label: (
+              <>
+                <span aria-hidden>{flagFromCode(p.countryCode)}</span> {placeLabel(p, locale)}
+              </>
+            ),
+            sub: `${t("tripCount", { count: p.trips })} · ${t("days", { count: p.days })}`,
+            value: p.spentCents,
+            display: <Money cents={p.spentCents} currency={home} intlLocale={intlLocale} />,
+          }))}
+        />
+      </ChartFrame>
+      {more > 0 ? (
+        <p className="mt-3 text-subhead text-ink-2">{t("morePlaces", { count: more })}</p>
+      ) : null}
+    </GlassCard>
   );
 }

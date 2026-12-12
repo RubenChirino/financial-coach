@@ -1,94 +1,101 @@
 "use client";
 
-import { Check, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useTranslations } from "next-intl";
+import { useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { setHomeLocationAction } from "@/lib/travels/actions";
 
-export interface HomeLocationLabels {
-  cityLabel: string;
-  cityPlaceholder: string;
-  countryLabel: string;
-  save: string;
-  saved: string;
-}
-
 /**
- * Edit the user's home city + country. Used both in Settings and in the
- * Travels first-run prompt (pre-filled with the auto-detected guess).
+ * The user's home city and country. Used in Settings and the first time they
+ * open Travels, filled in with what their transactions suggest.
  */
 export function HomeLocationForm({
   initialCity,
   initialCountry,
   countryOptions,
-  labels,
   saveLabel,
 }: {
   initialCity: string | null;
   initialCountry: string | null;
   countryOptions: { code: string; name: string }[];
-  labels: HomeLocationLabels;
-  /** Override the button text (e.g. "Confirm" on the first-run prompt). */
+  /** Override the button text (e.g. "Confirm" the first time). */
   saveLabel?: string;
 }) {
+  const t = useTranslations("travels");
+  const tCommon = useTranslations("common");
   const router = useRouter();
   const [city, setCity] = useState(initialCity ?? "");
   const [country, setCountry] = useState(initialCountry ?? countryOptions[0]?.code ?? "ES");
-  const [saved, setSaved] = useState(false);
+  const [note, setNote] = useState<"saved" | "homeError" | "guestNudge" | null>(null);
   const [pending, startTransition] = useTransition();
+  // A change made while saving: "Saved" would be about the old values.
+  const edits = useRef(0);
+  const edited = () => {
+    edits.current++;
+    setNote(null);
+  };
 
-  function save() {
+  function save(e: React.FormEvent) {
+    e.preventDefault();
+    const edit = edits.current;
     startTransition(async () => {
-      const res = await setHomeLocationAction(city, country);
+      const res = await setHomeLocationAction(city, country).catch(() => ({
+        ok: false,
+        error: undefined,
+      }));
       if (res.ok) {
-        setSaved(true);
+        if (edits.current === edit) setNote("saved");
         router.refresh();
-        setTimeout(() => setSaved(false), 1500);
+      } else {
+        setNote(res.error === "guestReadOnly" ? "guestNudge" : "homeError");
       }
     });
   }
 
   return (
-    <div className="flex flex-wrap items-end gap-3">
-      <div className="flex flex-col gap-1.5">
-        <span className="text-[12px] font-medium text-[color:var(--text-secondary)]">
-          {labels.cityLabel}
-        </span>
+    <form onSubmit={save} className="flex flex-wrap items-end gap-3">
+      <div className="min-w-44 flex-1 space-y-1.5">
+        <Label htmlFor="home-city">{t("homeCity")}</Label>
         <Input
+          id="home-city"
           value={city}
-          onChange={(e) => setCity(e.currentTarget.value)}
-          placeholder={labels.cityPlaceholder}
-          className="h-9 w-44"
-          aria-label={labels.cityLabel}
+          onChange={(e) => {
+            setCity(e.currentTarget.value);
+            edited();
+          }}
+          placeholder={t("homeCityPlaceholder")}
+          maxLength={60}
         />
       </div>
-      <div className="flex flex-col gap-1.5">
-        <label
-          htmlFor="home-country"
-          className="text-[12px] font-medium text-[color:var(--text-secondary)]"
-        >
-          {labels.countryLabel}
-        </label>
-        <select
+      <div className="min-w-44 flex-1 space-y-1.5">
+        <Label htmlFor="home-country">{t("homeCountry")}</Label>
+        <Select
           id="home-country"
           value={country}
-          onChange={(e) => setCountry(e.currentTarget.value)}
-          className="h-9 w-52 rounded-lg border border-[color:var(--border-default)] bg-[color:var(--surface-card)] px-3 text-sm text-[color:var(--text-primary)]"
+          onChange={(e) => {
+            setCountry(e.currentTarget.value);
+            edited();
+          }}
         >
           {countryOptions.map((c) => (
             <option key={c.code} value={c.code}>
               {c.name}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
-      <Button type="button" onClick={save} disabled={pending} className="h-9">
-        {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-        {saved ? <Check className="h-4 w-4" /> : null}
-        {saveLabel ?? labels.save}
+      <Button type="submit" disabled={pending} className="h-11">
+        {pending ? <Loader2 aria-hidden className="animate-spin" /> : null}
+        {saveLabel ?? tCommon("save")}
       </Button>
-    </div>
+      <p role="status" className="m-0 basis-full text-subhead text-ink-2 empty:hidden">
+        {note ? t(note) : null}
+      </p>
+    </form>
   );
 }

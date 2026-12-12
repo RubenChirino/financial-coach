@@ -24,7 +24,10 @@ export interface CountryVisits {
 
 const DAY_MS = 86_400_000;
 
-function tripDays(t: Pick<Travel, "startDate" | "endDate">): number {
+export type TripDates = Pick<Travel, "startDate" | "endDate">;
+
+/** Calendar days of a trip, counting its first and its last. */
+export function tripDays(t: TripDates): number {
   const start = Date.UTC(
     t.startDate.getUTCFullYear(),
     t.startDate.getUTCMonth(),

@@ -1,35 +1,29 @@
 "use client";
 
 import { Loader2, RefreshCw } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { useDetectStore } from "@/lib/travels/detect-store";
 
-export interface SyncButtonLabels {
-  sync: string;
-  syncing: string;
-}
-
 /**
- * Kicks off a background "detect trips" run (resolving city-only payments to
- * countries) and returns immediately. Progress is shown by the global floating
- * card (`DetectTravelsProgress`), which persists across navigation and stacks
- * with the categorization card.
+ * Looks for trips in the background (finding the country of payments that only
+ * name a city) and returns at once. The floating `DetectTravelsProgress` card
+ * shows how it goes, on any page.
  */
-export function SyncButton({ labels }: { labels: SyncButtonLabels }) {
-  const status = useDetectStore((s) => s.status);
+export function SyncButton({ primary = false }: { primary?: boolean }) {
+  const t = useTranslations("travels");
+  const running = useDetectStore((s) => s.status === "running");
   const start = useDetectStore((s) => s.start);
-  const running = status === "running";
-
   return (
     <Button
       type="button"
-      variant="secondary"
+      size="sm"
+      variant={primary ? "default" : "glass"}
       onClick={() => start()}
       disabled={running}
-      className="h-9"
     >
-      {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-      {running ? labels.syncing : labels.sync}
+      {running ? <Loader2 aria-hidden className="animate-spin" /> : <RefreshCw aria-hidden />}
+      {running ? t("syncing") : t("syncButton")}
     </Button>
   );
 }

@@ -1,121 +1,101 @@
 "use client";
 
-import { Check, Loader2, MapPin, Sparkles } from "lucide-react";
-import { useState, useTransition } from "react";
+import { Loader2, Sparkles } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { guessCityAction, setCityAction } from "@/lib/travels/actions";
+import { Label } from "@/components/ui/label";
+import { type CityActionResult, guessCityAction, setCityAction } from "@/lib/travels/actions";
 
-export interface CityEditorLabels {
-  cityLabel: string;
-  placeholder: string;
-  guess: string;
-  guessing: string;
-  save: string;
-  saved: string;
-  aiSourceNote: string;
-  consentNote: string;
-}
+type Note = "saved" | "aiSourceNote" | "guessEmpty" | "consentNote" | "cityError";
+
+const failed = (): CityActionResult => ({ ok: false });
 
 /**
- * Inline city editor for a trip. Transactions have no city data, so the city is
- * either AI-guessed (✨) or typed by the user — and a user edit always wins.
+ * The trip's city, typed by the user or guessed by the AI from the merchants.
+ * What the user types always wins over a guess.
  */
 export function CityEditor({
   tripKey,
   initialCity,
   initialSource,
   aiAvailable,
-  labels,
 }: {
   tripKey: string;
   initialCity: string | null;
   initialSource: "ai" | "user" | null;
   /** False when a cloud LLM is configured but consent hasn't been granted. */
   aiAvailable: boolean;
-  labels: CityEditorLabels;
 }) {
+  const t = useTranslations("travels");
+  const tCommon = useTranslations("common");
   const [city, setCity] = useState(initialCity ?? "");
-  const [source, setSource] = useState<"ai" | "user" | null>(initialSource);
-  const [saved, setSaved] = useState(false);
-  const [needsConsent, setNeedsConsent] = useState(false);
-  const [savePending, startSave] = useTransition();
-  const [guessPending, startGuess] = useTransition();
+  const [note, setNote] = useState<Note | null>(initialSource === "ai" ? "aiSourceNote" : null);
+  const [saving, startSave] = useTransition();
+  const [guessing, startGuess] = useTransition();
+  const busy = saving || guessing;
+  // What was typed while an answer was on its way wins over that answer.
+  const edits = useRef(0);
 
-  function save() {
+  function save(e: React.FormEvent) {
+    e.preventDefault();
     const trimmed = city.trim();
     if (!trimmed) return;
+    const edit = edits.current;
     startSave(async () => {
-      const res = await setCityAction(tripKey, trimmed);
-      if (res.ok) {
-        setSource("user");
-        setSaved(true);
-        setTimeout(() => setSaved(false), 1200);
-      }
+      const res = await setCityAction(tripKey, trimmed).catch(failed);
+      if (edits.current !== edit) return;
+      setNote(res.ok ? "saved" : "cityError");
     });
   }
 
   function guess() {
-    setNeedsConsent(false);
+    const edit = edits.current;
     startGuess(async () => {
-      const res = await guessCityAction(tripKey);
-      if (res.ok) {
-        if (res.city) {
-          setCity(res.city);
-          setSource("ai");
-        }
-      } else if (res.error === "cloudConsentRequired") {
-        setNeedsConsent(true);
+      const res = await guessCityAction(tripKey).catch(failed);
+      if (edits.current !== edit) return;
+      if (!res.ok) {
+        setNote(res.error === "cloudConsentRequired" ? "consentNote" : "cityError");
+        return;
       }
+      if (res.city) setCity(res.city);
+      setNote(res.city ? "aiSourceNote" : "guessEmpty");
     });
   }
 
   return (
-    <div>
-      <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[color:var(--text-tertiary)]">
-        <MapPin className="h-3 w-3" />
-        {labels.cityLabel}
-      </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+    <form onSubmit={save} className="space-y-1.5">
+      <Label htmlFor="trip-city">{t("city")}</Label>
+      <div className="flex flex-wrap items-center gap-2">
         <Input
+          id="trip-city"
           value={city}
-          onChange={(e) => setCity(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              save();
-            }
+          onChange={(e) => {
+            edits.current++;
+            setCity(e.currentTarget.value);
+            setNote(null);
           }}
-          placeholder={labels.placeholder}
-          className="h-8 w-44"
-          aria-label={labels.cityLabel}
+          placeholder={t("cityPlaceholder")}
+          autoComplete="off"
+          maxLength={60}
+          aria-describedby="trip-city-note"
+          className="min-w-40 flex-1"
         />
-        <Button type="button" size="sm" variant="secondary" onClick={save} disabled={savePending}>
-          {savePending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-          {labels.save}
+        <Button type="submit" variant="glass" disabled={busy || !city.trim()}>
+          {saving ? <Loader2 aria-hidden className="animate-spin" /> : null}
+          {tCommon("save")}
         </Button>
-        {aiAvailable ? (
-          <Button type="button" size="sm" variant="ghost" onClick={guess} disabled={guessPending}>
-            {guessPending ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="h-3.5 w-3.5" />
-            )}
-            {guessPending ? labels.guessing : labels.guess}
-          </Button>
-        ) : null}
-        {saved ? <Check className="h-4 w-4 text-emerald-500" /> : null}
       </div>
-      {source === "ai" && city.trim() ? (
-        <p className="mt-1.5 text-[11px] text-[color:var(--text-tertiary)]">
-          {labels.aiSourceNote}
-        </p>
+      {aiAvailable ? (
+        <Button type="button" size="sm" variant="ghost" onClick={guess} disabled={busy}>
+          {guessing ? <Loader2 aria-hidden className="animate-spin" /> : <Sparkles aria-hidden />}
+          {guessing ? t("guessing") : t("guessCity")}
+        </Button>
       ) : null}
-      {needsConsent ? (
-        <p className="mt-1.5 text-[11px] text-[color:var(--creative-pink-text)]">
-          {labels.consentNote}
-        </p>
-      ) : null}
-    </div>
+      <p id="trip-city-note" role="status" className="m-0 text-subhead text-ink-2 empty:hidden">
+        {note ? t(note) : null}
+      </p>
+    </form>
   );
 }
