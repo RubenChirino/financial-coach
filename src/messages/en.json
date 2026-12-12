@@ -1399,7 +1399,9 @@
     "goalShort": "To make it by {date} you need <amount></amount> a month more than you have left.",
     "profileUnsaved": "These are sample answers until you save yours.",
     "profileGuest": "Guest mode is read-only: sign in to save your profile.",
-    "goalBeyond": "Putting in everything you have left each month (<amount></amount>) would take more than 50 years."
+    "goalBeyond": "Putting in everything you have left each month (<amount></amount>) would take more than 50 years.",
+    "upToKnown": "From what has a known amount, you could save each month at least",
+    "subOverlapBodyPartial": "What you save by dropping the cheapest of those with a known price."
   },
   "investments": {
     "title": "Investments",

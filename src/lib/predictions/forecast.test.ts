@@ -462,7 +462,7 @@ describe("getSpendingForecast", () => {
       categoryId: tv!.id,
     });
     await fixture.db.insert(recurringSubscriptions).values([inTv("A", 1_500), inTv("B", 900)]);
-    const { savings, upToCents } = await buildOpportunities(USER);
+    const { savings, upToCents, upToPartial } = await buildOpportunities(USER);
     expect(savings).toEqual([
       {
         kind: "subscription_overlap",
@@ -470,9 +470,22 @@ describe("getSpendingForecast", () => {
         category: { nameEn: "TV", nameEs: "Tele" },
         count: 2,
         monthlyCents: 900,
+        partial: false,
       },
     ]);
     expect(upToCents).toBe(900);
+    expect(upToPartial).toBe(false);
+
+    // A third one in pounds, with no rate: not compared, and the total says so.
+    await fixture.db
+      .insert(recurringSubscriptions)
+      .values({ ...inTv("C", 700), currency: "GBP", seriesKey: "-c-gbp" });
+    const partial = await buildOpportunities(USER);
+    expect(partial.savings[0]).toMatchObject({ count: 2, monthlyCents: 900, partial: true });
+    expect(partial.upToPartial).toBe(true);
+    await fixture.db
+      .delete(recurringSubscriptions)
+      .where(eq(recurringSubscriptions.merchantName, "C"));
 
     const over = { categoryId: tv!.id, category: { nameEn: "TV", nameEs: "Tele" }, pct: 5 };
     expect(

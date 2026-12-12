@@ -40,8 +40,8 @@ export type Saving = {
   category: CategoryNames;
   /** What it would save in a month, in the home currency. */
   monthlyCents: number;
-} & (
-  | { kind: "subscription_overlap"; count: number }
+} /** `partial`: one more in the category has no rate, so it wasn't compared. */ & (
+  | { kind: "subscription_overlap"; count: number; partial: boolean }
   /** `atLeast`: some of the spending has no exchange rate, so it is a minimum. */
   | { kind: "category_overspend"; pct: number; atLeast: boolean }
 );
@@ -71,6 +71,8 @@ export interface OpportunitiesResult {
   savings: Saving[];
   /** All the savings together; see `savingsTotal`. */
   upToCents: number;
+  /** Some saving in the total is a minimum or left a subscription out: not an upper bound. */
+  upToPartial: boolean;
   outlook: Outlook[];
   /**
    * What the forecast leaves out. With either one set it is incomplete, and
@@ -84,17 +86,22 @@ export interface OpportunitiesResult {
 export async function buildOpportunities(userId: number): Promise<OpportunitiesResult> {
   const [forecast, topCategories, subscriptions, allGoals] = await Promise.all([
     getSpendingForecast({ userId, horizonMonths: 3 }),
-    getTopCategoriesThisMonth(userId, 20, 0),
-    listSubscriptionsInHome(userId).then((r) => r.rows),
+    // Every category, not a shortlist: one over budget can spend little.
+    getTopCategoriesThisMonth(userId, 500, 0),
+    listSubscriptionsInHome(userId),
     db.select().from(goals).where(eq(goals.userId, userId)),
   ]);
-  const savings = [...overlaps(subscriptions), ...overspends(topCategories)].sort(
+  // Read either side of a change of home currency, the subscriptions would be
+  // in another one than the rest: they wait for the next load.
+  const subs = subscriptions.home === forecast.currency ? subscriptions.rows : [];
+  const savings = [...overlaps(subs), ...overspends(topCategories)].sort(
     (a, b) => b.monthlyCents - a.monthlyCents,
   );
   return {
     currency: forecast.currency,
     savings,
     upToCents: savingsTotal(savings),
+    upToPartial: savings.some((s) => (s.kind === "subscription_overlap" ? s.partial : s.atLeast)),
     outlook: isCompleteForecast(forecast) ? outlookOf(forecast, allGoals) : [],
     forecastGaps: {
       missingRate: forecast.unconverted.length > 0,
@@ -118,19 +125,25 @@ export function savingsTotal(savings: readonly Saving[]): number {
 
 /** Categories with two or more active subscriptions: dropping the cheapest saves its cost. */
 function overlaps(rows: readonly SubscriptionInHome[]): Saving[] {
-  const groups = new Map<number, { category: CategoryNames; monthly: number[] }>();
+  const groups = new Map<
+    number,
+    { category: CategoryNames; monthly: number[]; unpriced: number }
+  >();
   for (const s of rows) {
-    // In the home currency: one that can't be converted stays out of the estimate.
-    if (!s.isActive || s.homeMonthlyCents === null || s.categoryId === null) continue;
+    if (!s.isActive || s.categoryId === null) continue;
     const name = s.categoryNameEn ?? s.categoryNameEs ?? "";
     const group = groups.get(s.categoryId) ?? {
       category: { nameEn: name, nameEs: s.categoryNameEs ?? name },
       monthly: [],
+      unpriced: 0,
     };
-    group.monthly.push(s.homeMonthlyCents);
+    // In the home currency: one that can't be converted stays out of the
+    // comparison, and the saving says so.
+    if (s.homeMonthlyCents === null) group.unpriced++;
+    else group.monthly.push(s.homeMonthlyCents);
     groups.set(s.categoryId, group);
   }
-  return [...groups].flatMap(([categoryId, { category, monthly }]): Saving[] => {
+  return [...groups].flatMap(([categoryId, { category, monthly, unpriced }]): Saving[] => {
     const monthlyCents = Math.min(...monthly);
     return monthly.length < 2 || monthlyCents <= 0
       ? []
@@ -141,6 +154,7 @@ function overlaps(rows: readonly SubscriptionInHome[]): Saving[] {
             category,
             count: monthly.length,
             monthlyCents,
+            partial: unpriced > 0,
           },
         ];
   });

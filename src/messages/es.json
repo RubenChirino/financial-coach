@@ -1399,7 +1399,9 @@
     "goalShort": "Para llegar en {date} necesitas <amount></amount> al mes más de lo que te queda.",
     "profileUnsaved": "Son respuestas de ejemplo hasta que guardes las tuyas.",
     "profileGuest": "El modo invitado es de solo lectura: inicia sesión para guardar tu perfil.",
-    "goalBeyond": "Poniendo todo lo que te sobra cada mes (<amount></amount>) tardarías más de 50 años."
+    "goalBeyond": "Poniendo todo lo que te sobra cada mes (<amount></amount>) tardarías más de 50 años.",
+    "upToKnown": "Con lo que tiene importe conocido, podrías ahorrar cada mes al menos",
+    "subOverlapBodyPartial": "Lo que ahorras quitando la más barata de las que tienen precio conocido."
   },
   "investments": {
     "title": "Inversiones",
