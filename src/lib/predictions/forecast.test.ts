@@ -327,7 +327,8 @@ describe("getSpendingForecast", () => {
         accountId: other!.id,
         externalId: `other-${merchantName}`,
         bookingDate: new Date(Date.UTC(2026, 2, 28, 12)),
-        amountCents: -3_000,
+        // Each one's own amount: a payment far from it isn't one of its charges.
+        amountCents: merchantName === "GYM" ? -3_000 : -700,
         currency: "EUR",
         merchantName,
         rawDescription: merchantName,
@@ -370,6 +371,40 @@ describe("getSpendingForecast", () => {
     expect(await of(accountId)).toEqual([["Cloudbox"], 0]);
     expect(await of(other!.id)).toEqual([["Gym"], 1]);
     expect(await of()).toEqual([["Gym", "Cloudbox"], 1]);
+  });
+
+  it("doesn't move a charge for a small purchase from the same merchant", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    const [first] = await fixture.db.select().from(accounts).where(eq(accounts.id, accountId));
+    const [other] = await fixture.db
+      .insert(accounts)
+      .values({
+        userId: USER,
+        requisitionId: first!.requisitionId,
+        providerAccountId: "enc-shop",
+        name: "Card",
+      })
+      .returning({ id: accounts.id });
+    // A €1 drink at the gym, paid with the other card after March's fee.
+    await fixture.db.insert(transactions).values({
+      userId: USER,
+      accountId: other!.id,
+      externalId: "gym-drink",
+      bookingDate: new Date(Date.UTC(2026, 3, 2, 12)),
+      amountCents: -100,
+      currency: "EUR",
+      merchantName: "Gym",
+      rawDescription: "Gym",
+      needsReview: false,
+    });
+    const merchants = async (id: number) =>
+      (
+        await getSpendingForecast({ userId: USER, accountId: id })
+      ).inputs.recurringSubscriptions.map((r) => r.merchant);
+    expect(await merchants(accountId)).toContain("Gym");
+    expect(await merchants(other!.id)).not.toContain("Gym");
   });
 
   it("doesn't project a paycheck that moved on the account it left", async () => {

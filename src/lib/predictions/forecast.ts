@@ -532,6 +532,9 @@ function recurringInHome(rows: readonly SubscriptionInHome[]) {
  * Subscriptions are found across the whole
  * household, so nothing stored says which account pays them.
  */
+/** How far from a series' average a payment can be and still be one of its charges. */
+const SERIES_AMOUNT_BAND = 0.3;
+
 async function inAccount(
   userId: number,
   accountId: number,
@@ -546,6 +549,7 @@ async function inAccount(
       direction,
       currency: sql<string>`upper(${transactions.currency})`,
       accountId: transactions.accountId,
+      amountCents: transactions.amountCents,
       latest: sql<number>`max(${transactions.bookingDate})`,
     })
     .from(transactions)
@@ -562,25 +566,28 @@ async function inAccount(
       direction,
       sql`upper(${transactions.currency})`,
       transactions.accountId,
+      transactions.amountCents,
     );
-  const latest = new Map<string, { accountId: number; at: number }>();
+  type Seen = { accountId: number; at: number; cents: number };
+  const byKey = new Map<string, Seen[]>();
   for (const r of rows) {
     const key = seriesKeyFor(r.merchant ?? "", Number(r.direction));
     if (!key) continue;
-    const at = Number(r.latest);
+    const seen = { accountId: r.accountId, at: Number(r.latest), cents: Math.abs(r.amountCents) };
     // Once for its currency, once for a subscription whose currency is unknown.
-    for (const k of [`${key} ${r.currency}`, key]) {
-      if (at > (latest.get(k)?.at ?? Number.NEGATIVE_INFINITY)) {
-        latest.set(k, { accountId: r.accountId, at });
-      }
-    }
+    for (const k of [`${key} ${r.currency}`, key]) byKey.set(k, [...(byKey.get(k) ?? []), seen]);
   }
   return subs.filter((s) => {
+    if (!s.isActive) return false;
     const key = seriesKeyFor(s.merchantName, -s.averageAmountCents);
     if (key === null) return false;
     // A series in a known currency goes by its own payments only; a payment in
-    // another currency is another series.
-    const last = s.currency ? latest.get(`${key} ${s.currency.toUpperCase()}`) : latest.get(key);
+    // another currency is another series. And by payments of about its amount:
+    // a small purchase from the same merchant isn't the charge moving.
+    const average = Math.abs(s.averageAmountCents);
+    const last = (byKey.get(s.currency ? `${key} ${s.currency.toUpperCase()}` : key) ?? [])
+      .filter((p) => Math.abs(p.cents - average) <= average * SERIES_AMOUNT_BAND)
+      .reduce<Seen | null>((a, p) => (a === null || p.at > a.at ? p : a), null);
     return last?.accountId === accountId;
   });
 }
