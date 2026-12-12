@@ -118,13 +118,17 @@ function useSearch(query: TransactionQuery) {
   }, [legacy, router]);
 
   // A term sent from the top bar, now or while this screen was still loading.
+  // A ⌘K result also clears the list's own filters (`reveals` counts them).
+  const [reveals, setReveals] = useState(0);
   useEffect(() => {
     const take = () => {
+      const reveal = transactionSearch.takeReveal();
       const next = transactionSearch.take();
       if (next !== null) {
         setTerm(next);
         setSent(next);
       }
+      if (reveal) setReveals((n) => n + 1);
     };
     take();
     return transactionSearch.subscribe(take);
@@ -153,6 +157,7 @@ function useSearch(query: TransactionQuery) {
   return {
     term,
     setTerm,
+    reveals,
     key,
     /** Null while it is loading, and when the page's own listing is the one. */
     found: typed && found?.key === key ? found : null,
@@ -176,7 +181,8 @@ export function TransactionsView(props: TransactionsViewProps) {
   const t = useTranslations("transactions");
   const router = useRouter();
 
-  const { term, setTerm, key, found, setFound, again, searching, failed } = useSearch(query);
+  const { term, setTerm, reveals, key, found, setFound, again, searching, failed } =
+    useSearch(query);
 
   // The page refreshed after an edit (a category, a rule over past rows,
   // Categorize now): a typed search is about the old rows, so ask again with
@@ -194,6 +200,13 @@ export function TransactionsView(props: TransactionsViewProps) {
   const [search, setSearch] = useState(term);
   const [bank, setBank] = useState("all");
   const [category, setCategory] = useState("all");
+  const [seenReveals, setSeenReveals] = useState(reveals);
+  if (seenReveals !== reveals) {
+    setSeenReveals(reveals);
+    setBank("all");
+    setCategory("all");
+    setSearch("");
+  }
   const [extraRows, setExtraRows] = useState<TransactionRow[]>([]);
   const [cursor, setCursor] = useState(props.initialNextCursor);
   const [loadFailed, setLoadFailed] = useState(false);

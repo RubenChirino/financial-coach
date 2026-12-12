@@ -124,7 +124,7 @@ export function RecLineCard({
       {line.stats.length > 0 ? (
         <ul className="mt-3 flex flex-wrap gap-1.5">
           {line.stats.map((s) => (
-            <li key={s.key} className="rounded-md bg-nest px-2 py-1 text-caption leading-none">
+            <li key={s.key} className="rounded-chip bg-nest px-2 py-1 text-caption leading-none">
               <span className="text-ink-3">{t(`stats.${s.key}`)}</span>{" "}
               <span className="font-medium tnum">{statText(s)}</span>
             </li>

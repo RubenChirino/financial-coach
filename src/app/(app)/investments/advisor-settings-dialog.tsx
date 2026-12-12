@@ -223,7 +223,7 @@ function SettingsForm({
           </Field>
         </fieldset>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-stroke px-3 py-2 text-subhead">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-stroke px-3 py-2 text-subhead">
           <span className="text-ink-2">{t("brokers")}</span>
           <Button type="button" variant="outline" size="sm" onClick={onManageBrokers}>
             {t("manageBrokers")}

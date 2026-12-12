@@ -100,8 +100,8 @@ describe("contentFromSteps", () => {
     expect(content).toBe("You have no goals yet.");
   });
 
-  it("restores two of three identical calls when the third was refused", () => {
-    const spec = { kind: "subscriptions" } as const;
+  it("matches each call to its own result: of three identical calls, the refused one leaves none", () => {
+    const spec = { kind: "net_worth" };
     const call = (id: string) => ({
       type: "tool-call",
       toolName: "show_chart",
@@ -122,6 +122,36 @@ describe("contentFromSteps", () => {
         ],
       },
     ]);
-    expect(content.split(chartMarker(spec)).length - 1).toBe(2);
+    expect(splitChartMarkers(content).filter((p) => p.type === "chart")).toHaveLength(2);
+  });
+
+  it("keeps marker text split across parts and steps as text", () => {
+    const marker = chartMarker({ kind: "net_worth" });
+    const cut = marker.indexOf("fc-chart:");
+    const refused = { kind: "subscriptions" } as const;
+    const content = contentFromSteps([
+      {
+        content: [
+          { type: "text", text: `Quoted: ${marker.slice(0, cut)}` },
+          { type: "tool-call", toolName: "show_chart", toolCallId: "x", input: refused },
+        ],
+        toolResults: [
+          {
+            toolName: "show_chart",
+            toolCallId: "x",
+            output: { ...drawn(refused), shape: null, refused: "limit" },
+          },
+        ],
+      },
+      { content: [{ type: "text", text: `${marker.slice(cut)} done.` }] },
+    ]);
+    expect(splitChartMarkers(content)).toEqual([{ type: "text", text: `Quoted: ${marker} done.` }]);
+  });
+
+  it("keeps marker text the model wrote as text, never a chart", () => {
+    const quoted = `A marker looks like ${chartMarker({ kind: "net_worth" })}.`;
+    const content = contentFromSteps([{ content: [{ type: "text", text: quoted }] }]);
+    expect(splitChartMarkers(content)).toEqual([{ type: "text", text: quoted }]);
+    expect(describeChartMarkers(content)).not.toContain("chart shown");
   });
 });

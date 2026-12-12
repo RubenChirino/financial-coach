@@ -291,19 +291,38 @@ sending it (`LlmPromptTooLong`).
 > daemon. That one resolver is where "local-first or cloud" stops being a
 > deployment concern and becomes a runtime detail.
 
-### 4.6 UI — Tailwind v4, shadcn/ui, Radix, Lucide
+### 4.6 UI — Tailwind v4, the Tides design system, Radix, Lucide
 
-- **Tailwind CSS v4** for styling, driven by a design-token system ported from the
-  "Coin" design handoff (`@theme inline` exposes brand tokens as utilities).
-- **shadcn/ui** — not a dependency but *copied components* (`src/components/ui`)
-  built on **Radix UI** primitives. You own the code, so you can theme and audit
-  it; Radix supplies accessible, unstyled behavior (focus traps, ARIA, keyboard
-  nav) that is genuinely hard to get right by hand.
-- **Lucide** icons. Charts are hand-rolled SVG (`src/components/charts`) that
-  render on the server with zero client JS; there is no charting library.
-- Animations are CSS transitions; there is no animation library.
+- **Tides**, our own design system: dark first with a full light theme, liquid
+  glass surfaces, and an ambient gradient ("tide") per hub that crossfades when
+  you move between hubs. Raw values live in
+  [`src/styles/tides/tokens.css`](src/styles/tides/tokens.css); `theme.css`
+  exposes them to **Tailwind CSS v4** with `@theme inline`, so the code uses
+  `text-ink-2`, `bg-glass-1`, `text-gain`, `rounded-card` rather than arbitrary
+  values. Two tests keep it that way: `src/test/design-tokens.test.ts` fails
+  on old patterns (arbitrary colours or sizes, hex colours outside the few files
+  that can't read CSS), and `src/test/tides-contrast.test.ts` checks WCAG AA for
+  text and gain/loss colours on every glass level and tide, in both themes.
+- Gains and losses are never colour alone: `Delta` adds ▲/▼ and screen-reader
+  text. Amounts go through `Money` (`src/components/money`), which applies the
+  display currency and the privacy blur. A pre-paint script sets the privacy,
+  motion and transparency attributes on `<html>`, so even server-rendered
+  amounts are blurred from the first paint.
+- **Components** are copied in (`src/components/ui`) and built on **Radix UI**
+  primitives where behaviour is hard (dialog, sheet, focus traps). The rest are
+  native HTML: `<details>` group cards, the `popover` attribute, styled inputs.
+- **Charts** are hand-rolled SVG with no charting library. Pure geometry
+  (scales, LTTB, squarify, Sankey, waterfall) lives in `src/lib/charts` with
+  unit tests. Shapes in `src/components/charts` have no hooks, so they render
+  on the server and inside client trees alike. Only scrubbing (`HeroChart`)
+  runs as a client island. Every chart has a text description and a data table
+  for screen readers, plus a "not enough data" state.
+- **Motion** is CSS only. Reduced motion and reduced transparency (the OS
+  setting or a profile toggle) turn off movement and blur. At most three blurred
+  layers are on screen; cards never blur.
+- **Lucide** icons; Inter, self-hosted through `next/font/local`.
 
-> **Decision — shadcn/ui (copy-in) vs. a packaged component library (MUI, Chakra).**
+> **Decision — copied-in components vs. a packaged component library (MUI, Chakra).**
 > A packaged library is faster to start but owns your markup and fights you on
 > theming and bundle size. shadcn/ui's "copy the source into your repo" model
 > means the components *are* our code — we restyle freely, drop what we don't use,
@@ -402,6 +421,16 @@ See [`src/app/api/advisor/chat/route.ts`](src/app/api/advisor/chat/route.ts):
    prefix a provider's prompt cache can serve; history is the last 20 messages;
    replies are capped at 1,500 tokens; and the request's abort signal stops the
    generation when the client goes away.
+8. **Charts in replies** — when the model supports tool calls
+   (`supportsTools()`), the call gets one tool, `show_chart`, and a cap on steps.
+   The tool takes the user id from the route, never from the model. It builds
+   each chart from the user's own rows (`buildChatChart`). The model gets back
+   only metadata (kind, period, item count), so the redaction rules still hold.
+   At most two charts per turn. The stored message keeps a
+   `[[fc-chart:{spec}]]` marker, never the figures; on reload the chart is
+   rebuilt from current data and captioned "as of today". History sent to the
+   model replaces markers with "(chart shown: …)". Models without tools reply
+   in text, as before.
 
 ---
 
@@ -1281,10 +1310,37 @@ needs. The few client-fetched bits call server actions directly.
   namespaces client components read ([`client-messages.ts`](src/lib/i18n/client-messages.ts),
   about half the catalog), and a test fails when a client component uses one
   that is not listed.
-- **Theming** — `next-themes` with the anti-FOUC boot script bound to the CSP
-  nonce, so the strict policy doesn't flash the wrong theme.
-- **PWA** — a manifest + service worker make it installable on iOS/Android, with
-  pull-to-refresh and route-progress affordances for an app-like feel.
+- **Theming** — `next-themes` (dark by default; light and system too) with the
+  anti-FOUC boot script bound to the CSP nonce, so the strict policy doesn't
+  flash the wrong theme.
+- **PWA** — a manifest and service worker make it installable on iOS/Android.
+  The worker precaches only static, data-free files (`fc-static-v3`); app
+  pages and `/api` are never cached, and a test runs the worker in a sandbox
+  to prove it. Icons are rendered from the mark's single geometry
+  (`src/components/brand/mark-geometry.ts`) by `scripts/brand/render-icons.tsx`.
+
+### 12.4 Navigation: five hubs
+
+[`src/components/shell/hubs.ts`](src/components/shell/hubs.ts) is the one
+source for navigation: Home, Money, Plan, Invest and Coach, each with its
+sections (Invest is hidden when the tool is off). The rail (desktop), the
+floating tab bar (phones), the pill tabs, the page headings and ⌘K all read
+it, and a test checks that every section is a real page in both languages.
+URLs never changed: the hubs group existing pages. Settings, bank connections,
+theme, language, currency, the tour and Lock sit in the profile sheet behind
+the avatar.
+
+- **⌘K** (`src/components/command`, `src/lib/command`) jumps to sections, runs
+  actions and searches the user's transactions, holdings, accounts, goals and
+  categories through a zod-validated server action. Queries are never stored,
+  and a term sent to the transactions screen travels in memory, not the URL.
+- **Stories and the monthly recap** (`src/components/stories`,
+  `src/lib/recap`) turn insights into full-screen cards with a mini chart each.
+  The cards and their charts are rendered on the server. The client gets that
+  markup plus, for the "See all" list, each insight's title, sentence and link
+  (`listedInsight`): the raw `metrics` behind the charts stay on the server.
+  The sentences themselves can name amounts, so they are blurred in privacy
+  mode.
 
 ---
 
@@ -1368,15 +1424,17 @@ src/
 ├── proxy.ts                  # Next 16 middleware: auth gate + per-request CSP nonce
 ├── app/                      # App Router: pages (RSC), layouts, API route handlers
 │   ├── api/                  #   streaming chat, auth, backup, export, exchange-rate, health, cron/*
-│   ├── (app)/                #   signed-in pages under one shell (layout.tsx), plus
-│   │                         #   loading.tsx and error.tsx: dashboard, transactions,
-│   │                         #   categories, subscriptions, advisor, goals, predictions,
-│   │                         #   opportunities, travels, import, banks, settings,
-│   │                         #   investments (the Tools group)
+│   ├── (app)/                #   signed-in pages under the Tides shell (layout.tsx), plus
+│   │                         #   loading.tsx and error.tsx, grouped into five hubs:
+│   │                         #   Home (/), Money (transactions, banks, subscriptions,
+│   │                         #   travels, import), Plan (categories, goals, predictions,
+│   │                         #   opportunities), Invest (investments), Coach (advisor);
+│   │                         #   settings sit outside the hubs
 │   ├── lock/  onboarding/    #   the two pages outside the shell
 │   └── layout.tsx            #   root: theme + intl providers, PWA register
-├── components/               # UI. ui/ = shadcn primitives; the rest are feature components
-│   ├── ui/  charts/  dashboard/  advisor/  travels/  shell/  pin/ …
+├── components/               # UI. ui/ = Tides primitives (Radix where it helps); the rest per feature
+│   ├── ui/  money/  charts/  shell/  home/  stories/  command/  brand/
+│   └── advisor/  travels/  transactions/  accounts/  pin/ …
 ├── db/
 │   ├── schema.ts             # the canonical domain model
 │   ├── client.ts             # libSQL connection (file or Turso), URL normalization
@@ -1408,12 +1466,16 @@ src/
 │   │                         #     and the advisor chat's snapshot
 │   ├── backup/               #   VACUUM INTO snapshots (download route + weekly backups)
 │   ├── security/             #   csrf, rate-limit
+│   ├── charts/               #   pure chart geometry: scales, LTTB, squarify, sankey, waterfall
+│   ├── command/ recap/ networth/   # ⌘K search, monthly recap, unified net worth
 │   ├── i18n/ currency/ privacy/ format/ settings/                  # cross-cutting
 │   └── ...
+├── styles/tides/             # design tokens, Tailwind theme, glass, motion, tour
 ├── messages/                 # en.json / es.json (next-intl)
 └── test/                     # vitest setup + in-memory DB fixture
 
-scripts/                      # migrate, seed-dev, backfill-ownership, launchers
+scripts/                      # migrate, seed-dev, seed-showcase, backfill-ownership, launchers,
+                              # brand/render-icons, build-world-map
 docs/                         # security, bank-setup, llm-providers, phase logs
 ```
 

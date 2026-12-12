@@ -314,12 +314,12 @@ function TradeForm({
         </DialogDescription>
       </DialogHeader>
       {fromAlert && !editing ? (
-        <p className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-subhead text-ink-1">
+        <p className="rounded-chip border border-warn/40 bg-warn/10 px-3 py-2 text-subhead text-ink-1">
           {t("fromAlert")}
         </p>
       ) : null}
       {target.fromRecommendation && !editing ? (
-        <p className="rounded-md border border-brand/40 bg-brand-soft px-3 py-2 text-subhead text-ink-1">
+        <p className="rounded-chip border border-brand/40 bg-brand-soft px-3 py-2 text-subhead text-ink-1">
           {t("fromRecommendation")}
         </p>
       ) : null}
@@ -341,7 +341,7 @@ function TradeForm({
           badge={instrument ? aiBadge("instrument") : undefined}
         >
           {instrument ? (
-            <div className="flex items-center justify-between gap-3 rounded-md border border-input px-3 py-2">
+            <div className="flex items-center justify-between gap-3 rounded-chip border border-stroke-strong px-3 py-2">
               <div className="min-w-0">
                 <div className="truncate text-subhead font-medium">{instrument.name}</div>
                 <div className="truncate text-caption text-ink-3">
@@ -608,7 +608,7 @@ function PreviewPanel({
       : preview.grossCents - preview.feesCents;
   const basis = t(...basisMessage(preview));
   return (
-    <div className="rounded-xl border border-stroke bg-nest p-3 text-subhead">
+    <div className="rounded-control border border-stroke bg-nest p-3 text-subhead">
       <div className="mb-2 text-micro font-semibold uppercase tracking-[0.08em] text-ink-3">
         {t("previewTitle")}
       </div>

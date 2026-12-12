@@ -8,7 +8,7 @@ import type { MonthlyRecap } from "@/lib/recap/data";
 import { InsightIcon } from "./insight-icon";
 import { InsightVisual } from "./insight-visual";
 import { recapSlides } from "./recap-slides";
-import { InsightBody, StoriesRow } from "./stories-row";
+import { InsightBody, type ListedInsight, StoriesRow } from "./stories-row";
 import { Slide } from "./story-parts";
 import type { Story } from "./story-viewer";
 
@@ -68,12 +68,13 @@ export function HomeStories({
         key: i.key,
         title: i.title,
         hub: HUB[i.kind],
-        icon: <InsightIcon insight={i} />,
+        // Client components get only the fields they show, never `metrics`.
+        icon: <InsightIcon insight={{ kind: i.kind, severity: i.severity }} />,
         slides: [
           {
             key: "insight",
             content: (
-              <Slide headline={<InsightBody insight={i} />}>
+              <Slide headline={<InsightBody insight={{ body: i.body, currency: i.currency }} />}>
                 {visual ? (
                   <InsightVisual
                     visual={visual}
@@ -90,5 +91,21 @@ export function HomeStories({
       };
     }),
   ];
-  return <StoriesRow stories={stories} insights={insights} />;
+  return <StoriesRow stories={stories} insights={insights.map(listedInsight)} />;
+}
+
+/**
+ * Only what the "See all" list shows crosses to the client: no `metrics`.
+ */
+export function listedInsight(i: InsightView): ListedInsight {
+  return {
+    key: i.key,
+    kind: i.kind,
+    severity: i.severity,
+    title: i.title,
+    body: i.body,
+    currency: i.currency,
+    actionLabel: i.actionLabel,
+    actionHref: i.actionHref,
+  };
 }

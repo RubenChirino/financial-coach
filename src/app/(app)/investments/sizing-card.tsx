@@ -306,7 +306,7 @@ function Row({
     <div
       className={cn(
         "flex items-start justify-between gap-3",
-        highlight && "rounded-lg bg-brand-soft px-2 py-1.5",
+        highlight && "rounded-control bg-brand-soft px-2 py-1.5",
       )}
     >
       <dt className="min-w-0">
@@ -406,7 +406,7 @@ function ModeSwitch({
   return (
     <fieldset
       aria-label={label}
-      className="m-0 inline-flex min-w-0 p-0 overflow-hidden rounded-md border border-stroke text-micro leading-none"
+      className="m-0 inline-flex min-w-0 p-0 overflow-hidden rounded-chip border border-stroke text-micro leading-none"
     >
       {(["percent", "amount"] as const).map((m) => (
         <button

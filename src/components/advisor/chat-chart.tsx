@@ -7,7 +7,7 @@ import { type BarSeries, Bars } from "@/components/charts/bars";
 import { Bullet } from "@/components/charts/bullet";
 import { ChartFrame, type ChartTable } from "@/components/charts/chart-frame";
 import { Money } from "@/components/money/money";
-import type { ChartKind, ChartShape, ChatChartPayload } from "@/lib/advisor/chart-spec";
+import type { ChartShape, ChatChartPayload } from "@/lib/advisor/chart-spec";
 import { cn } from "@/lib/utils";
 
 const card = "w-full max-w-[85%] rounded-card bg-nest px-4 py-3";
@@ -33,10 +33,13 @@ export function ChatChartSkeleton({ label }: { label: string }) {
 export function ChatChart({ chart, intlLocale }: { chart: ChatChartPayload; intlLocale: string }) {
   const t = useTranslations("advisor.chat.charts");
   if (chart.refused) return null;
+  // A category trend asked for without a category still gets a title.
   const title =
-    chart.spec.kind === "category_trend" && chart.spec.category
-      ? t("title.category_trend", { category: chart.spec.category })
-      : t(`title.${chart.spec.kind as Exclude<ChartKind, "category_trend">}`);
+    chart.spec.kind !== "category_trend"
+      ? t(`title.${chart.spec.kind}`)
+      : chart.spec.category
+        ? t("title.category_trend", { category: chart.spec.category })
+        : t("title.category_trend_none");
   const money = (cents: number) => (
     <Money cents={cents} currency={chart.currency} intlLocale={intlLocale} round />
   );
@@ -87,16 +90,19 @@ const SERIES: Record<"in" | "out" | "spent", BarSeries["tone"]> = {
 
 function ShapeView({ shape, money, month, t }: { shape: ChartShape } & Fmt) {
   switch (shape.type) {
+    // Lengths and heights are amounts: privacy mode hides them with the figures.
     case "bars":
       return (
-        <Bars
-          categories={shape.months.map((m) => ({ key: m, label: month(m) }))}
-          series={shape.series.map((s) => ({ key: s, label: t(`series.${s}`), tone: SERIES[s] }))}
-          values={shape.values}
-          projectedFrom={shape.projectedFrom}
-          height={140}
-          legend={shape.series.length > 1}
-        />
+        <div className="sensitive-shape">
+          <Bars
+            categories={shape.months.map((m) => ({ key: m, label: month(m) }))}
+            series={shape.series.map((s) => ({ key: s, label: t(`series.${s}`), tone: SERIES[s] }))}
+            values={shape.values}
+            projectedFrom={shape.projectedFrom}
+            height={140}
+            legend={shape.series.length > 1}
+          />
+        </div>
       );
     case "list":
       return (
@@ -113,7 +119,7 @@ function ShapeView({ shape, money, month, t }: { shape: ChartShape } & Fmt) {
                   {money(i.value)} / {money(i.target)}
                 </span>
               </div>
-              <Bullet value={i.value} target={i.target} />
+              <Bullet value={i.value} target={i.target} className="sensitive-shape" />
             </li>
           ))}
         </ul>

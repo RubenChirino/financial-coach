@@ -34,10 +34,18 @@ export const PROVIDER_MODELS: Record<LlmProvider, string[]> = {
  */
 const OLLAMA_TOOL_FAMILIES = ["qwen2.5", "qwen3", "llama3.1", "llama3.2", "llama3.3", "mistral"];
 
+/**
+ * Models inside those families that have no tool support: Ollama rejects
+ * every request that carries tools for them. By name, not by a "vision" in
+ * it: a custom tag of a tool-capable model can say vision too.
+ */
+const OLLAMA_NO_TOOLS = ["llama3.2-vision"];
+
 /** Whether `info`'s model may be offered tools. Every cloud preset can. */
 export function supportsTools(info: ProviderInfo): boolean {
   if (info.provider !== "ollama") return true;
   const name = info.model.toLowerCase();
+  if (OLLAMA_NO_TOOLS.some((f) => name === f || name.startsWith(`${f}:`))) return false;
   return OLLAMA_TOOL_FAMILIES.some(
     (f) => name === f || name.startsWith(`${f}:`) || name.startsWith(`${f}-`),
   );

@@ -160,7 +160,7 @@ function CashForm({
       </DialogHeader>
 
       {fromAlert ? (
-        <p className="rounded-md border border-brand/40 bg-brand-soft px-3 py-2 text-subhead text-ink-1">
+        <p className="rounded-chip border border-brand/40 bg-brand-soft px-3 py-2 text-subhead text-ink-1">
           {t("fromAlert")}
         </p>
       ) : null}

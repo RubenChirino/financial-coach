@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, gte, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { transactions } from "@/db/schema";
 import { homeCurrencyOf, syncedHomeRates } from "@/lib/accounts/balances";
@@ -568,6 +568,42 @@ async function inAccount(
       transactions.accountId,
       transactions.amountCents,
     );
+  // Each series' own last charge, read at its exact time: the grouping above
+  // keeps only the latest time per amount, which a later same-day payment of
+  // that amount would hide.
+  const lastSeenTimes = [
+    ...new Set(subs.filter((s) => s.isActive).map((s) => s.lastSeenAt.getTime())),
+  ];
+  const atLastSeen = await db
+    .select({
+      merchant: transactions.merchantName,
+      direction,
+      currency: sql<string>`upper(${transactions.currency})`,
+      accountId: transactions.accountId,
+      at: transactions.bookingDate,
+    })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.userId, userId),
+        isNotNull(transactions.merchantName),
+        isNull(transactions.transferGroupId),
+        ne(transactions.amountCents, 0),
+        inArray(
+          transactions.bookingDate,
+          lastSeenTimes.map((t) => new Date(t)),
+        ),
+      ),
+    );
+  const ownByKey = new Map<string, number[]>();
+  for (const r of atLastSeen) {
+    const key = seriesKeyFor(r.merchant ?? "", Number(r.direction));
+    if (!key) continue;
+    for (const k of [`${key} ${r.currency}`, key]) {
+      const at = `${k}@${r.at.getTime()}`;
+      ownByKey.set(at, [...(ownByKey.get(at) ?? []), r.accountId]);
+    }
+  }
   type Seen = { accountId: number; at: number; cents: number };
   const byKey = new Map<string, Seen[]>();
   for (const r of rows) {
@@ -586,22 +622,21 @@ async function inAccount(
     // a small purchase from the same merchant isn't the charge moving.
     // When no payment is near the average (an average of spread-out charges,
     // like 10 and 30 averaging 20), that is no sign the charge moved: the
-    // series' own last charge (its stored last-seen day) says where it is
+    // series' own last charge (its stored last-seen time) says where it is
     // paid, never an unrelated purchase from the same merchant.
     const average = Math.abs(s.averageAmountCents);
-    const payments = byKey.get(s.currency ? `${key} ${s.currency.toUpperCase()}` : key) ?? [];
+    const seriesKey = s.currency ? `${key} ${s.currency.toUpperCase()}` : key;
+    const payments = byKey.get(seriesKey) ?? [];
     const near = payments.filter(
       (p) => Math.abs(p.cents - average) <= average * SERIES_AMOUNT_BAND,
     );
-    const lastSeenDay = s.lastSeenAt.toISOString().slice(0, 10);
-    const ownLast = payments.filter(
-      (p) => new Date(p.at).toISOString().slice(0, 10) === lastSeenDay,
-    );
-    const latest = (near.length > 0 ? near : ownLast).reduce<Seen | null>(
-      (a, p) => (a === null || p.at > a.at ? p : a),
-      null,
-    );
-    return latest?.accountId === accountId;
+    if (near.length > 0) {
+      const latest = near.reduce((a, p) => (p.at > a.at ? p : a));
+      return latest.accountId === accountId;
+    }
+    // Its own last charge, at its exact time: another payment that same day
+    // (an unrelated purchase from the merchant) is no evidence of the series.
+    return (ownByKey.get(`${seriesKey}@${s.lastSeenAt.getTime()}`) ?? []).includes(accountId);
   });
 }
 

@@ -148,7 +148,7 @@ function AssignForm({
           </button>
         </div>
 
-        <ul className="max-h-[40dvh] divide-y divide-stroke overflow-y-auto rounded-xl border border-stroke">
+        <ul className="max-h-[40dvh] divide-y divide-stroke overflow-y-auto rounded-control border border-stroke">
           {rows.map((r) => {
             const editable = (r.type === "buy" || r.type === "sell") && r.listingId !== null;
             return (
@@ -194,7 +194,7 @@ function AssignForm({
                       onEdit(r);
                     }}
                     aria-label={t("editRow")}
-                    className="shrink-0 rounded-md p-1.5 text-ink-3 hover:bg-brand-soft hover:text-ink-1 disabled:pointer-events-none disabled:opacity-40"
+                    className="shrink-0 rounded-chip p-1.5 text-ink-3 hover:bg-brand-soft hover:text-ink-1 disabled:pointer-events-none disabled:opacity-40"
                   >
                     <Pencil className="h-4 w-4" />
                   </button>

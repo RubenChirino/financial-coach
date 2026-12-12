@@ -24,6 +24,9 @@ Designed for Spanish banks first, English fully supported. Works as an installab
 
 ## Features
 
+- **The Tides design.** Dark first, with a full light theme, liquid glass and an ambient colour per hub that shifts as you move. Everything sits in five hubs (Home, Money, Plan, Invest, Coach): a floating tab bar on phones, a slim rail on desktop, and settings, theme, language and Lock behind your avatar. Every feature has a chart that goes with its numbers: scrub-able lines, liquid gauges for budgets and goals, a Sankey of where money goes, a world map of your trips. Gains are ▲ and losses ▼, never colour alone, and reduced motion and reduced transparency are respected.
+- **⌘K.** Press ⌘K, Ctrl+K or `/` to jump to any page, run an action (theme, currency, privacy, lock) or find a transaction, holding, account, goal or category. Nothing you type is stored.
+- **Stories and a monthly recap.** Insights open as full-screen cards with a small chart each, and last month gets a short recap: what you saved, top categories, pace, net worth and subscriptions.
 - **PIN-gated, encrypted vault (local mode).** AES-256-GCM + scrypt. A random data key encrypts your data; your PIN + `APP_SECRET` together unlock it, so changing the PIN never touches the data. Sessions persist across dev restarts (libSQL-backed, SHA-256-hashed cookie tokens, data keys wrapped at rest).
 - **OAuth sign-in (hosted mode).** Auth.js v5 with Google, Microsoft (Entra), and GitHub. Multi-user, one account per OAuth identity.
 - **libSQL / Turso backend.** Same Drizzle schema runs against a local SQLite file or a hosted Turso replica — switch via `DATABASE_URL`.
@@ -47,7 +50,7 @@ Designed for Spanish banks first, English fully supported. Works as an installab
 - **Multi-currency display.** Live exchange-rate conversion of the whole UI between EUR/USD (and more), persisted per-user.
 - **Backup & restore.** Export an encrypted snapshot of your data and restore it later — your safety net for the "no PIN reset" security model.
 - **Guest mode (hosted).** A read-only "try it" session seeded with demo data, so newcomers can explore a hosted instance without signing in or touching real accounts.
-- **AI advisor chat.** Grounded on your redacted transaction snapshot + detected subscriptions. Streaming responses, per-conversation history, optional cloud LLM with explicit per-provider consent. Digest tab shows auto-generated brief + insight cards before you even open chat.
+- **AI advisor chat.** Grounded on your redacted transaction snapshot + detected subscriptions. Streaming responses, per-conversation history, optional cloud LLM with explicit per-provider consent. With a model that supports tools, the coach can answer with a chart (income and spending by month, spending by category, one category over time, budgets, net worth including the portfolio, goals, the forecast, subscriptions), drawn from your own data, not the model's numbers. Digest tab shows auto-generated brief + insight cards before you even open chat.
 - **In-app LLM selector.** Switch between Ollama, Claude, OpenAI, and Gemini from Settings — no `.env.local` edits needed. Preference is stored per-user; env remains the fallback. In hosted mode, Gemini is the automatic fallback (serverless can't reach a local Ollama daemon).
 - **Recurring subscription detection.** Cadence snapping (weekly / biweekly / monthly / quarterly / yearly) + amount-stability heuristic. Monthly-equivalent total, plus an **upcoming-renewals calendar** (next charge per sub) and a **price-increase alert** when a charge jumps above its average.
 - **Complete net worth.** Add manual accounts the bank can't see — cash or bank accounts, investments, property, vehicles, and **debts** (subtracted as liabilities) — alongside your linked banks, from Banks & cards, the Import page or the empty dashboard. A **net-worth-over-time** chart is backed by real daily balance snapshots, not a reconstruction.
@@ -182,6 +185,6 @@ Contributions welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for dev setup, 
 - [Turso](https://turso.tech) — hosted libSQL
 - [Auth.js](https://authjs.dev) — OAuth on Next.js
 - [Ollama](https://ollama.com) — local LLM runtime
-- [shadcn/ui](https://ui.shadcn.com), [Radix UI](https://www.radix-ui.com), [Lucide](https://lucide.dev)
+- [Radix UI](https://www.radix-ui.com), [Lucide](https://lucide.dev), and [shadcn/ui](https://ui.shadcn.com), where our components started
 - [Drizzle ORM](https://orm.drizzle.team), [Next.js](https://nextjs.org), [Vercel AI SDK](https://sdk.vercel.ai)
 - [next-intl](https://next-intl.dev), [Biome](https://biomejs.dev), [Vitest](https://vitest.dev)

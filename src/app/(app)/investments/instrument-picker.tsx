@@ -128,7 +128,7 @@ export function InstrumentPicker({
 
   if (byHand) {
     return (
-      <div className="grid gap-3 rounded-xl border border-stroke p-3">
+      <div className="grid gap-3 rounded-control border border-stroke p-3">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field id="inv-new-symbol" label={t("symbol")} hint={t("symbolHint")}>
             <Input
@@ -226,7 +226,7 @@ export function InstrumentPicker({
         </p>
       ) : null}
       {options.length > 0 ? (
-        <ul className="max-h-60 divide-y divide-stroke overflow-y-auto rounded-xl border border-stroke">
+        <ul className="max-h-60 divide-y divide-stroke overflow-y-auto rounded-control border border-stroke">
           {options.map((o) => (
             <li key={`${o.symbol}:${o.listingId ?? "new"}`}>
               <button

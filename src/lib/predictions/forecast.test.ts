@@ -458,6 +458,58 @@ describe("getSpendingForecast", () => {
     expect(await merchants(other!.id)).not.toContain("Lumpy");
   });
 
+  it("keeps a spread-out series when a later same-day payment of its amount hides its charge", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    // Averages €20 from €10 and €30; its last charge was €30 at noon on
+    // March 20. Another €30 that evening, same account, is grouped with it.
+    await fixture.db.insert(recurringSubscriptions).values(sub("Echo", 2_000, "EUR"));
+    await add(-1_000, "EUR", new Date(Date.UTC(2026, 1, 20, 12)), "Echo");
+    await add(-3_000, "EUR", new Date("2026-03-20T12:00:00Z"), "Echo");
+    await add(-3_000, "EUR", new Date("2026-03-20T18:00:00Z"), "Echo");
+    const { inputs } = await getSpendingForecast({ userId: USER, accountId });
+    expect(inputs.recurringSubscriptions.map((r) => r.merchant)).toContain("Echo");
+  });
+
+  it("doesn't take a same-day purchase on another card for a spread-out series' charge", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    const [first] = await fixture.db.select().from(accounts).where(eq(accounts.id, accountId));
+    const [other] = await fixture.db
+      .insert(accounts)
+      .values({
+        userId: USER,
+        requisitionId: first!.requisitionId,
+        providerAccountId: "enc-sameday-card",
+        name: "Same-day card",
+      })
+      .returning({ id: accounts.id });
+    // The series' last charge was €30 at noon on March 20 (its lastSeenAt).
+    await fixture.db.insert(recurringSubscriptions).values(sub("Twinbox", 2_000, "EUR"));
+    await add(-1_000, "EUR", new Date(Date.UTC(2026, 1, 20, 12)), "Twinbox");
+    await add(-3_000, "EUR", new Date("2026-03-20T12:00:00Z"), "Twinbox");
+    // A €1 purchase from the same merchant that evening, on another card.
+    await fixture.db.insert(transactions).values({
+      userId: USER,
+      accountId: other!.id,
+      externalId: "twinbox-evening",
+      bookingDate: new Date("2026-03-20T18:00:00Z"),
+      amountCents: -100,
+      currency: "EUR",
+      merchantName: "Twinbox",
+      rawDescription: "Twinbox",
+      needsReview: false,
+    });
+    const merchants = async (id: number) =>
+      (
+        await getSpendingForecast({ userId: USER, accountId: id })
+      ).inputs.recurringSubscriptions.map((r) => r.merchant);
+    expect(await merchants(accountId)).toContain("Twinbox");
+    expect(await merchants(other!.id)).not.toContain("Twinbox");
+  });
+
   it("doesn't project a paycheck that moved on the account it left", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(APRIL_15);

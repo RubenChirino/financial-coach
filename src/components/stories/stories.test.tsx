@@ -6,7 +6,7 @@ import type { InsightVisual as Visual } from "@/lib/insights/visuals";
 import type { MonthlyRecap } from "@/lib/recap/data";
 import en from "@/messages/en.json";
 import es from "@/messages/es.json";
-import { HomeStories } from "./home-stories";
+import { HomeStories, listedInsight } from "./home-stories";
 import { InsightVisual } from "./insight-visual";
 import { recapSlides } from "./recap-slides";
 
@@ -209,6 +209,24 @@ describe("HomeStories", () => {
       }),
     );
     expect(out).toMatch(/For you.*See all.*November recap.*3 transactions need review/);
+  });
+
+  it("hands the client list an insight's text, never its raw metrics", () => {
+    const listed = listedInsight({
+      key: "overspend-4",
+      kind: "overspend",
+      severity: "warning",
+      title: "Groceries is over budget",
+      body: "You spent €420 of €350.",
+      actionLabel: "See budget",
+      actionHref: "/categories",
+      metrics: { spentCents: 42_000, budgetCents: 35_000, categoryId: 4 },
+      currency: "EUR",
+      rateFrom: "USD",
+    });
+    expect(listed).not.toHaveProperty("metrics");
+    expect(listed).not.toHaveProperty("rateFrom");
+    expect(listed).toMatchObject({ title: "Groceries is over budget", currency: "EUR" });
   });
 
   it("shows nothing without a recap or insights", () => {

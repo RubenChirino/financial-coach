@@ -44,5 +44,5 @@ export function fmtDay(ms: number, locale: string, timeZone?: string): string {
 /** Colour for a gain or a loss; neutral for zero or unknown. */
 export function pnlColor(value: number | null | undefined): string | undefined {
   if (value === null || value === undefined || value === 0) return undefined;
-  return value > 0 ? "var(--success)" : "var(--error)";
+  return value > 0 ? "var(--gain)" : "var(--loss)";
 }

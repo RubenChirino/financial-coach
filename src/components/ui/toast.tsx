@@ -77,7 +77,7 @@ export const ToastClose = React.forwardRef<
     ref={ref}
     aria-label="Close"
     className={cn(
-      "absolute right-2 top-2 rounded-chip p-1 text-ink-2 opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring",
+      "absolute right-2 top-2 rounded-chip p-1 text-ink-2 opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-brand",
       className,
     )}
     toast-close=""
@@ -120,5 +120,5 @@ export function ToastIcon({ variant }: { variant: ToastProps["variant"] }) {
   if (variant === "error") {
     return <AlertCircle className="mt-0.5 size-4 shrink-0 text-loss" aria-hidden />;
   }
-  return <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />;
+  return <Info className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden />;
 }

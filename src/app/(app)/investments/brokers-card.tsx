@@ -38,7 +38,7 @@ export function BrokersCard({ summary, advice, home, intlLocale, canWrite, onAss
       </div>
 
       {unassigned.length > 0 ? (
-        <div className="mt-3 flex flex-col gap-2 rounded-xl border border-warn/40 bg-warn-soft px-3 py-2.5 text-subhead sm:flex-row sm:items-center">
+        <div className="mt-3 flex flex-col gap-2 rounded-control border border-warn/40 bg-warn-soft px-3 py-2.5 text-subhead sm:flex-row sm:items-center">
           <TriangleAlert className="h-4 w-4 shrink-0 text-warn" />
           <span className="min-w-0 flex-1">{t("unassigned", { count: unassigned.length })}</span>
           {canWrite ? (
@@ -224,7 +224,7 @@ function AdviceRow({ advice: a, intlLocale }: { advice: FeeAdvice; intlLocale: s
   const money = (cents: number) => <Money cents={cents} currency="EUR" intlLocale={intlLocale} />;
   const paidPct = a.tradedCents > 0 ? fmtPct(a.paidCents / a.tradedCents, intlLocale, false) : null;
   return (
-    <div className="rounded-xl border border-brand/40 bg-brand-soft px-3 py-2.5 text-subhead leading-relaxed">
+    <div className="rounded-control border border-brand/40 bg-brand-soft px-3 py-2.5 text-subhead leading-relaxed">
       <p>
         {t.rich("advice", {
           broker: a.brokerName,

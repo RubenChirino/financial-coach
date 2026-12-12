@@ -37,10 +37,12 @@ export async function listCategoriesWithSpend(
   userId: number,
   /** The caller's clock, so its other figures are for the same month. */
   now: Date = new Date(),
+  /** The caller's home currency, so its labels match these amounts. */
+  homeCurrency?: string,
 ): Promise<CategoryWithSpend[]> {
   const { start, end } = monthStart(now);
   const [home, rows] = await Promise.all([
-    homeCurrencyOf(userId),
+    homeCurrency ?? homeCurrencyOf(userId),
     db
       .select({
         id: categories.id,
