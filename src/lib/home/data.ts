@@ -98,10 +98,12 @@ export async function getHomeData(userId: number, locale: "es" | "en") {
     getMonthlyRecap(userId, locale, {
       months,
       lastOffset: offset,
-      // Stricter than the hero, which can say that some accounts are backfilled.
-      worth: worthKnown
-        ? { points: worth.points, knownFrom: latest(worth.coveredFrom, portfolio.historyFrom) }
-        : null,
+      // Stricter than the hero, which can say that some accounts are backfilled
+      // or that the portfolio is left out: the recap has no room for either.
+      worth:
+        worthKnown && !portfolio.unpriced
+          ? { points: worth.points, knownFrom: latest(worth.coveredFrom, portfolio.historyFrom) }
+          : null,
     }).catch((err: unknown) => {
       console.warn("[home] recap skipped:", err instanceof Error ? err.message : String(err));
       return null;
