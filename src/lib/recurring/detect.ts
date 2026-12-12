@@ -277,14 +277,14 @@ const MAX_RECONCILE_ATTEMPTS = 3;
  * changes on any insert or delete, when an amount or a category is edited, and
  * when one is marked as a transfer or no longer is (row count, highest id,
  * amount total, each category weighted by its row's id and once more through
- * a square, so categories swapped between rows show too; and the transfer-linked
- * rows, counted and with their ids hashed through a square, so one linked set
- * isn't taken for another with the same id sum). And which subscriptions the
+ * a square, so categories swapped between rows show too; and the ids of the
+ * transfer-linked rows, listed in order: a hash of them could take one linked
+ * set for another). And which subscriptions the
  * user paused or resumed, since those are kept, and rebuilt, instead of
  * deleted.
  */
 function inputsSnapshot(userId: number) {
-  return sql<string>`(select count(*) || ':' || coalesce(max("id"), 0) || ':' || total("amount_cents") || ':' || coalesce(sum("id" * coalesce("category_id", 0)), 0) || ':' || coalesce(sum(((("id" * 65537 + coalesce("category_id", 0)) % 2147483647) * (("id" * 65537 + coalesce("category_id", 0)) % 2147483647)) % 2147483647), 0) || ':' || count("transfer_group_id") || ':' || coalesce(sum(case when "transfer_group_id" is not null then ((("id" * 65537) % 2147483647) * (("id" * 65537) % 2147483647)) % 2147483647 end), 0) from "transactions" where "user_id" = ${userId}) || ':' || (select coalesce(sum("id"), 0) from "recurring_subscriptions" where "user_id" = ${userId} and "user_status" is not null)`;
+  return sql<string>`(select count(*) || ':' || coalesce(max("id"), 0) || ':' || total("amount_cents") || ':' || coalesce(sum("id" * coalesce("category_id", 0)), 0) || ':' || coalesce(sum(((("id" * 65537 + coalesce("category_id", 0)) % 2147483647) * (("id" * 65537 + coalesce("category_id", 0)) % 2147483647)) % 2147483647), 0) from "transactions" where "user_id" = ${userId}) || ':' || (select coalesce(group_concat("id", ',' order by "id"), '') from "transactions" where "user_id" = ${userId} and "transfer_group_id" is not null) || ':' || (select coalesce(sum("id"), 0) from "recurring_subscriptions" where "user_id" = ${userId} and "user_status" is not null)`;
 }
 
 interface CandidateRow {

@@ -427,6 +427,43 @@ describe("detectRecurringSubscriptions (DB)", () => {
       expect(calls).toBe(4);
     });
 
+    it("sees another set of transfers with the same id sum and square sum", async () => {
+      const { accountId } = await seedSkeleton();
+      // Rows 1 and 8, then 4 and 7: as many rows, and the same hash of squares
+      // the snapshot once used, so only the exact ids tell them apart.
+      await fixture.db.insert(transactions).values(
+        [1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({
+          id,
+          userId: USER,
+          accountId,
+          externalId: `sq-${id}`,
+          bookingDate: daysAgo(30 * (9 - id)),
+          amountCents: -800,
+          currency: "EUR",
+          merchantName: "Cloudbox",
+          rawDescription: "Cloudbox",
+          needsReview: false,
+        })),
+      );
+      await fixture.client.execute(
+        "UPDATE transactions SET transfer_group_id = 'g' WHERE id IN (1, 8)",
+      );
+      const batch = fixture.db.batch.bind(fixture.db);
+      let calls = 0;
+      vi.spyOn(fixture.db, "batch").mockImplementation((async (items: never) => {
+        calls++;
+        if (calls === 2) {
+          await fixture.client.execute(
+            "UPDATE transactions SET transfer_group_id = CASE WHEN id IN (4, 7) THEN 'h' END",
+          );
+        }
+        return batch(items);
+      }) as typeof fixture.db.batch);
+
+      await detectRecurringSubscriptions({ userId: USER, now: NOW });
+      expect(calls).toBe(4);
+    });
+
     it("sees a category or a pause the user changed in between", async () => {
       const { accountId } = await seedSkeleton();
       const [cat] = await fixture.db
