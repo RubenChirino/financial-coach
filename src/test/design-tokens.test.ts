@@ -3,13 +3,9 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * Ratchet for the move to the Tides design system.
- *
- * Counts the old styling patterns left in `src` (outside `src/styles`, where
- * the temporary alias layer lives). A count may only go down: a PR that adds
- * one fails, and a PR that removes some must lower the baseline here, so the
- * gain is locked in. The cleanup PR takes every baseline to 0 and deletes
- * `src/styles/legacy.css`.
+ * Guard for the Tides design system: none of the old styling patterns may
+ * come back into `src` (outside `src/styles`, where the tokens live). Every
+ * count was ratcheted down screen by screen and is now 0.
  *
  * Use Tides utilities instead: `text-ink-2`, `bg-glass-1`, `border-stroke`,
  * `text-gain` / `text-loss`, `glass`, `surface-group`, `rounded-card`…
@@ -18,7 +14,7 @@ const BASELINE: Record<string, number> = {
   "old text-colour variables (var(--text-…))": 0,
   "arbitrary colour classes ([color:var(--…)])": 0,
   "old .coin-card class": 0,
-  "hex colours in components": 54,
+  "hex colours in components": 0,
   "arbitrary font sizes (text-[Npx])": 0,
   "raw Tailwind greens and reds (emerald / rose / red)": 0,
 };
@@ -27,12 +23,30 @@ const PATTERNS: Record<string, RegExp> = {
   "old text-colour variables (var(--text-…))": /var\(--text-/g,
   "arbitrary colour classes ([color:var(--…)])": /\[color:var\(--/g,
   "old .coin-card class": /\bcoin-card\b/g,
-  "hex colours in components": /#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3}(?:[0-9a-fA-F]{2})?)?\b/g,
+  // Not after a word character: alert keys like `exit:12#345` aren't colours.
+  "hex colours in components": /(?<!\w)#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3}(?:[0-9a-fA-F]{2})?)?\b/g,
   "arbitrary font sizes (text-[Npx])": /\btext-\[\d/g,
   "raw Tailwind greens and reds (emerald / rose / red)": /\b(?:emerald|rose|red)-\d{2,3}\b/g,
 };
 
 const SRC = join(process.cwd(), "src");
+
+/**
+ * Files that can't read CSS variables, so a hex colour is the only way:
+ * email HTML, images drawn by `next/og`, the browser's theme colour, stored
+ * category colours, third-party sign-in buttons in their brands' colours,
+ * and a canvas fill.
+ */
+const HEX_ALLOWED = new Set([
+  "src/app/layout.tsx",
+  "src/app/opengraph-image.tsx",
+  "src/app/lock/oauth-signin.tsx",
+  "src/app/(app)/investments/invoice-upload.tsx",
+  "src/components/brand/mark-geometry.ts",
+  "src/db/seed-categories.ts",
+  "src/lib/digest/deliver.ts",
+]);
+const HEX = "hex colours in components";
 
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
@@ -56,7 +70,9 @@ const files = sourceFiles(SRC).map((path) => ({
 describe("Tides migration ratchet", () => {
   for (const [label, pattern] of Object.entries(PATTERNS)) {
     it(label, () => {
-      const count = files.reduce((n, f) => n + (f.text.match(pattern)?.length ?? 0), 0);
+      const count = files
+        .filter((f) => label !== HEX || !HEX_ALLOWED.has(f.path))
+        .reduce((n, f) => n + (f.text.match(pattern)?.length ?? 0), 0);
       const baseline = BASELINE[label] ?? 0;
       expect(count, `${label}: new uses added; use Tides utilities instead`).toBeLessThanOrEqual(
         baseline,

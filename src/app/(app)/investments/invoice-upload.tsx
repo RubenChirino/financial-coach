@@ -149,7 +149,7 @@ export function InvoiceUpload({
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
         className={cn(
-          "flex flex-col gap-3 rounded-xl border border-dashed px-3 py-2.5 sm:flex-row sm:items-center",
+          "flex flex-col gap-3 rounded-control border border-dashed px-3 py-2.5 sm:flex-row sm:items-center",
           dragging ? "border-brand bg-brand-soft" : "border-stroke",
         )}
       >

@@ -326,7 +326,7 @@ function MonthGrid({
           const day = dayOf(year, m.month, d.day);
           const level = levels[day] ?? 0;
           const cell = cn(
-            "flex aspect-square items-center justify-center rounded-md text-micro tnum",
+            "flex aspect-square items-center justify-center rounded-chip text-micro tnum",
             d.day === 1 && START[lead],
           );
           if (day > today) {

@@ -8,8 +8,6 @@
 @import "../styles/tides/type.css";
 @import "../styles/tides/motion.css";
 @import "../styles/tides/tour.css";
-/* Old Coin and shadcn names, aliased onto Tides until every screen moves. */
-@import "../styles/legacy.css";
 
 @custom-variant dark (&:is(.dark *));
 @custom-variant light (&:is(.light *));

@@ -308,7 +308,7 @@ function ProposalRow({
 
   const inputId = `inv-proposal-isin-${p.listingId}`;
   return (
-    <li className="rounded-lg border border-stroke p-3">
+    <li className="rounded-control border border-stroke p-3">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="font-mono text-subhead font-semibold">{p.symbol}</span>
         <span className="text-subhead">{p.name}</span>

@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 /** Small form pieces shared by the Investments dialogs. */
 
 const CONTROL =
-  "flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50";
+  "flex h-11 w-full rounded-control border border-stroke bg-nest px-3.5 text-base text-ink-1 transition-colors placeholder:text-ink-3 focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-loss md:text-callout";
 
 /**
  * A labelled control. Fields side by side in a grid line up: each one spans
@@ -72,7 +72,7 @@ export function FormError({ message }: { message: string | null }) {
   return (
     <p
       role="alert"
-      className="rounded-md border border-loss/40 bg-loss-soft px-3 py-2 text-subhead text-loss"
+      className="rounded-chip border border-loss/40 bg-loss-soft px-3 py-2 text-subhead text-loss"
     >
       {message}
     </p>

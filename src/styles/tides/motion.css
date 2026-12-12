@@ -139,7 +139,7 @@
 
 /* PIN pad shake, used by /onboarding and /lock. */
 .pin-shake {
-  animation: pin-shake-kf 380ms var(--ease-standard);
+  animation: pin-shake-kf 380ms var(--ease-tide);
 }
 @keyframes pin-shake-kf {
   0%,

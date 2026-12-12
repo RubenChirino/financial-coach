@@ -136,7 +136,7 @@ export function BrokersDialog({ open, onClose, brokers, homeCurrency, intlLocale
         </DialogHeader>
 
         {active.length > 0 ? (
-          <ul className="divide-y divide-stroke rounded-xl border border-stroke">
+          <ul className="divide-y divide-stroke rounded-control border border-stroke">
             {active.map((b) => (
               <li key={b.id} className="flex items-center justify-between gap-3 px-3 py-2">
                 <div className="min-w-0">
@@ -229,7 +229,7 @@ export function BrokersDialog({ open, onClose, brokers, homeCurrency, intlLocale
         ) : null}
 
         {draft ? (
-          <div className="grid gap-3 rounded-xl border border-stroke p-3">
+          <div className="grid gap-3 rounded-control border border-stroke p-3">
             <Field id="inv-broker-name" label={t("name")}>
               <Input
                 id="inv-broker-name"
