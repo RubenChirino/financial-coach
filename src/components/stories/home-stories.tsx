@@ -8,7 +8,7 @@ import type { MonthlyRecap } from "@/lib/recap/data";
 import { InsightIcon } from "./insight-icon";
 import { InsightVisual } from "./insight-visual";
 import { recapSlides } from "./recap-slides";
-import { InsightBody, StoriesRow } from "./stories-row";
+import { InsightBody, type ListedInsight, StoriesRow } from "./stories-row";
 import { Slide } from "./story-parts";
 import type { Story } from "./story-viewer";
 
@@ -90,5 +90,21 @@ export function HomeStories({
       };
     }),
   ];
-  return <StoriesRow stories={stories} insights={insights} />;
+  return <StoriesRow stories={stories} insights={insights.map(listedInsight)} />;
+}
+
+/**
+ * Only what the "See all" list shows crosses to the client: no `metrics`.
+ */
+export function listedInsight(i: InsightView): ListedInsight {
+  return {
+    key: i.key,
+    kind: i.kind,
+    severity: i.severity,
+    title: i.title,
+    body: i.body,
+    currency: i.currency,
+    actionLabel: i.actionLabel,
+    actionHref: i.actionHref,
+  };
 }

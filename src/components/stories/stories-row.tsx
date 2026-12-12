@@ -22,6 +22,15 @@ import { positionOf, type StoryPosition } from "./nav";
 import { type Story, StoryViewer } from "./story-viewer";
 
 /**
+ * An insight as the "See all" list shows it: its text and link only. The raw
+ * numbers behind the mini charts (`metrics`) stay on the server.
+ */
+export type ListedInsight = Pick<
+  InsightView,
+  "key" | "kind" | "severity" | "title" | "body" | "currency" | "actionLabel" | "actionHref"
+>;
+
+/**
  * "For you": the monthly recap and each insight as a tile that opens its
  * story, and "See all" with every insight in a list. An insight's story key
  * is its insight key, so dismissing it (30 days) removes both.
@@ -31,7 +40,7 @@ export function StoriesRow({
   insights,
 }: {
   stories: readonly Story[];
-  insights: readonly InsightView[];
+  insights: readonly ListedInsight[];
 }) {
   const t = useTranslations("stories");
   const router = useRouter();
@@ -113,7 +122,7 @@ export function StoriesRow({
   );
 }
 
-function InsightItem({ insight, onDismiss }: { insight: InsightView; onDismiss: () => void }) {
+function InsightItem({ insight, onDismiss }: { insight: ListedInsight; onDismiss: () => void }) {
   const t = useTranslations("stories");
   return (
     <li className="surface-group relative flex items-start gap-3 p-4">
@@ -145,6 +154,6 @@ function InsightItem({ insight, onDismiss }: { insight: InsightView; onDismiss: 
 }
 
 /** The insight's sentence, blurred under privacy when it names an amount. */
-export function InsightBody({ insight }: { insight: InsightView }) {
+export function InsightBody({ insight }: { insight: Pick<InsightView, "body" | "currency"> }) {
   return insight.currency === null ? insight.body : <SensitiveText>{insight.body}</SensitiveText>;
 }

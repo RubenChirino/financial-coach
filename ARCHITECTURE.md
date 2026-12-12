@@ -1336,7 +1336,11 @@ the avatar.
   and a term sent to the transactions screen travels in memory, not the URL.
 - **Stories and the monthly recap** (`src/components/stories`,
   `src/lib/recap`) turn insights into full-screen cards with a mini chart each.
-  They are rendered on the server, so insight data stays off the client.
+  The cards and their charts are rendered on the server. The client gets that
+  markup plus, for the "See all" list, each insight's title, sentence and link
+  (`listedInsight`): the raw `metrics` behind the charts stay on the server.
+  The sentences themselves can name amounts, so they are blurred in privacy
+  mode.
 
 ---
 

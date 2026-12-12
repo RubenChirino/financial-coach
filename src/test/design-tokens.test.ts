@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -23,8 +23,10 @@ const PATTERNS: Record<string, RegExp> = {
   "old text-colour variables (var(--text-…))": /var\(--text-/g,
   "arbitrary colour classes ([color:var(--…)])": /\[color:var\(--/g,
   "old .coin-card class": /\bcoin-card\b/g,
-  // Not after a word character: alert keys like `exit:12#345` aren't colours.
-  "hex colours in components": /(?<!\w)#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3}(?:[0-9a-fA-F]{2})?)?\b/g,
+  // Not after a letter or digit: alert keys like `exit:12#345` aren't colours.
+  // After `_` it is one (`border-[1px_solid_#fff]`), so not `\w`.
+  "hex colours in components":
+    /(?<![0-9A-Za-z])#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3}(?:[0-9a-fA-F]{2})?)?\b/g,
   "arbitrary font sizes (text-[Npx])": /\btext-\[\d/g,
   "raw Tailwind greens and reds (emerald / rose / red)": /\b(?:emerald|rose|red)-\d{2,3}\b/g,
 };
@@ -63,11 +65,18 @@ function sourceFiles(dir: string): string[] {
 }
 
 const files = sourceFiles(SRC).map((path) => ({
-  path: relative(process.cwd(), path),
+  // Forward slashes on every platform, as HEX_ALLOWED writes them.
+  path: relative(process.cwd(), path).replaceAll(sep, "/"),
   text: readFileSync(path, "utf8"),
 }));
 
 describe("Tides migration ratchet", () => {
+  it("counts a hex after a Tailwind underscore, not inside an alert key", () => {
+    const hex = PATTERNS[HEX]!;
+    expect("border-[1px_solid_#fff]".match(hex)).toEqual(["#fff"]);
+    expect("exit:12#345".match(hex)).toBeNull();
+  });
+
   for (const [label, pattern] of Object.entries(PATTERNS)) {
     it(label, () => {
       const count = files
