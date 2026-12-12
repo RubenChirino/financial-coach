@@ -542,7 +542,8 @@
     "merchants": {
       "title": "Donde más gastas",
       "count": "{count, plural, one {# compra} other {# compras}}",
-      "unconverted": "Faltan los importes en {currencies}: aún no hay tipo de cambio."
+      "unconverted": "Faltan los importes en {currencies}: aún no hay tipo de cambio.",
+      "paceUnconverted": "Sin comparación con el mes anterior: el gasto en {currencies} aún no tiene tipo de cambio."
     },
     "searchError": "No pudimos buscar. Inténtalo de nuevo.",
     "heatmapFull": "Has elegido {count} días, el máximo. Quita alguno para elegir otro.",

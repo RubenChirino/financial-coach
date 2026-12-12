@@ -542,7 +542,8 @@
     "merchants": {
       "title": "Top merchants",
       "count": "{count, plural, one {# purchase} other {# purchases}}",
-      "unconverted": "Amounts in {currencies} are left out: no exchange rate yet."
+      "unconverted": "Amounts in {currencies} are left out: no exchange rate yet.",
+      "paceUnconverted": "No comparison with last month: spending in {currencies} has no exchange rate yet."
     },
     "searchError": "We couldn’t search. Try again.",
     "heatmapFull": "You have picked {count} days, the most you can. Take one off to pick another.",

@@ -27,7 +27,7 @@ import {
   listTransactions,
 } from "@/lib/transactions/list";
 import { CategorizeNowButton } from "./categorize-now-button";
-import { MonthCards } from "./month-cards";
+import { MonthCards, missingRates } from "./month-cards";
 
 export const dynamic = "force-dynamic";
 
@@ -102,7 +102,11 @@ export default async function TransactionsPage({
     label: `${a.institutionName} · ${a.accountName}${a.ibanLast4 ? ` ··${a.ibanLast4}` : ""}`,
   }));
   const hasCards =
-    cards !== null && (paceAgainst(cards[0], cards[1]) !== null || cards[2].merchants.length > 0);
+    cards !== null &&
+    (paceAgainst(cards[0], cards[1]) !== null ||
+      cards[2].merchants.length > 0 ||
+      // Spending with no rate is still spending: the cards say why it isn't shown.
+      missingRates(cards).length > 0);
 
   return (
     <PullToRefresh>
