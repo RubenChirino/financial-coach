@@ -92,29 +92,6 @@ export default async function TransactionsPage({
   return (
     <PullToRefresh>
       <div className="mx-auto max-w-6xl space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-callout text-ink-2">
-            {t("countLine", { count: totals.count, accounts: accounts.length })}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            {/* A guest can't add one: Import only offers them the sample data. */}
-            {session.isGuest ? null : (
-              <Button asChild size="sm">
-                <Link href="/import#import-manual-card">
-                  <Plus aria-hidden /> {t("add")}
-                </Link>
-              </Button>
-            )}
-            <CategorizeNowButton label={t("categorizeNow")} busyLabel={t("categorizing")} />
-            <ExportButton
-              accounts={exportAccounts}
-              currency={totals.currency}
-              intlLocale={intlLocale}
-              locale={locale}
-            />
-            <TourButton {...tour} />
-          </div>
-        </div>
         <TransactionsView
           rows={list.rows}
           initialNextCursor={list.nextCursor}
@@ -125,6 +102,27 @@ export default async function TransactionsPage({
           query={query}
           accountLabel={exportAccounts.find((a) => a.id === query.accountId)?.label}
           needsReview={Number(stats.needsReview) || 0}
+          accountCount={accounts.length}
+          toolbar={
+            <div className="flex flex-wrap items-center gap-2">
+              {/* A guest can't add one: Import only offers them the sample data. */}
+              {session.isGuest ? null : (
+                <Button asChild size="sm">
+                  <Link href="/import#import-manual-card">
+                    <Plus aria-hidden /> {t("add")}
+                  </Link>
+                </Button>
+              )}
+              <CategorizeNowButton label={t("categorizeNow")} busyLabel={t("categorizing")} />
+              <ExportButton
+                accounts={exportAccounts}
+                currency={totals.currency}
+                intlLocale={intlLocale}
+                locale={locale}
+              />
+              <TourButton {...tour} />
+            </div>
+          }
           heatmap={
             <div id="heatmap">
               <SpendingHeatmap data={heatmap} query={query} intlLocale={intlLocale} />

@@ -3,8 +3,8 @@
 import { ChevronDown, ChevronRight, Lightbulb, Link2, TriangleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { ConvertedAmount } from "@/components/converted-amount";
-import { PrivacyAmount } from "@/components/privacy-amount";
+import { Money } from "@/components/money/money";
+import { SensitiveText } from "@/components/money/sensitive-text";
 import { FEES_CHECKED } from "@/lib/investments/broker-catalog";
 import type { BrokerGroup, BrokerSummary, FeeAdvice } from "@/lib/investments/broker-summary";
 import { useFeeText } from "./broker-select";
@@ -29,17 +29,17 @@ export function BrokersCard({ summary, advice, home, intlLocale, canWrite, onAss
   if (groups.length === 0 && unassigned.length === 0) return null;
 
   return (
-    <section className="coin-card p-4">
+    <section className="glass rounded-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-[14px] font-semibold">{t("title")}</h3>
-          <p className="mt-0.5 text-[12px] text-[color:var(--text-tertiary)]">{t("subtitle")}</p>
+          <h3 className="text-headline">{t("title")}</h3>
+          <p className="mt-0.5 text-caption text-ink-3">{t("subtitle")}</p>
         </div>
       </div>
 
       {unassigned.length > 0 ? (
-        <div className="mt-3 flex flex-col gap-2 rounded-xl border border-[color:var(--warning)]/40 bg-[color:var(--warning-soft)] px-3 py-2.5 text-[13px] sm:flex-row sm:items-center">
-          <TriangleAlert className="h-4 w-4 shrink-0 text-[color:var(--warning)]" />
+        <div className="mt-3 flex flex-col gap-2 rounded-xl border border-warn/40 bg-warn-soft px-3 py-2.5 text-subhead sm:flex-row sm:items-center">
+          <TriangleAlert className="h-4 w-4 shrink-0 text-warn" />
           <span className="min-w-0 flex-1">{t("unassigned", { count: unassigned.length })}</span>
           {canWrite ? (
             <ActionButton icon={<Link2 />} onClick={onAssign}>
@@ -49,7 +49,7 @@ export function BrokersCard({ summary, advice, home, intlLocale, canWrite, onAss
         </div>
       ) : null}
 
-      <ul className="mt-3 divide-y divide-[color:var(--border-default)]">
+      <ul className="mt-3 divide-y divide-stroke">
         {groups.map((g) => (
           <BrokerRow key={g.brokerId ?? "none"} group={g} home={home} intlLocale={intlLocale} />
         ))}
@@ -57,14 +57,14 @@ export function BrokersCard({ summary, advice, home, intlLocale, canWrite, onAss
 
       {advice.length > 0 ? (
         <div className="mt-4 grid gap-2">
-          <h4 className="flex items-center gap-1.5 text-[13px] font-semibold">
-            <Lightbulb className="h-4 w-4 text-[color:var(--brand-primary)]" />
+          <h4 className="flex items-center gap-1.5 text-subhead font-semibold">
+            <Lightbulb className="h-4 w-4 text-brand" />
             {t("adviceTitle")}
           </h4>
           {advice.map((a) => (
             <AdviceRow key={a.brokerId} advice={a} intlLocale={intlLocale} />
           ))}
-          <p className="text-[11.5px] leading-relaxed text-[color:var(--text-tertiary)]">
+          <p className="text-caption leading-relaxed text-ink-3">
             {t("adviceNote", { checked: FEES_CHECKED })}
           </p>
         </div>
@@ -86,7 +86,7 @@ function BrokerRow({
   const feeText = useFeeText(intlLocale);
   const [open, setOpen] = useState(false);
   const money = (cents: number, signed = false) => (
-    <ConvertedAmount
+    <Money
       cents={cents}
       currency={home}
       intlLocale={intlLocale}
@@ -105,7 +105,7 @@ function BrokerRow({
         disabled={g.positions.length === 0}
         className="flex w-full items-start gap-2 text-left disabled:cursor-default"
       >
-        <span className="mt-0.5 text-[color:var(--text-tertiary)]">
+        <span className="mt-0.5 text-ink-3">
           {g.positions.length === 0 ? (
             <span className="inline-block h-4 w-4" />
           ) : open ? (
@@ -119,17 +119,17 @@ function BrokerRow({
             <span
               className={
                 g.brokerId === null
-                  ? "text-[13px] font-medium italic text-[color:var(--text-secondary)]"
-                  : "text-[13px] font-semibold"
+                  ? "text-subhead font-medium italic text-ink-2"
+                  : "text-subhead font-semibold"
               }
             >
               {name}
             </span>
             {g.archived && g.brokerId !== null ? (
-              <span className="text-[11px] text-[color:var(--text-tertiary)]">{t("archived")}</span>
+              <span className="text-micro text-ink-3">{t("archived")}</span>
             ) : null}
           </span>
-          <span className="mt-0.5 block text-[12px] text-[color:var(--text-tertiary)]">
+          <span className="mt-0.5 block text-caption text-ink-3">
             {[
               t("holdings", { count: g.positions.length }),
               g.orders > 0 ? t("orders", { count: g.orders }) : null,
@@ -139,19 +139,19 @@ function BrokerRow({
               .join(" · ")}
           </span>
           {g.share !== null && g.positions.length > 0 ? (
-            <span className="mt-1.5 block h-1.5 w-full max-w-[260px] overflow-hidden rounded-full bg-[color:var(--surface-app)]">
+            <span className="mt-1.5 block h-1.5 w-full max-w-[260px] overflow-hidden rounded-full bg-nest">
               <span
-                className="block h-full rounded-full bg-[color:var(--brand-primary)]"
+                className="block h-full rounded-full bg-brand"
                 style={{ width: `${Math.max(2, Math.round(g.share * 100))}%` }}
               />
             </span>
           ) : null}
         </span>
         <span className="shrink-0 text-right">
-          <span className="block text-[13.5px] font-semibold tabular-nums">
+          <span className="block text-subhead font-semibold tnum">
             {g.valueCents !== null ? money(g.valueCents) : "—"}
           </span>
-          <span className="block text-[12px] tabular-nums text-[color:var(--text-tertiary)]">
+          <span className="block text-caption tnum text-ink-3">
             {g.share !== null && g.positions.length > 0 ? (
               <>{fmtPct(g.share, intlLocale, false)} · </>
             ) : null}
@@ -166,12 +166,12 @@ function BrokerRow({
             )}
           </span>
           {feesPaid > 0 ? (
-            <span className="block text-[11.5px] tabular-nums text-[color:var(--text-tertiary)]">
+            <span className="block text-caption tnum text-ink-3">
               {t("feesPaid")} {money(feesPaid)}
             </span>
           ) : null}
           {g.unconverted > 0 ? (
-            <span className="block text-[11.5px] text-[color:var(--text-tertiary)]">
+            <span className="block text-caption text-ink-3">
               {t("unconverted", { count: g.unconverted })}
             </span>
           ) : null}
@@ -179,20 +179,20 @@ function BrokerRow({
       </button>
 
       {open ? (
-        <ul className="ml-6 mt-2 grid gap-1 border-l border-[color:var(--border-default)] pl-3">
+        <ul className="ml-6 mt-2 grid gap-1 border-l border-stroke pl-3">
           {g.positions.map((p) => (
-            <li key={p.key} className="flex items-center justify-between gap-3 text-[12.5px]">
+            <li key={p.key} className="flex items-center justify-between gap-3 text-subhead">
               <span className="min-w-0">
                 <span className="block truncate">{p.name}</span>
-                <span className="block text-[11.5px] text-[color:var(--text-tertiary)]">
-                  {p.symbol} · <PrivacyAmount value={fmtUnits(p.unitsE8, intlLocale)} />
+                <span className="block text-caption text-ink-3">
+                  {p.symbol} · <SensitiveText>{fmtUnits(p.unitsE8, intlLocale)}</SensitiveText>
                 </span>
               </span>
-              <span className="shrink-0 text-right tabular-nums">
+              <span className="shrink-0 text-right tnum">
                 {p.valueCents !== null ? money(p.valueCents) : money(p.costCents)}
                 {p.valueCents !== null ? (
                   <span
-                    className="block text-[11.5px]"
+                    className="block text-caption"
                     style={{ color: pnlColor(p.valueCents - p.costCents) }}
                   >
                     {money(p.valueCents - p.costCents, true)}
@@ -206,7 +206,7 @@ function BrokerRow({
                   currency={p.quoteCurrency}
                   home={home}
                   intlLocale={intlLocale}
-                  className="text-[11px]"
+                  className="text-micro"
                 />
               </span>
             </li>
@@ -221,12 +221,10 @@ function AdviceRow({ advice: a, intlLocale }: { advice: FeeAdvice; intlLocale: s
   const t = useTranslations("investments.ui.byBroker");
   const feeText = useFeeText(intlLocale);
   // The advice is in EUR (see `adviseFees`), whatever the home currency.
-  const money = (cents: number) => (
-    <ConvertedAmount cents={cents} currency="EUR" intlLocale={intlLocale} />
-  );
+  const money = (cents: number) => <Money cents={cents} currency="EUR" intlLocale={intlLocale} />;
   const paidPct = a.tradedCents > 0 ? fmtPct(a.paidCents / a.tradedCents, intlLocale, false) : null;
   return (
-    <div className="rounded-xl border border-[color:var(--brand-primary-border)] bg-[color:var(--brand-primary-soft)] px-3 py-2.5 text-[13px] leading-relaxed">
+    <div className="rounded-xl border border-brand/40 bg-brand-soft px-3 py-2.5 text-subhead leading-relaxed">
       <p>
         {t.rich("advice", {
           broker: a.brokerName,
@@ -237,20 +235,15 @@ function AdviceRow({ advice: a, intlLocale }: { advice: FeeAdvice; intlLocale: s
           savings: () => <strong>{money(a.savingsCents)}</strong>,
           b: (chunks) => <strong>{chunks}</strong>,
         })}
-        {paidPct ? (
-          <span className="text-[color:var(--text-secondary)]">
-            {" "}
-            {t("paidShare", { pct: paidPct })}
-          </span>
-        ) : null}
+        {paidPct ? <span className="text-ink-2"> {t("paidShare", { pct: paidPct })}</span> : null}
       </p>
-      <p className="mt-1 text-[12px] text-[color:var(--text-secondary)]">
+      <p className="mt-1 text-caption text-ink-2">
         {a.alternative.name}: {feeText(a.alternative.fees)} ·{" "}
         <a
           href={a.alternative.pricingUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="font-medium text-[color:var(--brand-primary)] hover:underline"
+          className="font-medium text-brand hover:underline"
         >
           {t("pricing")}
         </a>

@@ -29,8 +29,10 @@ export function BudgetInput({
   const [value, setValue] = useState(
     budgetCents ? toInputNumber(budgetCents / 100, 2, intlLocale) : "",
   );
-  // The last value sent: saves run in order, so the last one sent is what stays.
+  // The last value sent, so the same one isn't sent twice; undefined after a
+  // failure. Each save is numbered: only the latest one's answer is shown.
   const sent = useRef<number | null | undefined>(budgetCents || null);
+  const latest = useRef(0);
   const [state, setState] = useState<"idle" | "saved" | "invalid" | "failed">("idle");
   const [pending, startTransition] = useTransition();
 
@@ -46,13 +48,15 @@ export function BudgetInput({
     const cents = typed || null; // a budget of zero is no budget
     if (cents === sent.current) return setState("idle");
     sent.current = cents;
+    const request = ++latest.current;
     startTransition(async () => {
       const ok = await setCategoryBudgetAction(categoryId, cents).then(
         (r) => r.ok,
         () => false,
       );
-      // An older answer says nothing about what the field holds now.
-      if (sent.current !== cents) return;
+      // An older answer says nothing about what the field holds now, even
+      // when it was for the same amount.
+      if (latest.current !== request) return;
       if (!ok) sent.current = undefined;
       setState(ok ? "saved" : "failed");
     });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { wholePercent } from "./goal-card";
+import { wholePercent } from "./pace";
 
 describe("wholePercent", () => {
   it("works in cents, so 29 of 100 is 29", () => {

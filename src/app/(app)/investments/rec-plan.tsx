@@ -3,8 +3,10 @@
 import { Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
-import { ConvertedAmount } from "@/components/converted-amount";
-import { PrivacyAmount } from "@/components/privacy-amount";
+import { FanChart } from "@/components/charts/fan-chart";
+import { toneVar } from "@/components/charts/tone";
+import { Money } from "@/components/money/money";
+import { SensitiveText } from "@/components/money/sensitive-text";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { parseCents, toInputNumber } from "@/lib/investments/input";
@@ -17,20 +19,18 @@ import { fmtPct, fmtUnits } from "./format";
 /** The plan as a whole: its mix, today's orders and where it could go. */
 
 export const SLEEVE_COLOR: Readonly<Record<Sleeve, string>> = {
-  core_equity: "var(--brand-primary)",
-  satellite: "var(--creative-pink)",
-  fixed_income: "var(--success)",
-  real_assets: "var(--warning)",
-  cash: "var(--border-strong)",
+  core_equity: toneVar(1),
+  satellite: toneVar(2),
+  fixed_income: toneVar(3),
+  real_assets: toneVar(4),
+  cash: toneVar("ink"),
 };
 
 function CardTitle({ children, sub }: { children: ReactNode; sub?: ReactNode }) {
   return (
     <div>
-      <h3 className="text-[13px] font-semibold">{children}</h3>
-      {sub ? (
-        <p className="mt-0.5 text-[12px] leading-snug text-[color:var(--text-tertiary)]">{sub}</p>
-      ) : null}
+      <h3 className="text-subhead font-semibold">{children}</h3>
+      {sub ? <p className="mt-0.5 text-caption leading-snug text-ink-3">{sub}</p> : null}
     </div>
   );
 }
@@ -47,12 +47,12 @@ export function CompositionCard({
     (s) => `${t(`sleeves.${s}`)} ${fmtPct(weights[s] / BPS, intlLocale, false)}`,
   ).join(", ");
   return (
-    <section className="coin-card p-4">
+    <section className="glass rounded-card p-4">
       <CardTitle sub={t("composition.sub")}>{t("composition.title")}</CardTitle>
       <div
         role="img"
         aria-label={label}
-        className="mt-3 flex h-3 gap-0.5 overflow-hidden rounded-full bg-[color:var(--surface-app)]"
+        className="mt-3 flex h-3 gap-0.5 overflow-hidden rounded-full bg-nest"
       >
         {SLEEVES.filter((s) => weights[s] > 0).map((s) => (
           <div
@@ -64,7 +64,7 @@ export function CompositionCard({
       </div>
       <ul className="mt-3 grid gap-1.5">
         {SLEEVES.map((s) => (
-          <li key={s} className="flex items-center justify-between gap-3 text-[13px]">
+          <li key={s} className="flex items-center justify-between gap-3 text-subhead">
             <span className="flex min-w-0 items-center gap-2">
               <span
                 aria-hidden
@@ -73,9 +73,7 @@ export function CompositionCard({
               />
               <span className="truncate">{t(`sleeves.${s}`)}</span>
             </span>
-            <span className="font-medium tabular-nums">
-              {fmtPct(weights[s] / BPS, intlLocale, false)}
-            </span>
+            <span className="font-medium tnum">{fmtPct(weights[s] / BPS, intlLocale, false)}</span>
           </li>
         ))}
       </ul>
@@ -122,11 +120,9 @@ export function OrdersCard({
   }
   const symbols = new Map(lines.map((l) => [l.listingId, l.symbol]));
   const extraSells = orders.sells.filter((s) => !symbols.has(s.listingId));
-  const money = (cents: number) => (
-    <ConvertedAmount cents={cents} currency={home} intlLocale={intlLocale} />
-  );
+  const money = (cents: number) => <Money cents={cents} currency={home} intlLocale={intlLocale} />;
   const units = (unitsE8: number) => (
-    <PrivacyAmount value={fmtUnits(Math.abs(unitsE8), intlLocale)} />
+    <SensitiveText>{fmtUnits(Math.abs(unitsE8), intlLocale)}</SensitiveText>
   );
 
   function submit() {
@@ -140,7 +136,7 @@ export function OrdersCard({
   }
 
   return (
-    <section className="coin-card p-4">
+    <section className="glass rounded-card p-4">
       <CardTitle
         sub={t.rich("sub", {
           fresh: () => money(orders.newMoneyCents),
@@ -151,14 +147,14 @@ export function OrdersCard({
       </CardTitle>
 
       {orders.lines.length === 0 ? (
-        <p className="mt-3 text-[13px] text-[color:var(--text-secondary)]">{t("noLines")}</p>
+        <p className="mt-3 text-subhead text-ink-2">{t("noLines")}</p>
       ) : orders.totalCents === 0 ? (
-        <p className="mt-3 text-[13px] text-[color:var(--text-secondary)]">{t("nothing")}</p>
+        <p className="mt-3 text-subhead text-ink-2">{t("nothing")}</p>
       ) : (
         <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[420px] text-[13px]">
+          <table className="w-full min-w-[420px] text-subhead">
             <thead>
-              <tr className="text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
+              <tr className="text-left text-micro font-semibold uppercase tracking-[0.08em] text-ink-3">
                 <th className="pb-1.5 font-semibold">{t("instrument")}</th>
                 <th className="pb-1.5 text-right font-semibold">{t("target")}</th>
                 <th className="pb-1.5 text-right font-semibold">{t("held")}</th>
@@ -167,46 +163,41 @@ export function OrdersCard({
             </thead>
             <tbody>
               {orders.lines.map((o) => (
-                <tr key={o.listingId} className="border-t border-[color:var(--border-default)]">
-                  <td className="py-2 font-mono text-[12.5px]">
+                <tr key={o.listingId} className="border-t border-stroke">
+                  <td className="py-2 font-mono text-subhead">
                     {symbols.get(o.listingId) ?? `#${o.listingId}`}
                   </td>
-                  <td className="py-2 text-right tabular-nums">{money(o.targetCents)}</td>
-                  <td className="py-2 text-right tabular-nums">{money(o.currentCents)}</td>
+                  <td className="py-2 text-right tnum">{money(o.targetCents)}</td>
+                  <td className="py-2 text-right tnum">{money(o.currentCents)}</td>
                   <td className="py-2 text-right">
                     {o.orderUnitsE8 > 0 ? (
-                      <span className="font-medium text-[color:var(--success)]">
+                      <span className="font-medium text-gain">
                         {t.rich("buy", {
                           units: () => units(o.orderUnitsE8),
                           amount: () => money(o.orderCents),
                         })}
                       </span>
                     ) : o.orderUnitsE8 < 0 ? (
-                      <span className="font-medium text-[color:var(--error)]">
+                      <span className="font-medium text-loss">
                         {t.rich("sell", {
                           units: () => units(o.orderUnitsE8),
                           amount: () => money(-o.orderCents),
                         })}
                       </span>
                     ) : o.dropped ? (
-                      <span className="text-[12px] text-[color:var(--text-tertiary)]">
-                        {t(`dropped.${o.dropped}`)}
-                      </span>
+                      <span className="text-caption text-ink-3">{t(`dropped.${o.dropped}`)}</span>
                     ) : (
-                      <span className="text-[color:var(--text-tertiary)]">—</span>
+                      <span className="text-ink-3">—</span>
                     )}
                   </td>
                 </tr>
               ))}
               {extraSells.map((s) => (
-                <tr
-                  key={`sell-${s.listingId}`}
-                  className="border-t border-[color:var(--border-default)]"
-                >
-                  <td className="py-2 font-mono text-[12.5px]">{s.symbol}</td>
-                  <td className="py-2 text-right tabular-nums">—</td>
-                  <td className="py-2 text-right tabular-nums">—</td>
-                  <td className="py-2 text-right font-medium text-[color:var(--error)]">
+                <tr key={`sell-${s.listingId}`} className="border-t border-stroke">
+                  <td className="py-2 font-mono text-subhead">{s.symbol}</td>
+                  <td className="py-2 text-right tnum">—</td>
+                  <td className="py-2 text-right tnum">—</td>
+                  <td className="py-2 text-right font-medium text-loss">
                     {t.rich("sell", {
                       units: () => units(s.unitsE8),
                       amount: () => money(s.cents),
@@ -219,7 +210,7 @@ export function OrdersCard({
         </div>
       )}
 
-      <dl className="mt-3 grid gap-x-4 gap-y-1 text-[12.5px] sm:grid-cols-2">
+      <dl className="mt-3 grid gap-x-4 gap-y-1 text-subhead sm:grid-cols-2">
         <SummaryRow label={t("buys")}>{money(orders.buysCents)}</SummaryRow>
         {orders.sellsCents > 0 ? (
           <SummaryRow label={t("sells")}>{money(orders.sellsCents)}</SummaryRow>
@@ -229,12 +220,10 @@ export function OrdersCard({
           <SummaryRow label={t("outside")}>{money(orders.outsidePlanCents)}</SummaryRow>
         ) : null}
       </dl>
-      <p className="mt-2 text-[12px] leading-snug text-[color:var(--text-tertiary)]">
-        {t("cashHint")}
-      </p>
+      <p className="mt-2 text-caption leading-snug text-ink-3">{t("cashHint")}</p>
 
       <form
-        className="mt-4 flex flex-wrap items-end gap-2 border-t border-[color:var(--border-default)] pt-3"
+        className="mt-4 flex flex-wrap items-end gap-2 border-t border-stroke pt-3"
         onSubmit={(e) => {
           e.preventDefault();
           submit();
@@ -269,8 +258,8 @@ export function OrdersCard({
 function SummaryRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <dt className="text-[color:var(--text-tertiary)]">{label}</dt>
-      <dd className="font-medium tabular-nums">{children}</dd>
+      <dt className="text-ink-3">{label}</dt>
+      <dd className="font-medium tnum">{children}</dd>
     </div>
   );
 }
@@ -286,7 +275,7 @@ export function ProjectionCard({
 }) {
   const t = useTranslations("investments.ui.recs.projection");
   const money = (cents: number) => (
-    <ConvertedAmount cents={cents} currency={home} intlLocale={intlLocale} round />
+    <Money cents={cents} currency={home} intlLocale={intlLocale} round />
   );
   const pct = (v: number, signed = false) => fmtPct(v, intlLocale, signed);
   const sub = p.illustrative
@@ -298,12 +287,24 @@ export function ProjectionCard({
         })
       : t.rich("start", { start: () => money(p.startCents) });
   return (
-    <section className="coin-card p-4">
+    <section className="glass rounded-card p-4">
       <CardTitle sub={sub}>{t("title", { years: p.years })}</CardTitle>
+      {p.path.length >= 2 ? (
+        // The table below has the same numbers for screen readers.
+        <FanChart
+          className="mt-4"
+          height={160}
+          p10={p.path.map((y) => y.nominal.p10)}
+          p50={p.path.map((y) => y.nominal.p50)}
+          p90={p.path.map((y) => y.nominal.p90)}
+          startLabel={t("today")}
+          endLabel={t("inYears", { years: p.years })}
+        />
+      ) : null}
       <div className="mt-3 overflow-x-auto">
-        <table className="w-full text-[13px]">
+        <table className="w-full text-subhead">
           <thead>
-            <tr className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
+            <tr className="text-micro font-semibold uppercase tracking-[0.08em] text-ink-3">
               <th className="pb-1.5 text-left font-semibold">
                 <span className="sr-only">{t("case")}</span>
               </th>
@@ -314,22 +315,19 @@ export function ProjectionCard({
           </thead>
           <tbody>
             {(["nominal", "real"] as const).map((k) => (
-              <tr key={k} className="border-t border-[color:var(--border-default)]">
-                <th
-                  scope="row"
-                  className="py-2 text-left font-normal text-[color:var(--text-secondary)]"
-                >
+              <tr key={k} className="border-t border-stroke">
+                <th scope="row" className="py-2 text-left font-normal text-ink-2">
                   {t(k)}
                 </th>
-                <td className="py-2 text-right tabular-nums">{money(p[k].p10)}</td>
-                <td className="py-2 text-right font-semibold tabular-nums">{money(p[k].p50)}</td>
-                <td className="py-2 text-right tabular-nums">{money(p[k].p90)}</td>
+                <td className="py-2 text-right tnum">{money(p[k].p10)}</td>
+                <td className="py-2 text-right font-semibold tnum">{money(p[k].p50)}</td>
+                <td className="py-2 text-right tnum">{money(p[k].p90)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <dl className="mt-3 grid gap-x-4 gap-y-1 text-[12.5px] sm:grid-cols-2">
+      <dl className="mt-3 grid gap-x-4 gap-y-1 text-subhead sm:grid-cols-2">
         <SummaryRow label={t("contributed")}>{money(p.contributedCents)}</SummaryRow>
         <SummaryRow label={t("loss")}>{pct(p.lossProbability)}</SummaryRow>
         <SummaryRow label={t("realLoss")}>{pct(p.realLossProbability)}</SummaryRow>
@@ -341,9 +339,7 @@ export function ProjectionCard({
           {t("perYear", { value: pct(p.volatility) })}
         </SummaryRow>
       </dl>
-      <p className="mt-3 text-[11.5px] leading-relaxed text-[color:var(--text-tertiary)]">
-        {t("footnote")}
-      </p>
+      <p className="mt-3 text-caption leading-relaxed text-ink-3">{t("footnote")}</p>
     </section>
   );
 }

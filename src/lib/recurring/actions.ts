@@ -19,11 +19,18 @@ export interface ActionResult {
  * Revalidates the dashboard + subscriptions pages so newly-found subs show up
  * without a manual reload.
  */
-export async function runRecurringDetectionAction(): Promise<ActionResult> {
+export async function runRecurringDetectionAction(
+  opts: { rebuildKept?: boolean } = {},
+): Promise<ActionResult> {
   const session = await getCurrentSession();
   if (!session) return { ok: false, error: "unauthenticated" };
   if (session.isGuest) return { ok: false, error: "guestReadOnly" };
-  const detected = await detectRecurringSubscriptions({ userId: session.userId });
+  const detected = await detectRecurringSubscriptions({
+    userId: session.userId,
+    // After an undo whose refresh failed: the deleted charges' series aren't
+    // known any more, so every kept one gets its average again.
+    rebuild: opts.rebuildKept === true ? "kept" : undefined,
+  });
   revalidatePath("/subscriptions");
   revalidatePath("/");
   return { ok: true, detected: detected.length };

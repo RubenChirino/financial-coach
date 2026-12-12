@@ -9,7 +9,7 @@ vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 const { transactions, users } = await import("@/db/schema");
 const { eq } = await import("drizzle-orm");
 const { parseCsv } = await import("./csv");
-const { ensureImportedAccount, importParsedRows } = await import("./ingest");
+const { ensureImportedAccount, ensureManualAccount, importParsedRows } = await import("./ingest");
 type ParsedCsvRow = import("./csv").ParsedCsvRow;
 
 const KEY = Buffer.alloc(32, 7);
@@ -105,6 +105,36 @@ describe("CSV import identity", () => {
     expect(res.inserted).toBe(5_000);
     expect(await countFor(userId)).toBe(5_000);
   }, 60_000);
+});
+
+describe("manual entries keep each account in one currency", () => {
+  const USER = 42;
+
+  beforeAll(async () => {
+    await fixture.db.insert(users).values({ id: USER, encryptionSalt: "manual" });
+  });
+
+  it("puts an entry in another currency in that currency's own account", async () => {
+    const { accounts } = await import("@/db/schema");
+    const ensure = (currency: string) =>
+      ensureManualAccount({ userId: USER, encryptionKey: KEY, currency });
+    const eur = await ensure("EUR");
+    const usd = await ensure("usd");
+    expect(usd.accountRowId).not.toBe(eur.accountRowId);
+    expect((await ensure("USD")).accountRowId).toBe(usd.accountRowId);
+    expect((await ensure("EUR")).accountRowId).toBe(eur.accountRowId);
+
+    const rows = await fixture.db
+      .select({ id: accounts.id, name: accounts.name, currency: accounts.currency })
+      .from(accounts)
+      .where(eq(accounts.userId, USER));
+    expect(
+      rows.map((r) => [r.name, r.currency] as const).sort((a, b) => a[0].localeCompare(b[0])),
+    ).toEqual([
+      ["Imported Transactions", "EUR"],
+      ["Imported Transactions · USD", "USD"],
+    ]);
+  });
 });
 
 describe("imported accounts keep no plaintext IBAN", () => {

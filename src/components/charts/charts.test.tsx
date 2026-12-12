@@ -11,6 +11,7 @@ import { ChartFrame } from "./chart-frame";
 import { Donut } from "./donut";
 import { HeroChart, HeroFigure, HeroRangeSelector, HeroScrubProvider } from "./hero-chart";
 import { LiquidGauge } from "./liquid-gauge";
+import { MultiLine } from "./multi-line";
 import { SeriesSummary } from "./series-summary";
 import { StackedArea } from "./stacked-area";
 import { Timeline } from "./timeline";
@@ -372,5 +373,49 @@ describe("trendTone", () => {
   it("is gain when a series ends at or above its start", () => {
     expect(trendTone([5, 3, 5])).toBe("gain");
     expect(trendTone([5, 8, 4])).toBe("loss");
+  });
+});
+
+describe("MultiLine", () => {
+  it("draws a line per series with two points, a reference and a legend", () => {
+    const html = renderToStaticMarkup(
+      <MultiLine
+        reference={1}
+        series={[
+          {
+            key: "a",
+            label: "Plan",
+            tone: "hub",
+            points: [
+              { x: 0, y: 1 },
+              { x: 10, y: 1.2 },
+            ],
+          },
+          {
+            key: "b",
+            label: "Index",
+            tone: "ink",
+            dashed: true,
+            points: [
+              { x: 5, y: 1 },
+              { x: 10, y: 1.1 },
+            ],
+          },
+          { key: "c", label: "Lonely", tone: "gain", points: [{ x: 5, y: 1 }] },
+        ]}
+      />,
+    );
+    expect(html.match(/<path /g)).toHaveLength(2);
+    expect(html).toContain("<line");
+    expect(html).toContain("Plan");
+    expect(html).not.toContain("Lonely");
+  });
+
+  it("renders nothing without a line to draw", () => {
+    expect(
+      renderToStaticMarkup(
+        <MultiLine series={[{ key: "a", label: "x", tone: "hub", points: [] }]} />,
+      ),
+    ).toBe("");
   });
 });

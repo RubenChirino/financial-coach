@@ -3,8 +3,9 @@
 import { ExternalLink, ShoppingCart, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { ConvertedAmount } from "@/components/converted-amount";
-import { PrivacyAmount } from "@/components/privacy-amount";
+import { Money } from "@/components/money/money";
+import { SensitiveText } from "@/components/money/sensitive-text";
+import { Badge as KitBadge } from "@/components/ui/badge";
 import { useDisplayTimeZone } from "@/lib/i18n/use-display-time-zone";
 import { STAT_FORMAT, type StatValue } from "@/lib/investments/analysis/stat-keys";
 import type { OrderLineView, RecLine } from "@/lib/investments/recommendations";
@@ -15,28 +16,22 @@ import { fmtDay, fmtPct, fmtPrice, fmtUnits, pnlColor } from "./format";
 
 /** One recommended instrument: why, the numbers behind it, and today's order. */
 
-type Tone = "neutral" | "brand" | "success" | "warning";
+type Tone = "neutral" | "brand" | "success" | "warning" | "danger";
 
+const BADGE_TONE = {
+  neutral: "neutral",
+  brand: "brand",
+  success: "gain",
+  warning: "warn",
+  danger: "loss",
+} as const;
+
+/** The kit's badge, with this tab's tone names. */
 export function Badge({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) {
-  const tones: Record<Tone, string> = {
-    neutral:
-      "border-[color:var(--border-default)] bg-[color:var(--surface-app)] text-[color:var(--text-secondary)]",
-    brand:
-      "border-[color:var(--brand-primary-border)] bg-[color:var(--brand-primary-soft)] text-[color:var(--text-primary)]",
-    success:
-      "border-[color:var(--success)]/40 bg-[color:var(--success-soft)] text-[color:var(--text-primary)]",
-    warning:
-      "border-[color:var(--warning)]/40 bg-[color:var(--warning-soft)] text-[color:var(--text-primary)]",
-  };
   return (
-    <span
-      className={cn(
-        "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium leading-none",
-        tones[tone],
-      )}
-    >
+    <KitBadge tone={BADGE_TONE[tone]} size="sm">
       {children}
-    </span>
+    </KitBadge>
   );
 }
 
@@ -106,41 +101,32 @@ export function RecLineCard({
       : null);
 
   return (
-    <article className={cn("coin-card p-4", !line.inPlan && "opacity-75")}>
+    <article className={cn("glass rounded-card p-4", !line.inPlan && "opacity-75")}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-[13px] font-semibold">{line.symbol}</span>
+            <span className="font-mono text-subhead font-semibold">{line.symbol}</span>
             <StatusBadges line={line} />
           </div>
-          <h4 className="mt-1 text-[14px] font-medium leading-snug">{line.name}</h4>
-          <p className="mt-0.5 text-[12px] text-[color:var(--text-tertiary)]">
-            {facts.join(" · ")}
-          </p>
+          <h4 className="mt-1 text-callout font-medium leading-snug">{line.name}</h4>
+          <p className="mt-0.5 text-caption text-ink-3">{facts.join(" · ")}</p>
         </div>
         <div className="shrink-0 text-right">
-          <div className="text-[18px] font-bold tabular-nums">
+          <div className="text-headline font-bold tnum">
             {fmtPct(line.weightBps / BPS, intlLocale, false)}
           </div>
-          <div className="text-[11px] text-[color:var(--text-tertiary)]">{t("line.weight")}</div>
+          <div className="text-micro text-ink-3">{t("line.weight")}</div>
         </div>
       </div>
 
-      {reason ? (
-        <p className="mt-3 text-[13px] leading-relaxed text-[color:var(--text-secondary)]">
-          {reason}
-        </p>
-      ) : null}
+      {reason ? <p className="mt-3 text-subhead leading-relaxed text-ink-2">{reason}</p> : null}
 
       {line.stats.length > 0 ? (
         <ul className="mt-3 flex flex-wrap gap-1.5">
           {line.stats.map((s) => (
-            <li
-              key={s.key}
-              className="rounded-md bg-[color:var(--surface-app)] px-2 py-1 text-[12px] leading-none"
-            >
-              <span className="text-[color:var(--text-tertiary)]">{t(`stats.${s.key}`)}</span>{" "}
-              <span className="font-medium tabular-nums">{statText(s)}</span>
+            <li key={s.key} className="rounded-md bg-nest px-2 py-1 text-caption leading-none">
+              <span className="text-ink-3">{t(`stats.${s.key}`)}</span>{" "}
+              <span className="font-medium tnum">{statText(s)}</span>
             </li>
           ))}
         </ul>
@@ -148,22 +134,22 @@ export function RecLineCard({
 
       {line.sources.length > 0 ? (
         <div className="mt-3">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
+          <div className="text-micro font-semibold uppercase tracking-[0.08em] text-ink-3">
             {t("line.sources")}
           </div>
           <ul className="mt-1 grid gap-1">
             {line.sources.map((s) => (
-              <li key={s.id} className="text-[12.5px] leading-snug">
+              <li key={s.id} className="text-subhead leading-snug">
                 <a
                   href={s.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-start gap-1 text-[color:var(--brand-primary)] hover:underline"
+                  className="inline-flex items-start gap-1 text-brand hover:underline"
                 >
                   <span>{s.title}</span>
                   <ExternalLink className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
                 </a>
-                <span className="text-[color:var(--text-tertiary)]">
+                <span className="text-ink-3">
                   {[s.publisher, s.publishedAt > 0 ? fmtDay(s.publishedAt, intlLocale, tz) : null]
                     .filter(Boolean)
                     .map((x) => ` · ${x}`)
@@ -177,7 +163,7 @@ export function RecLineCard({
 
       <PriceRow line={line} intlLocale={intlLocale} />
 
-      <div className="mt-3 flex flex-col gap-3 border-t border-[color:var(--border-default)] pt-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-3 flex flex-col gap-3 border-t border-stroke pt-3 sm:flex-row sm:items-center sm:justify-between">
         <OrderText
           line={line}
           order={order}
@@ -232,11 +218,11 @@ function StatusBadges({ line }: { line: RecLine }) {
 function PriceRow({ line, intlLocale }: { line: RecLine; intlLocale: string }) {
   const t = useTranslations("investments.ui.recs.line");
   if (line.price === null) {
-    return <p className="mt-3 text-[12px] text-[color:var(--text-tertiary)]">{t("noPrice")}</p>;
+    return <p className="mt-3 text-caption text-ink-3">{t("noPrice")}</p>;
   }
   const price = fmtPrice(line.price, line.quoteCurrency, intlLocale);
   return (
-    <p className="mt-3 text-[12px] text-[color:var(--text-tertiary)]">
+    <p className="mt-3 text-caption text-ink-3">
       {line.priceDay
         ? t("priceOn", {
             price,
@@ -282,16 +268,16 @@ function OrderText({
 }) {
   const t = useTranslations("investments.ui.recs.line");
   const money = (cents: number) => (
-    <ConvertedAmount cents={Math.abs(cents)} currency={home} intlLocale={intlLocale} />
+    <Money cents={Math.abs(cents)} currency={home} intlLocale={intlLocale} />
   );
   if (!line.inPlan || !order) {
     return (
-      <p className="text-[12.5px] text-[color:var(--text-tertiary)]">
+      <p className="text-subhead text-ink-3">
         {line.status === "dismissed" ? t("outDismissed") : t("outBlocked")}
       </p>
     );
   }
-  const units = <PrivacyAmount value={fmtUnits(Math.abs(order.orderUnitsE8), intlLocale)} />;
+  const units = <SensitiveText>{fmtUnits(Math.abs(order.orderUnitsE8), intlLocale)}</SensitiveText>;
   let main: ReactNode;
   if (order.orderUnitsE8 > 0)
     main = t.rich("buy", { units: () => units, amount: () => money(order.orderCents) });
@@ -300,9 +286,9 @@ function OrderText({
   else if (order.dropped) main = t(`dropped.${order.dropped}`);
   else main = t(noOrderKey(order, newMoneyCents));
   return (
-    <div className="min-w-0 text-[13px]">
+    <div className="min-w-0 text-subhead">
       <div className="font-medium">{main}</div>
-      <div className="mt-0.5 text-[12px] text-[color:var(--text-tertiary)]">
+      <div className="mt-0.5 text-caption text-ink-3">
         {t.rich("targetVsHeld", {
           target: () => money(order.targetCents),
           held: () => money(order.currentCents),

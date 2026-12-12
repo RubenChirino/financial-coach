@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { getCurrentSession } from "@/lib/auth/session";
 import { isCurrencyCode } from "@/lib/currency/iso";
-import { ensureImportedAccount } from "@/lib/import/ingest";
+import { ensureManualAccount } from "@/lib/import/ingest";
 import { ingestTransactions } from "@/lib/ingest/pipeline";
 
 export interface AddManualTransactionResult {
@@ -43,9 +43,11 @@ export async function addManualTransactionAction(input: {
     return { ok: false, error: "missingDescription" };
   }
 
-  const { accountRowId } = await ensureImportedAccount({
+  // Its own currency's account: a balance adds up rows of one currency only.
+  const { accountRowId } = await ensureManualAccount({
     userId: session.userId,
     encryptionKey: session.encryptionKey,
+    currency: input.currency,
   });
 
   const bookingDate = new Date(`${input.date}T12:00:00Z`);

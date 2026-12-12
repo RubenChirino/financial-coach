@@ -62,6 +62,8 @@ const view = (over: Partial<Parameters<typeof TransactionsView>[0]> = {}) => (
   <TransactionsView
     rows={[row(1)]}
     initialNextCursor={null}
+    accountCount={1}
+    toolbar={null}
     filterTotals={{
       inCents: 250_000,
       outCents: 100_000,

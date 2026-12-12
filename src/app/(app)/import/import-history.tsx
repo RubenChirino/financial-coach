@@ -86,7 +86,9 @@ function RefreshNotice({ done, onDone }: { done: boolean; onDone: () => void }) 
           disabled={pending}
           onClick={() =>
             start(async () => {
-              const res = await runRecurringDetectionAction().catch(() => ({ ok: false }));
+              const res = await runRecurringDetectionAction({ rebuildKept: true }).catch(() => ({
+                ok: false,
+              }));
               if (res.ok) onDone();
             })
           }

@@ -4,7 +4,8 @@
  */
 
 export type ProviderSync =
-  | { ok: true; data?: { inserted: number; failed: number } }
+  /** `accounts` is how many were linked; 0 when nothing is. */
+  | { ok: true; data?: { inserted: number; accounts: number; failed: number } }
   /** `error` is absent when the request itself didn't get through. */
   | { ok: false; error?: string };
 
@@ -13,16 +14,18 @@ export type SyncOutcome =
   /** Nothing could be synced. */
   | { kind: "failed" };
 
-/** A provider nobody connected: it has nothing to sync, so it didn't fail. */
-const NOT_CONNECTED = new Set(["noCredentials", "noTrueLayerCredentials"]);
-
 /**
  * "done" only when every connected provider synced every account. When some
- * of it failed, what did arrive is still counted.
+ * of it failed, what did arrive is still counted. A provider with nothing
+ * linked had nothing to do; one with linked accounts but no keys failed.
  */
 export function syncOutcome(passes: readonly ProviderSync[]): SyncOutcome {
-  const tried = passes.filter((p) => p.ok || !NOT_CONNECTED.has(p.error ?? ""));
-  const synced = tried.filter((p) => p.ok);
+  const linked = (p: ProviderSync) => (p.ok ? (p.data?.accounts ?? 1) : 1);
+  const tried = passes.filter((p) => linked(p) > 0);
+  // Synced: at least one of its accounts came through.
+  const synced = tried.flatMap((p) =>
+    p.ok && (p.data ? p.data.accounts > p.data.failed : true) ? [p] : [],
+  );
   if (synced.length === 0) return { kind: "failed" };
   const failed = synced.length < tried.length || synced.some((p) => (p.data?.failed ?? 0) > 0);
   return {

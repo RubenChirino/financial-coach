@@ -1399,10 +1399,11 @@
     },
     "ui": {
       "tabs": {
-        "recommendations": "Recommendations",
+        "recommendations": "Ideas",
         "portfolio": "Portfolio",
         "history": "History",
-        "alerts": "Alerts"
+        "alerts": "Alerts",
+        "label": "Investment sections"
       },
       "actions": {
         "buy": "Record buy",
@@ -1410,7 +1411,14 @@
         "fee": "Fee",
         "price": "Add price",
         "brokers": "Brokers",
-        "settings": "Settings"
+        "settings": "Settings",
+        "trade": "Trade",
+        "cash": "Cash or dividend",
+        "transfer": "Transfer",
+        "transferPick": "Which holding moves to another broker?",
+        "more": "More",
+        "assign": "Assign broker",
+        "refresh": "Refresh prices"
       },
       "disclaimer": {
         "title": "Before you start",
@@ -1740,7 +1748,11 @@
         "entryPrice": "Entry price",
         "pnl": "Gain/loss",
         "noBroker": "No broker",
-        "editLot": "Edit this buy"
+        "editLot": "Edit this buy",
+        "holdings": "Holdings",
+        "mapTitle": "How it is spread",
+        "mapEmpty": "Holdings show here once they have a price.",
+        "holding": "Holding"
       },
       "history": {
         "realized": "Realized gain",
@@ -1785,7 +1797,12 @@
         "noInstrument": "Account",
         "snappedFrom": "entered {time}",
         "edit": "Edit",
-        "noBroker": "No broker"
+        "noBroker": "No broker",
+        "month": "Month",
+        "gains": "Gains",
+        "losses": "Losses",
+        "netPaid": "Received",
+        "withheldLabel": "Withheld"
       },
       "recs": {
         "loadError": "The recommendations couldn't be loaded. Reload the page; if it keeps failing, check the server log.",
@@ -2010,7 +2027,9 @@
           "expected": "Expected return",
           "volatility": "Volatility",
           "perYear": "{value}/yr",
-          "footnote": "Uses cautious long-run assumptions for each part of the mix, not recent returns. Weak and strong cases: 1 in 10 outcomes ends below or above them. It's a range of possibilities, not a forecast or a promise."
+          "footnote": "Uses cautious long-run assumptions for each part of the mix, not recent returns. Weak and strong cases: 1 in 10 outcomes ends below or above them. It's a range of possibilities, not a forecast or a promise.",
+          "today": "Today",
+          "inYears": "In {years} years"
         },
         "sizing": {
           "title": "How much to invest",
@@ -2057,7 +2076,16 @@
           "invested": "You already have <amount></amount> invested; the orders cover the whole portfolio, not just the new money.",
           "liquidByPurpose": "Day-to-day <spending></spending> · emergency fund <emergency></emergency> · savings <savings></savings>.",
           "emergencyHeld": "You've set aside <held></held> as your emergency fund; all of it stays there.",
-          "monthlyHintDebt": "{pct} of what's left of your monthly surplus of <surplus></surplus> after <debt></debt> for your debts."
+          "monthlyHintDebt": "{pct} of what's left of your monthly surplus of <surplus></surplus> after <debt></debt> for your debts.",
+          "steps": {
+            "liquid": "Cash",
+            "emergency": "Emergency",
+            "buffer": "Buffer",
+            "goals": "Goals",
+            "kept": "Kept",
+            "deployable": "To invest",
+            "available": "Available"
+          }
         },
         "sizingDialog": {
           "title": "Adjust the amounts",
@@ -2093,7 +2121,8 @@
           "baseline": "Every plan starts from fixed rules: low-cost, diversified UCITS funds. When an AI model is used, code checks that it stays within the tier's limits and that every number shown comes from real data.",
           "traspasos": "In Spain you can move money between investment funds without paying tax until you sell (a traspaso). ETFs don't qualify: selling one to buy another is a taxable sale. An index fund tracking the same index is an alternative if that matters to you.",
           "accumulating": "Accumulating share classes reinvest dividends, so there's no tax on them until you sell."
-        }
+        },
+        "risk": "Risk {level} of {of}"
       },
       "alerts": {
         "loadError": "The alerts couldn't be loaded. Your ledger is fine; try again in a moment.",
@@ -2246,7 +2275,10 @@
           "superseded": "replaced"
         },
         "noBarYet": "no bar yet",
-        "method": "Out of sample: each plan counts only from the trading day after it was made, held at its weights with daily rebalancing; cash earns nothing. Time-weighted, in your currency, with dividends reinvested, before costs and taxes. Past results don't predict future ones."
+        "method": "Out of sample: each plan counts only from the trading day after it was made, held at its weights with daily rebalancing; cash earns nothing. Time-weighted, in your currency, with dividends reinvested, before costs and taxes. Past results don't predict future ones.",
+        "line": "Line",
+        "from": "From",
+        "return": "Return"
       },
       "memory": {
         "title": "What the advisor remembers",
@@ -2299,7 +2331,7 @@
         "intro": "What your holdings move with underneath, whatever currency they're quoted in: a world fund bought in euros is mostly dollars.",
         "other": "Other",
         "method": "Look-through by index, approximate (weights reviewed {asOf}); hedged share classes count as their hedge currency, single stocks as their home country's.",
-        "guessed": "{amount} is counted in its quote currency for lack of data."
+        "guessed": "<amount></amount> is counted in its quote currency for lack of data."
       },
       "tax": {
         "title": "Tax estimate (Spain, savings base)",
@@ -2374,6 +2406,72 @@
         "cancel": "Cancel",
         "save": "{count, plural, one {Assign to # transaction} other {Assign to # transactions}}",
         "saved": "{count, plural, =0 {Nothing to change} one {Broker set on # transaction} other {Broker set on # transactions}}"
+      },
+      "hero": {
+        "title": "Your portfolio",
+        "chart": "Portfolio value",
+        "today": "today",
+        "todayPartial": "today, without holdings that have no live quote",
+        "costLine": "Money put in",
+        "info": "What's in this value",
+        "infoTitle": "What's behind it",
+        "unpriced": "Some holdings have no price yet: they count at what they cost.",
+        "noPrices": "There are no stored prices to draw its history yet.",
+        "missingFx": "A transaction in another currency has no rate for its day, so the history isn't drawn.",
+        "partial": "Some days are missing, when a holding had no price.",
+        "unavailable": "Its history couldn't be read right now."
+      },
+      "groups": {
+        "label": "Group holdings",
+        "broker": "Broker",
+        "asset": "Asset type",
+        "robo": "Robo-advisor",
+        "noBroker": "No broker",
+        "share": "{pct} of the portfolio",
+        "unpriced": "Has unpriced holdings",
+        "kinds": {
+          "funds": "Funds and ETFs",
+          "stocks": "Stocks",
+          "commodities": "Commodities",
+          "cash": "Cash",
+          "other": "Other",
+          "robo": "Suggested in Ideas",
+          "self": "Your own picks"
+        }
+      },
+      "drift": {
+        "title": "Against your plan",
+        "body": "What each part weighs now, and what your profile says it should.",
+        "sleeve": "Part",
+        "now": "Now",
+        "plan": "Plan",
+        "of": "plan {pct}",
+        "outside": "Outside the plan"
+      },
+      "holding": {
+        "loading": "Loading…",
+        "closed": "This position has been sold in full. Its result is in History.",
+        "buy": "Buy",
+        "sell": "Sell",
+        "transfer": "Transfer",
+        "price": "Price",
+        "priceNow": "Price",
+        "today": "Today",
+        "sinceBought": "since you bought",
+        "chart": "Price in {currency}",
+        "noHistory": "No price history",
+        "noHistoryBody": "It shows once closes of this security are stored.",
+        "tradeDay": "Day",
+        "tradeType": "Trade",
+        "tradePrice": "Price",
+        "buys": "Your buys",
+        "sells": "Your sells",
+        "effectsTitle": "Price and currency",
+        "effectsBody": "How much of the gain in {home} comes from the price, and how much from the exchange rate.",
+        "priceEffect": "From the price",
+        "fxEffect": "From the {currency}",
+        "at": "at {price}",
+        "fromIdeas": "suggested in Ideas"
       }
     }
   },
@@ -2555,6 +2653,28 @@
       "4": {
         "title": "Good to know",
         "body": "These are ideas for planning, not financial advice, and they never name a product."
+      }
+    },
+    "investments": {
+      "1": {
+        "title": "Your portfolio",
+        "body": "What you have invested, what it is worth today, and what you have really gained, fees, dividends and currencies included."
+      },
+      "2": {
+        "title": "The value and its history",
+        "body": "Slide along the chart to see any day. The dashed line is the money you put in; the ⓘ says what the value is made of."
+      },
+      "3": {
+        "title": "Record what you do",
+        "body": "Buys and sells, dividends and fees, transfers between brokers, and in More, typed prices and settings."
+      },
+      "4": {
+        "title": "Your holdings",
+        "body": "Group them by broker, by type, or by what Ideas suggested. Tap one to see its price with your trades on it, its lots, and how much of the gain is currency."
+      },
+      "5": {
+        "title": "Ideas, history and alerts",
+        "body": "Ideas suggests how to invest for your profile (not advice), History keeps what you sold and the tax, and Alerts tells you what to look at."
       }
     }
   }

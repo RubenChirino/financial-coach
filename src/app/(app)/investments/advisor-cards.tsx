@@ -4,6 +4,9 @@ import { Check, History, LineChart, Sparkles, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
+import { ChartFrame } from "@/components/charts/chart-frame";
+import { MultiLine } from "@/components/charts/multi-line";
+import { type Tone, toneVar } from "@/components/charts/tone";
 import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,60 +34,11 @@ const fmtIsoDay = (day: string, locale: string) => fmtDay(dayMs(day), locale, "U
 // Track record
 // ---------------------------------------------------------------------------
 
-const LINE_COLORS = {
-  recommended: "var(--brand-primary)",
-  baseline: "var(--text-tertiary)",
-  holdings: "var(--success)",
-} as const;
-
-function Sparkline({
-  series,
-  label,
-}: {
-  series: { key: keyof typeof LINE_COLORS; s: TrackSeries }[];
-  label: string;
-}) {
-  const all = series.flatMap(({ s }) => s.points);
-  if (all.length < 2) return null;
-  const xs = all.map((p) => dayMs(p.day));
-  const ys = all.map((p) => p.value);
-  const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
-  const [y0, y1] = [Math.min(...ys, 1), Math.max(...ys, 1)];
-  const W = 320;
-  const H = 72;
-  const x = (day: string) => (x1 === x0 ? 0 : ((dayMs(day) - x0) / (x1 - x0)) * W);
-  const y = (v: number) => (y1 === y0 ? H / 2 : H - ((v - y0) / (y1 - y0)) * H);
-  return (
-    <svg
-      viewBox={`0 0 ${W} ${H}`}
-      className="mt-3 h-[72px] w-full overflow-visible"
-      role="img"
-      aria-label={label}
-      preserveAspectRatio="none"
-    >
-      <line
-        x1={0}
-        x2={W}
-        y1={y(1)}
-        y2={y(1)}
-        stroke="var(--border-default)"
-        strokeDasharray="3 3"
-        vectorEffect="non-scaling-stroke"
-      />
-      {series.map(({ key, s }) => (
-        <polyline
-          key={key}
-          fill="none"
-          stroke={LINE_COLORS[key]}
-          strokeWidth={key === "baseline" ? 1.25 : 1.75}
-          strokeDasharray={key === "baseline" ? "4 3" : undefined}
-          vectorEffect="non-scaling-stroke"
-          points={s.points.map((p) => `${x(p.day).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ")}
-        />
-      ))}
-    </svg>
-  );
-}
+const LINE_TONES = {
+  recommended: "hub",
+  baseline: "ink",
+  holdings: 3,
+} as const satisfies Record<string, Tone>;
 
 function Stat({
   label,
@@ -99,14 +53,14 @@ function Stat({
 }) {
   return (
     <div className="min-w-0">
-      <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
+      <div className="flex items-center gap-1.5 text-micro font-semibold uppercase tracking-[0.08em] text-ink-3">
         {color ? (
           <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: color }} />
         ) : null}
         {label}
       </div>
-      <div className="mt-0.5 text-[16px] font-bold tabular-nums">{value}</div>
-      {sub ? <div className="text-[11.5px] text-[color:var(--text-tertiary)]">{sub}</div> : null}
+      <div className="mt-0.5 text-headline font-bold tnum">{value}</div>
+      {sub ? <div className="text-caption text-ink-3">{sub}</div> : null}
     </div>
   );
 }
@@ -131,16 +85,16 @@ export function TrackRecordCard({
     ...(holdings ? [{ key: "holdings" as const, s: holdings }] : []),
   ];
   return (
-    <section className="coin-card min-w-0 p-4">
+    <section className="glass rounded-card min-w-0 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-[14px] font-semibold">
-          <LineChart className="h-4 w-4 text-[color:var(--brand-primary)]" aria-hidden />
+        <h3 className="flex items-center gap-2 text-headline">
+          <LineChart className="h-4 w-4 text-brand" aria-hidden />
           {t("title")}
         </h3>
         {rec ? <Badge>{t("since", { day: fmtIsoDay(rec.startDay, intlLocale) })}</Badge> : null}
       </div>
       {!rec && !base ? (
-        <p className="mt-2 text-[13px] text-[color:var(--text-secondary)]">{t("empty")}</p>
+        <p className="mt-2 text-subhead text-ink-2">{t("empty")}</p>
       ) : (
         <>
           {/* The card sits in a half-width column, so two stats per row. */}
@@ -148,12 +102,12 @@ export function TrackRecordCard({
             <Stat
               label={t("recommended")}
               value={rec ? pct(rec.twr) : "—"}
-              color={LINE_COLORS.recommended}
+              color={toneVar(LINE_TONES.recommended)}
             />
             <Stat
               label={t("baseline")}
               value={base ? pct(base.twr) : "—"}
-              color={LINE_COLORS.baseline}
+              color={toneVar(LINE_TONES.baseline)}
               sub={t("baselineSub")}
             />
             <Stat
@@ -164,7 +118,7 @@ export function TrackRecordCard({
             <Stat
               label={t("holdings")}
               value={holdings ? pct(holdings.twr) : "—"}
-              color={LINE_COLORS.holdings}
+              color={toneVar(LINE_TONES.holdings)}
               sub={
                 track?.holdingsExcess != null
                   ? t("holdingsVs", { value: pct(track.holdingsExcess) })
@@ -172,15 +126,37 @@ export function TrackRecordCard({
               }
             />
           </div>
-          <Sparkline series={lines} label={t("chartLabel")} />
+          <ChartFrame
+            title={t("chartLabel")}
+            table={{
+              columns: [t("line"), t("from"), t("return")],
+              rows: lines.map(({ key, s }) => ({
+                key,
+                cells: [t(key), fmtIsoDay(s.startDay, intlLocale), pct(s.twr)],
+              })),
+            }}
+          >
+            <MultiLine
+              className="mt-4"
+              height={96}
+              reference={1}
+              series={lines.map(({ key, s }) => ({
+                key,
+                label: t(key),
+                tone: LINE_TONES[key],
+                dashed: key === "baseline",
+                points: s.points.map((p) => ({ x: dayMs(p.day), y: p.value })),
+              }))}
+            />
+          </ChartFrame>
         </>
       )}
       {track && track.lines.length > 0 ? (
         <div className="mt-4">
-          <h4 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[color:var(--text-tertiary)]">
+          <h4 className="text-caption font-semibold uppercase tracking-[0.08em] text-ink-3">
             {t("sinceRec")}
           </h4>
-          <ul className="mt-1.5 grid gap-1 text-[12.5px]">
+          <ul className="mt-1.5 grid gap-1 text-subhead">
             {track.lines.map((l) => (
               <li
                 key={l.recommendationId}
@@ -188,7 +164,7 @@ export function TrackRecordCard({
               >
                 <span className="min-w-0 truncate">
                   <span className="font-mono font-semibold">{l.symbol}</span>{" "}
-                  <span className="text-[color:var(--text-tertiary)]">
+                  <span className="text-ink-3">
                     {tr(`sleeves.${l.sleeve}`)}
                     {/* The status before the day, so truncation cuts the day. */}
                     {l.status === "dismissed" || l.status === "superseded"
@@ -197,7 +173,7 @@ export function TrackRecordCard({
                     {` · ${fmtIsoDay(l.day, intlLocale)}`}
                   </span>
                 </span>
-                <span className="shrink-0 tabular-nums" style={{ color: pnlColor(l.returnSince) }}>
+                <span className="shrink-0 tnum" style={{ color: pnlColor(l.returnSince) }}>
                   {l.returnSince !== null ? pct(l.returnSince) : t("noBarYet")}
                 </span>
               </li>
@@ -205,9 +181,7 @@ export function TrackRecordCard({
           </ul>
         </div>
       ) : null}
-      <p className="mt-3 text-[11.5px] leading-relaxed text-[color:var(--text-tertiary)]">
-        {t("method")}
-      </p>
+      <p className="mt-3 text-caption leading-relaxed text-ink-3">{t("method")}</p>
     </section>
   );
 }
@@ -245,23 +219,19 @@ export function MemoryCard({
     return "";
   };
   return (
-    <section className="coin-card p-4">
-      <h3 className="flex items-center gap-2 text-[14px] font-semibold">
-        <History className="h-4 w-4 text-[color:var(--brand-primary)]" aria-hidden />
+    <section className="glass rounded-card p-4">
+      <h3 className="flex items-center gap-2 text-headline">
+        <History className="h-4 w-4 text-brand" aria-hidden />
         {t("title")}
       </h3>
-      <p className="mt-1 text-[12.5px] leading-snug text-[color:var(--text-tertiary)]">
-        {t("intro")}
-      </p>
+      <p className="mt-1 text-subhead leading-snug text-ink-3">{t("intro")}</p>
       {shown.length === 0 ? (
-        <p className="mt-2 text-[13px] text-[color:var(--text-secondary)]">{t("empty")}</p>
+        <p className="mt-2 text-subhead text-ink-2">{t("empty")}</p>
       ) : (
-        <ol className="mt-3 grid gap-1.5 border-l border-[color:var(--border-default)] pl-3 text-[12.5px]">
+        <ol className="mt-3 grid gap-1.5 border-l border-stroke pl-3 text-subhead">
           {shown.map((e) => (
             <li key={e.key} className="leading-snug">
-              <span className="tabular-nums text-[color:var(--text-tertiary)]">
-                {fmtDay(e.at, intlLocale, tz)}
-              </span>{" "}
+              <span className="tnum text-ink-3">{fmtDay(e.at, intlLocale, tz)}</span>{" "}
               {t(`kinds.${e.kind}`, { symbol: e.symbol ?? "—", detail: detail(e) || "none" })}
             </li>
           ))}
@@ -287,14 +257,12 @@ export function ProposalsCard({
   const t = useTranslations("investments.ui.proposals");
   if (proposals.length === 0) return null;
   return (
-    <section className="coin-card p-4">
-      <h3 className="flex items-center gap-2 text-[14px] font-semibold">
-        <Sparkles className="h-4 w-4 text-[color:var(--brand-primary)]" aria-hidden />
+    <section className="glass rounded-card p-4">
+      <h3 className="flex items-center gap-2 text-headline">
+        <Sparkles className="h-4 w-4 text-brand" aria-hidden />
         {t("title")}
       </h3>
-      <p className="mt-1 text-[12.5px] leading-snug text-[color:var(--text-tertiary)]">
-        {t("intro")}
-      </p>
+      <p className="mt-1 text-subhead leading-snug text-ink-3">{t("intro")}</p>
       <ul className="mt-3 grid gap-3">
         {proposals.map((p) => (
           <ProposalRow key={p.listingId} proposal={p} canWrite={canWrite} intlLocale={intlLocale} />
@@ -340,17 +308,17 @@ function ProposalRow({
 
   const inputId = `inv-proposal-isin-${p.listingId}`;
   return (
-    <li className="rounded-lg border border-[color:var(--border-default)] p-3">
+    <li className="rounded-lg border border-stroke p-3">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <span className="font-mono text-[13px] font-semibold">{p.symbol}</span>
-        <span className="text-[13px]">{p.name}</span>
-        <span className="text-[12px] text-[color:var(--text-tertiary)]">
+        <span className="font-mono text-subhead font-semibold">{p.symbol}</span>
+        <span className="text-subhead">{p.name}</span>
+        <span className="text-caption text-ink-3">
           {vehicles(p.vehicle)} · {p.exchange} · {p.currency}
           {p.tier ? ` · ${tiers(p.tier)}` : ""} · {fmtDay(p.proposedAt, intlLocale, tz)}
         </span>
       </div>
       {p.reason ? (
-        <p className="mt-1.5 text-[12.5px] leading-relaxed text-[color:var(--text-secondary)]">
+        <p className="mt-1.5 text-subhead leading-relaxed text-ink-2">
           <span className="font-semibold">{t("reason")}</span> {p.reason}
         </p>
       ) : null}
@@ -358,7 +326,7 @@ function ProposalRow({
         <div className="mt-2 grid gap-2">
           <div className="flex flex-wrap items-end gap-2">
             <div className="grid gap-1">
-              <label htmlFor={inputId} className="text-[12px] font-medium">
+              <label htmlFor={inputId} className="text-caption font-medium">
                 {t("isin")}
               </label>
               <Input
@@ -399,19 +367,17 @@ function ProposalRow({
             </Button>
           </div>
           {p.needsUcits ? (
-            <label className={cn("flex items-start gap-2.5 text-[12.5px]")}>
+            <label className={cn("flex items-start gap-2.5 text-subhead")}>
               <input
                 type="checkbox"
-                className="mt-0.5 h-4 w-4 accent-[color:var(--brand-primary)]"
+                className="mt-0.5 h-4 w-4 accent-brand"
                 checked={ucits}
                 onChange={(e) => setUcits(e.target.checked)}
               />
               <span>{t("ucits")}</span>
             </label>
           ) : null}
-          <p className="text-[11.5px] leading-snug text-[color:var(--text-tertiary)]">
-            {t("hint")}
-          </p>
+          <p className="text-caption leading-snug text-ink-3">{t("hint")}</p>
           <FormError message={error ? errorText(error) : null} />
         </div>
       ) : null}

@@ -31,6 +31,11 @@ export interface HeroSeries {
   points: readonly { date: string; value: number }[];
   /** A dashed second line, e.g. money put in. */
   compare?: readonly (number | null)[];
+  /**
+   * The range's change when it isn't last less first: a portfolio's leaves
+   * out the money put in. While scrubbing, a point then shows its date only.
+   */
+  change?: { cents: number; ratio: number | null };
 }
 
 interface HeroScrubState {
@@ -126,12 +131,20 @@ export function HeroFigure({ current, className }: { current: number; className?
   const at = index !== null ? points[index] : points[points.length - 1];
   const value = at?.value ?? current;
   const base = points[0]?.value;
-  const change = base === undefined ? null : value - base;
-  const ratio = base === undefined || base === 0 ? null : (value - base) / Math.abs(base);
+  const scrubbing = index !== null && at !== undefined;
+  const given = series?.change;
+  const change = given ? given.cents : base === undefined ? null : value - base;
+  const ratio = given
+    ? given.ratio
+    : base === undefined || base === 0
+      ? null
+      : (value - base) / Math.abs(base);
   return (
     <div className={cn("space-y-1", className)}>
       <HeroAmount cents={value} currency={currency} intlLocale={intlLocale} />
-      {change !== null ? (
+      {given && scrubbing ? (
+        <p className="text-callout text-ink-3">{dateLabel(at.date)}</p>
+      ) : change !== null ? (
         <ChangeLine
           cents={change}
           ratio={ratio}

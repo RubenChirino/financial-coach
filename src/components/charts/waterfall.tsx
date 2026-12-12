@@ -15,7 +15,8 @@ export function Waterfall({
   animate = true,
   className,
 }: {
-  steps: readonly (WaterfallStep & { label: ReactNode; display?: ReactNode })[];
+  /** `tone` overrides the colour, e.g. a total that ends below zero. */
+  steps: readonly (WaterfallStep & { label: ReactNode; display?: ReactNode; tone?: Tone })[];
   height?: number;
   animate?: boolean;
   className?: string;
@@ -33,7 +34,7 @@ export function Waterfall({
             style={{ bottom: `${pct(0)}%` }}
           />
         ) : null}
-        {bars.map((b) => (
+        {bars.map((b, i) => (
           <div key={b.key} className="relative h-full min-w-0 flex-1">
             <span
               className={cn(
@@ -44,7 +45,7 @@ export function Waterfall({
               style={{
                 bottom: `${pct(Math.min(b.start, b.end))}%`,
                 height: `max(2px, ${Math.abs(pct(b.end) - pct(b.start))}%)`,
-                background: toneVar(KIND_TONE[b.kind]),
+                background: toneVar(steps[i]?.tone ?? KIND_TONE[b.kind]),
               }}
             />
           </div>

@@ -163,20 +163,20 @@ function SettingsForm({
         </Field>
 
         <fieldset className="grid gap-2">
-          <legend className="text-[13px] font-medium">{t("background")}</legend>
-          <label className="flex items-start gap-2.5 text-[13px]">
+          <legend className="text-subhead font-medium">{t("background")}</legend>
+          <label className="flex items-start gap-2.5 text-subhead">
             <input
               type="checkbox"
-              className="mt-0.5 h-4 w-4 accent-[color:var(--brand-primary)]"
+              className="mt-0.5 h-4 w-4 accent-brand"
               checked={autoAnalysis}
               onChange={(e) => setAutoAnalysis(e.target.checked)}
             />
             <span>{t("autoAnalysis")}</span>
           </label>
-          <label className="flex items-start gap-2.5 text-[13px]">
+          <label className="flex items-start gap-2.5 text-subhead">
             <input
               type="checkbox"
-              className="mt-0.5 h-4 w-4 accent-[color:var(--brand-primary)]"
+              className="mt-0.5 h-4 w-4 accent-brand"
               checked={autoReview}
               onChange={(e) => setAutoReview(e.target.checked)}
             />
@@ -185,18 +185,12 @@ function SettingsForm({
         </fieldset>
 
         <fieldset className="grid gap-2">
-          <legend className="text-[13px] font-medium">{t("cma")}</legend>
-          <p className="text-[12px] leading-snug text-[color:var(--text-tertiary)]">
-            {t("cmaHint")}
-          </p>
-          <div className="grid grid-cols-[1fr_auto_auto] items-center gap-x-3 gap-y-2 text-[13px]">
+          <legend className="text-subhead font-medium">{t("cma")}</legend>
+          <p className="text-caption leading-snug text-ink-3">{t("cmaHint")}</p>
+          <div className="grid grid-cols-[1fr_auto_auto] items-center gap-x-3 gap-y-2 text-subhead">
             <span />
-            <span className="text-[11.5px] font-semibold text-[color:var(--text-tertiary)]">
-              {t("expectedReturn")}
-            </span>
-            <span className="text-[11.5px] font-semibold text-[color:var(--text-tertiary)]">
-              {t("volatility")}
-            </span>
+            <span className="text-caption font-semibold text-ink-3">{t("expectedReturn")}</span>
+            <span className="text-caption font-semibold text-ink-3">{t("volatility")}</span>
             {SLEEVES.map((s) => (
               <SleeveRow
                 key={s}
@@ -229,8 +223,8 @@ function SettingsForm({
           </Field>
         </fieldset>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[color:var(--border-default)] px-3 py-2 text-[13px]">
-          <span className="text-[color:var(--text-secondary)]">{t("brokers")}</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-stroke px-3 py-2 text-subhead">
+          <span className="text-ink-2">{t("brokers")}</span>
           <Button type="button" variant="outline" size="sm" onClick={onManageBrokers}>
             {t("manageBrokers")}
           </Button>
