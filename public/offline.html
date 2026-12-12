@@ -5,18 +5,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Financial Coach — offline</title>
     <style>
+      /* Tides colours, copied: this page loads with no app CSS. Dark first. */
       :root {
-        color-scheme: light dark;
-        --bg: #ffffff;
-        --fg: #111111;
-        --muted: #6b7280;
-        --accent: #108060;
+        color-scheme: dark light;
+        --bg: #050b16;
+        --tide: rgba(18, 180, 200, 0.18);
+        --fg: #f2f6fc;
+        --muted: rgba(242, 246, 252, 0.68);
+        --accent: #5ceadd;
+        --accent-ink: #04201e;
       }
-      @media (prefers-color-scheme: dark) {
+      @media (prefers-color-scheme: light) {
         :root {
-          --bg: #111111;
-          --fg: #f5f5f5;
-          --muted: #9ca3af;
+          --bg: #eef4fb;
+          --tide: rgba(18, 160, 190, 0.14);
+          --fg: #0b1626;
+          --muted: rgba(11, 22, 38, 0.7);
+          --accent: #07706a;
+          --accent-ink: #ffffff;
         }
       }
       body {
@@ -24,7 +30,10 @@
         min-height: 100vh;
         display: grid;
         place-items: center;
-        background: var(--bg);
+        background:
+          radial-gradient(60% 50% at 20% 10%, var(--tide), transparent 70%),
+          radial-gradient(50% 40% at 85% 90%, var(--tide), transparent 70%),
+          var(--bg);
         color: var(--fg);
         font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
         padding: 16px;
@@ -44,17 +53,29 @@
         font-size: 14px;
         line-height: 1.5;
       }
+      svg {
+        display: inline-block;
+        width: 56px;
+        height: 56px;
+        margin-bottom: 20px;
+      }
       a {
         display: inline-block;
-        margin-top: 16px;
-        color: var(--accent);
+        margin-top: 20px;
+        padding: 10px 20px;
+        border-radius: 999px;
+        background: var(--accent);
+        color: var(--accent-ink);
         font-weight: 600;
         font-size: 14px;
+        text-decoration: none;
       }
     </style>
   </head>
   <body>
     <main>
+      <!-- Inline, so it shows with no network and nothing in any cache. -->
+      <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#5ceadd"/><path d="M8 25c3.2 0 4.4-4 7.6-4s4.4 4 7.6 4c2.6 0 4-2.4 5.6-6.2L32 12" fill="none" stroke="#04201e" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M27 12h5v5" fill="none" stroke="#04201e" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <h1>You're offline</h1>
       <p>Financial Coach needs a connection to load your data.</p>
       <p lang="es">Sin conexión: Financial Coach necesita conexión para cargar tus datos.</p>
