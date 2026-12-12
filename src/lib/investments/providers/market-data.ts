@@ -76,6 +76,11 @@ export interface ProviderUsage {
 
 export interface MarketDataProvider {
   readonly id: string;
+  /**
+   * Names the account whose daily calls are spent, without revealing its key:
+   * runs on the same account share one count (`budget.ts`).
+   */
+  readonly account?: string;
   /** Today's usage, when the provider reports it (free of charge). Null when it can't tell. */
   usage?(): Promise<ProviderUsage | null>;
   /** Daily bars between two exchange-local days (inclusive), ascending. */

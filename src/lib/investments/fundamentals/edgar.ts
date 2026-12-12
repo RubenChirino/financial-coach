@@ -15,6 +15,8 @@ import type { ConceptFacts, XbrlFact } from "./edgar-math";
  */
 
 const TICKERS_URL = "https://www.sec.gov/files/company_tickers.json";
+/** The contact in `SEC_USER_AGENT` is for the SEC: no redirect takes it to another host. */
+const SEC_HOSTS: readonly string[] = ["www.sec.gov", "data.sec.gov"];
 const CONCEPT_BASE = "https://data.sec.gov/api/xbrl/companyconcept";
 /** About 4 requests a second: well under the SEC's 10. */
 const MIN_INTERVAL_MS = 250;
@@ -41,11 +43,13 @@ export const CONCEPTS: Readonly<
 /** Concept data older than this (days before today) is skipped for the next tag. */
 const RECENT_DAYS = 400;
 
-let lastCall = 0;
+let nextSlot = 0;
+/** Waits for the next free slot, taken before waiting so concurrent callers get one each. */
 async function pace(): Promise<void> {
-  const wait = lastCall + MIN_INTERVAL_MS - Date.now();
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-  lastCall = Date.now();
+  const now = Date.now();
+  const slot = Math.max(now, nextSlot);
+  nextSlot = slot + MIN_INTERVAL_MS;
+  if (slot > now) await new Promise((r) => setTimeout(r, slot - now));
 }
 
 interface EdgarOptions {
@@ -53,6 +57,7 @@ interface EdgarOptions {
   fetchImpl?: typeof fetch;
 }
 
+/** Null for a 404: the company doesn't report that concept. */
 async function getJson(
   url: string,
   opts: EdgarOptions,
@@ -63,6 +68,7 @@ async function getJson(
     fetchImpl: opts.fetchImpl,
     accept: "application/json",
     userAgent: opts.userAgent,
+    allowedHosts: SEC_HOSTS,
     maxBytes,
   });
   if (res.status === 404) return null;
@@ -89,8 +95,13 @@ export function parseTickers(body: unknown): Map<string, number> {
   return out;
 }
 
+/** Throws without any ticker: an empty map would read as "no company files with the SEC". */
 export async function fetchTickers(opts: EdgarOptions): Promise<Map<string, number>> {
-  return parseTickers(await getJson(TICKERS_URL, opts));
+  const tickers = parseTickers(await getJson(TICKERS_URL, opts));
+  if (tickers.size === 0) {
+    throw new ProviderError("bad_response", "SEC EDGAR sent no ticker list");
+  }
+  return tickers;
 }
 
 /** Rows of one unit from a `companyconcept` answer. */

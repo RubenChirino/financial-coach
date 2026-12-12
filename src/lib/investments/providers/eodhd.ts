@@ -154,6 +154,8 @@ export interface EodhdOptions {
 
 export class EodhdProvider implements MarketDataProvider {
   readonly id = "eodhd";
+  /** An installation has one EODHD key (`EODHD_API_KEY`), so one account. */
+  readonly account = "eodhd";
   private readonly fetchImpl: typeof fetch | undefined;
   private readonly throttle: Throttle;
 

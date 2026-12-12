@@ -8,24 +8,27 @@ import type { MacroPoint } from "./fetch";
 
 const UPSERT_CHUNK = 300;
 
+/** All or nothing: a partly stored series would count as fresh and keep its gap. */
 export async function upsertMacro(
   series: string,
   points: readonly MacroPoint[],
   now: number,
 ): Promise<number> {
   const fetchedAt = new Date(now);
-  for (let i = 0; i < points.length; i += UPSERT_CHUNK) {
-    const chunk = points
-      .slice(i, i + UPSERT_CHUNK)
-      .map((p) => ({ series, day: p.day, value: p.value, fetchedAt }));
-    await db
+  const upsert = (chunk: readonly MacroPoint[]) =>
+    db
       .insert(investMacroPoints)
-      .values(chunk)
+      .values(chunk.map((p) => ({ series, day: p.day, value: p.value, fetchedAt })))
       .onConflictDoUpdate({
         target: [investMacroPoints.series, investMacroPoints.day],
         set: { value: sql`excluded.value`, fetchedAt: sql`excluded.fetched_at` },
       });
+  const statements: ReturnType<typeof upsert>[] = [];
+  for (let i = 0; i < points.length; i += UPSERT_CHUNK) {
+    statements.push(upsert(points.slice(i, i + UPSERT_CHUNK)));
   }
+  const [first, ...rest] = statements;
+  if (first) await db.batch([first, ...rest]);
   return points.length;
 }
 

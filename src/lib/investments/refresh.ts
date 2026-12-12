@@ -99,6 +99,8 @@ export interface RefreshListingOptions {
   /** Ask for dividends with the splits (false for accumulating funds on a small plan). */
   dividends?: boolean;
   actionsMaxAgeMs?: number;
+  /** Called as soon as something is stored, so a later failure can't hide it. */
+  onStored?: () => void;
 }
 
 /** Fetches daily bars when due; true when it asked the provider. */
@@ -119,6 +121,7 @@ async function refreshBars(
     throw new ProviderError("not_found", "the provider has no price history");
   }
   await upsertBars(listing.id, bars, { scale: listing.priceScale });
+  options.onStored?.();
   return true;
 }
 
@@ -138,6 +141,7 @@ async function refreshActions(
       ? []
       : await provider.dividends(listing.symbol, addDays(todayUtc(now), -365 * HISTORY_YEARS));
   await upsertCorporateActions(listing.id, splits, dividends);
+  options.onStored?.();
   return true;
 }
 
@@ -205,6 +209,7 @@ async function runRefresh(
   userId: number,
   base: MarketDataProvider | null,
   now: number,
+  useReserve: boolean,
 ): Promise<RefreshResult> {
   const listings = await heldListings(userId);
   const issues: RefreshIssue[] = [];
@@ -219,12 +224,19 @@ async function runRefresh(
 
   if (!base) return { mode: "manual", listings: listings.length, issues, changed };
 
-  const { provider, budget } = await budgeted(base, now);
+  const { provider, budget } = await budgeted(base, now, { useReserve });
   const lean = budget?.smallPlan ?? false;
   const invalidated = new Set<number>();
   for (const listing of listings.filter(hasFeed)) {
     try {
-      if (await refreshListing(listing, provider, { now, lean })) changed = true;
+      // Bars can be stored before the day's budget refuses the listing's other calls.
+      await refreshListing(listing, provider, {
+        now,
+        lean,
+        onStored: () => {
+          changed = true;
+        },
+      });
     } catch (err) {
       issues.push(issueFor(listing.symbol, err));
       if (err instanceof ProviderError && err.code === "not_found") {
@@ -250,15 +262,24 @@ async function runRefresh(
 
 const inFlight = new Map<number, Promise<RefreshResult>>();
 
-/** Refreshes what the user holds. Concurrent calls for one user share one run. */
+/**
+ * Refreshes what the user holds. Concurrent calls for one user share one run.
+ * `useReserve` is for page opens: they may spend the calls the day's budget
+ * keeps from background runs.
+ */
 export function refreshForUser(
   userId: number,
-  options: { provider?: MarketDataProvider | null; now?: number } = {},
+  options: { provider?: MarketDataProvider | null; now?: number; useReserve?: boolean } = {},
 ): Promise<RefreshResult> {
   const running = inFlight.get(userId);
   if (running) return running;
   const provider = options.provider === undefined ? marketData() : options.provider;
-  const run = runRefresh(userId, provider, options.now ?? Date.now()).finally(() => {
+  const run = runRefresh(
+    userId,
+    provider,
+    options.now ?? Date.now(),
+    options.useReserve ?? false,
+  ).finally(() => {
     inFlight.delete(userId);
   });
   inFlight.set(userId, run);

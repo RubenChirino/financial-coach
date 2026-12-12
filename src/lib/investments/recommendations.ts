@@ -5,6 +5,7 @@ import { db } from "@/db/client";
 import { investAnalyses, users } from "@/db/schema";
 import { resolveProvider } from "@/lib/llm/provider";
 import { type CurrentRecRow, currentPlanRows } from "./analysis/current";
+import { baselineItems } from "./analysis/freshness";
 import { type AnalysisInputs, loadAnalysisInputs, type UniverseListing } from "./analysis/inputs";
 import { netOrders, ordersFor, planLines } from "./analysis/plans";
 import { type AnalysisStep, analysisStep, STALE_RUN_MS } from "./analysis/run";
@@ -696,17 +697,14 @@ export async function getRecommendations(
 
   const savedIds = new Set<number>();
   const baselines = new Map<Tier, Baseline>();
+  const options = { home: inputs.home, jurisdiction: inputs.jurisdiction };
+  // The same rule as the analysis, so the preview and the run pick the same funds.
+  const eligible = baselineItems(inputs.universe, inputs.today, options);
   for (const tier of wanted) {
     const first = current.get(tier)?.[0];
     if (first) savedIds.add(first.analysisId);
     else {
-      baselines.set(
-        tier,
-        buildBaseline(tier, inputs.universe, {
-          home: inputs.home,
-          jurisdiction: inputs.jurisdiction,
-        }),
-      );
+      baselines.set(tier, buildBaseline(tier, eligible, options));
     }
   }
   const [stored, sources] = await Promise.all([
