@@ -49,11 +49,13 @@ export function monthSteps(input: {
  * not be converted, or there is nothing to compare.
  */
 export function paceAgainst(
-  current: Pick<CumulativeSpend, "cumulative" | "unconverted">,
-  previous: Pick<CumulativeSpend, "cumulative" | "unconverted">,
+  current: Pick<CumulativeSpend, "cumulative" | "unconverted" | "currency">,
+  previous: Pick<CumulativeSpend, "cumulative" | "unconverted" | "currency">,
   { wholeMonths = false }: { wholeMonths?: boolean } = {},
 ): { day: number; spentCents: number; previousCents: number; diffCents: number } | null {
   if (current.unconverted.length > 0 || previous.unconverted.length > 0) return null;
+  // Read either side of a change of home currency: not comparable.
+  if (current.currency !== previous.currency) return null;
   const day = current.cumulative.length;
   const spentCents = current.cumulative[day - 1];
   const previousDay = wholeMonths

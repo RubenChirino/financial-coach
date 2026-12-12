@@ -286,7 +286,11 @@ describe("monthSteps", () => {
 });
 
 describe("paceAgainst", () => {
-  const month = (cumulative: number[], unconverted: string[] = []) => ({ cumulative, unconverted });
+  const month = (cumulative: number[], unconverted: string[] = [], currency = "EUR") => ({
+    cumulative,
+    unconverted,
+    currency,
+  });
 
   it("compares the same day, or the last one of a shorter month", () => {
     expect(paceAgainst(month([10, 30]), month([20, 50, 90]))).toEqual({
@@ -311,6 +315,8 @@ describe("paceAgainst", () => {
     expect(paceAgainst(month([10]), month([0, 0]))).toBe(null);
     expect(paceAgainst(month([10], ["JPY"]), month([5]))).toBe(null);
     expect(paceAgainst(month([]), month([5]))).toBe(null);
+    // Read either side of a change of home currency.
+    expect(paceAgainst(month([10]), month([5], [], "GBP"))).toBe(null);
   });
 });
 
