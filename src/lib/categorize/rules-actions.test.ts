@@ -66,14 +66,20 @@ describe("createRuleFromTransactionAction", () => {
       ok: true,
       historyFailed: true,
     });
+    // Saved by the first attempt, before the history update failed.
+    const stored = async () =>
+      (await fixture.db.select().from(categoryRules))
+        .filter((r) => r.userId === 1)
+        .map((r) => ({ id: r.id, categoryId: r.categoryId, createdBy: r.createdBy }));
+    const first = await stored();
+    expect(first).toEqual([{ id: expect.any(Number), categoryId, createdBy: "user" }]);
 
     recorrect.mockResolvedValueOnce({ corrected: 1 });
     expect(await createRuleFromTransactionAction(txId, categoryId)).toEqual({
       ok: true,
       applied: 1,
     });
-    // The retry updated the saved rule instead of adding a second one.
-    const rules = await fixture.db.select().from(categoryRules);
-    expect(rules.filter((r) => r.userId === 1)).toHaveLength(1);
+    // The retry kept that same rule instead of adding a second one.
+    expect(await stored()).toEqual(first);
   });
 });

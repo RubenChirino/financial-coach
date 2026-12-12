@@ -393,7 +393,8 @@ describe("detectRecurringSubscriptions (DB)", () => {
               accountId,
               externalId: `pair-${i}`,
               bookingDate: daysAgo(d),
-              amountCents: -800,
+              // Each set of links leaves a different average: 850, then 950.
+              amountCents: -([800, 1_000, 1_000, 800, 900, 900][i] as number),
               currency: "EUR",
               merchantName: "Cloudbox",
               rawDescription: "Cloudbox",
@@ -423,8 +424,11 @@ describe("detectRecurringSubscriptions (DB)", () => {
       }) as typeof fixture.db.batch);
 
       await detectRecurringSubscriptions({ userId: USER, now: NOW });
-      // Refused once, then run again on the new links.
+      // Refused once, then run again on the new links: not the stale 850.
       expect(calls).toBe(4);
+      expect(await fixture.db.select().from(recurringSubscriptions)).toMatchObject([
+        { merchantName: "Cloudbox", averageAmountCents: 950 },
+      ]);
     });
 
     it("sees another set of transfers with the same id sum and square sum", async () => {
@@ -438,7 +442,8 @@ describe("detectRecurringSubscriptions (DB)", () => {
           accountId,
           externalId: `sq-${id}`,
           bookingDate: daysAgo(30 * (9 - id)),
-          amountCents: -800,
+          // 1 and 8 cost more, 4 and 7 less: which pair is left out shows.
+          amountCents: id === 1 || id === 8 ? -1_000 : id === 4 || id === 7 ? -800 : -900,
           currency: "EUR",
           merchantName: "Cloudbox",
           rawDescription: "Cloudbox",
@@ -462,6 +467,10 @@ describe("detectRecurringSubscriptions (DB)", () => {
 
       await detectRecurringSubscriptions({ userId: USER, now: NOW });
       expect(calls).toBe(4);
+      // Without 4 and 7: 1,000 twice and 900 four times.
+      expect(await fixture.db.select().from(recurringSubscriptions)).toMatchObject([
+        { merchantName: "Cloudbox", averageAmountCents: 933 },
+      ]);
     });
 
     it("sees a category or a pause the user changed in between", async () => {
@@ -520,9 +529,20 @@ describe("detectRecurringSubscriptions (DB)", () => {
       await detectRecurringSubscriptions({ userId: USER, now: NOW });
       expect(calls).toBe(6);
       const rows = await fixture.db.select().from(recurringSubscriptions);
-      expect(rows.map((r) => [r.merchantName, r.averageAmountCents, r.categoryId]).sort()).toEqual([
-        ["Cloudbox", 800, cat!.id],
-        ["Undobox", 900, null],
+      expect(
+        rows
+          .map((r) => [
+            r.merchantName,
+            r.averageAmountCents,
+            r.categoryId,
+            r.userStatus,
+            r.isActive,
+          ])
+          .sort(),
+      ).toEqual([
+        ["Cloudbox", 800, cat!.id, null, true],
+        // Kept because the user marked it active in between, and still so.
+        ["Undobox", 900, null, "active", true],
       ]);
     });
   });
