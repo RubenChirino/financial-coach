@@ -637,6 +637,9 @@ describe("gateway tools", () => {
       supportsTools({ provider: "ollama", model: "qwen2.5:14b-instruct-q4_K_M", isLocal: true }),
     ).toBe(true);
     expect(supportsTools({ provider: "ollama", model: "llama3.1:8b", isLocal: true })).toBe(true);
+    expect(supportsTools({ provider: "ollama", model: "llama3.2-vision:11b", isLocal: true })).toBe(
+      false,
+    );
     expect(supportsTools({ provider: "ollama", model: "gemma3:12b", isLocal: true })).toBe(false);
     // A prefix of a family's name is not that family.
     expect(supportsTools({ provider: "ollama", model: "llama3:8b", isLocal: true })).toBe(false);
