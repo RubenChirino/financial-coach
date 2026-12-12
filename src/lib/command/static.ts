@@ -50,6 +50,16 @@ export const SECTION_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
 export const SETTINGS_ANCHORS = ["llm", "security", "backup", "rules", "digest"] as const;
 export type SettingsAnchor = (typeof SETTINGS_ANCHORS)[number];
 
+/**
+ * Settings cards that only some accounts have, with the page's own
+ * conditions: the model card is hidden in OAuth mode, the digest needs an
+ * email address.
+ */
+export interface SettingsCards {
+  llm: boolean;
+  digest: boolean;
+}
+
 const SETTINGS_SYNONYMS: Record<SettingsAnchor, readonly string[]> = {
   llm: ["modelo", "model", "ollama", "ia", "ai", "llm", "proveedor", "provider"],
   security: ["seguridad", "security", "pin", "contraseña", "password", "bloqueo"],
@@ -72,7 +82,7 @@ export interface StaticLabels {
 export function staticCommands(
   hubs: readonly Hub[],
   labels: StaticLabels,
-  opts: { hasTour: boolean; hasData: boolean },
+  opts: { hasTour: boolean; hasData: boolean; settingsCards: SettingsCards },
 ): StaticCommand[] {
   const sections: StaticCommand[] = hubs.flatMap((hub) =>
     hub.sections.map((s) => ({
@@ -127,7 +137,9 @@ export function staticCommands(
     },
   ];
 
-  const settings: StaticCommand[] = SETTINGS_ANCHORS.map((a) => ({
+  const shown = (a: SettingsAnchor) =>
+    a === "llm" ? opts.settingsCards.llm : a === "digest" ? opts.settingsCards.digest : true;
+  const settings: StaticCommand[] = SETTINGS_ANCHORS.filter(shown).map((a) => ({
     id: `settings:${a}`,
     group: "settings",
     label: labels.settings(a),

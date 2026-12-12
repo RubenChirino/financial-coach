@@ -4,6 +4,7 @@ import { TidesShell } from "@/components/shell/tides-shell";
 import { hasFinancialData } from "@/lib/accounts/has-data";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getUser } from "@/lib/auth/user";
+import { env } from "@/lib/env";
 import { getLocale } from "@/lib/i18n/locale";
 import { getVisibleInsights } from "@/lib/insights/visible";
 import { investEnabled } from "@/lib/investments/config";
@@ -49,6 +50,8 @@ export async function AppShell({ children }: { children: ReactNode }) {
       hasData={hasData}
       insights={insights}
       locale={locale}
+      // The Settings page's own conditions for these two cards.
+      settingsCards={{ llm: env().AUTH_MODE !== "oauth", digest: !!account?.email }}
       account={{
         name: isGuest
           ? tShell("guestLabel")

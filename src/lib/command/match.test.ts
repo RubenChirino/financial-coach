@@ -16,6 +16,14 @@ describe("scoreMatch", () => {
     expect(word).toBeGreaterThan(inside);
   });
 
+  it("finds a word start in a later occurrence", () => {
+    // The first "market" is inside "Supermarket"; the second starts a word.
+    expect(scoreMatch("market", ["Supermarket market"])).toBe(scoreMatch("market", ["My market"]));
+    expect(scoreMatch("market", ["Supermarket"])).toBeLessThan(
+      scoreMatch("market", ["My market"]) as number,
+    );
+  });
+
   it("needs every word of the query, in any of the texts", () => {
     expect(scoreMatch("dark theme", ["Dark theme"])).not.toBeNull();
     expect(scoreMatch("tema oscuro", ["Dark theme", "tema", "oscuro"])).not.toBeNull();

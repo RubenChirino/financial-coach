@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { IconButton } from "@/components/ui/icon-button";
+import type { SettingsCards } from "@/lib/command/static";
 import type { InsightView } from "@/lib/insights/engine";
 import { usePrivacy } from "@/lib/privacy/use-privacy";
 import { transactionSearch } from "@/lib/transactions/search-box";
@@ -27,6 +28,8 @@ interface TopBarProps {
   locale: string;
   /** The hubs this installation shows, for ⌘K's sections. */
   hubs: readonly Hub[];
+  /** Settings cards this account has, for ⌘K. */
+  settingsCards: SettingsCards;
 }
 
 /**
@@ -39,7 +42,7 @@ interface TopBarProps {
  * stored privacy choice is kept and applies as soon as data exists. ⌘K is
  * there from the start, to jump to a section or run an action.
  */
-export function TopBar({ hasData, insights, account, locale, hubs }: TopBarProps) {
+export function TopBar({ hasData, insights, account, locale, hubs, settingsCards }: TopBarProps) {
   const t = useTranslations("shell");
   const [privacy, togglePrivacy] = usePrivacy();
   // A search sent from here waits until its navigation lands, and is dropped
@@ -51,7 +54,7 @@ export function TopBar({ hasData, insights, account, locale, hubs }: TopBarProps
     <header className="sticky top-0 z-20 flex h-(--chrome-top) items-center gap-2 px-4 chrome-glass md:gap-3 md:px-8">
       <ProfileSheet account={account} hasData={hasData} locale={locale} />
       <div className="min-w-0 flex-1">
-        <SearchPill hubs={hubs} hasData={hasData} locale={locale} />
+        <SearchPill hubs={hubs} hasData={hasData} settingsCards={settingsCards} locale={locale} />
       </div>
       {hasData ? (
         <IconButton
@@ -73,10 +76,12 @@ export function TopBar({ hasData, insights, account, locale, hubs }: TopBarProps
 function SearchPill({
   hubs,
   hasData,
+  settingsCards,
   locale,
 }: {
   hubs: readonly Hub[];
   hasData: boolean;
+  settingsCards: SettingsCards;
   locale: string;
 }) {
   const t = useTranslations("shell");
@@ -126,6 +131,7 @@ function SearchPill({
           onOpenChange={setOpen}
           hubs={hubs}
           hasData={hasData}
+          settingsCards={settingsCards}
           locale={locale}
         />
       ) : null}

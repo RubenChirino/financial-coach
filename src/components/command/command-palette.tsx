@@ -25,6 +25,7 @@ import {
   type CommandAction,
   type CommandRun,
   type SettingsAnchor,
+  type SettingsCards,
   type StaticCommand,
   staticCommands,
 } from "@/lib/command/static";
@@ -67,17 +68,33 @@ const SERVER_GROUPS: (keyof CommandResults)[] = [
  * A combobox over a listbox; the arrow keys move, Enter runs. What the user
  * types goes to the server only after a short pause, and is never kept.
  */
+function isComposing(e: KeyboardEvent<HTMLInputElement>): boolean {
+  return e.nativeEvent.isComposing || e.keyCode === 229;
+}
+
+/** The row a navigation key moves to (wrapping with the arrows), or null for other keys. */
+function nextActive(key: string, ctrl: boolean, active: number, last: number): number | null {
+  if (key === "ArrowDown") return active === last ? 0 : active + 1;
+  if (key === "ArrowUp") return active === 0 ? last : active - 1;
+  if (key === "Home" && ctrl) return 0;
+  if (key === "End" && ctrl) return last;
+  return null;
+}
+
 export default function CommandPalette({
   open,
   onOpenChange,
   hubs,
   hasData,
+  settingsCards,
   locale,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   hubs: readonly Hub[];
   hasData: boolean;
+  /** Settings cards this account has, so ⌘K offers only those. */
+  settingsCards: SettingsCards;
   locale: string;
 }) {
   const t = useTranslations("shell.command");
@@ -110,16 +127,17 @@ export default function CommandPalette({
           settingsHub: t("settingsHub"),
           links: { bank: t("links.bank"), coach: t("links.coach"), import: t("links.import") },
         },
-        { hasTour: tour !== null, hasData },
+        { hasTour: tour !== null, hasData, settingsCards },
       ),
-    [hubs, t, tRoot, tour, hasData],
+    [hubs, t, tRoot, tour, hasData, settingsCards],
   );
 
   // Ask the server once typing pauses; a slower, older answer never
-  // replaces a newer one.
+  // replaces a newer one. Even without accounts or transactions: a goal can
+  // exist before either.
   const trimmed = query.trim().slice(0, MAX_SEARCH);
   useEffect(() => {
-    if (!open || !trimmed || !hasData) {
+    if (!open || !trimmed) {
       setLoading(false);
       return;
     }
@@ -138,7 +156,7 @@ export default function CommandPalette({
       live = false;
       clearTimeout(timer);
     };
-  }, [trimmed, open, hasData, locale]);
+  }, [trimmed, open, locale]);
 
   const rows = useMemo<Row[]>(() => {
     const fromStatic = (c: StaticCommand): Row => ({
@@ -231,8 +249,12 @@ export default function CommandPalette({
 
   function run(row: Row) {
     onOpenChange(false);
-    if (row.run.kind === "href") router.push(row.run.href);
-    else if (row.run.kind === "search-all") {
+    if (row.run.kind === "href") {
+      // A result shown on /transactions (a day in an account) must not stay
+      // hidden behind a term typed there earlier: clear it, in memory.
+      if (row.run.href.startsWith("/transactions")) transactionSearch.send("");
+      router.push(row.run.href);
+    } else if (row.run.kind === "search-all") {
       // The search text travels in memory, never in the URL.
       transactionSearch.send(row.run.query);
       router.push("/transactions");
@@ -240,17 +262,13 @@ export default function CommandPalette({
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (rows.length === 0) return;
-    const last = rows.length - 1;
-    const move = (to: number) => {
+    // Enter that confirms an IME candidate (Japanese, Chinese…) is not a choice.
+    if (isComposing(e) || rows.length === 0) return;
+    const to = nextActive(e.key, e.ctrlKey, active, rows.length - 1);
+    if (to !== null) {
       e.preventDefault();
-      setActive(Math.max(0, Math.min(last, to)));
-    };
-    if (e.key === "ArrowDown") move(active === last ? 0 : active + 1);
-    else if (e.key === "ArrowUp") move(active === 0 ? last : active - 1);
-    else if (e.key === "Home" && e.ctrlKey) move(0);
-    else if (e.key === "End" && e.ctrlKey) move(last);
-    else if (e.key === "Enter") {
+      setActive(to);
+    } else if (e.key === "Enter") {
       e.preventDefault();
       const row = rows[active];
       if (row) run(row);
