@@ -20,6 +20,7 @@ import en from "../../src/messages/en.json";
 
 /** A throwaway PIN for a throwaway database. */
 const PIN = "7294";
+const NAME = "Alex";
 
 test("onboard a user and seed the showcase data", async ({ page, context, baseURL }) => {
   // The server words the whole flow when the page loads, before a language is
@@ -29,6 +30,8 @@ test("onboard a user and seed the showcase data", async ({ page, context, baseUR
 
   await page.goto("/onboarding");
   await page.getByRole("button", { name: onboarding.language.english }).click();
+  await page.getByRole("button", { name: common.continue }).click();
+  await page.getByLabel(onboarding.name.label).fill(NAME);
   await page.getByRole("button", { name: common.continue }).click();
   // Each step is waited for by its heading: the pad looks the same on both,
   // and digits typed before the second one shows are dropped.

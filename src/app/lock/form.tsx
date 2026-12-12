@@ -1,11 +1,13 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { PinDots } from "@/components/pin/pin-dots";
 import { PinPad } from "@/components/pin/pin-pad";
+import { useDelayedCall } from "@/components/pin/use-delayed-call";
 import { Button } from "@/components/ui/button";
 import { unlockWithPinAction } from "@/lib/auth/actions";
+import { announcePerson } from "@/lib/auth/person-channel";
 
 const PIN_LENGTH = 4;
 const MAX_TRIES = 5;
@@ -14,6 +16,8 @@ interface LockFormProps {
   redirectTo: string;
   /** The person unlocking, when the install has several (see `PeoplePicker`). */
   profileId?: number;
+  /** True from the last digit until the PIN is refused: an unlock is on its way. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 /**
@@ -29,7 +33,7 @@ interface LockFormProps {
  *     want to lean on yet; it submits via the existing PIN path only when
  *     wired to a native shell.
  */
-export function LockForm({ redirectTo, profileId }: LockFormProps) {
+export function LockForm({ redirectTo, profileId, onBusyChange }: LockFormProps) {
   const t = useTranslations("lock");
   const tPin = useTranslations("onboarding.pin");
   const [pin, setPin] = useState("");
@@ -38,7 +42,12 @@ export function LockForm({ redirectTo, profileId }: LockFormProps) {
   const [isPending, startTransition] = useTransition();
   const router = useRouter();
 
+  const { schedule, cancel } = useDelayedCall();
+
   const lockedOut = tries >= MAX_TRIES;
+  // After a success the digits stay, so this holds until the page changes.
+  const busy = isPending || pin.length === PIN_LENGTH;
+  useEffect(() => onBusyChange?.(busy), [busy, onBusyChange]);
 
   function submit(finalPin: string) {
     startTransition(async () => {
@@ -60,6 +69,7 @@ export function LockForm({ redirectTo, profileId }: LockFormProps) {
         setPin("");
         return;
       }
+      if (profileId !== undefined) announcePerson(profileId);
       // The owner chose this PIN: pick your own before going in.
       router.replace(
         result.mustChangePin
@@ -77,12 +87,13 @@ export function LockForm({ redirectTo, profileId }: LockFormProps) {
     const next = pin + digit;
     setPin(next);
     if (next.length === PIN_LENGTH) {
-      setTimeout(() => submit(next), 180);
+      schedule(() => submit(next), 180);
     }
   }
 
   function onBackspace() {
     if (lockedOut || isPending) return;
+    cancel();
     setError(null);
     setPin((p) => p.slice(0, -1));
   }

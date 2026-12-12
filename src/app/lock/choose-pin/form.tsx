@@ -6,13 +6,23 @@ import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { PinDots } from "@/components/pin/pin-dots";
 import { PinPad } from "@/components/pin/pin-pad";
+import { useDelayedCall } from "@/components/pin/use-delayed-call";
 import { Button } from "@/components/ui/button";
 import { chooseOwnPinAction } from "@/lib/auth/security-actions";
 
 const PIN_LENGTH = 4;
 
 /** Two PIN pads: the new PIN, then the same again. */
-export function ChoosePinForm({ redirectTo, name }: { redirectTo: string; name: string | null }) {
+export function ChoosePinForm({
+  redirectTo,
+  personId,
+  name,
+}: {
+  redirectTo: string;
+  /** Whose PIN this is: the action refuses it once someone else is signed in. */
+  personId: number;
+  name: string | null;
+}) {
   const t = useTranslations("lock.choosePin");
   const [step, setStep] = useState<"set" | "confirm">("set");
   const [pin1, setPin1] = useState("");
@@ -20,8 +30,10 @@ export function ChoosePinForm({ redirectTo, name }: { redirectTo: string; name: 
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const router = useRouter();
+  const { schedule, cancel } = useDelayedCall();
 
   function restart(message: string | null) {
+    cancel();
     setPin1("");
     setPin2("");
     setStep("set");
@@ -32,8 +44,14 @@ export function ChoosePinForm({ redirectTo, name }: { redirectTo: string; name: 
     const fd = new FormData();
     fd.set("newPin", finalPin);
     fd.set("confirmPin", finalPin);
+    fd.set("profileId", String(personId));
     startTransition(async () => {
-      const result = await chooseOwnPinAction(fd);
+      const result = await chooseOwnPinAction(fd).catch(() => ({ ok: false, error: "failed" }));
+      if (result.error === "notAuthenticated") {
+        // The session ended, or another tab switched person: start over.
+        window.location.assign("/lock");
+        return;
+      }
       if (!result.ok) {
         restart(result.error === "samePin" ? t("samePin") : t("failed"));
         return;
@@ -50,19 +68,20 @@ export function ChoosePinForm({ redirectTo, name }: { redirectTo: string; name: 
       if (pin1.length >= PIN_LENGTH) return;
       const next = pin1 + digit;
       setPin1(next);
-      if (next.length === PIN_LENGTH) setTimeout(() => setStep("confirm"), 200);
+      if (next.length === PIN_LENGTH) schedule(() => setStep("confirm"), 200);
       return;
     }
     if (pin2.length >= PIN_LENGTH) return;
     const next = pin2 + digit;
     setPin2(next);
     if (next.length === PIN_LENGTH) {
-      setTimeout(() => (next === pin1 ? submit(next) : restart(t("mismatch"))), 180);
+      schedule(() => (next === pin1 ? submit(next) : restart(t("mismatch"))), 180);
     }
   }
 
   function onBackspace() {
     if (isPending) return;
+    cancel();
     setError(null);
     if (step === "set") setPin1((p) => p.slice(0, -1));
     else setPin2((p) => p.slice(0, -1));

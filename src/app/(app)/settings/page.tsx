@@ -48,7 +48,14 @@ export default async function SettingsPage() {
           title={t("peopleTitle")}
           description={isOwner ? t("peopleDescriptionOwner") : t("peopleDescriptionMember")}
         >
-          <PeopleCard people={people} meId={user.id} isOwner={isOwner} maxPeople={MAX_PEOPLE} />
+          <PeopleCard
+            // A member's browser gets only their own row, not the others' status.
+            people={isOwner ? people : people.filter((p) => p.id === user.id)}
+            ownerName={people.find((p) => p.role === "owner")?.name ?? null}
+            meId={user.id}
+            isOwner={isOwner}
+            maxPeople={MAX_PEOPLE}
+          />
         </SettingsGroup>
       ) : null}
 

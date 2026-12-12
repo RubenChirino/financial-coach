@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect } from "react";
+import { onOtherPerson } from "@/lib/auth/person-channel";
 import type { SettingsCards } from "@/lib/command/static";
 import type { BellInsight } from "@/lib/insights/bell";
 import { AmbientBackdrop } from "./ambient-backdrop";
@@ -51,6 +52,13 @@ export function TidesShell({
     document.documentElement.dataset.hub = hub;
   }, [hub]);
   useEffect(() => () => void delete document.documentElement.dataset.hub, []);
+  const { personId } = account;
+  useEffect(() => {
+    if (personId === undefined) return;
+    // Another tab switched person: leave this one's data behind, client state
+    // included. The lock screen sends a signed-in person on to the app.
+    return onOtherPerson(personId, () => window.location.assign("/lock"));
+  }, [personId]);
 
   return (
     <div data-hub={hub} className="relative isolate min-h-dvh text-ink-1">

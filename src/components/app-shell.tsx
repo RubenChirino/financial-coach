@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { TidesShell } from "@/components/shell/tides-shell";
 import { hasFinancialData } from "@/lib/accounts/has-data";
 import { countPeople } from "@/lib/auth/people";
-import { getCurrentSession } from "@/lib/auth/session";
+import { getCurrentSession, getUnlockedSession } from "@/lib/auth/session";
 import { getUser } from "@/lib/auth/user";
 import { env } from "@/lib/env";
 import { getLocale } from "@/lib/i18n/locale";
@@ -31,10 +31,9 @@ export async function AppShell({ children }: { children: ReactNode }) {
     getUser(),
   ]);
 
-  // The owner chose this person's PIN: they choose their own before anything
-  // else. (Pages render alongside the layout, but they only read this
-  // person's own data, which their PIN already opened.)
-  if (session && !session.isGuest && user?.mustChangePin) redirect("/lock/choose-pin");
+  // The owner chose this person's PIN: they have no session here until they
+  // choose their own.
+  if (!session && (await getUnlockedSession())?.mustChangePin) redirect("/lock/choose-pin");
 
   // Account: guest, OAuth (with provider avatar/name), or local.
   const account = session ? user : null;
@@ -83,6 +82,7 @@ export async function AppShell({ children }: { children: ReactNode }) {
         image: isGuest ? null : (account?.image ?? null),
         isGuest,
         canSwitch: peopleCount > 1,
+        personId: isLocalPerson ? account?.id : undefined,
       }}
     >
       {children}

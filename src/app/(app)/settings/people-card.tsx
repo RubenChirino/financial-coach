@@ -30,30 +30,31 @@ export interface PeopleCardPerson {
  */
 export function PeopleCard({
   people,
+  ownerName,
   meId,
   isOwner,
   maxPeople,
 }: {
+  /** Everyone for the owner; just yourself for a member. */
   people: PeopleCardPerson[];
+  ownerName: string | null;
   meId: number;
   isOwner: boolean;
   maxPeople: number;
 }) {
   const t = useTranslations("settings.people");
   const [adding, setAdding] = useState(false);
-  const visible = isOwner ? people : people.filter((p) => p.id === meId);
-  const owner = people.find((p) => p.role === "owner");
 
   return (
     <div className="space-y-4">
       <ul className="divide-y divide-stroke overflow-hidden rounded-card border border-stroke bg-glass-1">
-        {visible.map((p) => (
+        {people.map((p) => (
           <PersonRow key={p.id} person={p} isMe={p.id === meId} canManage={isOwner} />
         ))}
       </ul>
 
-      {!isOwner && owner?.name ? (
-        <p className="text-subhead text-ink-2">{t("managedBy", { name: owner.name })}</p>
+      {!isOwner && ownerName ? (
+        <p className="text-subhead text-ink-2">{t("managedBy", { name: ownerName })}</p>
       ) : null}
 
       {isOwner ? (
@@ -72,12 +73,22 @@ export function PeopleCard({
   );
 }
 
-function useErrorText() {
+/**
+ * Runs a People action for a form: `onDone` when it worked, otherwise an
+ * error to show in the form, also when the request itself failed.
+ */
+function usePeopleAction(onDone: () => void) {
   const t = useTranslations("settings.people.errors");
-  return (result: PeopleActionResult) => {
-    const key = result.error ?? "generic";
-    return t.has(key) ? t(key) : t("generic");
-  };
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const run = (action: () => Promise<PeopleActionResult>) =>
+    startTransition(async () => {
+      const result = await action().catch((): PeopleActionResult => ({ ok: false }));
+      if (result.ok) return onDone();
+      const key = result.error ?? "generic";
+      setError(t.has(key) ? t(key) : t("generic"));
+    });
+  return { run, error, pending };
 }
 
 function PersonRow({
@@ -164,20 +175,14 @@ function RenameForm({
   onDone: () => void;
 }) {
   const t = useTranslations("settings.people");
-  const errorText = useErrorText();
   const id = useId();
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { run, error, pending } = usePeopleAction(onDone);
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     fd.set("id", String(person.id));
-    startTransition(async () => {
-      const result = self ? await renameMyselfAction(fd) : await renamePersonAction(fd);
-      if (result.ok) onDone();
-      else setError(errorText(result));
-    });
+    run(() => (self ? renameMyselfAction(fd) : renamePersonAction(fd)));
   }
 
   return (
@@ -222,19 +227,13 @@ function RemoveForm({
   onDone: () => void;
 }) {
   const t = useTranslations("settings.people");
-  const errorText = useErrorText();
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { run, error, pending } = usePeopleAction(onDone);
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     fd.set("id", String(person.id));
-    startTransition(async () => {
-      const result = await removePersonAction(fd);
-      if (result.ok) onDone();
-      else setError(errorText(result));
-    });
+    run(() => removePersonAction(fd));
   }
 
   return (
@@ -271,21 +270,15 @@ function RemoveForm({
 
 function AddPersonForm({ onDone }: { onDone: () => void }) {
   const t = useTranslations("settings.people");
-  const errorText = useErrorText();
   const nameId = useId();
   const [language, setLanguage] = useState<"es" | "en">("es");
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { run, error, pending } = usePeopleAction(onDone);
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     fd.set("language", language);
-    startTransition(async () => {
-      const result = await createPersonAction(fd);
-      if (result.ok) onDone();
-      else setError(errorText(result));
-    });
+    run(() => createPersonAction(fd));
   }
 
   return (

@@ -30,6 +30,9 @@ export function PeoplePicker({
   const [selected, setSelected] = useState<number | null>(
     people.some((p) => p.id === initialId) ? initialId : null,
   );
+  // While this person's PIN is being checked, choosing someone else would
+  // open one person's session under another's name.
+  const [busy, setBusy] = useState(false);
   const person = people.find((p) => p.id === selected);
 
   if (!person) {
@@ -73,11 +76,17 @@ export function PeoplePicker({
         </div>
       </header>
       {/* Keyed by person: the tries counter and the typed digits start over. */}
-      <LockForm key={person.id} redirectTo={redirectTo} profileId={person.id} />
+      <LockForm
+        key={person.id}
+        redirectTo={redirectTo}
+        profileId={person.id}
+        onBusyChange={setBusy}
+      />
       <Button
         type="button"
         variant="ghost"
         className="w-full justify-center"
+        disabled={busy}
         onClick={() => setSelected(null)}
       >
         <ArrowLeft className="h-4 w-4" />

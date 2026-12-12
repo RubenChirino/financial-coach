@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { changeLanguageAction, lockAction, switchPersonAction } from "@/lib/auth/actions";
+import { announcePerson } from "@/lib/auth/person-channel";
 import { useCurrencyStore } from "@/lib/currency/store";
 import { PREF_KEYS } from "@/lib/prefs/storage-keys";
 import { AccountAvatar } from "./account-avatar";
@@ -40,6 +41,8 @@ export interface ProfileAccount {
   isGuest: boolean;
   /** Several people share this install: offer "Switch person". */
   canSwitch?: boolean;
+  /** Who this is, on a local install: another tab signing in as someone else reloads this one. */
+  personId?: number;
 }
 
 /**
@@ -334,6 +337,7 @@ function SwitchPersonRow() {
       onClick={() =>
         startTransition(async () => {
           await switchPersonAction();
+          announcePerson(null);
           window.location.assign("/lock");
         })
       }
