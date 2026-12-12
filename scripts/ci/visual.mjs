@@ -153,16 +153,17 @@ function screenName(attachments) {
 /**
  * The PR description's visual section.
  *
- * @param {{ found: Comparison | null, reason?: string, url: (path: string) => string, base: string, target: string }} input
+ * @param {{ found: Comparison | null, reason?: string, url: (path: string) => string, base: string, head: string, target: string }} input
  *   `url` turns a screen's image into where it was uploaded; `target` is the
- *   PR's base branch, `base` the commit compared with.
+ *   PR's base branch, `base` the commit compared with, `head` the PR's commit
+ *   that was photographed.
  */
-export function visualSection({ found, reason = "", url, base, target }) {
+export function visualSection({ found, reason = "", url, base, head, target }) {
   const parts = ["## Visual review"];
 
   if (!found) {
     parts.push(
-      `⚠️ The screenshots could not be compared: ${reason}. Check the affected pages by hand.`,
+      `⚠️ The screenshots of ${head} could not be compared: ${reason}. Check the affected pages by hand.`,
     );
     return parts.join("\n\n");
   }
@@ -170,8 +171,8 @@ export function visualSection({ found, reason = "", url, base, target }) {
   const differing = found.changed.length + found.added.length;
   parts.push(
     differing === 0 && found.broken.length === 0
-      ? `✅ All ${found.total} screens look the same as on \`${target}\` (${base}).`
-      : `**${differing} of ${found.total} screens changed** compared with \`${target}\` (${base}). Each one below shows the page before and after this PR.`,
+      ? `✅ All ${found.total} screens at ${head} look the same as on \`${target}\` (${base}).`
+      : `**${differing} of ${found.total} screens changed** at ${head}, compared with \`${target}\` (${base}). Each one below shows the page before and after this PR.`,
   );
 
   found.changed.forEach((screen, index) => {
@@ -211,7 +212,7 @@ export function visualSection({ found, reason = "", url, base, target }) {
 
   if (found.broken.length > 0) {
     parts.push(
-      `Could not be photographed:\n${found.broken.map((screen) => `- **${screen.name}**: ${screen.error}`).join("\n")}`,
+      `Could not be photographed:\n${found.broken.map((screen) => `- \`${screen.name}\`: \`${screen.error}\``).join("\n")}`,
     );
   }
 

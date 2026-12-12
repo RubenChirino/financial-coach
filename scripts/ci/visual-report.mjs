@@ -2,9 +2,12 @@
  * The visual review's report: puts the BEFORE, AFTER and DIFF of every screen
  * a PR changed into its description, and into the job's summary.
  *
- *   node scripts/ci/visual-report.mjs --no-ui-changes        nothing to compare
- *   node scripts/ci/visual-report.mjs --failed="<reason>"    the capture broke
- *   node scripts/ci/visual-report.mjs <playwright-report.json>
+ *   node scripts/ci/visual-report.mjs <folder>   what the capture job found
+ *
+ * It runs in a job of its own, because it holds a token that can write to the
+ * repository: the PR's app and its dependencies run in the capture job, on
+ * another machine, and only a folder of checked images gets here
+ * (visual-result.mjs). Nothing is installed in this job either.
  *
  * The images are kept in this repository, on an orphan branch of their own
  * (`ci-screenshots`, one folder per PR and commit), and linked from the
@@ -12,15 +15,14 @@
  * fictional showcase data. `visual-cleanup.yml` deletes a PR's folder when the
  * PR closes.
  *
- * Needs GH_TOKEN, GITHUB_REPOSITORY, PR_NUMBER, PR_TARGET, HEAD_SHA and
- * BASE_SHA. It pushes with GH_TOKEN itself: the checkout keeps no credentials,
- * so the code built and run earlier in the job never had them.
+ * Needs GH_TOKEN, GITHUB_REPOSITORY, PR_NUMBER, PR_TARGET and HEAD_SHA.
  */
 
 import { execFileSync } from "node:child_process";
-import { appendFileSync, readFileSync } from "node:fs";
-
-import { classify, SECTION_START, visualSection, withSection } from "./visual.mjs";
+import { appendFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { SECTION_START, visualSection, withSection } from "./visual.mjs";
+import { readResult } from "./visual-result.mjs";
 import { publishScreenshots } from "./visual-upload.mjs";
 
 const BRANCH = "ci-screenshots";
@@ -30,12 +32,18 @@ const repo = process.env.GITHUB_REPOSITORY ?? "";
 const pullNumber = process.env.PR_NUMBER ?? "";
 const target = process.env.PR_TARGET ?? "main";
 const sha = process.env.HEAD_SHA ?? "";
-const base = (process.env.BASE_SHA ?? "").slice(0, 7);
-const args = process.argv.slice(2);
+const dir = process.argv[2] ?? "";
 
-if (!token || !repo || !pullNumber || !sha) {
-  throw new Error("GH_TOKEN, GITHUB_REPOSITORY, PR_NUMBER and HEAD_SHA must be set.");
+if (!token || !repo || !pullNumber || !sha || !dir) {
+  throw new Error("Give the folder, and set GH_TOKEN, GITHUB_REPOSITORY, PR_NUMBER and HEAD_SHA.");
 }
+
+/** Why there is nothing to compare, for each way the capture can break. */
+const REASONS = {
+  "base-build": `the base (${target}) did not build`,
+  "base-photos": "the base's pages could not be photographed",
+  "branch-photos": "this branch's pages could not be photographed",
+};
 
 /** @param {string} method @param {string} path @param {unknown} [body] */
 async function api(method, path, body) {
@@ -55,6 +63,20 @@ async function api(method, path, body) {
 }
 
 /**
+ * The PR as it is now. Ends the job when this run is no longer about it: a
+ * newer push has its own run, whose result an old one must not replace, and a
+ * closed PR needs no screenshots.
+ */
+async function currentPull() {
+  const pull = await api("GET", `pulls/${pullNumber}`);
+  if (pull.state !== "open" || pull.head.sha !== sha) {
+    console.info(`[visual] #${pullNumber} is closed or has moved on from ${sha}: not reported.`);
+    process.exit(0);
+  }
+  return pull;
+}
+
+/**
  * Rewrites the description's visual section, reading the body right before
  * writing so an edit made meanwhile is kept.
  *
@@ -62,8 +84,7 @@ async function api(method, path, body) {
  * @param {{ onlyIfPresent?: boolean }} [options]
  */
 async function updateDescription(section, { onlyIfPresent = false } = {}) {
-  const pull = await api("GET", `pulls/${pullNumber}`);
-  const body = String(pull?.body ?? "");
+  const body = String((await currentPull()).body ?? "");
   if (onlyIfPresent && !body.includes(SECTION_START)) return;
   await api("PATCH", `pulls/${pullNumber}`, { body: withSection(body, section) });
 }
@@ -87,34 +108,12 @@ function git(...command) {
   ).trim();
 }
 
-/**
- * Puts the images on the screenshots branch, under `pr-<n>/<sha>/`, and
- * returns where each one is served from.
- *
- * @param {Map<string, string>} files  local path → name in the PR's folder
- * @returns {Map<string, string>} local path → URL
- */
-function upload(files) {
-  const folder = `pr-${pullNumber}/${sha.slice(0, 7)}`;
-  publishScreenshots({
-    git,
-    remote: `https://github.com/${repo}.git`,
-    branch: BRANCH,
-    folder,
-    files,
-    message: `Screenshots for #${pullNumber} at ${sha.slice(0, 7)}`,
-  });
-  return new Map(
-    [...files].map(([from, name]) => [
-      from,
-      `https://github.com/${repo}/blob/${BRANCH}/${folder}/${name}?raw=true`,
-    ]),
-  );
-}
-
 /* ==== The three ways a run ends ==== */
 
-if (args.includes("--no-ui-changes")) {
+// No folder: the capture job stopped before it had anything to hand over.
+const result = existsSync(join(dir, "result.json")) ? readResult(dir) : null;
+
+if (result?.outcome === "no-ui") {
   // A section from an earlier push would now be out of date.
   await updateDescription("## Visual review\n\nNo UI files changed in the latest push.", {
     onlyIfPresent: true,
@@ -123,32 +122,53 @@ if (args.includes("--no-ui-changes")) {
   process.exit(0);
 }
 
-const failed = args.find((arg) => arg.startsWith("--failed="));
-if (failed) {
-  const reason = failed.slice("--failed=".length);
-  const section = visualSection({ found: null, reason, url: (path) => path, base, target });
+const found = result?.found ?? null;
+const base = (result?.base ?? "").slice(0, 7);
+const head = sha.slice(0, 7);
+
+if (!result || !found) {
+  const reason =
+    result && result.outcome in REASONS
+      ? REASONS[/** @type {keyof typeof REASONS} */ (result.outcome)]
+      : "the job that takes them stopped";
+  const section = visualSection({
+    found: null,
+    reason: `${reason}; see the visual job's log`,
+    url: (name) => name,
+    base,
+    head,
+    target,
+  });
   await updateDescription(section);
   summary(section);
   // The pages could not be compared: that is a broken job, not a pass.
   process.exit(1);
 }
 
-const reportPath = args[0];
-if (!reportPath) throw new Error("Give the path of Playwright's JSON report.");
-const found = classify(JSON.parse(readFileSync(reportPath, "utf8")));
-
-/** @type {Map<string, string>} */
-const files = new Map();
-for (const screen of found.changed) {
-  files.set(screen.expected ?? "", `${screen.name}-before.png`);
-  files.set(screen.actual ?? "", `${screen.name}-after.png`);
-  if (screen.diff) files.set(screen.diff, `${screen.name}-diff.png`);
+const folder = `pr-${pullNumber}/${head}`;
+const images = [...found.changed, ...found.added].flatMap((screen) =>
+  [screen.expected, screen.actual, screen.diff].filter((name) => name !== undefined),
+);
+if (images.length > 0) {
+  // Before anything is made public, not only before the description is written.
+  await currentPull();
+  publishScreenshots({
+    git,
+    remote: `https://github.com/${repo}.git`,
+    branch: BRANCH,
+    folder,
+    files: new Map(images.map((name) => [join(dir, name), name])),
+    message: `Screenshots for #${pullNumber} at ${head}`,
+  });
 }
-for (const screen of found.added) files.set(screen.actual ?? "", `${screen.name}-after.png`);
 
-const urls = files.size > 0 ? upload(files) : new Map();
-const section = visualSection({ found, url: (path) => urls.get(path) ?? path, base, target });
-
+const section = visualSection({
+  found,
+  url: (name) => `https://github.com/${repo}/blob/${BRANCH}/${folder}/${name}?raw=true`,
+  base,
+  head,
+  target,
+});
 await updateDescription(section);
 summary(section);
 

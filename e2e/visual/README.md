@@ -6,7 +6,7 @@ and **after** (the branch), side by side, with a diff of the changed pixels.
 
 ## How it works
 
-The `visual` job in `.github/workflows/ci.yml`:
+The `visual` and `visual-report` jobs in `.github/workflows/ci.yml`:
 
 1. Checks whether the PR touched anything visual (`scripts/ci/visual.mjs`
    lists the paths: components, pages, styles, messages, `public/`,
@@ -18,10 +18,15 @@ The `visual` job in `.github/workflows/ci.yml`:
    every page in `pages.ts`, at 1280×800 and 390×844, on a copy of that
    database (`visual.spec.ts`, `--update-snapshots=all`).
 4. Photographs the branch the same way, on another copy, and compares.
-5. Uploads the images that differ to the `ci-screenshots` branch (one folder
-   per PR) and writes the section into the PR's description
-   (`scripts/ci/visual-report.mjs`). `visual-cleanup.yml` removes a PR's
+5. Hands the images that differ to `visual-report`, which uploads them to the
+   `ci-screenshots` branch (one folder per PR) and writes the section into the
+   PR's description (`scripts/ci/visual-report.mjs`). `visual-cleanup.yml` removes a PR's
    images when it closes, and again if a late job adds some.
+
+They are two jobs because the first runs the PR's code and its dependencies,
+and the second holds a token that can write to the repository. The second
+accepts only PNG files with the names it expects (`scripts/ci/visual-result.mjs`),
+and reports nothing once the PR has a newer commit or is closed.
 
 Both sides read the same data and the same clock, with motion reduced and
 animations off, so a page that didn't change gives the same pixels. If
@@ -35,7 +40,8 @@ job's `visual-review` artifact.
 
 ## Adding a page
 
-Add it to `PAGES` in `pages.ts`. If the base has no such page (it answers
+Add it to `PAGES` in `pages.ts`, named in lowercase letters, digits and
+dashes. If the base has no such page (it answers
 404), the PR shows it as "new"; from then on it is compared.
 
 ## Notes

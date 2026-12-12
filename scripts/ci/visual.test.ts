@@ -16,6 +16,7 @@ const { classify, visualChanges, visualSection, withSection, SECTION_START, SECT
       reason?: string;
       url: (path: string) => string;
       base: string;
+      head: string;
       target: string;
     }) => string;
     withSection: (body: string, section: string) => string;
@@ -191,9 +192,10 @@ describe("visualSection", () => {
       found: { changed: [], added: [], broken: [], total: 32 },
       url,
       base: "abc1234",
+      head: "def5678",
       target: "main",
     });
-    expect(section).toContain("All 32 screens look the same as on `main` (abc1234)");
+    expect(section).toContain("All 32 screens at def5678 look the same as on `main` (abc1234)");
   });
 
   it("shows before and after side by side, and a diff when there is one", () => {
@@ -218,9 +220,10 @@ describe("visualSection", () => {
       ),
       url,
       base: "abc1234",
+      head: "def5678",
       target: "main",
     });
-    expect(section).toContain("**2 of 2 screens changed**");
+    expect(section).toContain("**2 of 2 screens changed** at def5678");
     expect(section).toContain(
       '| <img src="https://img/goals-desktop-expected.png" width="420"> | <img src="https://img/goals-desktop-actual.png" width="420"> |',
     );
@@ -235,6 +238,7 @@ describe("visualSection", () => {
         reason: "the base did not build",
         url,
         base: "",
+        head: "def5678",
         target: "main",
       }),
     ).toContain("could not be compared: the base did not build");

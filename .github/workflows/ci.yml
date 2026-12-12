@@ -78,22 +78,21 @@ jobs:
   # seed by the branch's code (e2e/visual/setup.ts), so only the code differs.
   # Assumes the branch's migrations are additive: the base reads their schema.
   #
-  # Only for PRs from this repository: the job pushes the images to the
-  # `ci-screenshots` branch and edits the PR, which a fork's token can't. The
-  # checkout keeps no credentials, so the code built and run here never sees
-  # the token; only the report step gets it.
+  # Two jobs, because this one runs the PR's app and its dependencies: its
+  # token can only read, and it hands over a folder of images. `visual-report`
+  # has the token that writes, on a machine where none of that code ran.
+  #
+  # Only for PRs from this repository: the report pushes the images to the
+  # `ci-screenshots` branch and edits the PR, which a fork's token can't.
   visual:
     name: visual review (before / after)
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     env:
-      PR_NUMBER: ${{ github.event.pull_request.number }}
       PR_TARGET: ${{ github.event.pull_request.base.ref }}
-      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
       - uses: actions/checkout@v7
@@ -118,9 +117,7 @@ jobs:
 
       - name: Nothing to compare
         if: steps.scope.outputs.ui == 'false'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/ci/visual-report.mjs --no-ui-changes
+        run: node scripts/ci/visual-collect.mjs "$RUNNER_TEMP/visual-result" no-ui
 
       # One throwaway secret and one instant for both sides, and where the
       # databases, the session and the BEFORE images go.
@@ -221,20 +218,26 @@ jobs:
           for ext in "" -wal -shm; do [ ! -f "$E2E_TEMPLATE$ext" ] || cp "$E2E_TEMPLATE$ext" "$db$ext"; done
           E2E_DB="$db" pnpm exec playwright test --project=visual --update-snapshots=none --reporter=list,json
 
-      - name: Report
+      - name: Collect
         if: steps.scope.outputs.ui == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
+          out="$RUNNER_TEMP/visual-result"
           if [ "${{ steps.base.outcome }}" != "success" ]; then
-            node scripts/ci/visual-report.mjs --failed="the base ($PR_TARGET) did not build; see the visual job's log"
+            node scripts/ci/visual-collect.mjs "$out" base-build
           elif [ "${{ steps.before.outcome }}" != "success" ]; then
-            node scripts/ci/visual-report.mjs --failed="the base's pages could not be photographed; see the visual job's log"
+            node scripts/ci/visual-collect.mjs "$out" base-photos
           elif [ ! -s "$RUNNER_TEMP/visual.json" ]; then
-            node scripts/ci/visual-report.mjs --failed="this branch's pages could not be photographed; see the visual job's log"
+            node scripts/ci/visual-collect.mjs "$out" branch-photos
           else
-            node scripts/ci/visual-report.mjs "$RUNNER_TEMP/visual.json"
+            node scripts/ci/visual-collect.mjs "$out" compared "$RUNNER_TEMP/visual.json"
           fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: visual-result
+          path: ${{ runner.temp }}/visual-result/
+          retention-days: 1
+          if-no-files-found: error
 
       # Traces of whatever went wrong, for a week.
       - uses: actions/upload-artifact@v7
@@ -244,3 +247,36 @@ jobs:
           path: test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  # Publishes what `visual` found. Also when it broke, so the description
+  # never keeps an older push's result as if it were this one's.
+  visual-report:
+    name: visual review report
+    needs: visual
+    if: ${{ !cancelled() && needs.visual.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+
+      # Missing when the capture stopped early; the report then says so.
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: visual-result
+          path: ${{ runner.temp }}/visual-result
+
+      - name: Report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TARGET: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci/visual-report.mjs "$RUNNER_TEMP/visual-result"
