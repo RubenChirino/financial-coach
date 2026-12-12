@@ -586,17 +586,17 @@ async function inAccount(
     // a small purchase from the same merchant isn't the charge moving.
     // When no payment is near the average (an average of spread-out charges,
     // like 10 and 30 averaging 20), that is no sign the charge moved: the
-    // series' own last charge (its stored last-seen day) says where it is
+    // series' own last charge (its stored last-seen time) says where it is
     // paid, never an unrelated purchase from the same merchant.
     const average = Math.abs(s.averageAmountCents);
     const payments = byKey.get(s.currency ? `${key} ${s.currency.toUpperCase()}` : key) ?? [];
     const near = payments.filter(
       (p) => Math.abs(p.cents - average) <= average * SERIES_AMOUNT_BAND,
     );
-    const lastSeenDay = s.lastSeenAt.toISOString().slice(0, 10);
-    const ownLast = payments.filter(
-      (p) => new Date(p.at).toISOString().slice(0, 10) === lastSeenDay,
-    );
+    // Its own last charge, at its exact time: another payment that same day
+    // (an unrelated purchase from the merchant) is no evidence of the series.
+    const lastSeen = s.lastSeenAt.getTime();
+    const ownLast = payments.filter((p) => p.at === lastSeen);
     const latest = (near.length > 0 ? near : ownLast).reduce<Seen | null>(
       (a, p) => (a === null || p.at > a.at ? p : a),
       null,

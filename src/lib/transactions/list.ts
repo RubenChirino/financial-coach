@@ -29,6 +29,11 @@ export interface TransactionRow {
 }
 
 const PAGE_SIZE = 50;
+/**
+ * One day in one account (where a ⌘K result links) loads whole, up to this
+ * many rows, so the chosen transaction is on the page even on a busy day.
+ */
+const DAY_PAGE_SIZE = 500;
 
 /**
  * Keyset cursor: the LAST row of the page just returned. The next page holds
@@ -89,6 +94,11 @@ function transactionConditions(opts: TransactionScope): SQL[] {
   return conds;
 }
 
+function pageSizeFor(opts: TransactionScope & { limit?: number }): number {
+  if (opts.limit) return opts.limit;
+  return opts.accountId && opts.dates?.length === 1 ? DAY_PAGE_SIZE : PAGE_SIZE;
+}
+
 export async function listTransactions(
   opts: TransactionScope & {
     cursor?: TransactionCursor | null;
@@ -136,9 +146,9 @@ export async function listTransactions(
     .leftJoin(categories, eq(categories.id, transactions.categoryId))
     .where(where)
     .orderBy(desc(transactions.bookingDate), desc(transactions.id))
-    .limit((opts?.limit ?? PAGE_SIZE) + 1);
+    .limit(pageSizeFor(opts) + 1);
 
-  const pageSize = opts?.limit ?? PAGE_SIZE;
+  const pageSize = pageSizeFor(opts);
   const slice = rows.slice(0, pageSize);
   // A row beyond the page means more exist; the cursor is the page's last row.
   const last = slice.at(-1);

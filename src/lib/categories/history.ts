@@ -29,16 +29,19 @@ export async function getCategoryHistory(
     months = 6,
     now = new Date(),
     current,
+    home: homeCurrency,
   }: {
     months?: number;
     now?: Date;
     current?: Pick<CategoryMonth, "spentCents" | "unconverted">;
+    /** The caller's home currency, so its labels match these amounts. */
+    home?: string;
   } = {},
 ): Promise<CategoryMonth[]> {
   const ranges = Array.from({ length: months }, (_, i) => monthRange(i - months + 1, now));
   const month = sql<string>`strftime('%Y-%m', ${transactions.bookingDate} / 1000, 'unixepoch')`;
   const [home, rows] = await Promise.all([
-    homeCurrencyOf(userId),
+    homeCurrency ?? homeCurrencyOf(userId),
     db
       .select({
         month,
