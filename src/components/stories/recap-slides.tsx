@@ -245,12 +245,12 @@ function SubscriptionsSlide(props: SlideProps) {
   const t = useTranslations("recap");
   const money = useMoney(props);
   if (!r.subscriptions) return null;
-  const { count, monthlyCents, top } = r.subscriptions;
+  const { count, monthlyCents, yearlyCents, top } = r.subscriptions;
   return (
     <Slide
       label={t("subscriptions.label")}
       headline={t.rich("subscriptions.headline", { count, amount: () => money(monthlyCents) })}
-      note={t.rich("subscriptions.note", { amount: () => money(monthlyCents * 12) })}
+      note={t.rich("subscriptions.note", { amount: () => money(yearlyCents) })}
     >
       <ChartFrame title={t("subscriptions.label")} readable>
         <BarList

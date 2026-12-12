@@ -96,6 +96,7 @@ export interface UpdateGoalInput {
   targetCents: number;
   savedCents: number;
   deadline?: number | null;
+  /** Left out, the goal keeps the category it is linked to. */
   categoryId?: number | null;
   notes?: string | null;
 }
@@ -116,7 +117,7 @@ export async function updateGoalAction(input: UpdateGoalInput): Promise<GoalActi
         targetCents: input.targetCents,
         savedCents: Math.max(0, Math.min(input.savedCents, input.targetCents)),
         deadline: input.deadline ? new Date(input.deadline) : null,
-        categoryId: input.categoryId ?? null,
+        categoryId: input.categoryId,
         notes: input.notes?.trim() || null,
         updatedAt: new Date(),
       })

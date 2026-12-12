@@ -23,7 +23,6 @@ import {
 } from "@/lib/debts/payoff";
 import { payoffDate, payoffMonth } from "@/lib/debts/payoff-month";
 import { formatRate } from "@/lib/format/percent";
-import { usePrivacy } from "@/lib/privacy/use-privacy";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -329,7 +328,8 @@ function DebtOrder({
   const order = plan
     ? plan.debts
     : payoffOrder(view.debts).map((d) => ({ id: d.id, months: null }));
-  const today = payoffDate(0);
+  // Today, not the first of the month: the days gone aren't part of the plan.
+  const today = new Date().toISOString().slice(0, 10);
   return (
     <div className="space-y-4">
       <div>

@@ -185,7 +185,7 @@ export function ManualAccountForm({
                   step="0.01"
                   defaultValue={initialBalance}
                   placeholder="0.00"
-                  className="tnum"
+                  className="sensitive-input tnum"
                   {...invalid("errorBalance")}
                 />
               </Field>
@@ -254,7 +254,7 @@ export function ManualAccountForm({
                     min="0"
                     defaultValue={initialMin}
                     placeholder="0.00"
-                    className="tnum"
+                    className="sensitive-input tnum"
                     {...invalid("errorMinPayment")}
                   />
                 </Field>

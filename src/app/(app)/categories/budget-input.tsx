@@ -1,81 +1,106 @@
 "use client";
 
 import { Check, Loader2 } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useTranslations } from "next-intl";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { setCategoryBudgetAction } from "@/lib/categories/actions";
-
-interface Props {
-  categoryId: number;
-  initialBudgetCents: number | null;
-  currency: string;
-  locale: string;
-  placeholder: string;
-}
+import { parseCents, toInputNumber } from "@/lib/investments/input";
+import { cn } from "@/lib/utils";
 
 /**
- * Budget as a free-form amount string. Accepts "42.50", "42,50", or empty.
- * Empty clears the budget. We store it as integer cents.
+ * A category's monthly budget. Takes "42.50" or "42,50" and saves on Enter or
+ * when leaving the field; empty removes the budget.
  */
 export function BudgetInput({
   categoryId,
-  initialBudgetCents,
+  budgetCents,
   currency,
-  locale,
-  placeholder,
-}: Props) {
+  intlLocale,
+}: {
+  categoryId: number;
+  budgetCents: number | null;
+  currency: string;
+  intlLocale: string;
+}) {
+  const t = useTranslations("categories");
+  const id = `budget-${categoryId}`;
   const [value, setValue] = useState(
-    initialBudgetCents != null ? (initialBudgetCents / 100).toFixed(2) : "",
+    budgetCents ? toInputNumber(budgetCents / 100, 2, intlLocale) : "",
   );
+  // The last value sent: saves run in order, so the last one sent is what stays.
+  const sent = useRef<number | null | undefined>(budgetCents || null);
+  const [state, setState] = useState<"idle" | "saved" | "invalid" | "failed">("idle");
   const [pending, startTransition] = useTransition();
-  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    if (state !== "saved") return;
+    const timer = setTimeout(() => setState("idle"), 2_000);
+    return () => clearTimeout(timer);
+  }, [state]);
 
   function commit() {
-    const cleaned = value.trim().replace(/\s/g, "").replace(",", ".");
-    let cents: number | null = null;
-    if (cleaned !== "") {
-      const n = Number.parseFloat(cleaned);
-      if (!Number.isFinite(n) || n < 0) return;
-      cents = Math.round(n * 100);
-    }
+    const typed = value.trim() === "" ? null : parseCents(value);
+    if (typed === undefined) return setState("invalid");
+    const cents = typed || null; // a budget of zero is no budget
+    if (cents === sent.current) return setState("idle");
+    sent.current = cents;
     startTransition(async () => {
-      const res = await setCategoryBudgetAction(categoryId, cents);
-      if (res.ok) {
-        setSaved(true);
-        setTimeout(() => setSaved(false), 1200);
-      }
+      const ok = await setCategoryBudgetAction(categoryId, cents).then(
+        (r) => r.ok,
+        () => false,
+      );
+      // An older answer says nothing about what the field holds now.
+      if (sent.current !== cents) return;
+      if (!ok) sent.current = undefined;
+      setState(ok ? "saved" : "failed");
     });
   }
 
+  const error = state === "invalid" || state === "failed";
   return (
-    <div className="flex items-center gap-1.5">
-      <Input
-        value={value}
-        onChange={(e) => setValue(e.currentTarget.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            e.currentTarget.blur();
-          }
-        }}
-        placeholder={placeholder}
-        inputMode="decimal"
-        className="h-8 w-24 text-right tabular-nums"
-        aria-label={placeholder}
-      />
-      <span className="text-xs text-muted-foreground">
-        {new Intl.NumberFormat(locale, { style: "currency", currency })
-          .formatToParts(0)
-          .find((p) => p.type === "currency")?.value ?? currency}
-      </span>
-      {pending ? (
-        <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-      ) : saved ? (
-        <Check className="h-3.5 w-3.5 text-emerald-500" />
-      ) : (
-        <span className="w-3.5" />
-      )}
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>
+        {t("budget")} ({currency})
+      </Label>
+      <div className="relative">
+        <Input
+          id={id}
+          value={value}
+          onChange={(e) => {
+            setValue(e.currentTarget.value);
+            setState("idle");
+          }}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+          }}
+          placeholder={t("noBudget")}
+          inputMode="decimal"
+          autoComplete="off"
+          aria-invalid={error || undefined}
+          aria-describedby={`${id}-hint`}
+          className="sensitive-input pr-10 tnum"
+        />
+        <span aria-hidden className="absolute inset-y-0 right-3.5 flex items-center">
+          {pending ? <Loader2 className="size-4 animate-spin text-ink-3" /> : null}
+          {state === "saved" ? <Check className="size-4 text-gain" /> : null}
+        </span>
+      </div>
+      <p
+        id={`${id}-hint`}
+        aria-live="polite"
+        className={cn("text-caption", error ? "text-loss" : "text-ink-3")}
+      >
+        {state === "invalid"
+          ? t("budgetInvalid")
+          : state === "failed"
+            ? t("budgetFailed")
+            : state === "saved"
+              ? t("budgetSaved")
+              : t("budgetHint")}
+      </p>
     </div>
   );
 }

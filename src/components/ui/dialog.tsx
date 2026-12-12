@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import { RememberOpener, useReturnFocus } from "./return-focus";
 
 /**
  * Themed wrapper around Radix Dialog.
@@ -45,7 +46,8 @@ export interface DialogContentProps
 export const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
->(({ className, children, hideClose, ...props }, ref) => {
+>(({ className, children, hideClose, onCloseAutoFocus, ...props }, ref) => {
+  const focus = useReturnFocus(onCloseAutoFocus);
   const t = useTranslations("common.a11y");
   return (
     <DialogPortal>
@@ -58,8 +60,10 @@ export const DialogContent = React.forwardRef<
           "data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out",
           className,
         )}
+        onCloseAutoFocus={focus.onCloseAutoFocus}
         {...props}
       >
+        <RememberOpener opener={focus.opener} />
         {children}
         {!hideClose ? (
           <DialogPrimitive.Close

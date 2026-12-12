@@ -30,6 +30,7 @@ export function Bars({
   mode = "grouped",
   height = 160,
   highlight = null,
+  target,
   labelEvery,
   legend,
   animate = true,
@@ -42,6 +43,8 @@ export function Bars({
   height?: number;
   /** Emphasise one category (e.g. this month); the others are dimmed. */
   highlight?: number | null;
+  /** A dashed line across every bar at this value, e.g. the budget. */
+  target?: number;
   /** Label every nth category; defaults to about a dozen labels. */
   labelEvery?: number;
   /** Defaults to on when there is more than one series. */
@@ -53,7 +56,7 @@ export function Bars({
   const stacked = mode === "stacked" ? stackRows(rows) : null;
   const all = rows.flat();
   const lo = stacked ? stacked.min : Math.min(0, ...all);
-  const hi = stacked ? stacked.max : Math.max(0, ...all);
+  const hi = Math.max(stacked ? stacked.max : Math.max(0, ...all), target ?? 0);
   const flat = lo === hi;
   const zero = place(0, 0, lo, flat ? 1 : hi).bottom;
   const every = labelEvery ?? Math.max(1, Math.ceil(categories.length / 12));
@@ -110,6 +113,13 @@ export function Bars({
             )}
           </div>
         ))}
+        {target !== undefined ? (
+          <span
+            data-target=""
+            className="pointer-events-none absolute inset-x-0 border-t-2 border-dashed border-ink-2"
+            style={{ bottom: `${place(target, target, lo, flat ? 1 : hi).bottom}%` }}
+          />
+        ) : null}
       </div>
       <div className="mt-1.5 flex w-full gap-1 md:gap-2">
         {categories.map((c, ci) => (

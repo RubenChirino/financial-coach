@@ -75,6 +75,14 @@ export default async function TravelsPage({
   if (!homeCountry) {
     const guess = await inferHomeLocation(userId);
     if (!isGuest || !guess.countryCode) {
+      // Nothing to guess from, and a guest can't save a home.
+      if (isGuest) {
+        return (
+          <Screen>
+            <EmptyState Icon={House} title={t("homeTitle")} description={t("homeGuest")} />
+          </Screen>
+        );
+      }
       return (
         <Screen>
           <GlassCard className="max-w-2xl space-y-5">

@@ -97,11 +97,14 @@ export default async function TransactionsPage({
             {t("countLine", { count: totals.count, accounts: accounts.length })}
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <Button asChild size="sm">
-              <Link href="/import#import-manual-card">
-                <Plus aria-hidden /> {t("add")}
-              </Link>
-            </Button>
+            {/* A guest can't add one: Import only offers them the sample data. */}
+            {session.isGuest ? null : (
+              <Button asChild size="sm">
+                <Link href="/import#import-manual-card">
+                  <Plus aria-hidden /> {t("add")}
+                </Link>
+              </Button>
+            )}
             <CategorizeNowButton label={t("categorizeNow")} busyLabel={t("categorizing")} />
             <ExportButton
               accounts={exportAccounts}

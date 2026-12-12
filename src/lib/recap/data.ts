@@ -81,6 +81,8 @@ export async function getMonthlyRecap(
         ? {
             count: totals.activeCount,
             monthlyCents: totals.monthlyTotalCents,
+            /** By each one's cadence: a weekly one isn't twelve months of an average. */
+            yearlyCents: totals.yearlyTotalCents,
             top: subs.rows
               .flatMap((s) =>
                 s.isActive && s.homeMonthlyCents !== null

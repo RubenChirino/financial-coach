@@ -168,7 +168,10 @@ export function SpendingHeatmap({
           last={last}
           today={today}
           intlLocale={intlLocale}
-          onToggle={(day) => go(toggleDate(selected, day))}
+          // A pick now would be a navigation to the old year, and win over the new one.
+          onToggle={(day) => {
+            if (!changingYear) go(toggleDate(selected, day));
+          }}
         />
         <p role="status" className="mt-3 text-caption text-ink-3 empty:hidden">
           {selected.length >= MAX_DATES ? t("heatmapFull", { count: MAX_DATES }) : null}

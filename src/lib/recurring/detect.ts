@@ -202,6 +202,12 @@ interface DetectOptions {
   userId: number;
   lookbackDays?: number;
   now?: Date;
+  /**
+   * Series keys whose charges were just deleted (an undo). A kept series among
+   * them gets its average again from the charges that are left, even if its
+   * latest charge is still there.
+   */
+  rebuild?: ReadonlySet<string>;
 }
 
 /**
@@ -256,7 +262,7 @@ export async function detectRecurringSubscriptions(
         ),
     ]);
     const detected = detectInRows(rows, now);
-    if (await reconcile(userId, detected, snapshot?.value ?? "")) return detected;
+    if (await reconcile(userId, detected, snapshot?.value ?? "", opts.rebuild)) return detected;
     if (attempt === MAX_RECONCILE_ATTEMPTS) {
       throw new Error("recurring detection: the data kept changing during detection");
     }
@@ -270,11 +276,12 @@ const MAX_RECONCILE_ATTEMPTS = 3;
  * A fingerprint of what detection works from. The user's transactions: it
  * changes on any insert or delete, when an amount or a category is edited, and
  * when one is marked as a transfer or no longer is (row count, highest id,
- * amount total, each category weighted by its row's id, the ids of transfers). And which subscriptions the user paused or resumed, since those are
+ * amount total, each category weighted by its row's id and once more through
+ * a square, so categories swapped between rows show too, the ids of transfers). And which subscriptions the user paused or resumed, since those are
  * kept, and rebuilt, instead of deleted.
  */
 function inputsSnapshot(userId: number) {
-  return sql<string>`(select count(*) || ':' || coalesce(max("id"), 0) || ':' || total("amount_cents") || ':' || coalesce(sum("id" * coalesce("category_id", 0)), 0) || ':' || coalesce(sum(case when "transfer_group_id" is not null then "id" end), 0) from "transactions" where "user_id" = ${userId}) || ':' || (select coalesce(sum("id"), 0) from "recurring_subscriptions" where "user_id" = ${userId} and "user_status" is not null)`;
+  return sql<string>`(select count(*) || ':' || coalesce(max("id"), 0) || ':' || total("amount_cents") || ':' || coalesce(sum("id" * coalesce("category_id", 0)), 0) || ':' || coalesce(sum(((("id" * 65537 + coalesce("category_id", 0)) % 2147483647) * (("id" * 65537 + coalesce("category_id", 0)) % 2147483647)) % 2147483647), 0) || ':' || coalesce(sum(case when "transfer_group_id" is not null then "id" end), 0) from "transactions" where "user_id" = ${userId}) || ':' || (select coalesce(sum("id"), 0) from "recurring_subscriptions" where "user_id" = ${userId} and "user_status" is not null)`;
 }
 
 interface CandidateRow {
@@ -346,6 +353,7 @@ async function reconcile(
   userId: number,
   detected: DetectedSubscription[],
   snapshot: string,
+  rebuild: ReadonlySet<string> = new Set(),
 ): Promise<boolean> {
   const keys = new Set(detected.map((d) => d.seriesKey));
   const existing = await db
@@ -429,7 +437,7 @@ async function reconcile(
     );
 
   // 4.
-  const rebuilds = await keptRowRebuilds(userId, existing, keys);
+  const rebuilds = await keptRowRebuilds(userId, existing, keys, rebuild);
 
   // SQLite has no RAISE outside triggers: json() of a non-JSON string is the
   // error that aborts the batch, evaluated only when the snapshot differs.
@@ -480,6 +488,7 @@ async function keptRowRebuilds(
     userStatus: string | null;
   }[],
   detectedKeys: ReadonlySet<string>,
+  rebuild: ReadonlySet<string>,
 ): Promise<BatchItem<"sqlite">[]> {
   const kept = existing.flatMap((r) => {
     if (r.userStatus === null) return [];
@@ -533,7 +542,8 @@ async function keptRowRebuilds(
         : [db.update(recurringSubscriptions).set({ currency: null }).where(target)];
     }
     const seen = own.some((c) => c.date === lastSeenAt.getTime());
-    if (seen && own.length >= MIN_OCCURRENCES) return [];
+    // Unchanged unless an undo took some of its charges: its average may be theirs.
+    if (seen && own.length >= MIN_OCCURRENCES && !rebuild.has(key)) return [];
     const latest = newestFirst.filter((c) => c.currency === currency).slice(0, REBUILD_CHARGES);
     const rebuilt = {
       // Stored convention: positive average = money out.
