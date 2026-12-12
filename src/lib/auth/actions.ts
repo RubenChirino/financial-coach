@@ -248,6 +248,20 @@ export async function lockAction(): Promise<void> {
 }
 
 /**
+ * "Switch person" (local mode): end this session and forget nothing else.
+ * Unlike `lockAction` it doesn't redirect: the client then loads the lock
+ * screen afresh, so no client state of this person outlives the switch.
+ */
+export async function switchPersonAction(): Promise<void> {
+  if (env().AUTH_MODE === "oauth") return;
+  const store = await cookies();
+  await destroySession(store.get(SESSION_COOKIE)?.value);
+  await clearSessionCookie();
+  // Open the picker on the list, not on this person's PIN pad.
+  store.delete(PROFILE_COOKIE);
+}
+
+/**
  * Start an ephemeral read-only guest session and drop the user on the dashboard
  * with `?guest=1` so the "nothing is saved" notice shows. OAuth mode only.
  */

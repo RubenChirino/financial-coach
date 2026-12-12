@@ -46,13 +46,14 @@ vi.mock("./reencrypt", () => ({
 const { eq, sql } = await import("drizzle-orm");
 const s = await import("@/db/schema");
 const { encryptField, decryptField } = await import("@/lib/crypto");
-const { setupPinAction, unlockWithPinAction } = await import("./actions");
+const { setupPinAction, switchPersonAction, unlockWithPinAction } = await import("./actions");
 const { createPersonAction, removePersonAction, renameMyselfAction, renamePersonAction } =
   await import("./people-actions");
 const { chooseOwnPinAction, deleteAllDataAction, deleteMyProfileAction } = await import(
   "./security-actions"
 );
-const { getCurrentSession, getUnlockedSession, enterGuestMode } = await import("./session");
+const { createSession, getCurrentSession, getSessionByToken, getUnlockedSession, enterGuestMode } =
+  await import("./session");
 const { getUser } = await import("./user");
 const { confirmOwnPin } = await import("./pin-confirm");
 const { deletePerson, UNCASCADED_PERSON_TABLES, wipeLocalInstallation } = await import("./wipe");
@@ -90,6 +91,9 @@ async function addPerson(name: string, pin = "5678", language = "es") {
 const unlock = (profileId: number | "", pin: string) =>
   unlockWithPinAction(form({ profileId, pin }));
 
+const chooseOwnPin = (profileId: number, newPin: string, confirmPin = newPin) =>
+  chooseOwnPinAction(form({ profileId, newPin, confirmPin }));
+
 /** A member's own PIN, once they replaced the one the owner chose. */
 const MEMBER_PIN = "2468";
 
@@ -97,7 +101,7 @@ const MEMBER_PIN = "2468";
 async function signInMember(id: number, pin = "5678") {
   jar.clear();
   expect(await unlock(id, pin)).toEqual({ ok: true, mustChangePin: true });
-  const res = await chooseOwnPinAction(form({ newPin: MEMBER_PIN, confirmPin: MEMBER_PIN }));
+  const res = await chooseOwnPin(id, MEMBER_PIN);
   expect(res).toEqual({ ok: true });
 }
 
@@ -436,11 +440,11 @@ describe("choosing your own PIN", () => {
     await unlock(maria, "5678");
     expect(await getCurrentSession()).toBeNull();
     expect(await getUser()).toBeNull();
-    expect(await renameMyselfAction(form({ name: "Mari" }))).toEqual({
+    expect(await renameMyselfAction(form({ id: maria, name: "Mari" }))).toEqual({
       ok: false,
       error: "notAuthenticated",
     });
-    expect((await chooseOwnPinAction(form({ newPin: "2468", confirmPin: "2468" }))).ok).toBe(true);
+    expect((await chooseOwnPin(maria, "2468")).ok).toBe(true);
     expect(await currentUserId()).toBe(maria);
   });
 
@@ -452,7 +456,7 @@ describe("choosing your own PIN", () => {
     const key = (await getUnlockedSession())?.encryptionKey as Buffer;
     const secret = encryptField("bank-token", key, "provider_credentials.encrypted_key");
 
-    const res = await chooseOwnPinAction(form({ newPin: "2468", confirmPin: "2468" }));
+    const res = await chooseOwnPin(maria, "2468");
     expect(res).toEqual({ ok: true });
     expect((await userRow(maria))?.mustChangePin).toBe(false);
     expect(await currentUserId()).toBe(maria);
@@ -465,22 +469,77 @@ describe("choosing your own PIN", () => {
   });
 
   it("refuses the PIN they were given, and anyone who doesn't have to", async () => {
-    await setupOwner();
-    expect(await chooseOwnPinAction(form({ newPin: "2468", confirmPin: "2468" }))).toEqual({
+    const owner = await setupOwner();
+    expect(await chooseOwnPin(owner, "2468")).toEqual({
       ok: false,
       error: "notAvailable",
     });
     const maria = await addPerson("María");
     jar.clear();
     await unlock(maria, "5678");
-    expect(await chooseOwnPinAction(form({ newPin: "5678", confirmPin: "5678" }))).toEqual({
+    expect(await chooseOwnPin(maria, "5678")).toEqual({
       ok: false,
       error: "samePin",
     });
-    expect(await chooseOwnPinAction(form({ newPin: "2468", confirmPin: "1357" }))).toEqual({
+    expect(await chooseOwnPin(maria, "2468", "1357")).toEqual({
       ok: false,
       error: "mismatch",
     });
+  });
+});
+
+describe("a form left open after someone else signed in", () => {
+  it("neither renames them nor sets their PIN", async () => {
+    await setupOwner();
+    const maria = await addPerson("María");
+    const luis = await addPerson("Luis", "4321");
+    jar.clear();
+    await unlock(luis, "4321");
+    const refused = { ok: false, error: "notAuthenticated" };
+    expect(await chooseOwnPin(maria, "2468")).toEqual(refused);
+    await signInMember(luis, "4321");
+    expect(await renameMyselfAction(form({ id: maria, name: "Mari" }))).toEqual(refused);
+    expect((await userRow(luis))?.name).toBe("Luis");
+  });
+});
+
+describe("switching person", () => {
+  const token = () => jar.get(SESSION_COOKIE);
+
+  it("ends this session only, and forgets who was here", async () => {
+    const owner = await setupOwner();
+    const mine = token();
+    const key = (await getCurrentSession())?.encryptionKey as Buffer;
+    const otherDevice = await createSession(owner, key);
+
+    await switchPersonAction();
+
+    expect(await getSessionByToken(mine)).toBeNull();
+    expect((await getSessionByToken(otherDevice))?.userId).toBe(owner);
+    expect(jar.has(SESSION_COOKIE)).toBe(false);
+    expect(jar.has(PROFILE_COOKIE)).toBe(false);
+  });
+
+  it("does nothing in OAuth mode", async () => {
+    await setupOwner();
+    const mine = token();
+    testEnv.AUTH_MODE = "oauth";
+    await switchPersonAction();
+    expect(token()).toBe(mine);
+    expect(await getSessionByToken(mine)).not.toBeNull();
+  });
+
+  it("fails, still signed in, when the session can't be deleted", async () => {
+    await setupOwner();
+    await fixture.client.execute(
+      "CREATE TRIGGER keep_sessions BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'boom'); END",
+    );
+    try {
+      await expect(switchPersonAction()).rejects.toThrow();
+    } finally {
+      await fixture.client.execute("DROP TRIGGER keep_sessions");
+    }
+    expect(jar.has(SESSION_COOKIE)).toBe(true);
   });
 });
 
@@ -500,7 +559,7 @@ describe("renaming", () => {
       ok: false,
       error: "ownerOnly",
     });
-    expect((await renameMyselfAction(form({ name: "María José" }))).ok).toBe(true);
+    expect((await renameMyselfAction(form({ id: maria, name: "María José" }))).ok).toBe(true);
     expect((await userRow(maria))?.name).toBe("María José");
     expect((await userRow(owner))?.name).toBe("Rubén");
   });

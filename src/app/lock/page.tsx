@@ -1,8 +1,13 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { LockForm } from "@/app/lock/form";
 import { OAuthSignin } from "@/app/lock/oauth-signin";
+import { PeoplePicker } from "@/app/lock/people-picker";
 import { AuthFrame } from "@/components/brand/auth-frame";
+import { PROFILE_COOKIE } from "@/lib/auth/constants";
+import { listPeople } from "@/lib/auth/people";
+import { isSafeRedirect } from "@/lib/auth/redirect";
 import { getCurrentSession } from "@/lib/auth/session";
 import { userExists } from "@/lib/auth/user";
 import { env } from "@/lib/env";
@@ -23,13 +28,25 @@ export default async function LockPage({
   const { from } = await searchParams;
   const [tLock, tApp] = await Promise.all([getTranslations("lock"), getTranslations("app")]);
 
-  // Hardened open-redirect guard. Accept only relative paths that:
-  //   - start with `/`
-  //   - do NOT start with `//` (protocol-relative URL → can target any host)
-  //   - do NOT start with `/\` or `/%5C` (some browsers interpret as `//`)
-  //   - do NOT contain a backslash anywhere (Edge/IE legacy quirks aside,
-  //     it's never legitimate inside our app's routes)
+  // Only a clean in-app path (see `isSafeRedirect`).
   const safeFrom = isSafeRedirect(from) ? from : "/";
+
+  // Several people on this install: choose who you are first.
+  if (!isOAuth) {
+    const people = await listPeople();
+    if (people.length > 1) {
+      const last = Number((await cookies()).get(PROFILE_COOKIE)?.value);
+      return (
+        <AuthFrame name={tApp("name")} tagline={tLock("welcomeBack")}>
+          <PeoplePicker
+            people={people.map((p) => ({ id: p.id, name: p.name ?? tLock("unnamed") }))}
+            initialId={Number.isSafeInteger(last) ? last : null}
+            redirectTo={safeFrom}
+          />
+        </AuthFrame>
+      );
+    }
+  }
 
   return (
     <AuthFrame name={tApp("name")} tagline={tLock("welcomeBack")}>
@@ -59,16 +76,4 @@ export default async function LockPage({
       )}
     </AuthFrame>
   );
-}
-
-function isSafeRedirect(target: string | undefined): target is string {
-  if (!target) return false;
-  if (!target.startsWith("/")) return false;
-  if (target.startsWith("//")) return false;
-  if (target.startsWith("/\\")) return false;
-  if (target.toLowerCase().startsWith("/%5c")) return false;
-  if (target.includes("\\")) return false;
-  // No newlines / control chars (CRLF injection into `Location` headers, etc.)
-  if (/[\r\n\t]/.test(target)) return false;
-  return true;
 }

@@ -139,12 +139,16 @@ async function storeNewPin(
  * resetting it): they choose their own. The session they just opened with
  * that PIN proves it, and its data key is re-wrapped under the new PIN, so
  * the owner's PIN for them stops working. Only while `must_change_pin` is set,
- * when that session opens nothing but this (`getUnlockedSession`).
+ * when that session opens nothing but this (`getUnlockedSession`). The form
+ * names whose PIN it is (`profileId`): one left open in another tab must not
+ * set the PIN of whoever signed in since.
  */
 export async function chooseOwnPinAction(formData: FormData): Promise<SecurityActionResult> {
   if (env().AUTH_MODE === "oauth") return { ok: false, error: "notAvailable" };
   const session = await getUnlockedSession();
-  if (!session) return { ok: false, error: "notAuthenticated" };
+  if (!session || formData.get("profileId") !== String(session.userId)) {
+    return { ok: false, error: "notAuthenticated" };
+  }
 
   const newPin = String(formData.get("newPin") ?? "");
   if (!PinDigits.safeParse(newPin).success) return { ok: false, error: "invalidNewPin" };
