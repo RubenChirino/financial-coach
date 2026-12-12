@@ -1,3 +1,4 @@
+import { type BaselineOptions, CORE_SLEEVES, pickCore, type UniverseItem } from "../baseline";
 import { addDays } from "../exchanges";
 
 /**
@@ -5,8 +6,9 @@ import { addDays } from "../exchanges";
  *
  * An instrument whose latest price is more than a week old has numbers that
  * describe another market: the analysis leaves it out of the candidates
- * instead of reasoning on it, and says how many it left out. Instruments the
- * user holds are never left out.
+ * instead of reasoning on it, and says how many it left out. Two exceptions:
+ * instruments the user holds, and a core sleeve in which nothing has a current
+ * price (its weight would turn into cash for lack of data, not on merit).
  */
 
 /**
@@ -31,6 +33,22 @@ export function dataAgeDays(priceDay: string | null, today: string): number | nu
 export function isFresh(priceDay: string | null, today: string): boolean {
   const age = dataAgeDays(priceDay, today);
   return age !== null && age <= MAX_DATA_AGE_DAYS;
+}
+
+/**
+ * What the rules-based baseline may choose from: instruments with a current
+ * price and holdings, so a cheaper fund with an old price never beats a
+ * current one. A core sleeve with none of those keeps all of its instruments.
+ */
+export function baselineItems<T extends UniverseItem & { priceDay: string | null }>(
+  items: readonly T[],
+  today: string,
+  opts: BaselineOptions,
+): T[] {
+  const usable = (i: T) => i.held || isFresh(i.priceDay, today);
+  const current = items.filter(usable);
+  const bare = new Set<string>(CORE_SLEEVES.filter((s) => pickCore(current, s, opts) === null));
+  return items.filter((i) => usable(i) || (i.sleeve !== null && bare.has(i.sleeve)));
 }
 
 export interface DataCompleteness {
@@ -59,6 +77,9 @@ export function completeness(
 export function completenessLine(c: DataCompleteness): string | null {
   if (c.total === 0) return null;
   const left = c.total - c.fresh;
-  const tail = left > 0 ? `; the ${left} without one are left out of CANDIDATES` : "";
+  const tail =
+    left > 0
+      ? `; the ${left} without one are left out of CANDIDATES, except holdings and core funds with no current alternative`
+      : "";
   return `data: ${c.fresh} of ${c.total} instruments have a price from the last ${MAX_DATA_AGE_DAYS} days${tail}`;
 }

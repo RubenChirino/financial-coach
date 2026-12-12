@@ -136,6 +136,36 @@ describe("refreshForUser", () => {
   });
 });
 
+describe("a budget that runs out", () => {
+  const usage = (left: number) => async () => ({
+    used: 5000 - left,
+    dailyLimit: 5000,
+    extra: 0,
+    day: "2026-11-27",
+  });
+  const reset = () =>
+    fixture.db.update(investListings).set({ historyFetchedAt: null, actionsFetchedAt: null });
+
+  it("reports bars that were stored before it refused the listing's other calls", async () => {
+    await reset();
+    // 501 left with 500 in reserve: one call, the bars.
+    const provider = fakeProvider({ usage: usage(501) });
+    const result = await refreshForUser(USER, { provider, now: NOW });
+    expect(result.issues).toEqual([{ symbol: "GOOD.XETRA", code: "rate_limited" }]);
+    expect(provider.calls.filter((c) => c.startsWith("bars"))).toHaveLength(1);
+    expect(result.changed).toBe(true);
+  });
+
+  it("refuses a background refresh at the reserve but not a page open", async () => {
+    await reset();
+    const provider = fakeProvider({ usage: usage(500) });
+    const background = await refreshForUser(USER, { provider, now: NOW });
+    expect(background).toMatchObject({ changed: false, issues: [{ code: "rate_limited" }] });
+    const page = await refreshForUser(USER, { provider, now: NOW, useReserve: true });
+    expect(page).toMatchObject({ changed: true, issues: [] });
+  });
+});
+
 describe("refreshListing", () => {
   it("fetches a spot metal's history but never asks for its splits or dividends", async () => {
     const [sec] = await fixture.db

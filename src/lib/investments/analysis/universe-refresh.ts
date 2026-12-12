@@ -20,10 +20,11 @@ import { loadUniverse, type UniverseListing } from "./inputs";
 
 /**
  * Refreshes every recommendable listing (and the VIX) within the day's call
- * budget, in rotation: core sleeves first, then by how old their latest price
- * is, so a small plan (EODHD Free, ~18 usable calls a day) brings a different
- * slice up to date each day instead of the same first few. Second listings of
- * a security come last. The analysis and the scheduler's history job both
+ * budget, in rotation: holdings, then the oldest price first, so a small plan
+ * (EODHD Free, ~18 usable calls a day) brings a different slice up to date
+ * each day and nothing waits forever. At the same age core sleeves go first
+ * and second listings of a security last; ordering by sleeve before age would
+ * spend every day on the core and never reach a satellite. The analysis and the scheduler's history job both
  * call it; each step is skipped while fresh.
  */
 
@@ -50,14 +51,18 @@ export function secondaryListings(items: readonly UniverseListing[], home: strin
   return out;
 }
 
-/** Refresh order: rank, then the oldest price first (none at all first), then symbol. */
+/**
+ * Refresh order: holdings, then the oldest price first (none at all first);
+ * at the same age by `refreshRank`, then symbol.
+ */
 export function rotationOrder(items: readonly UniverseListing[], home: string): UniverseListing[] {
   const secondary = secondaryListings(items, home);
+  const rank = (i: UniverseListing) => refreshRank({ ...i, secondary: secondary.has(i.listingId) });
   return [...items].sort(
     (a, b) =>
-      refreshRank({ ...a, secondary: secondary.has(a.listingId) }) -
-        refreshRank({ ...b, secondary: secondary.has(b.listingId) }) ||
+      Number(b.held) - Number(a.held) ||
       (a.priceDay ?? "").localeCompare(b.priceDay ?? "") ||
+      rank(a) - rank(b) ||
       a.symbol.localeCompare(b.symbol),
   );
 }

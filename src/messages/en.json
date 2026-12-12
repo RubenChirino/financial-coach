@@ -1994,7 +1994,7 @@
           "modelLocal": "AI model: {model}, running on this computer.",
           "modelCloud": "AI model: {model} from {provider}, in the cloud.",
           "dataAll": "Market data: all {total} instruments have current prices.",
-          "dataPartial": "Market data: {fresh} of {total} instruments have current prices. Left out of the ideas: {stale}.",
+          "dataPartial": "Market data: {fresh} of {total} instruments have current prices. Without a current price: {stale}.",
           "done": "Analysis finished.",
           "doneSkipped": "Analysis finished without the AI model.",
           "doneFailed": "The analysis failed. The previous plans are kept.",

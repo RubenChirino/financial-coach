@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { budgeted, CallBudget, callsAvailable, refreshRank, withBudget } from "./budget";
+import { budgeted, CallBudget, callsAvailable, refreshRank, reserveOf, withBudget } from "./budget";
 import { ProviderError } from "./http";
 import type { MarketDataProvider, ProviderUsage } from "./market-data";
 
@@ -36,21 +36,24 @@ function fakeProvider(usage: ProviderUsage | null | Error = null) {
 const NOW = Date.parse("2026-12-12T10:00:00Z");
 
 describe("callsAvailable", () => {
-  it("is today's allowance plus extra calls, minus what was spent and a reserve", () => {
-    // Free: 20 a day, reserve 2.
+  it("is today's allowance plus extra calls, minus what was spent", () => {
     expect(
       callsAvailable({ used: 5, dailyLimit: 20, extra: 0, day: "2026-12-12" }, "2026-12-12"),
-    ).toBe(13);
-    // Paid: reserve is 10% of the limit.
+    ).toBe(15);
     expect(
       callsAvailable({ used: 0, dailyLimit: 100_000, extra: 500, day: "2026-12-12" }, "2026-12-12"),
-    ).toBe(90_500);
+    ).toBe(100_500);
+  });
+
+  it("keeps a tenth of the day for page opens, and never less than two calls", () => {
+    expect(reserveOf(20)).toBe(2);
+    expect(reserveOf(100_000)).toBe(10_000);
   });
 
   it("treats a counter from another day as reset", () => {
     expect(
       callsAvailable({ used: 20, dailyLimit: 20, extra: 0, day: "2026-12-11" }, "2026-12-12"),
-    ).toBe(18);
+    ).toBe(20);
   });
 
   it("never goes below zero, and is null when usage is unknown", () => {
@@ -90,6 +93,70 @@ describe("budgeted", () => {
     expect(failing.budget).toBeNull();
     const unknown = await budgeted(fakeProvider(null).p, NOW);
     expect(unknown.budget).toBeNull();
+  });
+});
+
+describe("one count per account", () => {
+  const usage = { used: 10, dailyLimit: 20, extra: 0, day: "2026-12-12" };
+
+  it("lets overlapping runs spend the day's calls only once", async () => {
+    const { p, calls } = fakeProvider(usage);
+    // Both read the same usage before either spends anything.
+    const [a, b] = await Promise.all([budgeted(p, NOW), budgeted(p, NOW)]);
+    const asks = [a, b].flatMap(({ provider }) =>
+      Array.from({ length: 8 }, (_, i) => provider.dailyBars(`S${i}`, "2026-01-01")),
+    );
+    const refused = (await Promise.allSettled(asks)).filter((r) => r.status === "rejected");
+    expect(calls).toHaveLength(8);
+    expect(refused).toHaveLength(8);
+    // The provider's count lags behind: a later run still knows what was spent.
+    expect((await budgeted(p, NOW)).budget?.left).toBe(0);
+  });
+
+  it("is shared by providers that name the same account, and starts again each day", async () => {
+    const named = () => ({ ...fakeProvider(usage).p, account: "test-shared" });
+    const first = await budgeted(named(), NOW);
+    await first.provider.quotes(["A", "B", "C"]);
+    expect((await budgeted(named(), NOW)).budget?.left).toBe(5);
+    expect((await budgeted(named(), NOW + 86_400_000)).budget?.left).toBe(18);
+  });
+
+  it("follows the provider down when calls were spent elsewhere, and up when more are bought", async () => {
+    const now = { ...usage };
+    const { p } = fakeProvider(now);
+    expect((await budgeted(p, NOW)).budget?.left).toBe(8);
+    now.used = 15;
+    expect((await budgeted(p, NOW)).budget?.left).toBe(3);
+    now.extra = 100;
+    expect((await budgeted(p, NOW)).budget?.left).toBe(103);
+  });
+
+  it("keeps the reserve from background runs and lets a page open spend it", async () => {
+    const { p } = fakeProvider({ ...usage, used: 18 });
+    const background = await budgeted(p, NOW);
+    await expect(background.provider.dailyBars("A", "2026-01-01")).rejects.toMatchObject({
+      code: "rate_limited",
+    });
+    const page = await budgeted(p, NOW, { useReserve: true });
+    await page.provider.dailyBars("A", "2026-01-01");
+    expect(page.budget?.left).toBe(1);
+  });
+
+  it("gives calls that got no answer back to the account, not to the run that made them", async () => {
+    const { p } = fakeProvider(usage);
+    p.dailyBars = async () => {
+      throw new ProviderError("unavailable", "down");
+    };
+    const run = await budgeted(p, NOW);
+    for (let i = 0; i < 8; i++) {
+      await expect(run.provider.dailyBars("A", "2026-01-01")).rejects.toMatchObject({
+        code: "unavailable",
+      });
+    }
+    await expect(run.provider.dailyBars("A", "2026-01-01")).rejects.toMatchObject({
+      code: "rate_limited",
+    });
+    expect((await budgeted(p, NOW)).budget?.left).toBe(8);
   });
 });
 
