@@ -30,7 +30,7 @@ import {
 import type { ConversationSummary } from "@/lib/advisor/conversations";
 import type { ChatContextSnapshot } from "@/lib/advisor/digest";
 import { cn } from "@/lib/utils";
-import { adoptConversation, initialChatSlot, nextChatSlot } from "./chat-slot";
+import { adoptConversation, initialChatSlot, nextChatSlot, resetChatSlot } from "./chat-slot";
 
 /** Concatenate the text parts of a v5 `UIMessage` back into a plain string. */
 function messageText(m: UIMessage): string {
@@ -81,8 +81,13 @@ interface Props {
 interface ViewProps extends Props {
   /** `useChat` id of this mount, from its slot. */
   chatId: string;
-  /** Called when the first reply names the conversation it created. */
-  onConversationCreated: (id: number) => void;
+  /**
+   * Called when the first reply names the conversation it created. False when
+   * this mount was already replaced, so the reply must not touch the URL.
+   */
+  onConversationCreated: (chatId: string, id: number) => boolean;
+  /** Starts an empty mount right away, before the page catches up. */
+  onNewConversation: () => void;
 }
 
 /**
@@ -93,16 +98,26 @@ export function AdvisorChat(props: Props) {
   const [slot, setSlot] = useState(() => initialChatSlot(props.activeConversationId));
   const current = nextChatSlot(slot, props.activeConversationId);
   if (current !== slot) setSlot(current);
-  const onConversationCreated = useCallback(
-    (id: number) => setSlot((s) => adoptConversation(s, id)),
-    [],
-  );
+  // The mounted view's key, read by replies that arrive after a reset.
+  const keyRef = useRef(current.key);
+  keyRef.current = current.key;
+  const onConversationCreated = useCallback((chatId: string, id: number) => {
+    if (chatId !== keyRef.current) return false;
+    setSlot((s) => adoptConversation(s, chatId, id));
+    return true;
+  }, []);
+  const onNewConversation = useCallback(() => {
+    // No mount owns replies until the reset renders.
+    keyRef.current = "";
+    setSlot(resetChatSlot);
+  }, []);
   return (
     <AdvisorChatView
       key={current.key}
       {...props}
       chatId={current.key}
       onConversationCreated={onConversationCreated}
+      onNewConversation={onNewConversation}
     />
   );
 }
@@ -139,6 +154,8 @@ function AdvisorChatView(props: ViewProps) {
   const onCreatedRef = useRef(props.onConversationCreated);
   onCreatedRef.current = props.onConversationCreated;
 
+  // Fixed per mount (it is this view's key), so the transport isn't rebuilt.
+  const chatId = props.chatId;
   const transport = useMemo(
     () =>
       new DefaultChatTransport<UIMessage>({
@@ -164,9 +181,8 @@ function AdvisorChatView(props: ViewProps) {
           const newId = response.headers.get("X-Conversation-Id");
           if (newId && conversationIdRef.current == null) {
             const n = Number(newId);
-            if (Number.isFinite(n)) {
+            if (Number.isFinite(n) && onCreatedRef.current(chatId, n)) {
               setConversationId(n);
-              onCreatedRef.current(n);
               const url = new URL(window.location.href);
               url.searchParams.set("c", String(n));
               url.searchParams.set("tab", "chat");
@@ -176,7 +192,7 @@ function AdvisorChatView(props: ViewProps) {
           return response;
         },
       }),
-    [],
+    [chatId],
   );
 
   const chat = useChat({
@@ -388,6 +404,11 @@ function AdvisorChatView(props: ViewProps) {
 
         <Link
           href="/advisor?tab=chat&c=new"
+          onClick={(e) => {
+            // A new tab or window leaves this chat as it is.
+            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            props.onNewConversation();
+          }}
           className="mt-5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[color:var(--border-default)] px-3 py-2 text-[12.5px] font-medium text-[color:var(--text-primary)] hover:bg-[color:var(--surface-app)]"
         >
           <MessageCirclePlus className="h-3.5 w-3.5" />
