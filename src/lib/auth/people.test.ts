@@ -242,6 +242,35 @@ describe("adding a person", () => {
     expect(await addPerson("Ana")).toBeGreaterThan(maria);
   });
 
+  it("nor one that was used and freed while the new person was being added", async () => {
+    const owner = await setupOwner();
+    const all = fixture.db.all.bind(fixture.db);
+    let used = 0;
+    // Right after the id is picked, someone else gets it and is removed again.
+    const spy = vi.spyOn(fixture.db, "all").mockImplementationOnce((async (query: never) => {
+      const rows = (await all(query)) as { id: number }[];
+      used = rows[0]?.id ?? 0;
+      await fixture.db.insert(s.users).values({ id: used, encryptionSalt: "x", role: "member" });
+      await fixture.db.delete(s.users).where(eq(s.users.id, used));
+      return rows;
+    }) as never);
+    try {
+      const created = await provisionPinUser({
+        name: "Ana",
+        pin: "5678",
+        language: "es",
+        role: "member",
+        addedBy: owner,
+        mustChangePin: true,
+      });
+      expect(used).toBeGreaterThan(owner);
+      expect(created?.userId).toBe(used + 1);
+      expect(await unlock(used + 1, "5678")).toMatchObject({ ok: true });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("is the owner's alone", async () => {
     await setupOwner();
     const maria = await addPerson("María");

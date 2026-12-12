@@ -151,8 +151,9 @@ const ID_ATTEMPTS = 5;
  * One INSERT … SELECT … WHERE writes the row, its wrapped key and the check
  * together: there is never a person without a key, a ninth person, or a member
  * added to an install whose owner just wiped it. The wrapped key is bound to
- * the user's id, so the id is picked first; if another insert takes it, the
- * next one is tried.
+ * the user's id, so the id is picked first; if someone else got it meanwhile,
+ * the next one is tried, even when they were already removed: a request of
+ * theirs may still be writing under that id.
  */
 export async function provisionPinUser(
   person: NewPerson,
@@ -180,9 +181,12 @@ export async function provisionPinUser(
           ${userId}, ${person.name}, ${nameKey}, ${person.role}, ${person.mustChangePin ? 1 : 0},
           ${pinHash}, ${pinSalt}, ${encryptionSalt}, ${wrapDataKey(encryptionKey, kek, userId)},
           ${person.language}, ${person.currency ?? "EUR"}, 'ollama', 'qwen2.5:14b-instruct-q4_K_M'
-        where ${allowed}
+        where ${allowed} and ${userId} > ${lastUserId}
         returning "id"`);
-      return inserted.length > 0 ? { userId, encryptionKey } : null;
+      if (inserted.length > 0) return { userId, encryptionKey };
+      // Refused for good, or only because the id was used and freed meanwhile?
+      if (attempt < ID_ATTEMPTS && (await nextUserId()) !== userId) continue;
+      return null;
     } catch (err) {
       if (attempt < ID_ATTEMPTS && isUniqueViolation(err, "users.id")) continue;
       throw err;
@@ -190,13 +194,15 @@ export async function provisionPinUser(
   }
 }
 
-/** The id AUTOINCREMENT would give next: above every id ever used, removed people's too. */
+/** The highest id ever used, removed people's too. */
+const lastUserId = sql`max(
+  coalesce((select "seq" from "sqlite_sequence" where "name" = 'users'), 0),
+  coalesce((select max("id") from "users"), 0)
+)`;
+
+/** The id AUTOINCREMENT would give next. */
 async function nextUserId(): Promise<number> {
-  const [row] = await db.all<{ id: number }>(sql`
-    select 1 + max(
-      coalesce((select "seq" from "sqlite_sequence" where "name" = 'users'), 0),
-      coalesce((select max("id") from "users"), 0)
-    ) as "id"`);
+  const [row] = await db.all<{ id: number }>(sql`select 1 + ${lastUserId} as "id"`);
   if (!row) throw new Error("nextUserId");
   return row.id;
 }

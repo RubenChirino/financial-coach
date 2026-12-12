@@ -103,6 +103,6 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     ok: true,
     staged: "data/financial-coach.db.restore",
-    next: "Stop the server, run `mv data/financial-coach.db.restore data/financial-coach.db`, then `pnpm db:migrate` (an older backup lacks newer columns), then restart.",
+    next: "Stop the server and replace your database (data/financial-coach.db, or the file DATABASE_URL names) with data/financial-coach.db.restore. Run `pnpm db:migrate` (an older backup lacks newer columns); if DATABASE_URL is set in .env.local, run `DOTENV_CONFIG_PATH=.env.local pnpm db:migrate` instead. Check that the database it prints is yours, then restart.",
   });
 }
