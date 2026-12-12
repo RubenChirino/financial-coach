@@ -647,7 +647,12 @@ export async function getSpendingForecast(opts: {
   // For one account, a series the household pays or receives elsewhere now
   // (a paycheck that moved) isn't habitual here either: amounts come from
   // this account's series, exclusions from all of them.
-  const household = accountId === undefined ? keys : recurringKeysOf(allSubscriptions);
+  // A series of unknown currency proves nothing moved: its "any" would match
+  // this account's payments in every currency, so it is left out here.
+  const household =
+    accountId === undefined
+      ? keys
+      : recurringKeysOf(allSubscriptions.filter((s) => s.currency !== null));
   const habitualOut = detectHabitualParties(habitualOutRows, "out", household, rates, home);
   const habitualIn = detectHabitualParties(habitualInRows, "in", household, rates, home);
   const movedOut = movedAwayByMonth(habitualOutRows, "out", household, keys, rates, home);

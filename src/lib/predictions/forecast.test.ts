@@ -449,6 +449,42 @@ describe("getSpendingForecast", () => {
     expect(await income(accountId)).toBe(0);
   });
 
+  it("doesn't take a series of unknown currency as a paycheck that moved", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    const [first] = await fixture.db.select().from(accounts).where(eq(accounts.id, accountId));
+    const [other] = await fixture.db
+      .insert(accounts)
+      .values({
+        userId: USER,
+        requisitionId: first!.requisitionId,
+        providerAccountId: "enc-usd",
+        name: "Dollar account",
+      })
+      .returning({ id: accounts.id });
+    // A legacy series with no currency; its latest payment, in USD, is on the
+    // other account. Everyday's EUR paychecks didn't go anywhere.
+    await fixture.db
+      .insert(recurringSubscriptions)
+      .values({ ...sub("Payroll", -200_000, null), seriesKey: "+payroll" });
+    await fixture.db.insert(transactions).values({
+      userId: USER,
+      accountId: other!.id,
+      externalId: "payroll-usd",
+      bookingDate: new Date(Date.UTC(2026, 3, 1, 12)),
+      amountCents: 150_000,
+      currency: "USD",
+      merchantName: "Payroll",
+      rawDescription: "Payroll",
+      needsReview: false,
+    });
+    const income = async (id: number) =>
+      (await getSpendingForecast({ userId: USER, accountId: id })).months[0]?.projectedIncomeCents;
+    // Its paycheck and Gigco's €400, as before the other account existed.
+    expect(await income(accountId)).toBe(240_000);
+  });
+
   it("finds overlapping subscriptions, and counts each category's saving once", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(APRIL_15);

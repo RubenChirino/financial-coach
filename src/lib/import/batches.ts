@@ -112,17 +112,18 @@ export async function deleteImportBatch(userId: number, batchId: number): Promis
       .returning({
         merchantName: transactions.merchantName,
         amountCents: transactions.amountCents,
-        transferGroupId: transactions.transferGroupId,
       }),
     db
       .delete(importBatches)
       .where(and(eq(importBatches.userId, userId), eq(importBatches.id, batchId))),
   ]);
   // The series those rows were charges of: a kept one rebuilds its average.
-  // A transfer or a zero amount was never one of its charges.
+  // A zero amount was never one of its charges. A transfer stays in: its
+  // average may still count it, if the refresh after it was linked failed;
+  // the rebuild itself leaves transfers out of the arithmetic.
   const touched = new Set(
     deleted.flatMap((r) => {
-      if (r.transferGroupId !== null || r.amountCents === 0) return [];
+      if (r.amountCents === 0) return [];
       const key = r.merchantName ? seriesKeyFor(r.merchantName, r.amountCents) : null;
       return key ? [key] : [];
     }),

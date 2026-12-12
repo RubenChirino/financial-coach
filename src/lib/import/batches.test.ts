@@ -121,7 +121,7 @@ describe("deleteImportBatch", () => {
     expect(await txCount(USER_A)).toBe(0);
   });
 
-  it("leaves transfers and zero amounts out of the series to rebuild", async () => {
+  it("rebuilds a transferred charge's series, but not a zero amount's", async () => {
     const undo = await newBatch(USER_A);
     await seedTx(USER_A, accountA, -999, undo);
     await seedTx(USER_A, accountA, 0, undo);
@@ -136,14 +136,18 @@ describe("deleteImportBatch", () => {
       .where(eq(transactions.importBatchId, undo));
     await fixture.db
       .update(transactions)
-      .set({ transferGroupId: "t" })
+      .set({ transferGroupId: "t", merchantName: "Gym" })
       .where(eq(transactions.id, rows[2]!.id));
+    await fixture.db
+      .update(transactions)
+      .set({ merchantName: "Zero" })
+      .where(eq(transactions.id, rows[1]!.id));
     detection.fail = true;
     vi.spyOn(console, "warn").mockImplementation(() => {});
 
-    expect((await deleteImportBatch(USER_A, undo)).pendingSeries).toEqual([
-      seriesKeyFor("Netflix", -999),
-    ]);
+    expect((await deleteImportBatch(USER_A, undo)).pendingSeries?.sort()).toEqual(
+      [seriesKeyFor("Netflix", -999), seriesKeyFor("Gym", -500)].sort(),
+    );
   });
 
   it("is scoped to the caller: another user's batch id deletes nothing", async () => {
