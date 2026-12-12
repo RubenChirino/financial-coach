@@ -2,11 +2,12 @@
 
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 import { AuthFrame } from "@/components/brand/auth-frame";
 import { PinDots } from "@/components/pin/pin-dots";
 import { PinPad } from "@/components/pin/pin-pad";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { setupPinAction } from "@/lib/auth/actions";
 import type { Locale } from "@/lib/i18n/config";
 import { cn } from "@/lib/utils";
@@ -16,6 +17,13 @@ interface Dict {
   welcome: { title: string; subtitle: string };
   language: { title: string; subtitle: string; spanish: string; english: string };
   languageCaption: string;
+  name: {
+    title: string;
+    subtitle: string;
+    label: string;
+    placeholder: string;
+    errors: Record<string, string>;
+  };
   pin: {
     setTitle: string;
     setSubtitle: string;
@@ -27,12 +35,15 @@ interface Dict {
   common: { continue: string; back: string };
 }
 
-type Step = "lang" | "pinSet" | "pinConfirm" | "done";
+type Step = "lang" | "name" | "pinSet" | "pinConfirm" | "done";
+const NAME_ERRORS = new Set(["nameRequired", "nameTooLong", "nameInvalid"]);
 const PIN_LENGTH = 4;
 
 export function OnboardingFlow({ dict, initialLocale }: { dict: Dict; initialLocale: Locale }) {
   const [step, setStep] = useState<Step>("lang");
   const [language, setLanguage] = useState<Locale>(initialLocale);
+  const [name, setName] = useState("");
+  const [nameError, setNameError] = useState<string | null>(null);
   const [pin1, setPin1] = useState("");
   const [pin2, setPin2] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -44,8 +55,16 @@ export function OnboardingFlow({ dict, initialLocale }: { dict: Dict; initialLoc
     fd.set("pin", finalPin);
     fd.set("confirm", finalPin);
     fd.set("language", language);
+    fd.set("name", name);
     startTransition(async () => {
       const result = await setupPinAction(fd);
+      if (!result.ok && NAME_ERRORS.has(result.error ?? "")) {
+        setPin1("");
+        setPin2("");
+        setNameError(dict.name.errors[result.error ?? ""] ?? null);
+        setStep("name");
+        return;
+      }
       if (!result.ok) {
         setError(result.error ?? "error");
         // Reset both PINs so the user starts fresh.
@@ -105,7 +124,26 @@ export function OnboardingFlow({ dict, initialLocale }: { dict: Dict; initialLoc
             dict={dict}
             value={language}
             onChange={setLanguage}
-            onNext={() => setStep("pinSet")}
+            onNext={() => setStep("name")}
+          />
+        )}
+
+        {step === "name" && (
+          <NameScreen
+            dict={dict}
+            value={name}
+            error={nameError}
+            onChange={(v) => {
+              setName(v);
+              setNameError(null);
+            }}
+            onNext={() => {
+              const trimmed = name.trim();
+              if (!trimmed) return setNameError(dict.name.errors.nameRequired ?? null);
+              if (trimmed.length > 40) return setNameError(dict.name.errors.nameTooLong ?? null);
+              setStep("pinSet");
+            }}
+            onBack={() => setStep("lang")}
           />
         )}
 
@@ -119,7 +157,7 @@ export function OnboardingFlow({ dict, initialLocale }: { dict: Dict; initialLoc
             disabled={isPending}
             onDigit={(d) => onDigit(d, "set")}
             onBackspace={() => onBackspace("set")}
-            onBack={() => setStep("lang")}
+            onBack={() => setStep("name")}
             backLabel={dict.common.back}
           />
         )}
@@ -151,7 +189,7 @@ export function OnboardingFlow({ dict, initialLocale }: { dict: Dict; initialLoc
 }
 
 function Steps({ step }: { step: Step }) {
-  const order: Step[] = ["lang", "pinSet", "pinConfirm"];
+  const order: Step[] = ["lang", "name", "pinSet", "pinConfirm"];
   // `done` is a terminal state outside the stepper — treat it like all-filled.
   const idx = step === "done" ? order.length : order.indexOf(step);
   return (
@@ -243,6 +281,64 @@ function LanguageScreen({
 
       <p className="pt-3 text-center text-caption text-ink-3">{dict.languageCaption}</p>
     </div>
+  );
+}
+
+/** Your name: it is how you appear on the lock screen once others join. */
+function NameScreen({
+  dict,
+  value,
+  error,
+  onChange,
+  onNext,
+  onBack,
+}: {
+  dict: Dict;
+  value: string;
+  error: string | null;
+  onChange: (v: string) => void;
+  onNext: () => void;
+  onBack: () => void;
+}) {
+  const id = useId();
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onNext();
+      }}
+    >
+      <h1 className="text-title font-semibold leading-tight tracking-tight">{dict.name.title}</h1>
+      <p className="text-callout text-ink-2">{dict.name.subtitle}</p>
+      <div className="space-y-1.5">
+        <label htmlFor={id} className="text-caption font-medium text-ink-2">
+          {dict.name.label}
+        </label>
+        <Input
+          id={id}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={dict.name.placeholder}
+          autoComplete="given-name"
+          maxLength={40}
+          aria-invalid={!!error}
+          aria-describedby={error ? `${id}-error` : undefined}
+          autoFocus
+        />
+        <p id={`${id}-error`} className="min-h-5 text-subhead text-loss" role="alert">
+          {error ?? ""}
+        </p>
+      </div>
+      <Button type="submit" size="lg" className="w-full justify-center">
+        {dict.common.continue}
+        <ArrowRight className="h-4 w-4" />
+      </Button>
+      <Button type="button" variant="ghost" onClick={onBack} className="w-full justify-center">
+        <ArrowLeft className="h-4 w-4" />
+        {dict.common.back}
+      </Button>
+    </form>
   );
 }
 

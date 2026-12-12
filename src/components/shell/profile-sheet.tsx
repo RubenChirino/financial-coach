@@ -10,6 +10,7 @@ import {
   Moon,
   Settings,
   Sun,
+  Users,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -26,7 +27,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
-import { changeLanguageAction, lockAction } from "@/lib/auth/actions";
+import { changeLanguageAction, lockAction, switchPersonAction } from "@/lib/auth/actions";
 import { useCurrencyStore } from "@/lib/currency/store";
 import { PREF_KEYS } from "@/lib/prefs/storage-keys";
 import { AccountAvatar } from "./account-avatar";
@@ -37,6 +38,8 @@ export interface ProfileAccount {
   sub: string;
   image: string | null;
   isGuest: boolean;
+  /** Several people share this install: offer "Switch person". */
+  canSwitch?: boolean;
 }
 
 /**
@@ -104,6 +107,7 @@ export function ProfileSheet({
             {t("profile.bankConnections")}
           </LinkRow>
           <TourRow onStart={close} />
+          {account.canSwitch ? <SwitchPersonRow /> : null}
           <LockRow />
         </Group>
       </SheetContent>
@@ -311,6 +315,36 @@ function LockRow() {
         <Lock aria-hidden className="text-ink-2" />
       )}
       <span className="flex-1">{t("lock")}</span>
+    </button>
+  );
+}
+
+/**
+ * Ends this person's session and opens the lock screen's picker with a full
+ * page load, so nothing of theirs stays in memory (client stores, the
+ * router cache, an open chat) for the next person.
+ */
+function SwitchPersonRow() {
+  const t = useTranslations("shell");
+  const [pending, startTransition] = useTransition();
+  return (
+    <button
+      type="button"
+      disabled={pending}
+      onClick={() =>
+        startTransition(async () => {
+          await switchPersonAction();
+          window.location.assign("/lock");
+        })
+      }
+      className={`${row} ${pressable}`}
+    >
+      {pending ? (
+        <Loader2 aria-hidden className="animate-spin text-ink-2" />
+      ) : (
+        <Users aria-hidden className="text-ink-2" />
+      )}
+      <span className="flex-1">{t("switchPerson")}</span>
     </button>
   );
 }

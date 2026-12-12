@@ -132,14 +132,18 @@
         "security": "Security",
         "backup": "Backup",
         "rules": "Categorization rules",
-        "digest": "Weekly digest"
+        "digest": "Weekly digest",
+        "people": "People"
       },
       "links": {
         "bank": "Link a bank",
         "coach": "Ask the coach",
         "import": "Import a file"
       }
-    }
+    },
+    "ownerSub": "Owner · Local · encrypted",
+    "memberSub": "Local · encrypted",
+    "switchPerson": "Switch person"
   },
   "common": {
     "back": "Back",
@@ -206,6 +210,17 @@
       "title": "All set",
       "subtitle": "You can now connect your bank or explore with sample data.",
       "goDashboard": "Go to dashboard"
+    },
+    "name": {
+      "title": "What's your name?",
+      "subtitle": "It's how you'll appear if you add other people to this app later.",
+      "label": "Your name",
+      "placeholder": "For example, Alex",
+      "errors": {
+        "nameRequired": "Enter a name.",
+        "nameTooLong": "Use 40 characters or fewer.",
+        "nameInvalid": "That name has characters that can't be used."
+      }
     }
   },
   "lock": {
@@ -225,7 +240,23 @@
     "withGitHub": "Continue with GitHub",
     "withGuest": "Continue as Guest",
     "guestHint": "Explore the app in read-only mode — nothing is saved.",
-    "oauthLegal": "By continuing you agree that your transaction data is stored on the server, encrypted at rest. Sign-in is handled by your chosen provider — we never see your password."
+    "oauthLegal": "By continuing you agree that your transaction data is stored on the server, encrypted at rest. Sign-in is handled by your chosen provider — we never see your password.",
+    "pickTitle": "Who's using the app?",
+    "pickSubtitle": "Choose your name, then enter your PIN.",
+    "helloName": "Hi, {name}",
+    "notYou": "Not you? Choose someone else",
+    "unnamed": "No name",
+    "choosePin": {
+      "title": "Choose your own PIN",
+      "subtitle": "Someone else set your PIN. Choose a new 4-digit PIN only you know.",
+      "subtitleNamed": "{name}, someone else set your PIN. Choose a new 4-digit PIN only you know.",
+      "confirmTitle": "Confirm your PIN",
+      "confirmSubtitle": "Enter the same PIN once more.",
+      "mismatch": "The PINs don't match. Start again.",
+      "samePin": "Choose a different PIN from the one you were given.",
+      "failed": "Your PIN couldn't be saved. Try again.",
+      "back": "Start again"
+    }
   },
   "dashboard": {
     "title": "Dashboard",
@@ -1088,7 +1119,64 @@
     "notificationsEnable": "Enable background refresh",
     "notificationsEnabled": "Background refresh enabled",
     "notificationsDisable": "Disable",
-    "languageHint": "{language} · change it from your profile: the avatar at the top."
+    "languageHint": "{language} · change it from your profile: the avatar at the top.",
+    "peopleTitle": "People",
+    "peopleDescriptionOwner": "Everyone who uses this app on this device. Each person has their own PIN and sees only their own money.",
+    "peopleDescriptionMember": "Each person has their own PIN and sees only their own money.",
+    "deleteAllEveryoneDescription": "Erase every person on this device, with all their transactions, bank links, goals and insights. This cannot be undone.",
+    "deleteAllEveryoneWarning": "This removes everyone, not just you, and returns to the setup screen. There is no backup and no recovery.",
+    "deleteSelfTitle": "Delete my profile",
+    "deleteSelfDescription": "Erase your transactions, bank links, goals and insights from this device. Other people's data stays. This cannot be undone.",
+    "deleteSelfWarning": "Your profile and everything in it are deleted, and you return to the lock screen. There is no recovery.",
+    "deleteSelfSubmit": "Delete my profile",
+    "errorLockedOut": "Too many tries. Wait a moment and try again.",
+    "errorOwnerOnly": "Only the owner can do this.",
+    "errorTransferOwnershipFirst": "Other people use this app. Make one of them the owner before deleting your profile.",
+    "people": {
+      "you": "(you)",
+      "owner": "Owner",
+      "member": "Member",
+      "pinPending": "Hasn't chosen a PIN yet",
+      "unnamed": "No name",
+      "managedBy": "{name} manages who uses this app.",
+      "add": "Add a person",
+      "full": "This app has room for {max} people.",
+      "addTitle": "Add a person",
+      "addHint": "Choose a name and a PIN for them. The first time they unlock, they'll choose their own PIN. They start with an empty profile: nobody sees anyone else's money.",
+      "nameLabel": "Name",
+      "languageLabel": "Language",
+      "pinLabel": "PIN for their first unlock",
+      "confirmPinLabel": "Confirm the PIN",
+      "addSubmit": "Add person",
+      "rename": "Rename",
+      "renameLabel": "Rename {name}",
+      "remove": "Remove",
+      "removeLabel": "Remove {name}",
+      "removeWarning": "This deletes {name} and everything that is theirs: transactions, bank links, goals, chats and investments. It cannot be undone.",
+      "yourPin": "Your PIN, to confirm",
+      "removeConfirm": "Remove {name}",
+      "save": "Save",
+      "cancel": "Cancel",
+      "errors": {
+        "generic": "Something went wrong. Try again.",
+        "notAvailable": "This isn't available here.",
+        "notAuthenticated": "Your session expired. Unlock the app again.",
+        "ownerOnly": "Only the owner can do this.",
+        "nameRequired": "Enter a name.",
+        "nameTooLong": "Use 40 characters or fewer.",
+        "nameInvalid": "That name has characters that can't be used.",
+        "nameTaken": "Someone here already uses that name.",
+        "invalidLanguage": "Choose a language.",
+        "invalidPin": "The PIN must be 4 digits.",
+        "mismatch": "The two PINs don't match.",
+        "tooManyPeople": "This app has room for no more people.",
+        "notFound": "That person isn't here any more.",
+        "cannotRemoveSelf": "You can't remove yourself.",
+        "wrongPin": "Your PIN is incorrect.",
+        "lockedOut": "Too many tries. Wait a moment and try again.",
+        "pinNotConfigured": "Your account has no PIN."
+      }
+    }
   },
   "bank": {
     "title": "Bank",

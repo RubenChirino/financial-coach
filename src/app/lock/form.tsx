@@ -12,6 +12,8 @@ const MAX_TRIES = 5;
 
 interface LockFormProps {
   redirectTo: string;
+  /** The person unlocking, when the install has several (see `PeoplePicker`). */
+  profileId?: number;
 }
 
 /**
@@ -27,7 +29,7 @@ interface LockFormProps {
  *     want to lean on yet; it submits via the existing PIN path only when
  *     wired to a native shell.
  */
-export function LockForm({ redirectTo }: LockFormProps) {
+export function LockForm({ redirectTo, profileId }: LockFormProps) {
   const t = useTranslations("lock");
   const tPin = useTranslations("onboarding.pin");
   const [pin, setPin] = useState("");
@@ -42,6 +44,7 @@ export function LockForm({ redirectTo }: LockFormProps) {
     startTransition(async () => {
       const fd = new FormData();
       fd.set("pin", finalPin);
+      if (profileId !== undefined) fd.set("profileId", String(profileId));
       const result = await unlockWithPinAction(fd);
       if (!result.ok) {
         const nextTries = tries + 1;
@@ -57,7 +60,12 @@ export function LockForm({ redirectTo }: LockFormProps) {
         setPin("");
         return;
       }
-      router.replace(redirectTo);
+      // The owner chose this PIN: pick your own before going in.
+      router.replace(
+        result.mustChangePin
+          ? `/lock/choose-pin?from=${encodeURIComponent(redirectTo)}`
+          : redirectTo,
+      );
       router.refresh();
     });
   }

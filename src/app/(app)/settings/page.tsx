@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { HomeLocationForm } from "@/components/travels/home-location-form";
 import { Button } from "@/components/ui/button";
+import { listPeople, MAX_PEOPLE } from "@/lib/auth/people";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getUser } from "@/lib/auth/user";
 import { env } from "@/lib/env";
@@ -15,6 +16,7 @@ import { BackupCard } from "./backup-card";
 import { CurrencySelector } from "./currency-selector";
 import { DigestToggle } from "./digest-toggle";
 import { LlmSelector } from "./llm-selector";
+import { PeopleCard } from "./people-card";
 import { RulesCard } from "./rules-card";
 import { SecurityCard } from "./security-card";
 
@@ -28,6 +30,9 @@ export default async function SettingsPage() {
     listBankConnectionsAction(),
   ]);
   const isOAuth = env().AUTH_MODE === "oauth";
+  // Local installs: the people on it, and whether you are the owner.
+  const people = !isOAuth && user?.pinHash ? await listPeople() : [];
+  const isOwner = user?.role === "owner";
   const availableProviders = getAvailableProviders();
   const linked = connections.filter((c) => c.status === "linked").length;
 
@@ -36,6 +41,16 @@ export default async function SettingsPage() {
       <header>
         <h1 className="text-display font-semibold tracking-tight text-ink-1">{t("title")}</h1>
       </header>
+
+      {user && people.length > 0 ? (
+        <SettingsGroup
+          id="people"
+          title={t("peopleTitle")}
+          description={isOwner ? t("peopleDescriptionOwner") : t("peopleDescriptionMember")}
+        >
+          <PeopleCard people={people} meId={user.id} isOwner={isOwner} maxPeople={MAX_PEOPLE} />
+        </SettingsGroup>
+      ) : null}
 
       <SettingsGroup
         id="language"
@@ -105,52 +120,71 @@ export default async function SettingsPage() {
         </SettingsGroup>
       ) : null}
 
-      <SettingsGroup id="backup" title={t("backupTitle")} description={t("backupDescription")}>
-        <BackupCard
-          labels={{
-            downloadLabel: t("backupDownload"),
-            downloadHint: t("backupDownloadHint"),
-            restoreLabel: t("backupRestore"),
-            restoreHint: t("backupRestoreHint"),
-            restoreStaged: t("backupRestoreStaged"),
-            restoreFailed: t("backupRestoreFailed"),
-            pickFile: t("backupPickFile"),
-          }}
-        />
-      </SettingsGroup>
+      {/* The backup holds every person's data, so on a local install it is the owner's. */}
+      {isOAuth || isOwner ? (
+        <SettingsGroup id="backup" title={t("backupTitle")} description={t("backupDescription")}>
+          <BackupCard
+            labels={{
+              downloadLabel: t("backupDownload"),
+              downloadHint: t("backupDownloadHint"),
+              restoreLabel: t("backupRestore"),
+              restoreHint: t("backupRestoreHint"),
+              restoreStaged: t("backupRestoreStaged"),
+              restoreFailed: t("backupRestoreFailed"),
+              pickFile: t("backupPickFile"),
+            }}
+          />
+        </SettingsGroup>
+      ) : null}
 
       <SettingsGroup id="security" title={t("security")} description={t("securityDescription")}>
         <SecurityCard
-          labels={{
-            changePinTitle: t("changePinTitle"),
-            changePinDescription: t("changePinDescription"),
-            currentPinLabel: t("currentPinLabel"),
-            newPinLabel: t("newPinLabel"),
-            confirmPinLabel: t("confirmPinLabel"),
-            changePinSubmit: t("changePinSubmit"),
-            changePinSuccess: t("changePinSuccess"),
-            dangerZone: t("dangerZone"),
-            deleteAllTitle: t("deleteAllTitle"),
-            deleteAllDescription: t("deleteAllDescription"),
-            deleteAllConfirm: t("deleteAllConfirm"),
-            deleteAllPinLabel: t("deleteAllPinLabel"),
-            deleteAllCancel: t("deleteAllCancel"),
-            deleteAllSubmit: t("deleteAllSubmit"),
-            deleteAllWarning: t("deleteAllWarning"),
-            error: {
-              invalidPin: t("errorInvalidPin"),
-              invalidNewPin: t("errorInvalidNewPin"),
-              mismatch: t("errorMismatch"),
-              samePin: t("errorSamePin"),
-              wrongPin: t("errorWrongPin"),
-              notAuthenticated: t("errorNotAuthenticated"),
-              generic: t("errorGeneric"),
-            },
-          }}
+          deleteMode={isOAuth || isOwner ? "wipe" : "self"}
+          labels={securityLabels(t, people.length > 1)}
         />
       </SettingsGroup>
     </div>
   );
+}
+
+/** The Security card's text. `everyone`: the install wipe takes several people. */
+function securityLabels(
+  t: Awaited<ReturnType<typeof getTranslations<"settings">>>,
+  everyone: boolean,
+) {
+  return {
+    changePinTitle: t("changePinTitle"),
+    changePinDescription: t("changePinDescription"),
+    currentPinLabel: t("currentPinLabel"),
+    newPinLabel: t("newPinLabel"),
+    confirmPinLabel: t("confirmPinLabel"),
+    changePinSubmit: t("changePinSubmit"),
+    changePinSuccess: t("changePinSuccess"),
+    dangerZone: t("dangerZone"),
+    deleteAllTitle: t("deleteAllTitle"),
+    deleteAllDescription: everyone ? t("deleteAllEveryoneDescription") : t("deleteAllDescription"),
+    deleteAllConfirm: t("deleteAllConfirm"),
+    deleteAllPinLabel: t("deleteAllPinLabel"),
+    deleteAllCancel: t("deleteAllCancel"),
+    deleteAllSubmit: t("deleteAllSubmit"),
+    deleteAllWarning: everyone ? t("deleteAllEveryoneWarning") : t("deleteAllWarning"),
+    deleteSelfTitle: t("deleteSelfTitle"),
+    deleteSelfDescription: t("deleteSelfDescription"),
+    deleteSelfWarning: t("deleteSelfWarning"),
+    deleteSelfSubmit: t("deleteSelfSubmit"),
+    error: {
+      invalidPin: t("errorInvalidPin"),
+      invalidNewPin: t("errorInvalidNewPin"),
+      mismatch: t("errorMismatch"),
+      samePin: t("errorSamePin"),
+      wrongPin: t("errorWrongPin"),
+      notAuthenticated: t("errorNotAuthenticated"),
+      lockedOut: t("errorLockedOut"),
+      ownerOnly: t("errorOwnerOnly"),
+      transferOwnershipFirst: t("errorTransferOwnershipFirst"),
+      generic: t("errorGeneric"),
+    },
+  };
 }
 
 /**
