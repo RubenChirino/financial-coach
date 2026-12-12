@@ -6,6 +6,12 @@
  * holds the token that writes to the repository. So the reader trusts nothing
  * here: it accepts only known fields, and only PNG files inside the folder,
  * under names it works out itself. Whatever it accepts becomes public.
+ *
+ * Every value that leaves `readResult` has just matched an allowlist (a set of
+ * known values, or a regular expression anchored at both ends) in the function
+ * that returns it. That is the check CodeQL's js/file-access-to-http looks for
+ * before file data reaches a request: the report job sends these values to
+ * GitHub's API in the PR description.
  */
 
 import {
@@ -29,6 +35,10 @@ import { join } from "node:path";
 
 const OUTCOMES = ["no-ui", "base-build", "base-photos", "branch-photos", "compared"];
 const SCREEN_NAME = /^[a-z0-9][a-z0-9-]{0,79}$/;
+const COMMIT = /^[0-9a-f]{40}$/;
+const COUNT = /^(0|[1-9][0-9]{0,2})$/;
+/** Printable ASCII without the backtick, so it cannot leave a Markdown code span. */
+const PLAIN_TEXT = /^[\x20-\x5f\x61-\x7e]*$/;
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_SCREENS = 500;
@@ -75,19 +85,19 @@ export function writeResult(dir, { outcome, base, found }) {
  */
 export function readResult(dir) {
   const raw = JSON.parse(readRegular(dir, "result.json", (file) => readFileSync(file, "utf8")));
-  if (!OUTCOMES.includes(raw.outcome)) throw new Error("Unknown outcome.");
-  if (!/^[0-9a-f]{40}$/.test(raw.base)) throw new Error("The base is not a commit.");
-  if (raw.outcome !== "compared") return { outcome: raw.outcome, base: raw.base, found: null };
+  const outcome = knownOutcome(raw.outcome);
+  const base = commit(raw.base);
+  if (outcome !== "compared") return { outcome, base, found: null };
 
-  const { changed, added, broken, total } = raw.found;
-  if (!Number.isInteger(total) || total < 0 || total > MAX_SCREENS) throw new Error("Bad total.");
+  const { changed, added, broken } = raw.found;
+  const total = count(raw.found.total);
   for (const list of [changed, added, broken]) {
     if (!Array.isArray(list) || list.length > MAX_SCREENS) throw new Error("Bad screen list.");
   }
 
   return {
-    outcome: raw.outcome,
-    base: raw.base,
+    outcome,
+    base,
     found: {
       changed: changed.map((/** @type {any} */ screen) => {
         const name = screenName(screen.name);
@@ -111,20 +121,43 @@ export function readResult(dir) {
   };
 }
 
-/** @param {unknown} name */
-function screenName(name) {
-  if (typeof name !== "string" || !SCREEN_NAME.test(name)) {
-    throw new Error("A screen's name must be lowercase letters, digits and dashes.");
-  }
-  return name;
+/** @param {unknown} value @returns {Outcome} */
+function knownOutcome(value) {
+  const outcome = typeof value === "string" ? value : "";
+  if (OUTCOMES.includes(outcome)) return /** @type {Outcome} */ (outcome);
+  throw new Error("Unknown outcome.");
 }
 
-/** Text safe inside a Markdown code span. @param {unknown} text @param {number} max */
-function plainText(text, max) {
-  return String(text)
+/** @param {unknown} value */
+function commit(value) {
+  const sha = typeof value === "string" ? value : "";
+  if (COMMIT.test(sha)) return sha;
+  throw new Error("The base is not a commit.");
+}
+
+/** A whole number of screens, from 0 to MAX_SCREENS. @param {unknown} value */
+function count(value) {
+  const digits = typeof value === "number" ? String(value) : "";
+  if (COUNT.test(digits) && Number(digits) <= MAX_SCREENS) return Number(digits);
+  throw new Error("Bad total.");
+}
+
+/** @param {unknown} value */
+function screenName(value) {
+  const name = typeof value === "string" ? value : "";
+  if (SCREEN_NAME.test(name)) return name;
+  throw new Error("A screen's name must be lowercase letters, digits and dashes.");
+}
+
+/** Text safe inside a Markdown code span. @param {unknown} value @param {number} max */
+function plainText(value, max) {
+  const text = String(value)
     .replace(/[^\x20-\x7e]|`/g, " ")
     .trim()
     .slice(0, max);
+  if (PLAIN_TEXT.test(text)) return text;
+  // Unreachable: the replace above leaves nothing else.
+  throw new Error("Text outside printable ASCII.");
 }
 
 /**
@@ -162,13 +195,18 @@ function open(path, flags, name) {
   }
 }
 
-/** Checks the image and returns its name. @param {string} dir @param {string} name */
+/**
+ * Checks the image and returns its name: the one asked for, never anything
+ * read from the file.
+ *
+ * @param {string} dir @param {string} name
+ */
 function image(dir, name) {
-  return readRegular(dir, name, (file, size) => {
+  readRegular(dir, name, (file, size) => {
     if (size > MAX_IMAGE_BYTES) throw new Error(`${name} is too big.`);
     const head = Buffer.alloc(PNG.length);
     readSync(file, head);
     if (!head.equals(PNG)) throw new Error(`${name} is not a PNG.`);
-    return name;
   });
+  return name;
 }
