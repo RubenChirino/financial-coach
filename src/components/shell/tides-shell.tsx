@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect } from "react";
+import type { SettingsCards } from "@/lib/command/static";
 import type { InsightView } from "@/lib/insights/engine";
 import { AmbientBackdrop } from "./ambient-backdrop";
 import { HubHeader } from "./hub-header";
@@ -17,6 +18,8 @@ export interface TidesShellProps {
   hasData: boolean;
   insights: InsightView[];
   account: ProfileAccount;
+  /** Settings cards this account has, for ⌘K. */
+  settingsCards: SettingsCards;
   locale: string;
   children: ReactNode;
 }
@@ -35,6 +38,7 @@ export function TidesShell({
   hasData,
   insights,
   account,
+  settingsCards,
   locale,
   children,
 }: TidesShellProps) {
@@ -59,7 +63,14 @@ export function TidesShell({
       <AmbientBackdrop hub={hub} />
       <Rail hubs={hubs} appName={appName} />
       <div className="flex min-h-dvh min-w-0 flex-col md:pl-19">
-        <TopBar hasData={hasData} insights={insights} account={account} locale={locale} />
+        <TopBar
+          hasData={hasData}
+          insights={insights}
+          account={account}
+          locale={locale}
+          hubs={hubs}
+          settingsCards={settingsCards}
+        />
         <main
           id="main"
           tabIndex={-1}

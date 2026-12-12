@@ -27,6 +27,22 @@ export const PROVIDER_MODELS: Record<LlmProvider, string[]> = {
   google: ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"],
 };
 
+/**
+ * Local model families that call tools reliably through Ollama. Others (Gemma
+ * among them) either refuse a request with tools or answer with the call as
+ * text, so they get no tools at all.
+ */
+const OLLAMA_TOOL_FAMILIES = ["qwen2.5", "qwen3", "llama3.1", "llama3.2", "llama3.3", "mistral"];
+
+/** Whether `info`'s model may be offered tools. Every cloud preset can. */
+export function supportsTools(info: ProviderInfo): boolean {
+  if (info.provider !== "ollama") return true;
+  const name = info.model.toLowerCase();
+  return OLLAMA_TOOL_FAMILIES.some(
+    (f) => name === f || name.startsWith(`${f}:`) || name.startsWith(`${f}-`),
+  );
+}
+
 export interface AvailableProvider {
   id: LlmProvider;
   label: string;

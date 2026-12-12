@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+import {
+  type ChatChartPayload,
+  chartMarker,
+  chartSpecSchema,
+  contentFromSteps,
+  describeChartMarkers,
+  splitChartMarkers,
+} from "./chart-spec";
+
+const drawn = (spec: object): ChatChartPayload =>
+  ({
+    spec,
+    currency: "EUR",
+    unconverted: [],
+    shape: { type: "list", items: [{ key: "1", label: "A", value: 100 }] },
+  }) as ChatChartPayload;
+
+describe("chart specs", () => {
+  it("rejects a kind it doesn't know and a category that could break the marker", () => {
+    expect(chartSpecSchema.safeParse({ kind: "crypto_prices" }).success).toBe(false);
+    expect(chartSpecSchema.safeParse({ kind: "category_trend", category: "a]]b" }).success).toBe(
+      false,
+    );
+    expect(chartSpecSchema.safeParse({ kind: "spending_trend", months: 40 }).success).toBe(false);
+    expect(
+      chartSpecSchema.safeParse({ kind: "category_trend", category: "Cafés", months: 6 }).success,
+    ).toBe(true);
+  });
+
+  it("splits a stored reply into its text and charts, in order", () => {
+    const content = `Look at this.\n\n${chartMarker({ kind: "spending_trend" })}\n\nAnd this:\n\n${chartMarker({ kind: "category_trend", category: "Cafés" })}`;
+    expect(splitChartMarkers(content)).toEqual([
+      { type: "text", text: "Look at this.\n\n" },
+      { type: "chart", spec: { kind: "spending_trend" } },
+      { type: "text", text: "\n\nAnd this:\n\n" },
+      { type: "chart", spec: { kind: "category_trend", category: "Cafés" } },
+    ]);
+  });
+
+  it("drops a marker whose spec is not valid, and keeps plain text whole", () => {
+    expect(splitChartMarkers('Hi [[fc-chart:{"kind":"nope"}]] there')).toEqual([
+      { type: "text", text: "Hi " },
+      { type: "text", text: " there" },
+    ]);
+    expect(splitChartMarkers("No charts [[here]].")).toEqual([
+      { type: "text", text: "No charts [[here]]." },
+    ]);
+  });
+
+  it("tells the model in the history which chart was shown, without its data", () => {
+    const content = `Here.\n\n${chartMarker({ kind: "category_trend", category: "Cafés" })}`;
+    expect(describeChartMarkers(content)).toBe("Here.\n\n(chart shown: category_trend, Cafés)");
+  });
+});
+
+describe("contentFromSteps", () => {
+  it("stores the text with a marker where a drawn chart was shown", () => {
+    const spec = { kind: "subscriptions" };
+    const content = contentFromSteps([
+      {
+        content: [
+          { type: "text", text: "Your subscriptions:" },
+          { type: "tool-call", toolName: "show_chart", input: spec },
+        ],
+        toolResults: [{ toolName: "show_chart", input: spec, output: drawn(spec) }],
+      },
+      { content: [{ type: "text", text: "Gym is the biggest." }] },
+    ]);
+    expect(content).toBe(
+      `Your subscriptions:\n\n${chartMarker({ kind: "subscriptions" })}\n\nGym is the biggest.`,
+    );
+  });
+
+  it("leaves no marker for a chart that had nothing to draw or was refused", () => {
+    const spec = { kind: "goal_progress" };
+    const empty = { ...drawn(spec), shape: null };
+    const content = contentFromSteps([
+      {
+        content: [
+          { type: "tool-call", toolName: "show_chart", input: spec },
+          { type: "tool-call", toolName: "show_chart", input: { kind: "net_worth" } },
+        ],
+        toolResults: [
+          { toolName: "show_chart", input: spec, output: empty },
+          {
+            toolName: "show_chart",
+            input: { kind: "net_worth" },
+            output: { ...drawn({ kind: "net_worth" }), shape: null, refused: "limit" },
+          },
+        ],
+      },
+      { content: [{ type: "text", text: "You have no goals yet." }] },
+    ]);
+    expect(content).toBe("You have no goals yet.");
+  });
+});
