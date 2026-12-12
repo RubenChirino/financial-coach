@@ -5,6 +5,7 @@ import { db } from "@/db/client";
 import type { Goal } from "@/db/schema";
 import { goals } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth/session";
+import { isCurrencyCode } from "@/lib/currency/iso";
 import { recomputeAllGoalsProgress } from "./auto-track";
 
 export interface GoalActionOk<T = undefined> {
@@ -47,6 +48,8 @@ export interface CreateGoalInput {
   emoji: string;
   targetCents: number;
   savedCents: number;
+  /** What both amounts were typed in: the currency the form was labelled with. */
+  currency: string;
   deadline?: number | null;
   categoryId?: number | null;
   notes?: string | null;
@@ -62,6 +65,7 @@ export async function createGoalAction(
     if (!title) return { ok: false, error: "missingTitle" };
     if (input.targetCents <= 0) return { ok: false, error: "invalidTarget" };
     if (input.savedCents < 0) return { ok: false, error: "invalidSaved" };
+    if (!isCurrencyCode(input.currency)) return { ok: false, error: "invalidCurrency" };
 
     const inserted = await db
       .insert(goals)
@@ -71,6 +75,7 @@ export async function createGoalAction(
         emoji: input.emoji || "🎯",
         targetCents: input.targetCents,
         savedCents: Math.min(input.savedCents, input.targetCents),
+        currency: input.currency.toUpperCase(),
         deadline: input.deadline ? new Date(input.deadline) : null,
         categoryId: input.categoryId ?? null,
         notes: input.notes?.trim() || null,
@@ -93,6 +98,7 @@ export interface UpdateGoalInput {
   id: number;
   title: string;
   emoji: string;
+  /** Both amounts are in the goal's own currency, which an edit keeps. */
   targetCents: number;
   savedCents: number;
   deadline?: number | null;

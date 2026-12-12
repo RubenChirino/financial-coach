@@ -3,6 +3,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { goals } from "@/db/schema";
+import { syncedHomeRates } from "@/lib/accounts/balances";
 import { type CategoryBreakdown, getTopCategoriesThisMonth } from "@/lib/dashboard/summary";
 import { goalPace } from "@/lib/goals/pace";
 import {
@@ -11,6 +12,7 @@ import {
   type SpendingForecast,
 } from "@/lib/predictions/forecast";
 import { listSubscriptionsInHome, type SubscriptionInHome } from "@/lib/recurring/list";
+import { centsInHome } from "@/lib/transactions/totals";
 
 /**
  * Opportunities are deterministic, data-grounded suggestions — NOT investment
@@ -81,6 +83,8 @@ export interface OpportunitiesResult {
    * find it again.
    */
   forecastGaps: { missingRate: boolean; unknownCurrency: boolean };
+  /** Currencies without a rate: goals in them aren't in `outlook`. */
+  goalsUnconverted: string[];
 }
 
 export async function buildOpportunities(userId: number): Promise<OpportunitiesResult> {
@@ -99,16 +103,33 @@ export async function buildOpportunities(userId: number): Promise<OpportunitiesR
   const savings = [...overlaps(subs), ...overspends(topCategories)].sort(
     (a, b) => b.monthlyCents - a.monthlyCents,
   );
+  const rates = await syncedHomeRates(
+    allGoals.map((g) => g.currency),
+    forecast.currency,
+  );
+  const goalsUnconverted = new Set<string>();
+  // Compared with what is left over, so in its currency.
+  const goalsAtHome = allGoals.flatMap((g) => {
+    const targetCents = centsInHome(g.targetCents, g.currency, rates, forecast.currency);
+    const savedCents = centsInHome(g.savedCents, g.currency, rates, forecast.currency);
+    if (g.savedCents >= g.targetCents) return [];
+    if (targetCents === null || savedCents === null) {
+      goalsUnconverted.add(g.currency.toUpperCase());
+      return [];
+    }
+    return [{ ...g, targetCents, savedCents }];
+  });
   return {
     currency: forecast.currency,
     savings,
     upToCents: savingsTotal(savings),
     upToPartial: savings.some((s) => (s.kind === "subscription_overlap" ? s.partial : s.atLeast)),
-    outlook: isCompleteForecast(forecast) ? outlookOf(forecast, allGoals, now) : [],
+    outlook: isCompleteForecast(forecast) ? outlookOf(forecast, goalsAtHome, now) : [],
     forecastGaps: {
       missingRate: forecast.unconverted.length > 0,
       unknownCurrency: forecast.unknownCurrencySubscriptions > 0,
     },
+    goalsUnconverted: [...goalsUnconverted].sort(),
   };
 }
 

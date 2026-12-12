@@ -196,6 +196,12 @@ export function SizingCard({
             {t("unconverted", { count: s.unconvertedAccounts })}
           </p>
         ) : null}
+        {s.goalsUnconverted > 0 ? (
+          <p className="flex items-start gap-1.5 text-caption text-ink-3">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            {t("goalsUnconverted", { count: s.goalsUnconverted })}
+          </p>
+        ) : null}
         {s.incompleteEstimate !== null ? (
           <p className="flex items-start gap-1.5 text-caption text-ink-3">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />

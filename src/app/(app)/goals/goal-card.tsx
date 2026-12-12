@@ -19,14 +19,12 @@ import { countdown, type GoalPace, goalPace, wholePercent } from "@/lib/goals/pa
 export function GoalCard({
   goal,
   now,
-  currency,
   intlLocale,
   readOnly,
   onEdit,
 }: {
   goal: Goal;
   now: Date;
-  currency: string;
   intlLocale: string;
   readOnly: boolean;
   onEdit: () => void;
@@ -39,7 +37,7 @@ export function GoalCard({
   const toast = useToast();
   const p = goalPace(goal, now);
   const money = (cents: number, round = false) => (
-    <Money cents={cents} currency={currency} intlLocale={intlLocale} round={round} />
+    <Money cents={cents} currency={goal.currency} intlLocale={intlLocale} round={round} />
   );
 
   async function remove() {

@@ -1,3 +1,5 @@
+import { centsInHome } from "@/lib/transactions/totals";
+
 const DAY_MS = 86_400_000;
 const DAYS_PER_MONTH = 365.25 / 12;
 
@@ -46,17 +48,59 @@ export function countdown(daysLeft: number): { unit: "days" | "months"; count: n
     : { unit: "months", count: Math.round(daysLeft / DAYS_PER_MONTH) };
 }
 
-/** All goals together: what they have, what they want, and what their deadlines need each month. */
-export function goalTotals(goals: readonly GoalAmounts[], now: Date) {
-  const paces = goals.map((g) => goalPace(g, now));
+/** All goals together, in the home currency; see `goalTotals`. */
+export interface GoalTotals {
+  savedCents: number;
+  targetCents: number;
+  /** Goals in the two amounts above. */
+  counted: number;
+  /** Currencies without a rate, whose goals aren't. */
+  unconverted: string[];
+  reached: number;
+  /** What the deadlines ahead need each month; null when no counted goal has one. */
+  monthlyCents: number | null;
+  /** Currencies without a rate that a deadline ahead is in: `monthlyCents` is too low. */
+  monthlyUnconverted: string[];
+}
+
+/**
+ * All goals together: what they have, what they want, and what their deadlines
+ * need each month. Each goal is worked out in its own currency and then
+ * converted, at `rates` (units of `home` per unit).
+ */
+export function goalTotals(
+  goals: readonly (GoalAmounts & { currency: string })[],
+  now: Date,
+  home: string,
+  rates: Readonly<Record<string, number>>,
+): GoalTotals {
+  const missing = new Set<string>();
+  const monthlyMissing = new Set<string>();
+  const totals = { savedCents: 0, targetCents: 0, counted: 0, reached: 0 };
+  let monthlyCents: number | null = null;
+  for (const g of goals) {
+    const pace = goalPace(g, now);
+    if (pace.done) totals.reached += 1;
+    const target = centsInHome(g.targetCents, g.currency, rates, home);
+    const saved = centsInHome(g.savedCents, g.currency, rates, home);
+    if (target === null || saved === null) {
+      missing.add(g.currency.toUpperCase());
+      if (pace.monthlyCents !== null) monthlyMissing.add(g.currency.toUpperCase());
+      continue;
+    }
+    totals.counted += 1;
+    totals.targetCents += target;
+    totals.savedCents += saved;
+    if (pace.monthlyCents !== null) {
+      monthlyCents =
+        (monthlyCents ?? 0) + (centsInHome(pace.monthlyCents, g.currency, rates, home) ?? 0);
+    }
+  }
   return {
-    savedCents: goals.reduce((s, g) => s + g.savedCents, 0),
-    targetCents: goals.reduce((s, g) => s + g.targetCents, 0),
-    reached: paces.filter((p) => p.done).length,
-    /** Null when no goal has a deadline ahead. */
-    monthlyCents: paces.some((p) => p.monthlyCents !== null)
-      ? paces.reduce((s, p) => s + (p.monthlyCents ?? 0), 0)
-      : null,
+    ...totals,
+    unconverted: [...missing].sort(),
+    monthlyCents,
+    monthlyUnconverted: [...monthlyMissing].sort(),
   };
 }
 

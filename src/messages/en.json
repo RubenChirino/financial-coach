@@ -676,7 +676,12 @@
     "coachTipUnder": "You have <amount></amount> left for {name} this month.",
     "coachTipNoBudget": "Set a monthly budget for {name} so the coach can track your pace.",
     "coachTipIncomplete": "Part of your {name} spending this month is in {currencies}, which has no exchange rate yet, so the coach can't tell how much budget is left.",
-    "askCoach": "Ask the coach"
+    "askCoach": "Ask the coach",
+    "budgetSetIn": "You set it as <amount></amount>. If you change it, it will be saved in {currency}.",
+    "budgetNoRate": "Budget of <amount></amount>, no exchange rate yet",
+    "budgetsNoRate": "Budgets in {currencies} are left out: no exchange rate is available yet.",
+    "budgetsNoRateTitle": "Your budgets can't be compared yet",
+    "coachTipBudgetNoRate": "Your {name} budget is in {currency}, which has no exchange rate yet, so the coach can't compare it with your spending."
   },
   "subscriptions": {
     "title": "Subscriptions",
@@ -1363,7 +1368,9 @@
     "paceUnavailable": "They need <needed></needed> a month. What you usually have left can't be worked out right now.",
     "paceNoRate": "They need <needed></needed> a month. None of your recent months can be used: they lack an exchange rate.",
     "paceEnoughKnown": "They need <needed></needed> a month, and in the months that could be used you had that left.",
-    "paceShortKnown": "They need <needed></needed> a month: <short></short> more than you had left in the months that could be used."
+    "paceShortKnown": "They need <needed></needed> a month: <short></short> more than you had left in the months that could be used.",
+    "unconverted": "Goals in {currencies} are left out: no exchange rate is available yet.",
+    "paceGoalNoRate": "One of your deadlines is for a goal in {currencies}, which has no exchange rate yet, so it can't be compared with what you usually have left."
   },
   "predictions": {
     "title": "Predictions",
@@ -1512,7 +1519,8 @@
     "profileGuest": "Guest mode is read-only: sign in to save your profile.",
     "goalBeyond": "Putting in everything you have left each month (<amount></amount>) would take more than 50 years.",
     "upToKnown": "From what has a known amount, you could save each month at least",
-    "subOverlapBodyPartial": "What you save by dropping the cheapest of those with a known price."
+    "subOverlapBodyPartial": "What you save by dropping the cheapest of those with a known price.",
+    "goalsNoRate": "Goals in {currencies} are missing: no exchange rate is available yet."
   },
   "investments": {
     "title": "Investments",
@@ -2212,7 +2220,8 @@
             "kept": "Kept",
             "deployable": "To invest",
             "available": "Available"
-          }
+          },
+          "goalsUnconverted": "{count, plural, one {One goal due soon} other {# goals due soon}} in another currency couldn't be converted, so {count, plural, one {its} other {their}} money isn't set aside: you may have less available."
         },
         "sizingDialog": {
           "title": "Adjust the amounts",

@@ -51,7 +51,7 @@ export function CategoryDetail({
             <Money cents={c.spentThisMonthCents} currency={currency} intlLocale={intlLocale} />
           </span>
           <span className="text-callout text-ink-2">
-            {budget > 0 ? (
+            {c.budgetSet ? (
               <BudgetLeft category={c} currency={currency} intlLocale={intlLocale} />
             ) : (
               t("noBudget")
@@ -67,9 +67,11 @@ export function CategoryDetail({
 
       {readOnly ? null : (
         <BudgetInput
-          key={c.id}
+          // Started over when the home currency changes: what it holds is in that one.
+          key={`${c.id}:${currency}`}
           categoryId={c.id}
           budgetCents={c.budgetMonthlyCents}
+          setIn={c.budgetSet && c.budgetSet.currency !== currency ? c.budgetSet : null}
           currency={currency}
           intlLocale={intlLocale}
         />
@@ -195,7 +197,9 @@ function CoachTip({
       case "under":
         return t.rich("coachTipUnder", { name, amount: amount(status.leftCents) });
       default:
-        return t("coachTipNoBudget", { name });
+        return c.budgetSet
+          ? t("coachTipBudgetNoRate", { name, currency: c.budgetSet.currency })
+          : t("coachTipNoBudget", { name });
     }
   };
   return (

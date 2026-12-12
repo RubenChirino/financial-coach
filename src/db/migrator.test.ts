@@ -27,6 +27,24 @@ afterEach(() => {
   for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
 });
 
+/** A database at the schema before migration `idx`, and the real folder to go on from. */
+async function databaseBefore(idx: number) {
+  const real = path.resolve(__dirname, "migrations");
+  const journal = JSON.parse(fs.readFileSync(path.join(real, "meta/_journal.json"), "utf8")) as {
+    entries: { idx: number; tag: string; when: number }[];
+  };
+  const before = fs.mkdtempSync(path.join(os.tmpdir(), "fc-migrator-"));
+  dirs.push(before);
+  fs.mkdirSync(path.join(before, "meta"));
+  const entries = journal.entries.filter((e) => e.idx < idx);
+  fs.writeFileSync(path.join(before, "meta/_journal.json"), JSON.stringify({ entries }));
+  for (const e of entries)
+    fs.copyFileSync(path.join(real, `${e.tag}.sql`), path.join(before, `${e.tag}.sql`));
+  const client = createClient({ url: ":memory:" });
+  await applyMigrations(client, before);
+  return { client, real };
+}
+
 const columns = async (client: ReturnType<typeof createClient>, table: string) =>
   (await client.execute(`PRAGMA table_info(${table})`)).rows.map((r) => String(r.name));
 
@@ -149,6 +167,40 @@ describe("applyMigrations", () => {
       [2, null],
       [3, "GBP"],
     ]);
+    client.close();
+  });
+
+  it("gives every budget and goal its user's home currency, also with foreign keys on", async () => {
+    const { client, real } = await databaseBefore(39);
+    await client.execute("PRAGMA foreign_keys = OFF");
+    await client.execute(
+      "INSERT INTO users (id, encryption_salt, currency) VALUES (1, 's', 'EUR'), (2, 's', 'usd')",
+    );
+    await client.execute(
+      "INSERT INTO categories (id, slug, name_es, name_en, icon, color) VALUES (900, 'mine', 'a', 'a', 'x', '#000')",
+    );
+    // 3 is gone: its rows keep the default instead of stopping the migration.
+    for (const userId of [1, 2, 3]) {
+      await client.execute({
+        sql: "INSERT INTO budgets (user_id, category_id, monthly_cents) VALUES (?, 900, 30000)",
+        args: [userId],
+      });
+      await client.execute({
+        sql: "INSERT INTO goals (user_id, title, target_cents) VALUES (?, 'Trip', 100000)",
+        args: [userId],
+      });
+    }
+    await client.execute("PRAGMA foreign_keys = ON");
+
+    expect(await applyMigrations(client, real)).toContain("0039_target_currency");
+    for (const table of ["budgets", "goals"]) {
+      const rows = await client.execute(`SELECT user_id, currency FROM ${table} ORDER BY user_id`);
+      expect(rows.rows.map((r) => [Number(r.user_id), r.currency])).toEqual([
+        [1, "EUR"],
+        [2, "USD"],
+        [3, "EUR"],
+      ]);
+    }
     client.close();
   });
 });

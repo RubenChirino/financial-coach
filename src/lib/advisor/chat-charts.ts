@@ -3,7 +3,7 @@ import "server-only";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { goals } from "@/db/schema";
-import { homeCurrencyOf } from "@/lib/accounts/balances";
+import { homeCurrencyOf, syncedHomeRates } from "@/lib/accounts/balances";
 import { getCategoryHistory } from "@/lib/categories/history";
 import { listCategoriesWithSpend } from "@/lib/categories/list";
 import { getMonthSummaries, getTopCategoriesThisMonth } from "@/lib/dashboard/summary";
@@ -15,6 +15,7 @@ import {
   type SpendingForecast,
 } from "@/lib/predictions/forecast";
 import { listSubscriptionsInHome } from "@/lib/recurring/list";
+import { centsInHome } from "@/lib/transactions/totals";
 import {
   type ChartShape,
   type ChartSpec,
@@ -176,7 +177,13 @@ async function shapeFor(
       return {
         currency: home,
         // Of every budget: one left out for its missing rate could belong here.
-        unconverted: unique(all.flatMap((c) => c.unconverted)),
+        unconverted: unique([
+          ...all.flatMap((c) => c.unconverted),
+          // And the budgets that can't be converted themselves.
+          ...categories.flatMap((c) =>
+            c.budgetSet && c.budgetMonthlyCents === null ? [c.budgetSet.currency] : [],
+          ),
+        ]),
         shape:
           budgeted.length > 0
             ? {
@@ -218,35 +225,8 @@ async function shapeFor(
           ]);
       return { currency: forecast.currency, unconverted, shape: forecastShape(forecast) };
     }
-    case "goal_progress": {
-      const [home, rows] = await Promise.all([
-        homeCurrencyOf(userId),
-        db
-          .select({
-            id: goals.id,
-            title: goals.title,
-            savedCents: goals.savedCents,
-            targetCents: goals.targetCents,
-          })
-          .from(goals)
-          .where(eq(goals.userId, userId))
-          .orderBy(desc(goals.createdAt))
-          .limit(MAX_ITEMS),
-      ]);
-      const items = rows
-        .filter((g) => g.targetCents > 0)
-        .map((g) => ({
-          key: String(g.id),
-          label: g.title,
-          value: g.savedCents,
-          target: g.targetCents,
-        }));
-      return {
-        currency: home,
-        unconverted: [],
-        shape: items.length > 0 ? { type: "bullets", items } : null,
-      };
-    }
+    case "goal_progress":
+      return goalProgress(userId);
     case "net_worth": {
       // As Home draws it: investments in, from the first day there is data and
       // every holding had a price. Before `coveredFrom` some balances are
@@ -278,6 +258,44 @@ async function shapeFor(
       };
     }
   }
+}
+
+/** Every goal in the home currency, the newest first, so one scale fits them all. */
+async function goalProgress(userId: number): Promise<Omit<ChatChartPayload, "spec">> {
+  const [home, all] = await Promise.all([
+    homeCurrencyOf(userId),
+    db
+      .select({
+        id: goals.id,
+        title: goals.title,
+        savedCents: goals.savedCents,
+        targetCents: goals.targetCents,
+        currency: goals.currency,
+      })
+      .from(goals)
+      .where(eq(goals.userId, userId))
+      .orderBy(desc(goals.createdAt)),
+  ]);
+  const rows = all.filter((g) => g.targetCents > 0);
+  const rates = await syncedHomeRates(
+    rows.map((g) => g.currency),
+    home,
+  );
+  const missing: string[] = [];
+  const items = rows.flatMap((g) => {
+    const value = centsInHome(g.savedCents, g.currency, rates, home);
+    const target = centsInHome(g.targetCents, g.currency, rates, home);
+    if (value === null || target === null) {
+      missing.push(g.currency.toUpperCase());
+      return [];
+    }
+    return [{ key: String(g.id), label: g.title, value, target }];
+  });
+  return {
+    currency: home,
+    unconverted: unique(missing),
+    shape: items.length > 0 ? { type: "bullets", items: items.slice(0, MAX_ITEMS) } : null,
+  };
 }
 
 /** Past months, then the ones ahead. Those are always there, as zeros when nothing is known. */
