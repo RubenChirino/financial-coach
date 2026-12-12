@@ -29,11 +29,12 @@ vi.mock("@/lib/investments/lots", () => ({
   }),
 }));
 
-const { users } = await import("@/db/schema");
+const { goals, users } = await import("@/db/schema");
 const { searchCommands } = await import("./search");
 
 beforeAll(async () => {
   await fixture.db.insert(users).values({ id: 1, encryptionSalt: "s1" });
+  await fixture.db.insert(goals).values({ userId: 1, title: "Acme goal", targetCents: 100_000 });
 });
 
 describe("searchCommands holdings", () => {
@@ -51,6 +52,8 @@ describe("searchCommands holdings", () => {
     try {
       const r = await searchCommands(1, "acme", "en");
       expect(r.holdings).toEqual([]);
+      // The other groups still answer.
+      expect(r.goals.map((g) => g.label)).toEqual(["Acme goal"]);
     } finally {
       ledger.fail = false;
     }

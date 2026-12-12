@@ -640,6 +640,10 @@ describe("gateway tools", () => {
     expect(supportsTools({ provider: "ollama", model: "llama3.2-vision:11b", isLocal: true })).toBe(
       false,
     );
+    // A custom tag of a tool-capable model keeps its tools, "vision" or not.
+    expect(supportsTools({ provider: "ollama", model: "qwen3-vl:8b-vision", isLocal: true })).toBe(
+      true,
+    );
     expect(supportsTools({ provider: "ollama", model: "gemma3:12b", isLocal: true })).toBe(false);
     // A prefix of a family's name is not that family.
     expect(supportsTools({ provider: "ollama", model: "llama3:8b", isLocal: true })).toBe(false);

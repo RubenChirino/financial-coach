@@ -145,6 +145,18 @@ describe("service worker", () => {
     expect(worker.stores.get("fc-static-v2")?.has("/offline.html")).toBe(true);
   });
 
+  it("deletes the v1 cache that held the dashboard even when install fails", async () => {
+    const worker = loadWorker({
+      online: true,
+      existingCaches: { "fc-shell-v1": ["/", "/lock"], "fc-static-v2": ["/offline.html"] },
+      failing: ["/offline.html"],
+    });
+    await expect(worker.dispatchLifecycle("install")).rejects.toThrow();
+    expect([...worker.stores.keys()]).not.toContain("fc-shell-v1");
+    // The data-free v2 offline page stays for the worker that remains.
+    expect(worker.stores.get("fc-static-v2")?.has("/offline.html")).toBe(true);
+  });
+
   it("installs when an icon fails to download", async () => {
     const worker = loadWorker({ online: true, failing: ["/icons/mark.svg"] });
     await worker.dispatchLifecycle("install");

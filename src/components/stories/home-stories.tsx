@@ -68,12 +68,13 @@ export function HomeStories({
         key: i.key,
         title: i.title,
         hub: HUB[i.kind],
-        icon: <InsightIcon insight={i} />,
+        // Client components get only the fields they show, never `metrics`.
+        icon: <InsightIcon insight={{ kind: i.kind, severity: i.severity }} />,
         slides: [
           {
             key: "insight",
             content: (
-              <Slide headline={<InsightBody insight={i} />}>
+              <Slide headline={<InsightBody insight={{ body: i.body, currency: i.currency }} />}>
                 {visual ? (
                   <InsightVisual
                     visual={visual}

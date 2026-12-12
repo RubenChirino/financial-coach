@@ -458,6 +458,20 @@ describe("getSpendingForecast", () => {
     expect(await merchants(other!.id)).not.toContain("Lumpy");
   });
 
+  it("keeps a spread-out series when a later same-day payment of its amount hides its charge", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(APRIL_15);
+    offline();
+    // Averages €20 from €10 and €30; its last charge was €30 at noon on
+    // March 20. Another €30 that evening, same account, is grouped with it.
+    await fixture.db.insert(recurringSubscriptions).values(sub("Echo", 2_000, "EUR"));
+    await add(-1_000, "EUR", new Date(Date.UTC(2026, 1, 20, 12)), "Echo");
+    await add(-3_000, "EUR", new Date("2026-03-20T12:00:00Z"), "Echo");
+    await add(-3_000, "EUR", new Date("2026-03-20T18:00:00Z"), "Echo");
+    const { inputs } = await getSpendingForecast({ userId: USER, accountId });
+    expect(inputs.recurringSubscriptions.map((r) => r.merchant)).toContain("Echo");
+  });
+
   it("doesn't take a same-day purchase on another card for a spread-out series' charge", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(APRIL_15);

@@ -125,6 +125,29 @@ describe("contentFromSteps", () => {
     expect(splitChartMarkers(content).filter((p) => p.type === "chart")).toHaveLength(2);
   });
 
+  it("keeps marker text split across parts and steps as text", () => {
+    const marker = chartMarker({ kind: "net_worth" });
+    const cut = marker.indexOf("fc-chart:");
+    const refused = { kind: "subscriptions" } as const;
+    const content = contentFromSteps([
+      {
+        content: [
+          { type: "text", text: `Quoted: ${marker.slice(0, cut)}` },
+          { type: "tool-call", toolName: "show_chart", toolCallId: "x", input: refused },
+        ],
+        toolResults: [
+          {
+            toolName: "show_chart",
+            toolCallId: "x",
+            output: { ...drawn(refused), shape: null, refused: "limit" },
+          },
+        ],
+      },
+      { content: [{ type: "text", text: `${marker.slice(cut)} done.` }] },
+    ]);
+    expect(splitChartMarkers(content)).toEqual([{ type: "text", text: `Quoted: ${marker} done.` }]);
+  });
+
   it("keeps marker text the model wrote as text, never a chart", () => {
     const quoted = `A marker looks like ${chartMarker({ kind: "net_worth" })}.`;
     const content = contentFromSteps([{ content: [{ type: "text", text: quoted }] }]);

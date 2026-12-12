@@ -171,6 +171,13 @@ export function contentFromSteps(
   }[],
 ): string {
   let out = "";
+  // The model's text since the last chart, escaped as one run: a marker it
+  // wrote split across parts (or steps) is caught as a whole.
+  let text = "";
+  const flush = () => {
+    out += escapeLiteralMarkers(text);
+    text = "";
+  };
   for (const step of steps) {
     // By call id, not by input: three identical calls with the third refused
     // share an input, but only two were drawn.
@@ -180,14 +187,16 @@ export function contentFromSteps(
         .map((r) => r.toolCallId),
     );
     for (const part of step.content) {
-      if (part.type === "text" && part.text) out += escapeLiteralMarkers(part.text);
+      if (part.type === "text" && part.text) text += part.text;
       else if (part.type === "tool-call" && part.toolName === "show_chart") {
         const spec = chartSpecSchema.safeParse(part.input);
         if (spec.success && part.toolCallId !== undefined && drawn.has(part.toolCallId)) {
+          flush();
           out += `${out && !out.endsWith("\n") ? "\n\n" : ""}${chartMarker(spec.data)}\n\n`;
         }
       }
     }
   }
+  flush();
   return out.trim();
 }
