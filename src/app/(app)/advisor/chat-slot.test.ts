@@ -17,6 +17,14 @@ describe("chat slot", () => {
     expect(refreshed.activeId).toBe(12);
   });
 
+  it("remounts for New conversation after a failed first reply, once the page has caught up", () => {
+    // The reply failed after naming conversation 12. The refresh still runs,
+    // keeps this mount (and its error), and lets `c=new` change the slot.
+    const failed = nextChatSlot(adoptConversation(initialChatSlot(null), 12), 12);
+    expect(failed.key).toBe("new:0");
+    expect(nextChatSlot(failed, null).key).not.toBe(failed.key);
+  });
+
   it("remounts when the page moves to another conversation", () => {
     const slot = initialChatSlot(3);
     const next = nextChatSlot(slot, 5);

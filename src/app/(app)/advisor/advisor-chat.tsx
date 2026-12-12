@@ -200,10 +200,12 @@ function AdvisorChatView(props: ViewProps) {
       if (code === "cloudConsentRequired") return;
       setErrorMsg(code === "guestReadOnly" ? props.labels.errorGuest : props.labels.errorRequest);
     },
-    onFinish({ isError }) {
-      // A refresh can remount this chat on its new conversation, which would
-      // wipe the error message; a retry still reaches the same conversation.
-      if (!isError) router.refresh();
+    onFinish() {
+      // Also after a failed reply: the page must learn the conversation the
+      // reply created, or "New conversation" (`c=new`) wouldn't change it and
+      // the next question would go to that conversation. Catching up with it
+      // doesn't remount this view (see `chat-slot.ts`), so the error stays.
+      router.refresh();
     },
   });
 
