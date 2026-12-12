@@ -162,17 +162,21 @@ export async function budgeted(
 }
 
 /**
- * Refresh order for universe listings: the core sleeves first, satellites
- * last, and a second listing of a security after every first one (it adds a
- * venue, not new information).
+ * Refresh order for universe listings: the core sleeves' anchors first, then
+ * optional tilts and satellites together (so the stalest of them goes next and
+ * neither kind starves the other on a small plan), and a second listing of a
+ * security after every first one (it adds a venue, not new information).
  */
 export function refreshRank(item: {
   sleeve: string | null;
   held: boolean;
   secondary?: boolean;
+  /** A regional, factor or bond-duration fund a plan may add but never needs. */
+  tilt?: boolean;
 }): number {
   if (item.held) return 0;
   if (item.secondary) return 5;
+  if (item.tilt) return 4;
   if (item.sleeve === "core_equity" || item.sleeve === "fixed_income") return 1;
   if (item.sleeve === "real_assets") return 2;
   // Data proxies (indices, US-domiciled ETFs) feed the market lines and beta.

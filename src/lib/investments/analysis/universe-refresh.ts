@@ -3,6 +3,7 @@ import "server-only";
 import { inArray } from "drizzle-orm";
 import { db } from "@/db/client";
 import { investListings } from "@/db/schema";
+import { TILT_EXPOSURES } from "../baseline";
 import { syncFxRates } from "../fx";
 import { budgeted, refreshRank } from "../providers/budget";
 import { redact } from "../providers/http";
@@ -20,7 +21,7 @@ import { loadUniverse, type UniverseListing } from "./inputs";
 
 /**
  * Refreshes every recommendable listing (and the VIX) within the day's call
- * budget, in rotation: core sleeves first, then by how old their latest price
+ * budget, in rotation: the core sleeves' anchors first, then by how old their latest price
  * is, so a small plan (EODHD Free, ~18 usable calls a day) brings a different
  * slice up to date each day instead of the same first few. Second listings of
  * a security come last. The analysis and the scheduler's history job both
@@ -50,13 +51,21 @@ export function secondaryListings(items: readonly UniverseListing[], home: strin
   return out;
 }
 
+const TILTS: ReadonlySet<string> = new Set(Object.values(TILT_EXPOSURES).flat());
+
 /** Refresh order: rank, then the oldest price first (none at all first), then symbol. */
 export function rotationOrder(items: readonly UniverseListing[], home: string): UniverseListing[] {
   const secondary = secondaryListings(items, home);
+  const rank = (u: UniverseListing) =>
+    refreshRank({
+      sleeve: u.sleeve,
+      held: u.held,
+      secondary: secondary.has(u.listingId),
+      tilt: u.sleeve !== "satellite" && TILTS.has(u.exposureKey ?? ""),
+    });
   return [...items].sort(
     (a, b) =>
-      refreshRank({ ...a, secondary: secondary.has(a.listingId) }) -
-        refreshRank({ ...b, secondary: secondary.has(b.listingId) }) ||
+      rank(a) - rank(b) ||
       (a.priceDay ?? "").localeCompare(b.priceDay ?? "") ||
       a.symbol.localeCompare(b.symbol),
   );
