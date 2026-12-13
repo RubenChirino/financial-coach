@@ -1057,6 +1057,59 @@ describe("a slow run", () => {
     expect(await journal(user)).toEqual([]);
   });
 
+  it("proposes instruments only when the run was saved", async () => {
+    const pass = slowClock();
+    let delay = STALE_RUN_MS;
+    const provider: MarketDataProvider = {
+      id: "fake",
+      dailyBars: async () => [],
+      intraday: async () => [],
+      quotes: async () => new Map(),
+      splits: async () => [],
+      dividends: async () => [],
+      search: async (code) => {
+        // The run times out while its last check is under way.
+        pass(delay);
+        return [
+          {
+            symbol: `${code}.US`,
+            code,
+            exchange: "US",
+            name: "Newco Inc",
+            type: "Common Stock",
+            country: "USA",
+            currency: "USD",
+            isin: null,
+          },
+        ];
+      },
+    };
+    const model = () =>
+      scripted({
+        explain: (tier) => ({
+          ...EXPLAINED,
+          proposals: tier === "moderate" ? [{ symbol: "NEWCO.US", reason: "growth" }] : [],
+        }),
+      }).resolveModel;
+    const stored = () =>
+      fixture.db
+        .select()
+        .from(schema.investListings)
+        .where(eq(schema.investListings.symbol, "NEWCO.US"));
+    const user = await newUser({ holds: true });
+
+    const late = await analyze(user, true, model(), NOW, provider);
+    expect(late).toMatchObject({ status: "failed", skipReason: "timed_out" });
+    expect(await journal(user)).toEqual([]);
+    expect(await stored()).toEqual([]);
+
+    delay = 0;
+    const saved = await analyze(user, true, model(), NOW, provider);
+    expect(saved.status).toBe("ok");
+    expect((await journal(user)).filter((j) => j.type === "security_proposed")).toHaveLength(1);
+    expect(await stored()).toHaveLength(1);
+  });
+
   it("leaves the plan of the run that took its place alone", async () => {
     const user = await newUser({ holds: true });
     const later = NOW + STALE_RUN_MS + 1;
