@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { universe } from "@/test/invest-fixtures";
 import { buildBaseline } from "../baseline";
-import { checkExplanation, withExplanation } from "./claims";
+import { checkExplanation, figuresGrounded, withExplanation } from "./claims";
 import { headlineEvidence, instrumentEvidence, registryOf } from "./evidence";
 import type { ExplainAnswer } from "./schema";
 import { baselinePlan, MAX_REASON_CHARS } from "./validate";
@@ -95,5 +95,22 @@ describe("withExplanation", () => {
     expect(world?.reason?.length).toBeLessThanOrEqual(MAX_REASON_CHARS);
     expect(world?.reason).not.toContain("‮");
     expect(told.holdings[1]?.reason).toBeNull();
+  });
+});
+
+describe("figuresGrounded", () => {
+  const facts = [{ text: "euro yields: 10y 3.14%, 1m +0.20pp" }, { text: "breadth: 1,250 of 2.5" }];
+
+  it("accepts a figure from a cited fact, rounded or in the other decimal style", () => {
+    for (const ok of ["At 3.14%", "Un 3,1 % a 10 años", "About 3%", "1.250 funds", "Calm."]) {
+      expect(figuresGrounded(ok, facts), ok).toBe(true);
+    }
+  });
+
+  it("refuses one that no cited fact has", () => {
+    for (const bad of ["At 3.2%", "It could gain 12%", "3.14% and 40%"]) {
+      expect(figuresGrounded(bad, facts), bad).toBe(false);
+    }
+    expect(figuresGrounded("At 3.14%", [])).toBe(false);
   });
 });

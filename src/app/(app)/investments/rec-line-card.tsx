@@ -13,6 +13,7 @@ import { BPS } from "@/lib/investments/types";
 import { cn } from "@/lib/utils";
 import { ActionButton } from "./fields";
 import { fmtDay, fmtPct, fmtPrice, fmtUnits, pnlColor } from "./format";
+import { LineEvidence } from "./line-evidence";
 
 /** One recommended instrument: why, the numbers behind it, and today's order. */
 
@@ -124,6 +125,10 @@ export function RecLineCard({
             </li>
           ))}
         </ul>
+      ) : null}
+
+      {line.quant ? (
+        <LineEvidence quant={line.quant} weightBps={line.weightBps} intlLocale={intlLocale} />
       ) : null}
 
       {line.sources.length > 0 ? (

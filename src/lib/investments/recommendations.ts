@@ -14,7 +14,7 @@ import type { QuantLine } from "./analysis/quant";
 import { type AnalysisStep, analysisStep, STALE_RUN_MS } from "./analysis/run";
 import { currentWeights } from "./analysis/stability";
 import { isStatKey, type StatValue } from "./analysis/stat-keys";
-import { isRecord, parseJson } from "./analysis/stored-json";
+import { isRecord, jsonPart, parseJson } from "./analysis/stored-json";
 import { baselinePlan, type PlanHolding, type ResolvedSource } from "./analysis/validate";
 import {
   type Baseline,
@@ -24,6 +24,7 @@ import {
   type PickReason,
 } from "./baseline";
 import { assumptionsWithout, type Cma, liveReturns, type SleeveAssumption } from "./cma";
+import { type BriefView, type PlanChange, parseBrief, parseChange } from "./last-run";
 import { sizingSettingsOf } from "./money";
 import type { DropReason, OrderRules } from "./orders";
 import type { PortfolioView } from "./portfolio";
@@ -161,6 +162,8 @@ export interface TierView {
   continuity: string | null;
   /** The last run used the model but this tier didn't get its checked explanation. */
   modelNote: ModelNote | null;
+  /** What the last finished run did with this plan; null for previews and before it was recorded. */
+  change: PlanChange | null;
   lines: RecLine[];
   /** The plan as recommended, dismissed lines included; what the lines leave is cash. */
   weights: SleeveWeights;
@@ -200,6 +203,8 @@ export interface AnalysisData {
   fresh: number;
   /** Symbols without a current price, left out of the candidates (at most 20). */
   stale: string[];
+  /** Data provider calls the run spent, and the day's it left; null without a known quota. */
+  calls: { used: number; left: number } | null;
 }
 
 export interface LlmState {
@@ -233,6 +238,8 @@ export interface RecommendationsView {
   holdingsValueCents: number;
   tiers: TierView[];
   lastAnalysis: AnalysisSummary | null;
+  /** How the AI read the market in the last finished run; null when it didn't. */
+  brief: { at: number | null; view: BriefView } | null;
   llm: LlmState;
   /** What an empty projection setting means today: current rates, or the defaults. */
   baseAssumptions: Record<Sleeve, SleeveAssumption>;
@@ -353,7 +360,9 @@ export function parseAnalysisData(text: string | null): AnalysisData | null {
   const stale = (Array.isArray(data.stale) ? data.stale : [])
     .filter((s): s is string => typeof s === "string")
     .slice(0, 20);
-  return { total, fresh: Math.min(fresh, total), stale };
+  const [used, left] = [numberOrNull(data.callsUsed), numberOrNull(data.callsLeft)];
+  const calls = used !== null && left !== null && used >= 0 && left >= 0 ? { used, left } : null;
+  return { total, fresh: Math.min(fresh, total), stale, calls };
 }
 
 /** `usage_json`: the run's calls, tokens and estimated cost. */
@@ -578,6 +587,7 @@ function savedTier(
   rows: readonly CurrentRecRow[],
   stored: ReadonlyMap<number, StoredAnalysis>,
   modelNote: ModelNote | null,
+  change: PlanChange | null,
   ctx: Ctx,
 ): TierView {
   const first = rows[0];
@@ -600,6 +610,7 @@ function savedTier(
       summary: textOrNull(output?.summary),
       continuity: textOrNull(output?.continuity),
       modelNote,
+      change,
       lines: rows.map((r) => savedLine(r, ctx)),
       missing,
     },
@@ -631,6 +642,7 @@ function previewTier(
       summary: null,
       continuity: null,
       modelNote,
+      change: null,
       lines: plan.holdings.flatMap((h) => {
         const line = previewLine(h, pickReasons.get(h.listingId) ?? [], ctx);
         return line ? [line] : [];
@@ -721,6 +733,32 @@ async function lastAnalysis(
   };
 }
 
+/** The last run that finished: one going now has nothing to show yet. */
+async function finishedRun(userId: number) {
+  const [row] = await db
+    .select({
+      startedAt: investAnalyses.startedAt,
+      brief: jsonPart(investAnalyses.outputJson, "$.brief"),
+      validationJson: investAnalyses.validationJson,
+    })
+    .from(investAnalyses)
+    .where(
+      and(
+        eq(investAnalyses.userId, userId),
+        eq(investAnalyses.kind, "full"),
+        inArray(investAnalyses.status, ["ok", "skipped"]),
+      ),
+    )
+    .orderBy(desc(investAnalyses.id))
+    .limit(1);
+  if (!row) return { brief: null, validation: null };
+  const view = parseBrief(parseJson(row.brief));
+  return {
+    brief: view && { at: row.startedAt?.getTime() ?? null, view },
+    validation: parseJson(row.validationJson),
+  };
+}
+
 async function storedAnalyses(ids: readonly number[]): Promise<Map<number, StoredAnalysis>> {
   if (ids.length === 0) return new Map();
   const rows = await db
@@ -784,9 +822,10 @@ export async function getRecommendations(
 ): Promise<RecommendationsView> {
   const now = opts.now ?? Date.now();
   const inputs = await loadAnalysisInputs(userId, now, { portfolio: opts.portfolio });
-  const [current, last, llm] = await Promise.all([
+  const [current, last, finished, llm] = await Promise.all([
     currentPlanRows(userId),
     lastAnalysis(userId, now),
+    finishedRun(userId),
     llmStateFor(userId),
   ]);
   const ctx: Ctx = {
@@ -817,7 +856,10 @@ export async function getRecommendations(
     const rows = current.get(tier) ?? [];
     const note = noteFor(last, tier);
     const baseline = baselines.get(tier);
-    if (rows.length > 0 || !baseline) return savedTier(tier, rows, stored, note, ctx);
+    if (rows.length > 0 || !baseline) {
+      const change = parseChange(tierEntry(finished.validation, tier));
+      return savedTier(tier, rows, stored, note, change, ctx);
+    }
     return previewTier(tier, baseline, sources, note, ctx);
   });
 
@@ -844,6 +886,7 @@ export async function getRecommendations(
     holdingsValueCents: inputs.holdingsValueCents,
     tiers,
     lastAnalysis: last?.summary ?? null,
+    brief: finished.brief,
     llm,
     baseAssumptions: assumptionsWithout(liveReturns(inputs.macro, inputs.home)),
   };

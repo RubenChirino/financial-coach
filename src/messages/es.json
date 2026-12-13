@@ -1995,8 +1995,6 @@
           },
           "modelLocal": "Modelo de IA: {model}, en este ordenador.",
           "modelCloud": "Modelo de IA: {model} de {provider}, en la nube.",
-          "dataAll": "Datos de mercado: los {total} instrumentos tienen precios al día.",
-          "dataPartial": "Datos de mercado: {fresh} de {total} instrumentos tienen precios al día. Sin precio al día: {stale}.",
           "usage": "El modelo de IA respondió {calls, plural, one {# petición} other {# peticiones}} ({tokens} tokens).",
           "usageCost": "El modelo de IA respondió {calls, plural, one {# petición} other {# peticiones}} ({tokens} tokens): unos {cost} a precio de tarifa.",
           "done": "Análisis terminado.",
@@ -2293,7 +2291,94 @@
           "traspasos": "En España puedes mover dinero entre fondos de inversión sin pagar impuestos hasta que vendas (un traspaso). Los ETF no se benefician: vender uno para comprar otro es una venta que tributa. Un fondo indexado que replique el mismo índice es una alternativa si eso te importa.",
           "accumulating": "Las clases de acumulación reinvierten los dividendos, así que no tributan hasta que vendes."
         },
-        "risk": "Riesgo {level} de {of}"
+        "risk": "Riesgo {level} de {of}",
+        "brief": {
+          "title": "El mercado, según la IA",
+          "regimes": {
+            "supportive": "Favorable",
+            "mixed": "Mixto",
+            "stressed": "En tensión"
+          },
+          "data": "Datos en los que se apoya",
+          "headlines": "Titulares en los que se apoya",
+          "facts": {
+            "trend": "Bolsa mundial frente a su media de 200 sesiones",
+            "vix": "VIX (oscilaciones esperadas)",
+            "eurusd": "EUR/USD",
+            "breadth": "Acciones y fondos por encima de su media de 200 sesiones",
+            "eur_yields": "Interés del euro a 10 años",
+            "estr": "Interés del euro a un día",
+            "us_yields": "Interés de EE. UU. a 10 años",
+            "us_breakeven": "Inflación que descuenta el mercado, EE. UU. a 10 años",
+            "us_hy_spread": "Interés extra de la deuda empresarial de riesgo de EE. UU.",
+            "us_ig_spread": "Interés extra de la deuda empresarial sólida de EE. UU.",
+            "data": "Lo al día que estaban los precios",
+            "other": "Dato de mercado"
+          },
+          "points": "puntos",
+          "score": "{symbol} · puntuación frente a similares",
+          "assumption": "Hipótesis de la app a largo plazo: {sleeve}",
+          "note": "Lo escribió el modelo de IA a partir de los datos y titulares que aparecen bajo cada punto. Describe lo que está pasando, no predice lo que vendrá, y apenas mueve el plan."
+        },
+        "data": {
+          "prices": "Instrumentos con precio al día",
+          "calls": "Consultas de datos de mercado gastadas",
+          "of": "{part} de {whole}",
+          "stale": "Fuera por no tener precio al día: {symbols}{more, plural, =0 {} other { y # más}}.",
+          "staleUnnamed": "El resto quedó fuera de los planes.",
+          "callsNone": "Ese día no quedaban consultas, así que el análisis usó los precios ya guardados.",
+          "callsHint": "De las que el análisis podía usar ese día; unas pocas se reservan para cuando abres la app."
+        },
+        "change": {
+          "title": "Qué cambió el último análisis",
+          "decision": {
+            "replace": "Plan cambiado",
+            "keep": "Plan mantenido"
+          },
+          "replaced": {
+            "first": "Es el primer plan de este nivel, así que no hay nada con lo que compararlo.",
+            "invalid_instrument": "Uno de los instrumentos ya no se podía recomendar.",
+            "sleeve_moved": "Una parte de la mezcla se movió 3 puntos o más.",
+            "tilt_moved": "Un fondo secundario se movió 3 puntos o más.",
+            "quant_plan": "El plan del optimizador sustituyó al basado en reglas.",
+            "model_review": "Se añadió al plan la opinión o la explicación de la IA."
+          },
+          "replacedPlain": "El plan se actualizó.",
+          "keptCost": "El nuevo cálculo pedía un cambio, pero no compensaba: una mejora esperada del {gain} frente a un {cost} en comisiones e impuestos, ambos sobre el total de la cartera.",
+          "keptSame": "El nuevo cálculo dio el mismo plan.",
+          "kept": "El nuevo cálculo se parece tanto a este plan que cambiarlo solo añadiría costes.",
+          "moved": "Pesos que se movieron",
+          "wouldMove": "Lo que habría movido",
+          "cash": "Efectivo",
+          "to": "a"
+        },
+        "evidence": {
+          "factors": "Frente a instrumentos parecidos",
+          "factorsNote": "0 es la media; a la derecha, mejor. Cada unidad es una desviación típica.",
+          "names": {
+            "momentum": "Evolución del último año",
+            "trend": "Tendencia del precio",
+            "lowVol": "Oscilaciones menores",
+            "recovery": "Cerca de su máximo de 1 año",
+            "quality": "Rentabilidad y deuda",
+            "value": "Beneficios para su precio",
+            "growth": "Crecimiento de ingresos"
+          },
+          "ai": "Opinión de la IA",
+          "aiNote": "Frente al fondo principal de su parte, a 6-12 meses. Es un indicio débil entre varios.",
+          "views": {
+            "muchBetter": "Claramente favorable",
+            "better": "Algo favorable",
+            "neutral": "Neutral",
+            "worse": "Algo desfavorable",
+            "muchWorse": "Claramente desfavorable"
+          },
+          "confidence": "Confianza: {value}",
+          "risk": "Riesgo que aporta",
+          "riskNote": "Si aporta más riesgo que peso, oscila más que el resto del plan.",
+          "ofPlan": "Parte del plan",
+          "ofRisk": "Parte del riesgo"
+        }
       },
       "alerts": {
         "loadError": "No se pudieron cargar las alertas. Tus operaciones están bien; inténtalo de nuevo en un momento.",
@@ -2450,7 +2535,21 @@
         "method": "Fuera de muestra: cada plan cuenta solo desde la sesión siguiente a cuando se hizo, con sus pesos y reequilibrio diario; la liquidez no rinde. Rentabilidad ponderada por tiempo, en tu divisa, con dividendos reinvertidos, antes de costes e impuestos. Los resultados pasados no garantizan los futuros.",
         "line": "Línea",
         "from": "Desde",
-        "return": "Rentabilidad"
+        "return": "Rentabilidad",
+        "attribution": {
+          "title": "Qué aportó cada paso",
+          "baseline": "Plan basado en reglas",
+          "optimizer": "Optimizador",
+          "ai": "Opiniones de la IA",
+          "patience": "No cambiar el plan cada vez",
+          "note": "Desde el {day}, en puntos porcentuales y antes de costes. En poco tiempo, casi todo es suerte."
+        },
+        "calibration": {
+          "title": "Cuántas veces acertó la IA",
+          "horizon": "{months, plural, other {A los # meses}}: {hits} de {views} opiniones favorables superaron a instrumentos parecidos.",
+          "waiting": "Muy pocas de sus opiniones son lo bastante antiguas para juzgarlas (hacen falta {min} a lo largo de al menos 6 meses). Hasta entonces, su opinión mantiene el peso inicial, que es pequeño.",
+          "measured": "Solo por azar acertaría cerca de la mitad. Con este historial, su opinión conserva el {factor} de su peso inicial."
+        }
       },
       "memory": {
         "title": "Lo que recuerda el asesor",
@@ -2476,7 +2575,7 @@
           "sleeve_moved": "una parte se movió 3 puntos o más",
           "tilt_moved": "un fondo complementario (regional, de factor o de bonos) se movió 3 puntos o más",
           "quant_plan": "el optimizador ajustó el plan basado en reglas",
-          "model_review": "el modelo cambió una elección"
+          "model_review": "se añadió la opinión o la explicación del modelo de IA"
         },
         "alertKinds": {
           "exit": "salida",

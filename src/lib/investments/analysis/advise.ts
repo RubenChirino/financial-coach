@@ -31,8 +31,8 @@ import type { ResolvedSource, TierPlan } from "./validate";
  * become: a rating per instrument for the optimizer, and the material an
  * explanation is written from.
  *
- * The questions are about public data only and are the same whoever asks:
- * holdings, money and profile stay out of them.
+ * The questions are about public data only and are the same whoever asks, but
+ * for the language of the brief: holdings, money and profile stay out of them.
  */
 
 const DAY_MS = 86_400_000;
@@ -142,6 +142,7 @@ export interface ViewsInput {
   news: NewsDesk;
   registry: Registry;
   now: number;
+  language: "en" | "es";
   onStep: (step: "brief" | "research") => void;
   /** Opinions the same model gave earlier today, by `researchHash`. */
   cached: (model: string) => Promise<ReadonlyMap<string, StoredOpinion>>;
@@ -169,6 +170,7 @@ export async function gatherViews(ctx: StageContext, input: ViewsInput): Promise
       assumptions: input.assumptions,
       exposures: exposureRows(drafts, rated),
       headlines: news.general.slice(0, GENERAL_HEADLINES).map((h) => toPrompt(h, now)),
+      language: input.language,
     },
     registry,
   );

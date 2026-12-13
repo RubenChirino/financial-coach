@@ -47,6 +47,37 @@ export interface Checked {
 
 const HAS_DIGIT = /\d/;
 
+const FIGURE = /\d+(?:[.,]\d+)*/g;
+
+/** The ways to read a written figure: "3,1" is 3.1, and "5.000" may be 5 or 5000. */
+function readings(figure: string): { value: number; decimals: number }[] {
+  const parts = figure.split(/[.,]/);
+  const whole = { value: Number(parts.join("")), decimals: 0 };
+  if (parts.length === 1) return [whole];
+  const last = parts.at(-1) ?? "";
+  const decimal = {
+    value: Number(`${parts.slice(0, -1).join("")}.${last}`),
+    decimals: last.length,
+  };
+  return last.length === 3 ? [decimal, whole] : [decimal];
+}
+
+/**
+ * Whether every figure in a text is in one of the facts it cites, rounded or
+ * not, in either decimal style. It says nothing about what the figure is said
+ * to mean; it only stops one that came from nowhere.
+ */
+export function figuresGrounded(text: string, cites: readonly Pick<Evidence, "text">[]): boolean {
+  const known = cites.flatMap((c) =>
+    (c.text.match(FIGURE) ?? []).flatMap((f) => readings(f).map((r) => r.value)),
+  );
+  return (text.match(FIGURE) ?? []).every((f) =>
+    readings(f).some(({ value, decimals }) =>
+      known.some((k) => Math.abs(k - value) <= 0.5 * 10 ** -decimals + 1e-9),
+    ),
+  );
+}
+
 function checkClaims(
   raw: readonly ClaimAnswer[],
   about: string,

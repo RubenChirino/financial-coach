@@ -133,13 +133,33 @@ describe("runBrief", () => {
   });
   const brief = async (...regimes: string[]) => {
     const { ctx, handle } = model([...regimes.map(reads), new LlmBadAnswer("no")]);
-    const input = { market, assumptions: [], exposures: [], headlines: [] };
+    const input = {
+      market,
+      assumptions: [],
+      exposures: [],
+      headlines: [],
+      language: "es" as const,
+    };
     return runBrief(ctx, handle, input, registryOf(market));
   };
 
   it("takes the statements from an answer with the middle reading", async () => {
     const b = await brief("stressed", "supportive", "mixed");
     expect(b).toMatchObject({ regime: "mixed", drivers: [{ text: "It looks mixed." }] });
+  });
+
+  it("drops a statement with a figure that its facts don't have", async () => {
+    const vix: Evidence[] = [{ id: "M:vix", text: "VIX 17.3" }];
+    const driver = (text: string) => ({ text, cites: ["M:vix"] });
+    const answer = {
+      regime: "mixed",
+      drivers: [driver("El VIX está en 17,3."), driver("The VIX is at 40."), driver("It is calm.")],
+      exposures: [],
+    };
+    const { ctx, handle } = model([answer, answer, answer]);
+    const input = { market: vix, assumptions: [], exposures: [], headlines: [] };
+    const b = await runBrief(ctx, handle, { ...input, language: "es" }, registryOf(vix));
+    expect(b?.drivers.map((d) => d.text)).toEqual(["El VIX está en 17,3.", "It is calm."]);
   });
 
   it("gives no reasons for a reading that no answer gave", async () => {

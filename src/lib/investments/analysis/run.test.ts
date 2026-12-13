@@ -612,6 +612,9 @@ describe("analysis run", () => {
     const output = JSON.parse(row.outputJson!);
     expect(output.brief).toMatchObject({ regime: "supportive", samples: 3 });
     expect(output.research["ASML.AS"]).toMatchObject({ view: 1, samples: 3 });
+    // The brief reaches the page in the user's language, with what it rests on.
+    const asked = model.calls.find((c) => c.stage === "brief")!.prompt;
+    expect(asked).toContain("Write every text in Spanish.");
     // Each step's plan is on record, so its part in the result can be measured.
     const { code, final } = output.aggressive.plans;
     expect(code.map((l: number[]) => l[0])).toContain(listingIds.get("WRLD.XETRA"));
@@ -626,12 +629,23 @@ describe("analysis run", () => {
     const view = await getRecommendations(user, { now: NOW });
     expect(view.tiers[2]).toMatchObject({ origin: "llm", aiRole: "views" });
     expect(view.lastAnalysis?.usage).toMatchObject({ calls: 12, tokens: 18_000 });
+    expect(view.brief?.view.regime).toBe("supportive");
+    expect(view.brief?.view.drivers[0]?.sources.length).toBeGreaterThan(0);
+    expect(view.tiers[2]?.change).toMatchObject({ decision: "replace", reason: "first" });
 
     // The same facts the same day: the research is reused, not paid for again.
     const again = scripted({}, CLOUD);
     const second = await analyze(user, true, again.resolveModel, NOW + 60_000);
     expect(again.count("research")).toBe(0);
     expect(JSON.parse(second.outputJson!).reused).toBe(2);
+    // The same plan again: kept, with nothing to list.
+    const kept = await getRecommendations(user, { now: NOW + 60_000 });
+    expect(kept.tiers[2]?.change).toEqual({
+      decision: "keep",
+      reason: null,
+      worth: null,
+      lines: [],
+    });
     // The next day it is asked again.
     const tomorrow = scripted({}, CLOUD);
     await analyze(user, true, tomorrow.resolveModel, NOW + 86_400_000);

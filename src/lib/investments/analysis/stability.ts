@@ -36,13 +36,15 @@ export interface CurrentRec {
   rationale: string | null;
 }
 
-export type ReplaceReason =
-  | "first"
-  | "invalid_instrument"
-  | "sleeve_moved"
-  | "tilt_moved"
-  | "quant_plan"
-  | "model_review";
+export const REPLACE_REASONS = [
+  "first",
+  "invalid_instrument",
+  "sleeve_moved",
+  "tilt_moved",
+  "quant_plan",
+  "model_review",
+] as const;
+export type ReplaceReason = (typeof REPLACE_REASONS)[number];
 
 /** Which plans may replace which: each kind builds on the one before. */
 const RANK: Readonly<Record<RecOrigin, number>> = { baseline: 0, quant: 1, llm: 2 };

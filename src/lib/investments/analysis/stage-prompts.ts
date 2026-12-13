@@ -15,7 +15,8 @@ import {
 /**
  * One prompt per stage of the analysis. Pure.
  *
- * The brief and the research see public data only, the same for every user.
+ * The brief and the research see public data only, the same for every user but
+ * for the language the brief is written in.
  * The explainer also sees the investor's rounded situation. The critic sees
  * the claims and the facts they cite, and nothing about who wrote them or
  * why. None of them is asked for a weight.
@@ -34,6 +35,9 @@ const STAT_LEGEND =
   "Stat keys: ret1m, ret6m, ret1y are total returns in the investor's currency; ret3y and ret5y are per year; vol1y is annual volatility; volRatio is recent over usual volatility; maxDD is the worst fall on record; dd52w is the distance from the 52-week high; sma200gap is the distance from the 200-day average; beta is against global equities; ter is the yearly fund cost. revGrowth, netMargin, roe, debtEq and earnYield come from public filings and can be months old. `score` compares an instrument with its peers in standard deviations (0 is average).";
 
 const VIEW_SCALE = `\`view\` goes from -${MAX_VIEW} to +${MAX_VIEW}: 0 means no evidence either way, ±1 a modest reason, ±${MAX_VIEW} a strong and well-supported one. Most honest views are between -1 and +1. \`confidence\` (0 to 1) is how much the cited facts support that view; above 0.7 needs several independent facts that agree. Momentum, trend and valuation explain only a little of what comes next, and a single headline explains less.`;
+
+const writeIn = (language: "en" | "es") =>
+  `Write every text in ${language === "es" ? "Spanish" : "English"}.`;
 
 function instructions(role: string, rules: readonly string[]): string {
   return [role, "", "Rules:", ...rules.map((r, i) => `${i + 1}. ${r}`)].join("\n");
@@ -71,6 +75,8 @@ export interface BriefInput {
   assumptions: readonly Evidence[];
   exposures: readonly ExposureRow[];
   headlines: readonly PromptHeadline[];
+  /** `drivers` are shown to the reader as they are. */
+  language: "en" | "es";
 }
 
 const BRIEF_INSTRUCTIONS = instructions(
@@ -78,7 +84,7 @@ const BRIEF_INSTRUCTIONS = instructions(
   [
     ...SHARED_RULES,
     `\`regime\` is one of: ${REGIMES.join(", ")}.`,
-    "`drivers` lists 2 to 5 short statements about what matters most now, each with the facts behind it.",
+    "`drivers` lists 2 to 5 short statements about what matters most now, each with the facts behind it. A non-expert investor reads them: plain language, what is happening and not what will happen. Write a figure only if a fact the statement cites has it.",
     `\`exposures\` has one entry per row of EXPOSURES, same spelling. ${VIEW_SCALE} An exposure without at least one cited fact is ignored.`,
     "Compare like with like: a view is about this exposure against its `versus`, not about whether markets will rise.",
     STAT_LEGEND,
@@ -101,6 +107,7 @@ export function briefPrompt(input: BriefInput): BuiltPrompt {
           )
         : ["- none"]),
       ...headlineBlock(input.headlines),
+      writeIn(input.language),
     ].join("\n"),
   };
 }
@@ -311,7 +318,7 @@ export function explainPrompt(input: ExplainInput): BuiltPrompt {
       ...(brief ? [`MARKET READING: ${brief.regime}. ${brief.drivers.join(" ")}`.trim()] : []),
       `KNOWN: ${input.known.join(", ") || "none"}`,
       ...headlineBlock(input.headlines),
-      `Write every text in ${input.language === "es" ? "Spanish" : "English"}.`,
+      writeIn(input.language),
     ].join("\n"),
   };
 }

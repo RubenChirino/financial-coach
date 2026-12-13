@@ -25,6 +25,19 @@ export interface MacroValue {
 export interface Fact {
   key: string;
   text: string;
+  /** Its main number, for the page: the text is English and for the model. */
+  value?: FactValue;
+}
+
+/**
+ * "number": as it is; "percent": a level (0.031 = 3.1%); "change": a signed
+ * move (0.05 = +5%); "points": percentage points (3.1).
+ */
+export type FactFormat = "number" | "percent" | "change" | "points";
+
+export interface FactValue {
+  value: number;
+  format: FactFormat;
 }
 
 export type MacroSnapshot = Partial<Record<string, MacroValue>>;
@@ -85,6 +98,19 @@ function spread(v: MacroValue | undefined, label: string): string | null {
 }
 
 export function macroFacts(s: MacroSnapshot): Fact[] {
+  /** Yields and rates are stored in percent. */
+  const rate = (v: MacroValue | undefined): FactValue | undefined =>
+    v && { value: v.value / 100, format: "percent" };
+  const points = (v: MacroValue | undefined): FactValue | undefined =>
+    v && { value: v.value, format: "points" };
+  const values: Record<string, FactValue | undefined> = {
+    eur_yields: rate(s.ea_aaa_10y),
+    estr: rate(s.estr),
+    us_yields: rate(s.us_10y),
+    us_breakeven: rate(s.us_breakeven_10y),
+    us_hy_spread: points(s.us_hy_oas),
+    us_ig_spread: points(s.us_ig_oas),
+  };
   const lines: Record<string, string | null> = {
     eur_yields: curve(s.ea_aaa_2y, s.ea_aaa_10y, "euro AAA government yields"),
     estr: s.estr ? `€STR (euro overnight rate) ${pct(s.estr.value)}${change(s.estr)}` : null,
@@ -97,5 +123,8 @@ export function macroFacts(s: MacroSnapshot): Fact[] {
     us_hy_spread: spread(s.us_hy_oas, "US high-yield credit spread"),
     us_ig_spread: spread(s.us_ig_oas, "US investment-grade credit spread"),
   };
-  return Object.entries(lines).flatMap(([key, text]) => (text === null ? [] : [{ key, text }]));
+  return Object.entries(lines).flatMap(([key, text]): Fact[] => {
+    const value = values[key];
+    return text === null ? [] : [{ key, text, ...(value && { value }) }];
+  });
 }

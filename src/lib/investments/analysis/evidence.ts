@@ -1,5 +1,5 @@
 import type { Cma } from "../cma";
-import type { Fact } from "../macro/lines";
+import type { Fact, FactValue } from "../macro/lines";
 import { SLEEVES, type Tier } from "../types";
 import type { Candidate } from "./candidates";
 import { factorLine } from "./factors";
@@ -33,6 +33,8 @@ export interface Evidence {
   /** For the card: the statistic or headline behind it. */
   stat?: StatValue;
   source?: ResolvedSource;
+  /** For the page: a market reading's main number. */
+  value?: FactValue;
 }
 
 /** Evidence by upper-cased id. */
@@ -89,7 +91,11 @@ export function instrumentEvidence(c: Instrument): Evidence[] {
 }
 
 export function marketEvidence(facts: readonly Fact[]): Evidence[] {
-  return facts.map((f) => ({ id: `M:${f.key}`, text: f.text }));
+  return facts.map((f) => ({
+    id: `M:${f.key}`,
+    text: f.text,
+    ...(f.value && { value: f.value }),
+  }));
 }
 
 export function investorEvidence(facts: readonly Fact[]): Evidence[] {

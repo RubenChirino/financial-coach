@@ -316,40 +316,51 @@ export interface RegimeInput {
   breadth: { above: number; total: number } | null;
 }
 
+function trendFact({ bench, home }: RegimeInput): Fact | null {
+  const s = bench?.stats;
+  if (!bench || !s) return null;
+  const gap = s.sma200Gap;
+  const parts: string[] = [];
+  if (s.returns.m1 !== null) parts.push(`1m ${signedPct(s.returns.m1)}`);
+  if (s.returns.y1 !== null) parts.push(`1y ${signedPct(s.returns.y1)}`);
+  if (gap !== null) {
+    const side = gap >= 0 ? "above" : "below";
+    parts.push(`${Math.abs(gap * 100).toFixed(1)}% ${side} its 200-day average`);
+  }
+  if (parts.length === 0) return null;
+  return {
+    key: "trend",
+    text: `${bench.symbol} (core equity, in ${home}): ${parts.join(", ")}`,
+    ...(gap !== null && { value: { value: gap, format: "change" } }),
+  };
+}
+
 /** Market-wide context for the model, in English. Public data only. */
 export function regimeFacts(input: RegimeInput): Fact[] {
-  const facts: Fact[] = [];
-  const s = input.bench?.stats;
-  if (input.bench && s) {
-    const parts = [
-      ...(s.returns.m1 !== null ? [`1m ${signedPct(s.returns.m1)}`] : []),
-      ...(s.returns.y1 !== null ? [`1y ${signedPct(s.returns.y1)}`] : []),
-      ...(s.sma200Gap !== null
-        ? [
-            `${Math.abs(s.sma200Gap * 100).toFixed(1)}% ${s.sma200Gap >= 0 ? "above" : "below"} its 200-day average`,
-          ]
-        : []),
-    ];
-    if (parts.length > 0) {
-      facts.push({
-        key: "trend",
-        text: `${input.bench.symbol} (core equity, in ${input.home}): ${parts.join(", ")}`,
-      });
-    }
-  }
+  const trend = trendFact(input);
+  const facts: Fact[] = trend ? [trend] : [];
   if (input.vix !== null && Number.isFinite(input.vix)) {
-    facts.push({ key: "vix", text: `VIX ${input.vix.toFixed(1)}` });
+    facts.push({
+      key: "vix",
+      text: `VIX ${input.vix.toFixed(1)}`,
+      value: { value: input.vix, format: "number" },
+    });
   }
   if (input.eurUsd) {
     const { now, monthAgo } = input.eurUsd;
     const change = monthAgo ? ` (1m ${signedPct(now / monthAgo - 1)})` : "";
-    facts.push({ key: "eurusd", text: `EUR/USD ${now.toFixed(4)}${change}` });
+    facts.push({
+      key: "eurusd",
+      text: `EUR/USD ${now.toFixed(4)}${change}`,
+      value: { value: now, format: "number" },
+    });
   }
   if (input.breadth && input.breadth.total >= 5) {
     const share = Math.round((input.breadth.above / input.breadth.total) * 100);
     facts.push({
       key: "breadth",
       text: `breadth: ${share}% of ${input.breadth.total} equity instruments above their 200-day average`,
+      value: { value: share / 100, format: "percent" },
     });
   }
   return facts;
@@ -777,7 +788,7 @@ async function advise(
   llm: LlmUse,
   desk: Omit<Desk, "views" | "registry" | "market">,
   onStep: (step: AnalysisStep) => void,
-): Promise<{ outcomes: TierOutcome[]; views: Views | null }> {
+): Promise<{ outcomes: TierOutcome[]; views: Views | null; registry: Registry }> {
   const market = marketEvidence(ctx.market.facts);
   const assumptions = assumptionEvidence(ctx.inputs.cma);
   const registry = publicEvidence(drafts, market, assumptions, desk.news);
@@ -791,6 +802,7 @@ async function advise(
         news: desk.news,
         registry,
         now: ctx.now,
+        language: ctx.language,
         onStep,
         cached: (model) => cachedResearch(ctx.userId, model, ctx.now),
       });
@@ -830,7 +842,7 @@ async function advise(
     if (words) o.plan = withExplanation(o.plan, words, (id) => ctx.market.byId.get(id));
     if (words || o.rated > 0) llm.used = true;
   }
-  return { outcomes, views };
+  return { outcomes, views, registry };
 }
 
 // ---------------------------------------------------------------------------
@@ -918,13 +930,16 @@ function storedClaims(o: TierOutcome) {
   };
 }
 
-function storedViews(views: Views | null) {
+function storedViews({ views, registry }: { views: Views | null; registry: Registry }) {
   if (!views) return {};
   const { brief, research } = views;
+  const cited = new Set(brief?.drivers.flatMap((d) => d.cites) ?? []);
   return {
     brief: brief && {
       regime: brief.regime,
       drivers: brief.drivers,
+      // As they were then: the page shows each statement with what it rests on.
+      sources: [...cited].flatMap((id) => registry.get(id.toUpperCase()) ?? []),
       samples: brief.samples,
       exposures: Object.fromEntries(brief.exposures),
     },
@@ -954,6 +969,26 @@ function valueOfSwitch(ctx: RunContext, o: TierOutcome, rows: readonly CurrentRe
     // Without permission to sell, nothing is sold: no fee and no tax.
     return { buyRate: feeRate, sellRate: ctx.inputs.allowSells ? feeRate + taxRate : 0 };
   });
+}
+
+/**
+ * Each weight that differs between the plan in force and this run's, cash
+ * included, whether or not it was adopted.
+ */
+function storedChange(ctx: RunContext, o: TierOutcome, d: StabilityDecision | undefined) {
+  const rows = ctx.current.get(o.tier) ?? [];
+  const before = new Map(previousForPrompt(rows).map((r) => [r.symbol, r.weightPct * 100]));
+  const after = new Map(o.plan.holdings.map((h) => [h.symbol, h.weightBps]));
+  if (o.plan.cashBps > 0) after.set(CASH_SYMBOL, o.plan.cashBps);
+  const worth = d?.action === "keep" ? d.notWorthIt : undefined;
+  return {
+    changes: [...new Set([...before.keys(), ...after.keys()])]
+      .map((s) => [s, Math.round(before.get(s) ?? 0), after.get(s) ?? 0] as const)
+      .filter(([, b, a]) => b !== a),
+    ...(worth && {
+      worth: { gainBps: Math.round(worth.gainBps), costBps: Math.round(worth.costBps) },
+    }),
+  };
 }
 
 /** A plan's weights by listing, for the track record of each step that made it. */
@@ -998,9 +1033,10 @@ async function persist(
   outcomes: readonly TierOutcome[],
   llm: LlmUse,
   digest: string | null,
-  views: Views | null,
+  read: { views: Views | null; registry: Registry },
   usage: RunUsage,
 ): Promise<void> {
+  const { views } = read;
   const at = new Date(ctx.now);
   const blocked = new Set(
     ctx.inputs.universe.filter((u) => u.blocked !== null).map((u) => u.listingId),
@@ -1129,11 +1165,12 @@ async function persist(
             claims: storedClaims(o),
             answer: storedAnswer(o.explained?.answer),
           })),
-          ...storedViews(views),
+          ...storedViews(read),
         }),
         validationJson: JSON.stringify(
           byTier(outcomes, (o) => ({
             ...tiersPayload[o.tier],
+            ...storedChange(ctx, o, decisions.get(o.tier)),
             issues: [...(o.explained?.issues ?? []), ...(o.critique?.issues ?? [])],
             notes: o.explained?.notes ?? [],
             critic: o.critique && {
@@ -1245,7 +1282,7 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
       return handle;
     },
   };
-  const { outcomes, views } = await advise(ctx, drafts, llm, { stages, news }, (step) =>
+  const { outcomes, views, registry } = await advise(ctx, drafts, llm, { stages, news }, (step) =>
     steps.set(analysisId, step),
   );
 
@@ -1269,7 +1306,7 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
       market.data = { ...market.data, callsUsed, callsLeft: budget.left };
     }
   }
-  await persist(ctx, outcomes, llm, digest, views, meter.total());
+  await persist(ctx, outcomes, llm, digest, { views, registry }, meter.total());
 }
 
 /**

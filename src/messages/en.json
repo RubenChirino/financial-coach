@@ -1995,8 +1995,6 @@
           },
           "modelLocal": "AI model: {model}, running on this computer.",
           "modelCloud": "AI model: {model} from {provider}, in the cloud.",
-          "dataAll": "Market data: all {total} instruments have current prices.",
-          "dataPartial": "Market data: {fresh} of {total} instruments have current prices. Without a current price: {stale}.",
           "usage": "The AI model answered {calls, plural, one {# request} other {# requests}} ({tokens} tokens).",
           "usageCost": "The AI model answered {calls, plural, one {# request} other {# requests}} ({tokens} tokens): about {cost} at list prices.",
           "done": "Analysis finished.",
@@ -2293,7 +2291,94 @@
           "traspasos": "In Spain you can move money between investment funds without paying tax until you sell (a traspaso). ETFs don't qualify: selling one to buy another is a taxable sale. An index fund tracking the same index is an alternative if that matters to you.",
           "accumulating": "Accumulating share classes reinvest dividends, so there's no tax on them until you sell."
         },
-        "risk": "Risk {level} of {of}"
+        "risk": "Risk {level} of {of}",
+        "brief": {
+          "title": "The market, as the AI reads it",
+          "regimes": {
+            "supportive": "Supportive",
+            "mixed": "Mixed",
+            "stressed": "Under stress"
+          },
+          "data": "Data behind it",
+          "headlines": "Headlines behind it",
+          "facts": {
+            "trend": "World shares vs their 200-day average",
+            "vix": "VIX (expected swings)",
+            "eurusd": "EUR/USD",
+            "breadth": "Shares and funds above their 200-day average",
+            "eur_yields": "10-year euro yield",
+            "estr": "Euro overnight rate",
+            "us_yields": "10-year US yield",
+            "us_breakeven": "Inflation priced in, US 10 years",
+            "us_hy_spread": "Extra yield on risky US corporate debt",
+            "us_ig_spread": "Extra yield on solid US corporate debt",
+            "data": "How current the prices were",
+            "other": "Market data"
+          },
+          "points": "points",
+          "score": "{symbol} · score against similar ones",
+          "assumption": "The app's long-term assumption: {sleeve}",
+          "note": "The AI model wrote this from the data and headlines shown under each point. It describes what is happening; it doesn't predict what comes next, and it barely moves the plan."
+        },
+        "data": {
+          "prices": "Instruments with a current price",
+          "calls": "Market data calls spent",
+          "of": "{part} of {whole}",
+          "stale": "Left out for lack of a current price: {symbols}{more, plural, =0 {} other { and # more}}.",
+          "staleUnnamed": "The rest were left out of the plans.",
+          "callsNone": "No calls were left that day, so the run used the prices already stored.",
+          "callsHint": "Of those the run could use that day, with a few kept for when you open the app."
+        },
+        "change": {
+          "title": "What the last analysis changed",
+          "decision": {
+            "replace": "Plan changed",
+            "keep": "Plan kept"
+          },
+          "replaced": {
+            "first": "It's the first plan for this tier, so there is nothing to compare it with.",
+            "invalid_instrument": "One of the instruments could no longer be recommended.",
+            "sleeve_moved": "One part of the mix moved by 3 points or more.",
+            "tilt_moved": "A side fund moved by 3 points or more.",
+            "quant_plan": "The optimizer's plan took the place of the rules-based one.",
+            "model_review": "The AI's opinion or explanation was added to the plan."
+          },
+          "replacedPlain": "The plan was updated.",
+          "keptCost": "The new calculation asked for a change, but it wasn't worth it: an expected improvement of {gain} against {cost} in fees and tax, both as a share of the portfolio.",
+          "keptSame": "The new calculation gave the same plan.",
+          "kept": "The new calculation came out so close to this plan that changing it would only add costs.",
+          "moved": "Weights that moved",
+          "wouldMove": "What it would have moved",
+          "cash": "Cash",
+          "to": "to"
+        },
+        "evidence": {
+          "factors": "Against similar instruments",
+          "factorsNote": "0 is average; right is better. One unit is one standard deviation.",
+          "names": {
+            "momentum": "Last year's performance",
+            "trend": "Price trend",
+            "lowVol": "Smaller swings",
+            "recovery": "Near its 1-year high",
+            "quality": "Profitability and debt",
+            "value": "Earnings for its price",
+            "growth": "Revenue growth"
+          },
+          "ai": "AI view",
+          "aiNote": "Against the main fund of its part, over 6 to 12 months. One weak signal among several.",
+          "views": {
+            "muchBetter": "Clearly favourable",
+            "better": "Somewhat favourable",
+            "neutral": "Neutral",
+            "worse": "Somewhat unfavourable",
+            "muchWorse": "Clearly unfavourable"
+          },
+          "confidence": "Confidence {value}",
+          "risk": "Risk it brings",
+          "riskNote": "More risk than weight means it swings more than the rest of the plan.",
+          "ofPlan": "Share of the plan",
+          "ofRisk": "Share of the risk"
+        }
       },
       "alerts": {
         "loadError": "The alerts couldn't be loaded. Your ledger is fine; try again in a moment.",
@@ -2450,7 +2535,21 @@
         "method": "Out of sample: each plan counts only from the trading day after it was made, held at its weights with daily rebalancing; cash earns nothing. Time-weighted, in your currency, with dividends reinvested, before costs and taxes. Past results don't predict future ones.",
         "line": "Line",
         "from": "From",
-        "return": "Return"
+        "return": "Return",
+        "attribution": {
+          "title": "What each step added",
+          "baseline": "Rules-based plan",
+          "optimizer": "Optimizer",
+          "ai": "AI opinions",
+          "patience": "Not changing the plan every time",
+          "note": "Since {day}, in percentage points and before costs. Over a short time this is mostly luck."
+        },
+        "calibration": {
+          "title": "How often the AI was right",
+          "horizon": "{months, plural, other {After # months}}: {hits} of {views} favourable views beat similar instruments.",
+          "waiting": "Too few of its views are old enough to judge (it takes {min} over at least 6 months). Until then its opinion keeps its starting weight, which is small.",
+          "measured": "Chance alone would get about half right. With this record its opinion keeps {factor} of its starting weight."
+        }
       },
       "memory": {
         "title": "What the advisor remembers",
@@ -2476,7 +2575,7 @@
           "sleeve_moved": "a part moved by 3 points or more",
           "tilt_moved": "a side fund (regional, factor or bond) moved by 3 points or more",
           "quant_plan": "the optimizer adjusted the rules-based plan",
-          "model_review": "the model changed a pick"
+          "model_review": "the AI model's opinion or explanation was added"
         },
         "alertKinds": {
           "exit": "exit",

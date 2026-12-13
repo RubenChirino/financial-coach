@@ -10,6 +10,7 @@ import {
   type Claim,
   checkExplanation,
   type Explanation,
+  figuresGrounded,
   filterClaims,
   isEmpty,
   listClaims,
@@ -280,7 +281,9 @@ export async function runBrief(
   const drivers = (speaker?.drivers ?? []).flatMap((d) => {
     const { found } = resolveCites(d.cites, shown);
     const text = tidy(d.text);
-    return found.length > 0 && text ? [{ text, cites: found.map((e) => e.id) }] : [];
+    // No second model checks these, and the page shows them: a figure its facts don't have drops one.
+    if (found.length === 0 || !text || !figuresGrounded(text, found)) return [];
+    return [{ text, cites: found.map((e) => e.id) }];
   });
   const exposures = agree(
     answers.map((a) =>

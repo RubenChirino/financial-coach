@@ -60,9 +60,11 @@ async function main() {
       feeRate: feeBps / 10_000,
     },
     TIERS,
-    (done, total) => process.stderr.write(`\rreplaying ${done}/${total}`),
+    (done, total) => {
+      if (process.stderr.isTTY) process.stderr.write(`\rreplaying ${done}/${total}`);
+    },
   );
-  process.stderr.write("\r");
+  if (process.stderr.isTTY) process.stderr.write("\r\x1b[K");
   if (!result) {
     const days = [...series.values()].map((s) => s.total.length);
     console.info(
