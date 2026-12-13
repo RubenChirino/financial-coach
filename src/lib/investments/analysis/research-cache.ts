@@ -19,6 +19,11 @@ export type StoredOpinion = Consensus & { hash: string };
 const VERSION = 1;
 const RUNS = 4;
 
+/**
+ * Headlines count by id and title, not by age. The prompt shows whole days, so
+ * some headline crosses into the next one during almost any day, and keying on
+ * it would ask most questions again over a difference of a day at most.
+ */
 export function researchHash(item: ResearchItem): string {
   return sha256(
     JSON.stringify([VERSION, researchLine(item), item.headlines.map((h) => [h.id, h.title])]),

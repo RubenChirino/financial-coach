@@ -21,6 +21,8 @@ import { planWeights, type TierPlan } from "./validate";
  * the set is kept and the run is journaled as a reconfirmation. A plan of a
  * higher kind that barely moves anything replaces the set without that check:
  * sales are only suggested when a band breaks, so it brings no trades of its own.
+ * The same goes for a model's plan with reasons over one saved without any,
+ * which is what a model that stopped partway leaves behind.
  */
 
 export const SLEEVE_MOVE_BPS = 300;
@@ -30,6 +32,8 @@ export interface CurrentRec {
   sleeve: Sleeve;
   weightBps: number;
   origin: RecOrigin;
+  /** Why it is in the plan, in words; null without an explanation. */
+  rationale: string | null;
 }
 
 export type ReplaceReason =
@@ -112,12 +116,16 @@ export function decideStability(
   const currentRank = Math.max(...current.map((r) => RANK[r.origin]));
   const rank = RANK[plan.origin];
   if (rank < currentRank) return { action: "keep", movedBps };
+  const explains =
+    plan.origin === "llm" &&
+    plan.holdings.some((h) => h.reason) &&
+    current.every((r) => !r.rationale);
   const tiltBps = tiltMoveBps(current, plan);
   const large = movedBps >= SLEEVE_MOVE_BPS || tiltBps >= SLEEVE_MOVE_BPS;
   if (large && value && value.gainBps <= value.costBps) {
     return { action: "keep", movedBps, notWorthIt: value };
   }
-  if (rank > currentRank) {
+  if (rank > currentRank || explains) {
     const reason = plan.origin === "llm" ? "model_review" : "quant_plan";
     return {
       action: "replace",

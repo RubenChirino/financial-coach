@@ -6,15 +6,25 @@ import type { ProviderInfo } from "@/lib/llm/provider";
 import { costUsd, type LlmUsage } from "@/lib/llm/usage";
 import { cleanText } from "../text";
 import {
+  type Checked,
   type Claim,
   checkExplanation,
   type Explanation,
   filterClaims,
   isEmpty,
   listClaims,
+  mergeExplanations,
+  mergeRepair,
   type PlacedClaim,
 } from "./claims";
-import { type Evidence, type Registry, resolveCites, withoutInlineIds } from "./evidence";
+import {
+  type Evidence,
+  type Registry,
+  registryOf,
+  resolveCites,
+  shownEvidence,
+  withoutInlineIds,
+} from "./evidence";
 import {
   type Consensus,
   clamp,
@@ -72,6 +82,12 @@ export const MAX_BATCHES = 5;
  * instead of three times, so a run on a dear model stays around $3.
  */
 const ENSEMBLE_BUDGET_USD = 1.75;
+/**
+ * How long a cloud model gets for one answer, retries included. A call that
+ * stalls counts as a failed one, so it can't hold back the plan. A local
+ * model is as fast as the machine it runs on and has no deadline here.
+ */
+const CLOUD_DEADLINE_MS = 5 * 60_000;
 const MAX_TEXT = 400;
 const MAX_DRIVERS = 5;
 const MAX_REPAIR_ECHO = 12_000;
@@ -152,7 +168,9 @@ function ask<T>(
     maxOutputTokens: MAX_OUTPUT[stage],
     maxRetries: 2,
     // Cloud models keep their own setting: some take none, and samples should differ.
-    ...(llm.info.isLocal && { temperature: LOCAL_TEMPERATURE }),
+    ...(llm.info.isLocal
+      ? { temperature: LOCAL_TEMPERATURE }
+      : { abortSignal: AbortSignal.timeout(CLOUD_DEADLINE_MS) }),
     onUsage: ctx.meter.record(stage, llm.info),
   });
 }
@@ -205,14 +223,15 @@ function opinionOf(raw: RawOpinion, registry: Registry): Opinion | null {
 /** One opinion per key: the first a sample gives counts, so repeating a row adds nothing. */
 function agree(
   samples: readonly (readonly (RawOpinion & { key: string })[])[],
-  keys: ReadonlySet<string>,
-  registry: Registry,
+  /** The evidence each key may rest on. */
+  evidence: ReadonlyMap<string, Registry>,
 ): Map<string, Consensus> {
   const byKey = new Map<string, Opinion[]>();
   for (const rows of samples) {
     const seen = new Set<string>();
     for (const row of rows) {
-      if (!keys.has(row.key) || seen.has(row.key)) continue;
+      const registry = evidence.get(row.key);
+      if (!registry || seen.has(row.key)) continue;
       const opinion = opinionOf(row, registry);
       if (!opinion) continue;
       seen.add(row.key);
@@ -245,6 +264,7 @@ export async function runBrief(
   input: BriefInput,
   registry: Registry,
 ): Promise<MarketBrief | null> {
+  const { market, assumptions, headlines } = input;
   const answers = await ensemble(ctx, llm, "brief", briefPrompt(input), BriefAnswer);
   const ranks = answers.flatMap((a) => {
     const i = (REGIMES as readonly string[]).indexOf(a.regime.trim().toLowerCase());
@@ -252,20 +272,21 @@ export async function runBrief(
   });
   if (ranks.length === 0) return null;
   const regime = REGIMES[Math.ceil(median(ranks))] as Regime;
+  const shared = shownEvidence(registry, headlines, market, assumptions);
+  const shown = new Map([...shared, ...registryOf(input.exposures.flatMap((e) => e.facts))]);
   // The statements come whole from one answer that read the market as the middle one did.
-  const speaker = answers.find((a) => a.regime.trim().toLowerCase() === regime) ?? answers[0];
+  // Without such an answer there are none: another reading's reasons don't explain this one.
+  const speaker = answers.find((a) => a.regime.trim().toLowerCase() === regime);
   const drivers = (speaker?.drivers ?? []).flatMap((d) => {
-    const { found } = resolveCites(d.cites, registry);
+    const { found } = resolveCites(d.cites, shown);
     const text = tidy(d.text);
     return found.length > 0 && text ? [{ text, cites: found.map((e) => e.id) }] : [];
   });
-  const keys = new Set(input.exposures.map((e) => e.exposure));
   const exposures = agree(
     answers.map((a) =>
       a.exposures.map((e) => ({ ...e, key: e.exposure.trim(), text: e.reason, risks: "" })),
     ),
-    keys,
-    registry,
+    new Map(input.exposures.map((e) => [e.exposure, new Map([...shared, ...registryOf(e.facts)])])),
   );
   return { regime, drivers: drivers.slice(0, MAX_DRIVERS), exposures, samples: answers.length };
 }
@@ -290,8 +311,9 @@ export async function runResearch(
       answers.map((a) =>
         a.instruments.map((r) => ({ ...r, key: r.symbol.trim().toUpperCase(), text: r.thesis })),
       ),
-      new Set(batch.map((b) => b.candidate.symbol)),
-      registry,
+      new Map(
+        batch.map((b) => [b.candidate.symbol, shownEvidence(registry, b.headlines, b.facts)]),
+      ),
     );
     for (const [symbol, c] of rated) out.set(symbol, c);
   }
@@ -305,6 +327,7 @@ export async function runResearch(
 export interface ExplainRequest {
   input: ExplainInput;
   plan: TierPlan;
+  /** Where the prompt's headlines are found; the rest of what it may cite is in `input`. */
   registry: Registry;
 }
 
@@ -317,6 +340,8 @@ export interface Explained {
   issues: Issue[];
   notes: ValidationNote[];
   error: "prompt_too_long" | "invalid_answer" | null;
+  /** The model stopped answering during the repair: the first answer stands. */
+  outage: unknown;
   /** A local model explains and nothing more: its words aren't worth a second opinion from itself. */
   isLocal: boolean;
   /** To ask for a rewrite of what the critic rejects. */
@@ -328,10 +353,13 @@ const NOT_JSON: Issue = {
   detail: "The answer was not JSON matching the schema.",
 };
 
-type Round = { answer: unknown; explanation: Explanation | null } & Pick<
-  Explained,
-  "issues" | "notes"
->;
+interface Round {
+  answer: unknown;
+  /** Null when the answer has nothing usable. */
+  checked: Checked | null;
+  issues: Issue[];
+  notes: ValidationNote[];
+}
 
 async function explainOnce(
   ctx: StageContext,
@@ -344,13 +372,13 @@ async function explainOnce(
     const checked = checkExplanation(answer, req.plan, req.registry);
     return {
       answer,
-      explanation: isEmpty(checked.explanation) ? null : checked.explanation,
+      checked: isEmpty(checked.explanation) ? null : checked,
       issues: checked.issues,
       notes: checked.notes,
     };
   } catch (err) {
     if (!(err instanceof LlmBadAnswer)) throw err;
-    return { answer: err.text, explanation: null, issues: [NOT_JSON], notes: [] };
+    return { answer: err.text, checked: null, issues: [NOT_JSON], notes: [] };
   }
 }
 
@@ -359,11 +387,21 @@ async function explainWith(
   llm: LlmHandle,
   req: ExplainRequest,
 ): Promise<Explained> {
-  const built = explainPrompt(req.input);
+  const { input } = req;
+  const built = explainPrompt(input);
+  const shown = shownEvidence(
+    req.registry,
+    input.headlines,
+    input.rows.flatMap((r) => r.facts),
+    input.market,
+    input.investor,
+    input.plan,
+  );
+  const request = { ...req, registry: shown };
   const again = async (from: Round, issues: readonly Issue[]): Promise<Round | null> => {
     const prompt = repairPrompt(built.prompt, from.answer, issues, MAX_REPAIR_ECHO);
     try {
-      return await explainOnce(ctx, llm, req, { ...built, prompt });
+      return await explainOnce(ctx, llm, request, { ...built, prompt });
     } catch (err) {
       // The answer echoed back can outgrow the window the first prompt fit.
       if (err instanceof LlmPromptTooLong) return null;
@@ -371,30 +409,45 @@ async function explainWith(
     }
   };
 
-  let round = await explainOnce(ctx, llm, req, built);
+  let round = await explainOnce(ctx, llm, request, built);
   let repairs = 0;
+  let outage: unknown = null;
   if (round.issues.length > 0) {
-    const second = await again(round, round.issues);
-    if (second) {
-      repairs = 1;
-      // A repair that comes back unusable doesn't cost what the first one got right.
-      if (second.explanation || !round.explanation) round = second;
+    try {
+      const second = await again(round, round.issues);
+      if (second) {
+        repairs = 1;
+        round = repaired(round, second, req.plan);
+      }
+    } catch (err) {
+      outage = err;
     }
   }
   const last = round;
+  const explanation = last.checked?.explanation ?? null;
   return {
-    explanation: last.explanation,
+    explanation,
     prompt: built.prompt,
     answer: last.answer,
     repairs,
     issues: last.issues,
     notes: last.notes,
-    error: last.explanation ? null : "invalid_answer",
+    error: explanation ? null : "invalid_answer",
+    outage,
     isLocal: llm.info.isLocal,
-    rewrite: last.explanation
-      ? async (issues) => (await again(last, issues))?.explanation ?? null
-      : null,
+    rewrite:
+      explanation && !outage
+        ? async (issues) => (await again(last, issues))?.checked?.explanation ?? null
+        : null,
   };
+}
+
+/** The repair over the first answer: what it left out or got wrong doesn't cost what was right. */
+function repaired(first: Round, second: Round, plan: TierPlan): Round {
+  if (!first.checked) return second;
+  if (!second.checked) return first;
+  const checked = mergeRepair(second.checked, first.checked.explanation, plan);
+  return { ...second, checked, issues: checked.issues };
 }
 
 /** The words for a tier's plan; asks once more with fewer headlines when the prompt doesn't fit. */
@@ -420,6 +473,7 @@ export async function explain(ctx: StageContext, req: ExplainRequest): Promise<E
     issues: [],
     notes: [],
     error: "prompt_too_long",
+    outage: null,
     isLocal: llm.info.isLocal,
     rewrite: null,
   };
@@ -468,11 +522,13 @@ async function rejections(
   return out;
 }
 
-const keyOf = (c: Claim, about: string) => `${about}\u0000${c.text}`;
+/** A claim is its words and what they rest on: the same words over other facts are another claim. */
+const keyOf = (c: Claim, about: string) =>
+  JSON.stringify([about, c.text, c.cites.map((e) => e.id).sort()]);
 
 /**
  * Checks an explanation and keeps what holds. Null when the critic gave no
- * usable answer: the claims then stand on code's checks alone.
+ * usable answer: nothing was checked then.
  */
 export async function critique(
   ctx: StageContext,
@@ -513,7 +569,7 @@ export async function critique(
     for (const c of changed) if (second && !second.has(c.id)) passed.add(keyOf(c, c.about));
     return {
       ...kept,
-      explanation: merge(
+      explanation: mergeExplanations(
         filterClaims(rewritten, (c, about) => passed.has(keyOf(c, about))),
         surviving,
       ),
@@ -523,14 +579,4 @@ export async function critique(
   } catch (err) {
     return { ...kept, outage: err };
   }
-}
-
-/** The rewrite, with the first version's surviving claims wherever it left nothing. */
-function merge(a: Explanation, b: Explanation): Explanation {
-  const or = (x: Claim[], y: Claim[]) => (x.length > 0 ? x : y);
-  return {
-    holdings: new Map([...b.holdings, ...a.holdings]),
-    summary: or(a.summary, b.summary),
-    continuity: or(a.continuity, b.continuity),
-  };
 }

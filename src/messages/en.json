@@ -2034,7 +2034,7 @@
           "modelNote": {
             "prompt_too_long": "In the last analysis, this tier's data didn't fit in the AI model's context, so it wrote no explanation for it. The plan itself doesn't depend on that. A larger model or a higher INVEST_LLM_NUM_CTX would help.",
             "invalid_answer": "In the last analysis, the AI model's explanation for this tier didn't pass the checks, so it was left out. The plan itself doesn't depend on that.",
-            "interrupted": "In the last analysis, the AI model stopped answering partway through, so this tier's explanation may be missing, older or not fully checked. The plan itself doesn't depend on that. You can run the analysis again."
+            "interrupted": "In the last analysis, the AI model stopped answering partway through, so this tier's explanation may be missing, shorter or older. The plan itself doesn't depend on that. You can run the analysis again."
           },
           "missing": "No suitable fund was found for: {sleeves}. That share is kept as cash for now.",
           "empty": "None of the instruments the app knows can be recommended for this tier yet, so the whole plan is cash for now."

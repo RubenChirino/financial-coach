@@ -96,12 +96,6 @@ export function checkExplanation(
   for (const { symbol } of plan.holdings) {
     const claims = checkClaims(raw.get(symbol) ?? [], symbol, MAX_CLAIMS.holding, registry, out);
     if (claims.length > 0) out.explanation.holdings.set(symbol, claims);
-    else {
-      out.issues.push({
-        code: "missing_reason",
-        detail: `${symbol} is in the plan but has no usable claim on why.`,
-      });
-    }
   }
   out.explanation.summary = checkClaims(
     answer.summary,
@@ -117,10 +111,45 @@ export function checkExplanation(
     registry,
     out,
   );
-  if (out.explanation.summary.length === 0) {
-    out.issues.push({ code: "missing_summary", detail: "`summary` has no usable claim." });
+  out.issues.push(...gaps(out.explanation, plan));
+  return out;
+}
+
+/** What an explanation still has to say about the plan. */
+function gaps(e: Explanation, plan: Pick<TierPlan, "holdings">): Issue[] {
+  const out: Issue[] = plan.holdings
+    .filter((h) => !e.holdings.has(h.symbol))
+    .map((h) => ({
+      code: "missing_reason",
+      detail: `${h.symbol} is in the plan but has no usable claim on why.`,
+    }));
+  if (e.summary.length === 0) {
+    out.push({ code: "missing_summary", detail: "`summary` has no usable claim." });
   }
   return out;
+}
+
+/** The first explanation, with the second's claims wherever the first has none. */
+export function mergeExplanations(a: Explanation, b: Explanation): Explanation {
+  const or = (x: Claim[], y: Claim[]) => (x.length > 0 ? x : y);
+  return {
+    holdings: new Map([...b.holdings, ...a.holdings]),
+    summary: or(a.summary, b.summary),
+    continuity: or(a.continuity, b.continuity),
+  };
+}
+
+/** A repair, keeping what the answer before it got right and the repair left out. */
+export function mergeRepair(
+  repair: Checked,
+  before: Explanation,
+  plan: Pick<TierPlan, "holdings">,
+): Checked {
+  const explanation = mergeExplanations(repair.explanation, before);
+  const others = repair.issues.filter(
+    (i) => i.code !== "missing_reason" && i.code !== "missing_summary",
+  );
+  return { ...repair, explanation, issues: [...others, ...gaps(explanation, plan)] };
 }
 
 export interface PlacedClaim extends Claim {

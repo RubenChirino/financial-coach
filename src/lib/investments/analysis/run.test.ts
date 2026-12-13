@@ -17,7 +17,7 @@ vi.mock("@/lib/env", () => ({ env: () => testEnv }));
 vi.mock("@/lib/investments/universe", () => ({ ensureUniverse: async () => {} }));
 
 const schema = await import("@/db/schema");
-const { CloudConsentRequired } = await import("@/lib/llm/gateway");
+const { CloudConsentRequired, LlmBadAnswer } = await import("@/lib/llm/gateway");
 const { runAnalysis, startAnalysisRow, regimeFacts, STALE_RUN_MS } = await import("./run");
 const { getRecommendations } = await import("../recommendations");
 const decisions = await import("./decisions");
@@ -653,6 +653,31 @@ describe("analysis run", () => {
       summary: null,
       modelNote: "interrupted",
     });
+  });
+
+  it("shows no cloud explanation that wasn't checked, and adds it once it is", async () => {
+    const user = await newUser({ holds: true });
+    const down = scripted({ critic: () => new Error("connect ETIMEDOUT") }, CLOUD);
+    const row = await analyze(user, true, down.resolveModel);
+    expect(row.status).toBe("ok");
+    expect((await recs(user)).every((r) => r.rationale === null)).toBe(true);
+    const before = await getRecommendations(user, { now: NOW });
+    expect(before.tiers[2]).toMatchObject({
+      origin: "llm",
+      summary: null,
+      modelNote: "interrupted",
+    });
+
+    const unusable = scripted({ critic: () => new LlmBadAnswer("no") }, CLOUD);
+    await analyze(user, true, unusable.resolveModel, NOW + 60_000);
+    const still = await getRecommendations(user, { now: NOW + 60_000 });
+    expect(still.tiers[2]).toMatchObject({ summary: null, modelNote: "invalid_answer" });
+
+    // Same weights, now explained: the words arrive with the next complete run.
+    await analyze(user, true, scripted({}, CLOUD).resolveModel, NOW + 120_000);
+    const after = await getRecommendations(user, { now: NOW + 120_000 });
+    expect(after.tiers[2]?.modelNote).toBeNull();
+    expect(after.tiers.every((t) => t.summary !== null)).toBe(true);
   });
 
   it("leaves out what the critic rejects", async () => {

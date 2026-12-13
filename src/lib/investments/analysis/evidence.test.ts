@@ -28,6 +28,7 @@ describe("evidence", () => {
   it("gives each fact an id by kind", () => {
     const ids = instrumentEvidence(asml).map((e) => e.id);
     expect(ids).toContain("S:ASML.AS.ret1y");
+    expect(ids).toContain("F:ASML.AS.roe");
     expect(ids.every((id) => /^[SFQ]:ASML\.AS\.\w+$/.test(id))).toBe(true);
   });
 

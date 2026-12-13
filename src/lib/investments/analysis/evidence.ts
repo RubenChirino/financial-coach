@@ -42,6 +42,21 @@ export function registryOf(...groups: readonly (readonly Evidence[])[]): Registr
   return new Map(groups.flat().map((e) => [e.id.toUpperCase(), e]));
 }
 
+/**
+ * What one prompt actually showed: these facts and these headlines. Citations
+ * are resolved against it, so an answer can't lean on something it never saw.
+ */
+export function shownEvidence(
+  registry: Registry,
+  headlines: readonly { id: string }[],
+  ...facts: readonly (readonly Evidence[])[]
+): Registry {
+  return registryOf(
+    ...facts,
+    headlines.flatMap((h) => registry.get(h.id.toUpperCase()) ?? []),
+  );
+}
+
 const FUNDAMENTAL_KEYS: ReadonlySet<StatKey> = new Set<StatKey>([
   "revGrowth",
   "netMargin",

@@ -2034,7 +2034,7 @@
           "modelNote": {
             "prompt_too_long": "En el último análisis, los datos de este nivel no cabían en el contexto del modelo de IA, así que no escribió una explicación. El plan no depende de eso. Un modelo más grande o un INVEST_LLM_NUM_CTX mayor ayudaría.",
             "invalid_answer": "En el último análisis, la explicación del modelo de IA para este nivel no pasó las comprobaciones, así que se dejó fuera. El plan no depende de eso.",
-            "interrupted": "En el último análisis, el modelo de IA dejó de responder a mitad, así que la explicación de este nivel puede faltar, ser anterior o no estar del todo comprobada. El plan no depende de eso. Puedes volver a analizar."
+            "interrupted": "En el último análisis, el modelo de IA dejó de responder a mitad, así que la explicación de este nivel puede faltar, ser más corta o ser anterior. El plan no depende de eso. Puedes volver a analizar."
           },
           "missing": "No se encontró un fondo adecuado para: {sleeves}. Esa parte se queda en efectivo por ahora.",
           "empty": "Ninguno de los instrumentos que conoce la app se puede recomendar todavía para este nivel, así que todo el plan es efectivo por ahora."

@@ -170,6 +170,8 @@ export interface TextCall {
   numCtx?: number;
   /** Sampling seed, for the providers that take one (Ollama, OpenAI, Google). */
   seed?: number;
+  /** Cuts the call short, retries included. */
+  abortSignal?: AbortSignal;
   /** Told what the call used, also when its answer turns out to be unusable. */
   onUsage?: (usage: LlmUsage) => void;
 }

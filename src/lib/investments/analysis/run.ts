@@ -734,6 +734,7 @@ async function explainOutcome(ctx: RunContext, o: TierOutcome, desk: Desk): Prom
     },
   });
   o.error = o.explained.error;
+  if (o.explained.outage) throw o.explained.outage;
 }
 
 function planFacts(ctx: RunContext, o: TierOutcome): Evidence[] {
@@ -746,9 +747,14 @@ function planFacts(ctx: RunContext, o: TierOutcome): Evidence[] {
   });
 }
 
-/** The claims that go on the cards: what the critic kept, or code's checks alone without one. */
+/**
+ * The claims that go on the cards. A cloud model's words need a finished
+ * check: without one the plan goes without words. A local model has no
+ * critic, so its words stand on code's checks.
+ */
 function finalWords(o: TierOutcome): Explanation | null {
-  const words = o.critique?.explanation ?? o.explained?.explanation ?? null;
+  const unchecked = o.explained?.isLocal ? o.explained.explanation : null;
+  const words = o.critique?.explanation ?? unchecked;
   return words && !isEmpty(words) ? words : null;
 }
 
