@@ -5,6 +5,7 @@ import { appSubkeys } from "@/lib/auth/app-keys";
 import { isOwner } from "@/lib/auth/people";
 import { getCurrentSession } from "@/lib/auth/session";
 import { BACKUP_OVERHEAD, decryptBackup, isEncryptedBackup } from "@/lib/backup/envelope";
+import { dropSessions } from "@/lib/backup/snapshot";
 import { CryptoError } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { guardCsrf } from "@/lib/security/csrf";
@@ -95,6 +96,14 @@ export async function POST(req: NextRequest) {
   if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const stagingPath = path.join(dataDir, "financial-coach.db.restore");
   await fs.promises.writeFile(stagingPath, bytes, { mode: 0o600 });
+  // A backup made before snapshots left sessions out may still hold some:
+  // none may open again once it is restored (see `dropSessions`).
+  try {
+    await dropSessions(stagingPath);
+  } catch {
+    await fs.promises.rm(stagingPath, { force: true });
+    return NextResponse.json({ error: "not_sqlite" }, { status: 400 });
+  }
   await fs.promises.writeFile(path.join(dataDir, ".restore-pending"), new Date().toISOString(), {
     mode: 0o600,
   });

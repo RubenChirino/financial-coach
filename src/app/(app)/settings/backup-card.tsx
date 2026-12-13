@@ -47,11 +47,18 @@ export function BackupCard({ labels }: { labels: Labels }) {
       const form = new FormData();
       form.append("file", file);
       const res = await fetch("/api/backup/restore", { method: "POST", body: form });
-      const body = (await res.json().catch(() => null)) as { error?: string; next?: string } | null;
-      if (!res.ok) {
-        setError(body?.error ?? labels.restoreFailed);
+      const body = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        next?: string;
+      } | null;
+      // Only the restore endpoint's own receipt says the file was staged. A
+      // redirect it never reached (the lock screen, say) ends in a page that
+      // loads fine, and staged nothing.
+      if (res.ok && !res.redirected && body?.ok === true) {
+        setMessage(`${labels.restoreStaged} ${body.next ?? ""}`.trim());
       } else {
-        setMessage(`${labels.restoreStaged} ${body?.next ?? ""}`.trim());
+        setError(body?.error ?? labels.restoreFailed);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : labels.restoreFailed);

@@ -3,6 +3,8 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { createClient } from "@libsql/client";
 import { client, localDbPath } from "@/db/client";
 import { currentAppSubkey } from "@/lib/auth/app-keys";
 import { ENCRYPTED_BACKUP_EXT, encryptBackupFile } from "./envelope";
@@ -22,9 +24,35 @@ import { ENCRYPTED_BACKUP_EXT, encryptBackupFile } from "./envelope";
  * to the database, owner-only, and is removed right after.
  */
 
-/** Writes a consistent copy of the database to `target`, which must not exist yet. */
+/**
+ * Writes a consistent copy of the database to `target`, which must not exist
+ * yet. The copy holds no sessions (`dropSessions`).
+ */
 export async function vacuumInto(target: string): Promise<void> {
   await client.execute({ sql: "VACUUM INTO ?", args: [target] });
+  await dropSessions(target);
+}
+
+/**
+ * Removes every session from the SQLite file at `file`. A snapshot holds the
+ * sessions open when it was taken; restoring it would bring back one that was
+ * ended since (a lock, "switch person": they delete the session's row and
+ * leave the browser's cookie), and that cookie would open it again without a
+ * PIN. Restored, a database opens nothing until someone unlocks.
+ * `secure_delete` overwrites the rows too, wrapped data keys included.
+ */
+export async function dropSessions(file: string): Promise<void> {
+  const copy = createClient({ url: pathToFileURL(file).href });
+  try {
+    const found = await copy.execute(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions'",
+    );
+    if (found.rows.length === 0) return;
+    await copy.execute("PRAGMA secure_delete = ON");
+    await copy.execute("DELETE FROM sessions");
+  } finally {
+    copy.close();
+  }
 }
 
 /** A unique temporary path next to the database, for a one-off snapshot. */

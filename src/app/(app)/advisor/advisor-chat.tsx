@@ -51,7 +51,6 @@ import {
 import type { ChatChartPayload, ChatPart } from "@/lib/advisor/chart-spec";
 import type { ConversationSummary } from "@/lib/advisor/conversations";
 import type { ChatContextSnapshot } from "@/lib/advisor/digest";
-import { renderedPerson } from "@/lib/auth/person-guard";
 import { intlLocaleFor } from "@/lib/i18n/intl";
 import { cn } from "@/lib/utils";
 import { adoptConversation, initialChatSlot, nextChatSlot, resetChatSlot } from "./chat-slot";
@@ -123,6 +122,11 @@ interface Props {
   context: ChatContextSnapshot;
   /** Localized "try asking" suggestion strings. */
   suggestions: string[];
+  /**
+   * Whose unsent question this tab keeps (`@/lib/advisor/draft-owner`); null
+   * when nothing is kept (a guest, OAuth mode).
+   */
+  draftOwner: string | null;
 }
 
 interface ViewProps extends Props {
@@ -209,10 +213,8 @@ function AdvisorChatView(props: ViewProps) {
   const conversationIdRef = useRef(conversationId);
   conversationIdRef.current = conversationId;
   // The unsent question, kept for this person until the server has it (see
-  // `./draft.ts`). The person is read from the page after hydration.
-  const [person, setPerson] = useState<string | null>(null);
-  useEffect(() => setPerson(renderedPerson()), []);
-  const currentDraftKey = draftKey(person, conversationId);
+  // `./draft.ts`).
+  const currentDraftKey = draftKey(props.draftOwner, conversationId);
   const draftKeyRef = useRef(currentDraftKey);
   draftKeyRef.current = currentDraftKey;
   /** The question on its way to the server, to forget once it arrived. */
@@ -320,8 +322,10 @@ function AdvisorChatView(props: ViewProps) {
     const previous = lastDraftKey.current;
     lastDraftKey.current = currentDraftKey;
     if (previous !== null && previous !== currentDraftKey) {
+      // What the composer holds, or else a question that never reached the
+      // server (it failed before the one that created the conversation).
+      saveDraft(storage, currentDraftKey, inputRef.current || readDraft(storage, previous));
       saveDraft(storage, previous, "");
-      saveDraft(storage, currentDraftKey, inputRef.current);
       return;
     }
     const saved = readDraft(storage, currentDraftKey);

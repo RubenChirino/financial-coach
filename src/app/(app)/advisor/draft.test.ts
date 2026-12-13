@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearSentDraft, draftKey, readDraft, saveDraft } from "./draft";
+import { clearSentDraft, draftKey, pruneDrafts, readDraft, saveDraft } from "./draft";
 
 /** A tab's `sessionStorage`. */
 function tabStorage() {
@@ -8,6 +8,11 @@ function tabStorage() {
     getItem: (k: string) => items.get(k) ?? null,
     setItem: (k: string, v: string) => void items.set(k, v),
     removeItem: (k: string) => void items.delete(k),
+    key: (i: number) => [...items.keys()][i] ?? null,
+    clear: () => items.clear(),
+    get length() {
+      return items.size;
+    },
     items,
   };
 }
@@ -60,5 +65,22 @@ describe("the Coach's unsent question", () => {
     };
     expect(() => saveDraft(broken, "k", "x")).not.toThrow();
     expect(readDraft(broken, "k")).toBe("");
+  });
+
+  it("is dropped once its person no longer exists", () => {
+    const storage = tabStorage();
+    saveDraft(storage, draftKey("alive", 7), "mine");
+    saveDraft(storage, draftKey("removed", null), "theirs");
+    storage.setItem("fc-locale-note", "not a draft");
+
+    pruneDrafts(storage, ["alive"]);
+    expect(readDraft(storage, draftKey("alive", 7))).toBe("mine");
+    expect(readDraft(storage, draftKey("removed", null))).toBe("");
+    expect(storage.getItem("fc-locale-note")).toBe("not a draft");
+
+    // The install was wiped: nobody's draft is kept.
+    pruneDrafts(storage, []);
+    expect(storage.items.has("fc-locale-note")).toBe(true);
+    expect(storage.items.size).toBe(1);
   });
 });

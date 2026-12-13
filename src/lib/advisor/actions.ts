@@ -1,6 +1,7 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, type SQL } from "drizzle-orm";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db/client";
 import { users } from "@/db/schema";
@@ -54,9 +55,27 @@ export async function grantCloudLlmConsentAction(shown: ShownModel): Promise<Act
   if (existing.cloudLlmConsentAt) {
     return { ok: true };
   }
-  await db.update(users).set({ cloudLlmConsentAt: new Date() }).where(eq(users.id, session.userId));
+  // Only while the stored choice is still the one just compared: a Settings
+  // save in another tab between the check and this write changes no row.
+  const granted = await db
+    .update(users)
+    .set({ cloudLlmConsentAt: new Date() })
+    .where(
+      and(
+        eq(users.id, session.userId),
+        sameOrNull(users.llmProvider, existing.llmProvider),
+        sameOrNull(users.llmModel, existing.llmModel),
+      ),
+    )
+    .returning({ id: users.id });
+  if (granted.length === 0) return { ok: false, error: "providerChanged" };
   revalidatePath("/advisor");
   return { ok: true };
+}
+
+/** `column = value`, where a null value matches only a null column. */
+function sameOrNull(column: SQLiteColumn, value: string | null): SQL {
+  return value === null ? isNull(column) : eq(column, value);
 }
 
 export async function revokeCloudLlmConsentAction(): Promise<ActionResult> {

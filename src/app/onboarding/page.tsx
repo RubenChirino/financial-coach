@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { OnboardingFlow } from "@/app/onboarding/flow";
+import { DraftJanitor } from "@/components/advisor/draft-janitor";
 import { userExists } from "@/lib/auth/user";
 import { env } from "@/lib/env";
 import { getLocale } from "@/lib/i18n/locale";
@@ -58,5 +59,11 @@ export default async function OnboardingPage() {
     common: { continue: tCommon("continue"), back: tCommon("back") },
   };
 
-  return <OnboardingFlow dict={dict} initialLocale={locale} />;
+  return (
+    <>
+      {/* Nobody is left: no tab keeps anyone's unsent question. */}
+      <DraftJanitor owners={[]} />
+      <OnboardingFlow dict={dict} initialLocale={locale} />
+    </>
+  );
 }

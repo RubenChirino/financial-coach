@@ -69,6 +69,7 @@ const { PERSON_COOKIE, PERSON_HEADER, SESSION_COOKIE } = await import("./constan
 const { _resetAll } = await import("@/lib/security/rate-limit");
 const { updateLlmAction } = await import("@/lib/settings/actions");
 const { grantCloudLlmConsentAction } = await import("@/lib/advisor/actions");
+const { draftOwner, liveDraftOwners } = await import("@/lib/advisor/draft-owner");
 
 function form(fields: Record<string, string | number>): FormData {
   const fd = new FormData();
@@ -186,6 +187,28 @@ describe("a request from a page rendered for someone else", () => {
   });
 });
 
+describe("ending a session from a page rendered for someone else", () => {
+  it.each([
+    { what: "switching person", end: () => switchPersonAction() },
+    { what: "locking", end: () => lockAction() },
+  ])("ends nothing when $what", async ({ end }) => {
+    const owner = await setupOwner();
+    const maria = await addPerson("María");
+    await signInMember(maria);
+    const marias = jar.get(SESSION_COOKIE);
+
+    // The owner's page, still open after María signed in.
+    fromPageOf(owner);
+    await Promise.resolve(end()).catch((err: unknown) => {
+      expect(String(err)).toContain("REDIRECT:/lock");
+    });
+
+    fromPageOf(maria);
+    expect((await getSessionByToken(marias))?.userId).toBe(maria);
+    expect((await getCurrentSession())?.userId).toBe(maria);
+  });
+});
+
 describe("cloud AI consent", () => {
   async function withCloudModel(id: number, model: string) {
     await fixture.db
@@ -224,6 +247,51 @@ describe("cloud AI consent", () => {
       await grantCloudLlmConsentAction({ provider: "anthropic", model: "claude-luis" }),
     ).toEqual({ ok: true });
     expect((await userRow(luis))?.cloudLlmConsentAt).toBeInstanceOf(Date);
+  });
+});
+
+describe("cloud AI consent, when the model changes during the grant", () => {
+  it("is not recorded for a model chosen after the check", async () => {
+    const owner = await setupOwner();
+    await fixture.db
+      .update(s.users)
+      .set({ llmProvider: "anthropic", llmModel: "claude-new" })
+      .where(eq(s.users.id, owner));
+    // The grant read the person before a Settings save in another tab.
+    const stale = { ...(await userRow(owner)), llmModel: "claude-old" } as Awaited<
+      ReturnType<typeof userRow>
+    >;
+    const read = vi.spyOn(fixture.db.query.users, "findFirst").mockResolvedValueOnce(stale);
+    try {
+      fromPageOf(owner);
+      expect(
+        await grantCloudLlmConsentAction({ provider: "anthropic", model: "claude-old" }),
+      ).toEqual({ ok: false, error: "providerChanged" });
+    } finally {
+      read.mockRestore();
+    }
+    expect((await userRow(owner))?.cloudLlmConsentAt).toBeNull();
+  });
+});
+
+describe("unsent Coach questions", () => {
+  it("belong to one person, never to someone given their id again", async () => {
+    const owner = await setupOwner();
+    const maria = await addPerson("María");
+    const row = (await userRow(maria)) as { id: number; createdAt: Date };
+    const before = draftOwner(row);
+    expect(draftOwner(row)).toBe(before);
+    expect(before).toMatch(/^[0-9a-f]{32}$/);
+    // Restoring an older database can hand María's id to someone new.
+    expect(draftOwner({ id: maria, createdAt: new Date(row.createdAt.getTime() + 1) })).not.toBe(
+      before,
+    );
+    expect(draftOwner({ ...row, id: owner })).not.toBe(before);
+
+    // Everyone on the install keeps theirs; a removed person's are dropped.
+    expect(await liveDraftOwners()).toContain(before);
+    await fixture.db.delete(s.users).where(eq(s.users.id, maria));
+    expect(await liveDraftOwners()).not.toContain(before);
   });
 });
 

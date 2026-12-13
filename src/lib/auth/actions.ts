@@ -35,6 +35,7 @@ import {
   destroySession,
   enterGuestMode,
   getCurrentSession,
+  getUnlockedSession,
   setSessionCookie,
 } from "./session";
 import { userExists } from "./user";
@@ -244,8 +245,7 @@ export async function lockAction(): Promise<void> {
     return;
   }
 
-  const store = await cookies();
-  await destroySession(store.get(SESSION_COOKIE)?.value);
+  await endOwnSession();
   redirect("/lock");
 }
 
@@ -261,6 +261,17 @@ export async function lockAction(): Promise<void> {
  */
 export async function switchPersonAction(): Promise<void> {
   if (env().AUTH_MODE === "oauth") return;
+  await endOwnSession();
+}
+
+/**
+ * End the session this request came with, only if it belongs to the person
+ * the page was rendered for (`getUnlockedSession` checks both, on this
+ * request's own cookie). A page left open for someone else, whose request
+ * arrives with a newer sign-in's cookie, ends nothing.
+ */
+async function endOwnSession(): Promise<void> {
+  if (!(await getUnlockedSession())) return;
   const store = await cookies();
   await destroySession(store.get(SESSION_COOKIE)?.value);
 }

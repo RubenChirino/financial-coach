@@ -10,6 +10,7 @@ import {
   type ChatContextSnapshot,
   getChatContextSnapshot,
 } from "@/lib/advisor/digest";
+import { draftOwnerFor } from "@/lib/advisor/draft-owner";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getAccountsTotal } from "@/lib/dashboard/summary";
 import { env } from "@/lib/env";
@@ -152,6 +153,7 @@ export default async function AdvisorPage({
     : [];
 
   const context: ChatContextSnapshot = contextSnapshot;
+  const owner = await draftOwnerFor(session);
   const suggestions = [tChat("suggestion1"), tChat("suggestion2"), tChat("suggestion3")];
 
   return (
@@ -183,6 +185,7 @@ export default async function AdvisorPage({
         isGuest={session.isGuest === true}
         context={context}
         suggestions={suggestions}
+        draftOwner={owner}
         labels={{
           empty: t("empty"),
           placeholder: t("placeholder"),

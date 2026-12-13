@@ -662,7 +662,10 @@ Persisted in the `sessions` table ([`src/lib/auth/session.ts`](src/lib/auth/sess
   leave the cookie pointing at nothing, and a PIN change keeps the session it
   was made from. Any of those responses may arrive after someone else signed
   in from another tab, and must not sign them out or replace their session.
-  Only a sign-in sets the cookie.
+  Only a sign-in sets the cookie. Lock and "switch person" end the session
+  only when it belongs to the page's person. Backups and staged restores hold
+  no sessions (`dropSessions`), so restoring one can't reopen a session that
+  was ended since.
 
 > **Decision — DB-backed sessions vs. the original in-memory `Map`.** Early on,
 > sessions lived in a process-local `Map`. It worked in production (one stable
