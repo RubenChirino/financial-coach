@@ -8,6 +8,7 @@ import { budgeted, refreshRank } from "../providers/budget";
 import { redact } from "../providers/http";
 import type { MarketDataProvider } from "../providers/market-data";
 import {
+  asksDividends,
   hasFeed,
   isFatal,
   issueFor,
@@ -32,6 +33,8 @@ export interface UniverseRefresh {
   /** Nothing stopped it: every listing was fresh or refreshed. */
   complete: boolean;
   issues: RefreshIssue[];
+  /** Listings something new was stored for, also when it stopped early. */
+  stored: ReadonlySet<number>;
 }
 
 /** Marks every listing after the first of its security (held, then home currency, then symbol). */
@@ -80,12 +83,13 @@ export async function refreshUniverse(
     opts.home,
   );
   const issues: RefreshIssue[] = [];
+  const stored = new Set<number>();
   try {
     await syncFxRates(new Set([opts.home, ...wanted.map((u) => u.quoteCurrency)]));
   } catch (err) {
     console.warn("[investments] FX sync failed:", redact(String(err)));
   }
-  if (wanted.length === 0) return { complete: true, issues };
+  if (wanted.length === 0) return { complete: true, issues, stored };
   const rows = await db
     .select()
     .from(investListings)
@@ -103,14 +107,14 @@ export async function refreshUniverse(
       await refreshListing(listing, provider, {
         now: opts.now,
         lean,
-        // Accumulating funds pay no dividends: on a small plan that call is skipped.
-        dividends: !(lean && item.distribution === "acc"),
+        dividends: asksDividends(lean, item.distribution),
         actionsMaxAgeMs: lean && !item.held ? LEAN_ACTIONS_MAX_AGE_MS : undefined,
+        onStored: () => stored.add(listing.id),
       });
     } catch (err) {
       issues.push(issueFor(listing.symbol, err));
-      if (isFatal(err)) return { complete: false, issues };
+      if (isFatal(err)) return { complete: false, issues, stored };
     }
   }
-  return { complete: true, issues };
+  return { complete: true, issues, stored };
 }

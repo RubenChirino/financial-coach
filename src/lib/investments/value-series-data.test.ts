@@ -389,9 +389,10 @@ describe("portfolio additions", () => {
   });
 
   it("has no change today from an earlier day's quote, which still values the holding", async () => {
+    // The Monday after the last close.
     await fixture.db
       .update(investListings)
-      .set({ lastPrice: 110, previousClose: 100, lastPriceAt: new Date("2026-12-04T16:00:00Z") })
+      .set({ lastPrice: 110, previousClose: 100, lastPriceAt: new Date("2026-12-07T16:00:00Z") })
       .where(eq(investListings.id, etfId));
     const portfolio = await getPortfolio(USER);
     const etf = portfolio.holdings.find((h) => h.listingId === etfId);

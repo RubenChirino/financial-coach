@@ -267,30 +267,30 @@ export async function loadReviewSnapshot(
   }
 
   // The benchmark: the plan's core-equity anchor (its largest core-equity fund; tilts are
-  // always smaller), else the largest core-equity holding.
+  // always smaller), else the core-equity holdings, largest first. One without a month of
+  // history gives way to the next, so a new anchor doesn't hide a falling market.
   const benchRow = planRows
     .filter((r) => r.sleeve === "core_equity")
     .sort((a, b) => b.weightBps - a.weightBps)[0];
-  const benchHolding = held
-    .filter((h) => h.sleeve === "core_equity")
-    .sort((a, b) => (b.holding.valueCents ?? 0) - (a.holding.valueCents ?? 0))[0]?.holding;
-  const bench = benchRow
-    ? { id: benchRow.listingId, symbol: benchRow.symbol, currency: benchRow.quoteCurrency }
-    : benchHolding
-      ? {
-          id: benchHolding.listingId,
-          symbol: benchHolding.symbol,
-          currency: benchHolding.quoteCurrency,
-        }
-      : null;
+  const benches = [
+    ...(benchRow ? [benchRow] : []),
+    ...held
+      .filter((h) => h.sleeve === "core_equity")
+      .map((h) => h.holding)
+      .sort((a, b) => (b.valueCents ?? 0) - (a.valueCents ?? 0)),
+  ].map((b) => ({ id: b.listingId, symbol: b.symbol, currency: b.quoteCurrency }));
+  let bench = benches[0] ?? null;
   let benchM1: number | null = null;
-  if (bench) {
-    const own = series.get(bench.id);
+  for (const b of benches) {
     const total =
-      own?.total ??
-      (await loadHomeSeries([bench], home, { years: 0.25, today })).get(bench.id)?.total ??
+      series.get(b.id)?.total ??
+      (await loadHomeSeries([b], home, { years: 0.25, today })).get(b.id)?.total ??
       [];
     benchM1 = returnSince(total, monthsBefore(today, 1));
+    if (benchM1 !== null) {
+      bench = b;
+      break;
+    }
   }
   const market: MarketPulse = {
     vix: await latestVix(),

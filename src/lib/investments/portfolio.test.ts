@@ -221,3 +221,31 @@ describe("getHistory", () => {
     expect(h.byMonth.map((g) => g.key)).toEqual(["2026-07", "2026-06"]);
   });
 });
+
+describe("a stored quote and the close of its own day", () => {
+  const priceAt = async (now: string) => {
+    vi.useFakeTimers({ now: new Date(now), toFake: ["Date"] });
+    try {
+      return (await getPortfolio(USER)).holdings.find((h) => h.listingId === eurId)?.price;
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+
+  it("keeps the live quote for the day, then gives way to the close", async () => {
+    await upsertBars(eurId, [
+      { day: "2026-11-25", open: 99, high: 99, low: 99, close: 99, volume: 1 },
+    ]);
+    await fixture.db
+      .update(investListings)
+      .set({ lastPrice: 100, previousClose: 99, lastPriceAt: new Date("2026-11-26T10:00:00Z") })
+      .where(eq(investListings.id, eurId));
+    // Newer than the last close: it stands, whatever the day.
+    expect(await priceAt("2026-11-27T08:00:00Z")).toMatchObject({ value: 100, source: "quote" });
+    await upsertBars(eurId, [
+      { day: "2026-11-26", open: 100, high: 106, low: 99, close: 105, volume: 1 },
+    ]);
+    expect(await priceAt("2026-11-26T20:00:00Z")).toMatchObject({ value: 100, source: "quote" });
+    expect(await priceAt("2026-11-27T08:00:00Z")).toMatchObject({ value: 105, source: "close" });
+  });
+});

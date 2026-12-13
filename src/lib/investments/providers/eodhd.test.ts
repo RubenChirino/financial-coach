@@ -39,6 +39,19 @@ describe("EodhdProvider", () => {
     expect(urls[0]?.pathname).toBe("/api/user");
   });
 
+  it.each([undefined, null, "", "n/a", -1])(
+    "takes a usage counter of %j as unknown, not as zero",
+    async (apiRequests) => {
+      const { p } = provider(() => json({ apiRequests, dailyRateLimit: "20" }));
+      expect(await p.usage()).toEqual({ used: null, dailyLimit: 20, extra: 0, day: null });
+    },
+  );
+
+  it.each([0, "0"])("keeps a counter that says %j", async (apiRequests) => {
+    const { p } = provider(() => json({ apiRequests, dailyRateLimit: 20 }));
+    expect((await p.usage())?.used).toBe(0);
+  });
+
   it("answers null usage when /user has no daily limit", async () => {
     const { p } = provider(() => json({ apiRequests: 3 }));
     expect(await p.usage()).toBeNull();

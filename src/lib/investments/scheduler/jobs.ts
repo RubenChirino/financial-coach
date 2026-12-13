@@ -251,6 +251,9 @@ function historyJob(users: readonly number[]): JobDef {
         // Home currency only orders a security's listings; the first user's stands for all.
         const home = users[0] === undefined ? "EUR" : await homeCurrencyOf(users[0]);
         const universe = await refreshUniverse(provider, { now: ctx.now, home });
+        // It also retries holdings whose own refresh failed: a close stored here counts too.
+        const holders = (await tradedListings()).filter((t) => universe.stored.has(t.listing.id));
+        await escalate(new Set(holders.flatMap((t) => [...t.userIds])), ctx);
         if (!universe.complete && universe.issues.some((i) => isBudgetCode(i.code))) {
           return budgetSpent(HISTORY_EVERY_MS, ctx.now);
         }

@@ -64,8 +64,8 @@ export interface SymbolMatch {
 
 /** The provider's own count of today's calls (EODHD `/api/user`). */
 export interface ProviderUsage {
-  /** Calls spent on `day`. */
-  used: number;
+  /** Calls spent on `day`; null when the provider didn't say. */
+  used: number | null;
   /** Calls allowed per day. */
   dailyLimit: number;
   /** Extra purchased calls left, spent after the daily allowance. */

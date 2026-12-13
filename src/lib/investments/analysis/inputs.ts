@@ -14,7 +14,7 @@ import { getInvestorProfile } from "@/lib/opportunities/profile";
 import type { InvestorProfile } from "@/lib/opportunities/profile-types";
 import type { UniverseItem } from "../baseline";
 import { type Cma, liveReturns, resolveCma } from "../cma";
-import { addDays } from "../exchanges";
+import { addDays, quoteStands } from "../exchanges";
 import { type FxTable, loadFxTable } from "../fx";
 import { defaultSleeve } from "../instruments";
 import { type MacroSnapshot, macroSnapshot } from "../macro/lines";
@@ -93,13 +93,17 @@ async function latestCloses(): Promise<Map<number, { day: string; close: number 
   return new Map(rows.map((r) => [r.listingId, { day: r.day, close: r.close }]));
 }
 
-/** The newer of the stored quote and the last close. */
+/** The newer of the stored quote and the last close; the close once the quote's day is over. */
 export function currentPrice(
   quote: { price: number | null; at: Date | null },
   close: { day: string; close: number } | undefined,
+  today: string,
 ): { price: number | null; day: string | null } {
   const quoteDay = quote.at ? quote.at.toISOString().slice(0, 10) : null;
-  if (quote.price !== null && (!close || (quoteDay !== null && quoteDay >= close.day))) {
+  if (
+    quote.price !== null &&
+    (!close || (quoteDay !== null && quoteStands(quoteDay, close.day, today)))
+  ) {
     return { price: quote.price, day: quoteDay };
   }
   if (close) return { price: close.close, day: close.day };
@@ -149,7 +153,11 @@ export async function loadUniverse(
   const universe = rows.map((r): UniverseListing => {
     const rate =
       r.quoteCurrency === home ? 1 : (fx.rate(r.quoteCurrency, home, today)?.rate ?? null);
-    const now = currentPrice({ price: r.lastPrice, at: r.lastPriceAt }, closes.get(r.listingId));
+    const now = currentPrice(
+      { price: r.lastPrice, at: r.lastPriceAt },
+      closes.get(r.listingId),
+      today,
+    );
     return {
       listingId: r.listingId,
       securityId: r.securityId,

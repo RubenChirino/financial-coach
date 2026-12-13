@@ -2,7 +2,13 @@ import "server-only";
 
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
-import { type InvestListing, investListings, investTransactions, users } from "@/db/schema";
+import {
+  type InvestListing,
+  investListings,
+  investSecurities,
+  investTransactions,
+  users,
+} from "@/db/schema";
 import { marketData } from "./config";
 import { addDays, isWeekday } from "./exchanges";
 import { syncFxRates } from "./fx";
@@ -10,6 +16,7 @@ import { latestBarDay, saveQuote, upsertBars, upsertCorporateActions } from "./m
 import { budgeted, budgetOf } from "./providers/budget";
 import { ProviderError, type ProviderErrorCode, redact } from "./providers/http";
 import { type MarketDataProvider, QUOTES_PER_REQUEST } from "./providers/market-data";
+import type { Distribution } from "./types";
 
 /**
  * Brings the market cache up to date for what a user holds: FX first, then
@@ -89,6 +96,11 @@ export function lastClosedWeekday(today: string): string {
   let d = addDays(today, -1);
   while (!isWeekday(d)) d = addDays(d, -1);
   return d;
+}
+
+/** Accumulating funds pay no dividends: on a small plan that call is skipped. */
+export function asksDividends(lean: boolean, distribution: Distribution | null): boolean {
+  return !(lean && distribution === "acc");
 }
 
 export interface RefreshListingOptions {
@@ -198,13 +210,18 @@ export async function refreshQuotes(
   }
 }
 
-async function heldListings(userId: number): Promise<InvestListing[]> {
-  const rows = await db
-    .selectDistinct({ listing: investListings })
+interface HeldListing {
+  listing: InvestListing;
+  distribution: Distribution | null;
+}
+
+async function heldListings(userId: number): Promise<HeldListing[]> {
+  return db
+    .selectDistinct({ listing: investListings, distribution: investSecurities.distribution })
     .from(investTransactions)
     .innerJoin(investListings, eq(investTransactions.listingId, investListings.id))
+    .innerJoin(investSecurities, eq(investListings.securityId, investSecurities.id))
     .where(eq(investTransactions.userId, userId));
-  return rows.map((r) => r.listing);
 }
 
 async function homeCurrency(userId: number): Promise<string> {
@@ -221,7 +238,8 @@ async function runRefresh(
   now: number,
   useReserve: boolean,
 ): Promise<RefreshResult> {
-  const listings = await heldListings(userId);
+  const held = await heldListings(userId);
+  const listings = held.map((h) => h.listing);
   const issues: RefreshIssue[] = [];
   let changed = false;
 
@@ -237,12 +255,14 @@ async function runRefresh(
   const { provider, budget } = await budgeted(base, now, { useReserve });
   const lean = budget?.smallPlan ?? false;
   const invalidated = new Set<number>();
-  for (const listing of listings.filter(hasFeed)) {
+  for (const { listing, distribution } of held) {
+    if (!hasFeed(listing)) continue;
     try {
       // Bars can be stored before the day's budget refuses the listing's other calls.
       await refreshListing(listing, provider, {
         now,
         lean,
+        dividends: asksDividends(lean, distribution),
         onStored: () => {
           changed = true;
         },
@@ -284,6 +304,7 @@ const inFlight = new Map<number, RunningRefresh>();
  * `useReserve` is for page opens: they may spend the calls the day's budget
  * keeps from background runs. One that finds a background run under way waits
  * for it, and runs again with the reserve only if that one ran out of calls.
+ * What the background run stored is reported even when the second run fails.
  */
 export function refreshForUser(
   userId: number,
@@ -310,6 +331,11 @@ async function retryWithReserve(
 ): Promise<RefreshResult> {
   const first = await background;
   if (!first.issues.some((i) => i.code === "rate_limited")) return first;
-  const second = await start();
-  return { ...second, changed: first.changed || second.changed };
+  try {
+    const second = await start();
+    return { ...second, changed: first.changed || second.changed };
+  } catch (err) {
+    if (!first.changed) throw err;
+    return { ...first, issues: [...first.issues, issueFor("refresh", err)] };
+  }
 }

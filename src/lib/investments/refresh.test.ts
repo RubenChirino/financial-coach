@@ -190,6 +190,30 @@ describe("overlapping refreshes of one person", () => {
     expect(bars(provider)).toHaveLength(1);
   });
 
+  it("keeps what the first run stored when the second one fails", async () => {
+    await reset();
+    // One call over the reserve: the bars are stored, the splits refused.
+    const provider = providerWith(501);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    // Each run starts by reading the holdings: the second one can't.
+    const read = fixture.db.selectDistinct.bind(fixture.db) as () => unknown;
+    const reads = vi.spyOn(fixture.db, "selectDistinct").mockImplementation(((
+      ...args: Parameters<typeof read>
+    ) => {
+      if (reads.mock.calls.length > 1) throw new Error("database is locked");
+      return read(...args);
+    }) as never);
+    void refreshForUser(USER, { provider, now: NOW });
+    const result = await refreshForUser(USER, { provider, now: NOW, useReserve: true });
+    reads.mockRestore();
+    error.mockRestore();
+    expect(result.changed).toBe(true);
+    expect(result.issues).toEqual([
+      { symbol: "GOOD.XETRA", code: "rate_limited" },
+      { symbol: "refresh", code: "unknown" },
+    ]);
+  });
+
   it("shares the run when it had calls enough, or asked for the same", async () => {
     await reset();
     const provider = providerWith(5000);
@@ -201,6 +225,30 @@ describe("overlapping refreshes of one person", () => {
     expect(bars(provider)).toHaveLength(1);
     // One run: a second one would have asked what's left again.
     expect(usage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("dividends of a held fund", () => {
+  const asked = async (dailyLimit: number, distribution: "acc" | "dist") => {
+    await fixture.db.update(investListings).set({ historyFetchedAt: null, actionsFetchedAt: null });
+    await fixture.db.update(investSecurities).set({ distribution });
+    const symbols: string[] = [];
+    const provider = fakeProvider({
+      usage: async () => ({ used: 0, dailyLimit, extra: 0, day: "2026-11-27" }),
+      async dividends(symbol) {
+        symbols.push(symbol);
+        return [];
+      },
+    });
+    await refreshForUser(USER, { provider, now: NOW });
+    await fixture.db.update(investSecurities).set({ distribution: null });
+    return symbols;
+  };
+
+  it("aren't asked for on a small plan when it accumulates", async () => {
+    expect(await asked(20, "acc")).toEqual([]);
+    expect(await asked(20, "dist")).toEqual(["GOOD.XETRA"]);
+    expect(await asked(5000, "acc")).toEqual(["GOOD.XETRA"]);
   });
 });
 

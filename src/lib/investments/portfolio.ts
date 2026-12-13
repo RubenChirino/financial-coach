@@ -9,7 +9,7 @@ import {
   type PortfolioDayChange,
   portfolioDayChange,
 } from "./day-change";
-import { addDays, localDay, zonedToUtc } from "./exchanges";
+import { addDays, localDay, quoteStands, zonedToUtc } from "./exchanges";
 import { buildFxTable, type FxTable, loadFxTable } from "./fx";
 import { type Ledger, type LedgerListing, loadLedger, toLedgerTxns } from "./ledger";
 import { buildLots, type LedgerProblem, type Lot, priceReturnPct, type Realization } from "./lots";
@@ -235,11 +235,11 @@ export async function loadPortfolioContext(userId: number) {
 async function priceOf(listing: LedgerListing): Promise<PriceInfo | null> {
   const bar = await barOnOrBefore(listing.id, today());
   const quoteAt = listing.lastPriceAt?.getTime() ?? null;
-  const barAt = bar ? Date.parse(`${bar.day}T23:59:59Z`) : null;
+  const localToday = localDay(Date.now(), listing.timezone);
   if (
     listing.lastPrice !== null &&
     quoteAt !== null &&
-    (barAt === null || quoteAt >= barAt - DAY_MS)
+    quoteStands(localDay(quoteAt, listing.timezone), bar?.day ?? null, localToday)
   ) {
     const prev = listing.previousClose;
     return {
@@ -254,7 +254,7 @@ async function priceOf(listing: LedgerListing): Promise<PriceInfo | null> {
   return {
     value: bar.close,
     currency: listing.quoteCurrency,
-    at: barAt,
+    at: Date.parse(`${bar.day}T23:59:59Z`),
     source: bar.source === "manual" ? "manual" : "close",
     dayChangePct: null,
   };
