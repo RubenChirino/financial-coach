@@ -195,7 +195,6 @@ function RenameForm({
           id={id}
           name="name"
           defaultValue={person.name ?? ""}
-          maxLength={40}
           required
           autoFocus
           aria-invalid={!!error}
@@ -291,7 +290,7 @@ function AddPersonForm({ onDone }: { onDone: () => void }) {
         <label htmlFor={nameId} className="text-caption font-medium text-ink-2">
           {t("nameLabel")}
         </label>
-        <Input id={nameId} name="name" maxLength={40} required autoFocus autoComplete="off" />
+        <Input id={nameId} name="name" required autoFocus autoComplete="off" />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-caption font-medium text-ink-2">{t("languageLabel")}</span>

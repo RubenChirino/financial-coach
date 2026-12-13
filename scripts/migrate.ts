@@ -10,6 +10,10 @@ import { seedDefaultRules } from "../src/db/seed-rules";
 /**
  * Apply pending migrations, then the default categories and rules. Each
  * migration is one atomic batch — see `src/db/migrator.ts`.
+ *
+ * The database it will update is printed before anything is opened.
+ * `--print-target` prints only that and exits, so the target can be checked
+ * (after a restore, say) before any write.
  */
 
 function resolveUrl(url: string): string {
@@ -26,10 +30,12 @@ function resolveUrl(url: string): string {
 
 async function main() {
   const dataDir = path.resolve(process.cwd(), "data");
-  if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-
   const rawUrl = process.env.DATABASE_URL ?? path.join(dataDir, "financial-coach.db");
   const url = resolveUrl(rawUrl);
+  console.info(`database: ${url}`);
+  if (process.argv.includes("--print-target")) return;
+
+  if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 
   const client = createClient({
     url,

@@ -9,6 +9,7 @@ import { PinPad } from "@/components/pin/pin-pad";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { setupPinAction } from "@/lib/auth/actions";
+import { normalizePersonName, PERSON_NAME_MAX } from "@/lib/auth/person-name";
 import type { Locale } from "@/lib/i18n/config";
 import { cn } from "@/lib/utils";
 
@@ -138,9 +139,12 @@ export function OnboardingFlow({ dict, initialLocale }: { dict: Dict; initialLoc
               setNameError(null);
             }}
             onNext={() => {
-              const trimmed = name.trim();
-              if (!trimmed) return setNameError(dict.name.errors.nameRequired ?? null);
-              if (trimmed.length > 40) return setNameError(dict.name.errors.nameTooLong ?? null);
+              // Measured as the server measures it, so combining accents count once.
+              const normalized = normalizePersonName(name);
+              if (!normalized) return setNameError(dict.name.errors.nameRequired ?? null);
+              if (normalized.length > PERSON_NAME_MAX) {
+                return setNameError(dict.name.errors.nameTooLong ?? null);
+              }
               setStep("pinSet");
             }}
             onBack={() => setStep("lang")}
@@ -321,7 +325,6 @@ function NameScreen({
           onChange={(e) => onChange(e.target.value)}
           placeholder={dict.name.placeholder}
           autoComplete="given-name"
-          maxLength={40}
           aria-invalid={!!error}
           aria-describedby={error ? `${id}-error` : undefined}
           autoFocus

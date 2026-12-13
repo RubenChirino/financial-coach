@@ -7,6 +7,7 @@ import { type UserRole, users } from "@/db/schema";
 import { generateDataKey, generateSalt, wrapDataKey } from "@/lib/crypto";
 import type { Locale } from "@/lib/i18n/config";
 import { pinKeySource } from "./keys";
+import { normalizePersonName, PERSON_NAME_MAX } from "./person-name";
 import { pinVerifier } from "./pin";
 
 /**
@@ -23,12 +24,12 @@ export const MAX_PEOPLE = 8;
 
 export const PersonNameSchema = z
   .string()
-  .transform((s) => s.normalize("NFC").trim().replace(/\s+/g, " "))
+  .transform(normalizePersonName)
   .pipe(
     z
       .string()
       .min(1, "nameRequired")
-      .max(40, "nameTooLong")
+      .max(PERSON_NAME_MAX, "nameTooLong")
       // No control or format characters: the name is shown on the lock screen.
       .regex(/^[^\p{Cc}\p{Cf}]+$/u, "nameInvalid"),
   );

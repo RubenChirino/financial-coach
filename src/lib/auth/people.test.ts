@@ -216,6 +216,10 @@ describe("adding a person", () => {
       );
     expect(await bad({ name: "   " })).toEqual({ ok: false, error: "nameRequired" });
     expect(await bad({ name: "x".repeat(41) })).toEqual({ ok: false, error: "nameTooLong" });
+    // Forty letters typed with combining accents are 80 code units, still 40 letters.
+    const decomposed = "e\u0301".repeat(40);
+    expect(decomposed.length).toBe(80);
+    expect((await bad({ name: decomposed })).ok).toBe(true);
     expect(await bad({ name: "A\u0000B" })).toEqual({ ok: false, error: "nameInvalid" });
     expect(await bad({ pin: "12a4", confirm: "12a4" })).toEqual({ ok: false, error: "invalidPin" });
     expect(await bad({ confirm: "2222" })).toEqual({ ok: false, error: "mismatch" });

@@ -1110,7 +1110,7 @@
     "backupDownload": "Download backup",
     "backupDownloadHint": "Downloads the full database as an encrypted .fcbk file. Restoring it needs this installation's APP_SECRET, so keep a copy of that secret somewhere safe too.",
     "backupRestore": "Restore from file",
-    "backupRestoreHint": "Upload a previous .fcbk (or older .db) backup. It is staged next to the live database — stop the server, swap the file in, run pnpm db:migrate, then restart. If DATABASE_URL is set in .env.local, run DOTENV_CONFIG_PATH=.env.local pnpm db:migrate instead. The command prints the database it updated: check that it's yours.",
+    "backupRestoreHint": "Upload a previous .fcbk (or older .db) backup. It is staged next to the live database — stop the server, swap the file in, run pnpm db:migrate, then restart. Before migrating, run pnpm db:migrate --print-target: it prints the database it would update and writes nothing. If that isn't yours, put DOTENV_CONFIG_PATH= and the file that sets DATABASE_URL (such as .env.local) before both commands.",
     "backupRestoreStaged": "Backup staged.",
     "backupRestoreFailed": "Restore failed.",
     "backupPickFile": "Pick backup file",
