@@ -3,13 +3,19 @@ import "server-only";
 import { and, asc, eq, gte, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/db/client";
 import { investAnalyses } from "@/db/schema";
+import type { ProviderInfo } from "@/lib/llm/provider";
 import type { SeriesPoint } from "../adjust";
 import { type Calibration, calibrate, type PastViews, parseViews } from "./calibration";
 import { peerGroup } from "./factors";
 import type { UniverseListing } from "./inputs";
 import { jsonPart, parseJson } from "./stored-json";
 
-/** The model's past views, from the user's own stored runs, against what prices did since. */
+/**
+ * A model's past views, from the user's own stored runs, against what prices
+ * did since. Each model has its own record: another one's says nothing about it.
+ */
+
+type ModelId = Pick<ProviderInfo, "provider" | "model">;
 
 const YEARS = 3;
 const DAY_MS = 86_400_000;
@@ -18,7 +24,11 @@ const EVERY_DAYS = 7;
 const BATCH = 50;
 
 /** The runs to read: the first of each week that asked for research. */
-async function sampledRuns(userId: number, now: number): Promise<{ id: number; day: string }[]> {
+async function sampledRuns(
+  userId: number,
+  { provider, model }: ModelId,
+  now: number,
+): Promise<{ id: number; day: string }[]> {
   const rows = await db
     .select({ id: investAnalyses.id, startedAt: investAnalyses.startedAt })
     .from(investAnalyses)
@@ -27,6 +37,8 @@ async function sampledRuns(userId: number, now: number): Promise<{ id: number; d
         eq(investAnalyses.userId, userId),
         eq(investAnalyses.kind, "full"),
         eq(investAnalyses.status, "ok"),
+        eq(investAnalyses.provider, provider),
+        eq(investAnalyses.model, model),
         gte(investAnalyses.startedAt, new Date(now - YEARS * 365.25 * DAY_MS)),
         isNotNull(jsonPart(investAnalyses.outputJson, "$.research")),
       ),
@@ -45,6 +57,7 @@ async function sampledRuns(userId: number, now: number): Promise<{ id: number; d
 
 export async function loadCalibration(
   userId: number,
+  model: ModelId,
   market: {
     universe: readonly Pick<
       UniverseListing,
@@ -62,7 +75,7 @@ export async function loadCalibration(
       return group ? [[u.listingId, { group, securityId: u.securityId }] as const] : [];
     }),
   );
-  const sampled = await sampledRuns(userId, now);
+  const sampled = await sampledRuns(userId, model, now);
   const runs: PastViews[] = [];
   for (let i = 0; i < sampled.length; i += BATCH) {
     const batch = sampled.slice(i, i + BATCH);

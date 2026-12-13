@@ -47,11 +47,15 @@ export interface Checked {
 
 const HAS_DIGIT = /\d/;
 
-const FIGURE = /\d+(?:[.,]\d+)*/g;
+/** A minus or plus counts as a sign only where no word or number ends: "2-3%" is a range. */
+const FIGURE = /(?:(?<![\p{L}\d.,)%])[-−+])?\d+(?:[.,]\d+)*/gu;
 
-/** The ways to read a written figure: "3,1" is 3.1, and "5.000" may be 5 or 5000. */
+/** 1, -1, or 0 for a figure written without a sign. */
+const signOf = (figure: string) => (/^[-−]/.test(figure) ? -1 : figure.startsWith("+") ? 1 : 0);
+
+/** The ways to read a written figure, sign aside: "3,1" is 3.1, and "5.000" may be 5 or 5000. */
 function readings(figure: string): { value: number; decimals: number }[] {
-  const parts = figure.split(/[.,]/);
+  const parts = figure.replace(/^[-−+]/, "").split(/[.,]/);
   const whole = { value: Number(parts.join("")), decimals: 0 };
   if (parts.length === 1) return [whole];
   const last = parts.at(-1) ?? "";
@@ -64,19 +68,29 @@ function readings(figure: string): { value: number; decimals: number }[] {
 
 /**
  * Whether every figure in a text is in one of the facts it cites, rounded or
- * not, in either decimal style. It says nothing about what the figure is said
- * to mean; it only stops one that came from nowhere.
+ * not, in either decimal style. Two opposite signs are two figures; one without
+ * a sign goes with either, as in "it fell 3%" over "-3.1%". It says nothing
+ * about what the figure is said to mean; it only stops one that came from nowhere.
  */
 export function figuresGrounded(text: string, cites: readonly Pick<Evidence, "text">[]): boolean {
   const known = cites.flatMap((c) =>
-    (c.text.match(FIGURE) ?? []).flatMap((f) => readings(f).map((r) => r.value)),
+    (c.text.match(FIGURE) ?? []).flatMap((f) =>
+      readings(f).map((r) => ({ value: r.value, sign: signOf(f) })),
+    ),
   );
   return (text.match(FIGURE) ?? []).every((f) =>
     readings(f).some(({ value, decimals }) =>
-      known.some((k) => Math.abs(k - value) <= 0.5 * 10 ** -decimals + 1e-9),
+      known.some(
+        (k) =>
+          Math.abs(k.value - value) <= 0.5 * 10 ** -decimals + 1e-9 && k.sign * signOf(f) !== -1,
+      ),
     ),
   );
 }
+
+/** A claim is its words and what they rest on: the same words over other facts are another claim. */
+export const claimKey = (c: Claim) =>
+  JSON.stringify([c.text, c.cites.map((e) => e.id).sort((a, b) => a.localeCompare(b))]);
 
 function checkClaims(
   raw: readonly ClaimAnswer[],
@@ -98,7 +112,10 @@ function checkClaims(
       });
       continue;
     }
-    if (claims.length < max) claims.push({ text, cites: found });
+    const claim = { text, cites: found };
+    if (claims.length < max && !claims.some((c) => claimKey(c) === claimKey(claim))) {
+      claims.push(claim);
+    }
   }
   return claims;
 }
@@ -167,6 +184,28 @@ export function mergeExplanations(a: Explanation, b: Explanation): Explanation {
     holdings: new Map([...b.holdings, ...a.holdings]),
     summary: or(a.summary, b.summary),
     continuity: or(a.continuity, b.continuity),
+  };
+}
+
+/** An explanation with more claims after its own, up to each section's limit and none twice. */
+export function addClaims(to: Explanation, more: Explanation): Explanation {
+  const join = (own: readonly Claim[], extra: readonly Claim[], max: number) => {
+    const out = [...own];
+    for (const c of extra) {
+      if (out.length < max && !out.some((o) => claimKey(o) === claimKey(c))) out.push(c);
+    }
+    return out;
+  };
+  const symbols = new Set([...to.holdings.keys(), ...more.holdings.keys()]);
+  return {
+    holdings: new Map(
+      [...symbols].map((s) => [
+        s,
+        join(to.holdings.get(s) ?? [], more.holdings.get(s) ?? [], MAX_CLAIMS.holding),
+      ]),
+    ),
+    summary: join(to.summary, more.summary, MAX_CLAIMS.summary),
+    continuity: join(to.continuity, more.continuity, MAX_CLAIMS.continuity),
   };
 }
 

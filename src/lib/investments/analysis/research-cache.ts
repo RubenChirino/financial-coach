@@ -5,7 +5,7 @@ import { db } from "@/db/client";
 import { investAnalyses } from "@/db/schema";
 import { type Consensus, SAMPLES } from "./opinions";
 import { sha256 } from "./prompt";
-import { type ResearchItem, researchLine } from "./stage-prompts";
+import { instrumentFacts, type ResearchItem, researchLine } from "./stage-prompts";
 
 /**
  * Research a run can reuse: what the same model concluded earlier today from
@@ -16,7 +16,7 @@ import { type ResearchItem, researchLine } from "./stage-prompts";
 export type StoredOpinion = Consensus & { hash: string };
 
 /** Bump when the research question changes, so old answers aren't reused. */
-const VERSION = 1;
+const VERSION = 2;
 const RUNS = 4;
 
 /**
@@ -26,7 +26,12 @@ const RUNS = 4;
  */
 export function researchHash(item: ResearchItem): string {
   return sha256(
-    JSON.stringify([VERSION, researchLine(item), item.headlines.map((h) => [h.id, h.title])]),
+    JSON.stringify([
+      VERSION,
+      researchLine(item),
+      instrumentFacts(item.versus?.facts ?? []),
+      item.headlines.map((h) => [h.id, h.title]),
+    ]),
   ).slice(0, 24);
 }
 

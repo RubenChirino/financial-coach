@@ -131,7 +131,8 @@ describe("researchPrompt and criticPrompt", () => {
       exposure: "single_stock",
     };
     const headline = { id: "N7", title: "Orders up", publisher: null, ageDays: 1 };
-    const row = { candidate: stock, facts: instrumentEvidence(stock), headlines: [headline] };
+    const facts = instrumentEvidence(stock);
+    const row = { candidate: stock, facts, versus: null, headlines: [headline] };
     const { prompt } = researchPrompt([row, row]);
     expect(prompt).toMatch(/- ASML\.AS \| single stock .*headlines N7/);
     expect(prompt.match(/N7 \| 1d \| Orders up/g)).toHaveLength(1);

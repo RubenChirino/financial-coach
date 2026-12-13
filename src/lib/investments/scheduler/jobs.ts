@@ -305,15 +305,16 @@ function reviewJob(userId: number): JobDef {
  */
 const ANALYSIS_TIME = "23:30";
 const ANALYSIS_ZONE = "Europe/Madrid";
-/** An analysis started this long before the hour already saw the day's close: it counts as that night's. */
-const COVERS_NIGHT_MS = 90 * MINUTE;
 
-/** The instant the next automatic analysis is due: the night that closes the interval since the last one. */
+/**
+ * The instant the next automatic analysis is due: the night that closes the
+ * interval since the last one. One started after that day's close in New York
+ * already saw its prices, so it counts as that night's.
+ */
 export function nextAnalysisAt(lastAt: number, intervalHours: number): number {
-  const from = lastAt + COVERS_NIGHT_MS;
-  const day = localDay(from, ANALYSIS_ZONE);
-  const tonight = zonedToUtc(day, ANALYSIS_TIME, ANALYSIS_ZONE);
-  const nights = Math.max(1, Math.round(intervalHours / 24)) - (tonight > from ? 1 : 0);
+  const day = localDay(lastAt, ANALYSIS_ZONE);
+  const sawClose = lastAt >= zonedToUtc(day, "16:00", "America/New_York");
+  const nights = Math.max(1, Math.round(intervalHours / 24)) - (sawClose ? 0 : 1);
   return zonedToUtc(addDays(day, nights), ANALYSIS_TIME, ANALYSIS_ZONE);
 }
 

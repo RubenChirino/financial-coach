@@ -84,6 +84,11 @@ describe("selectCandidates", () => {
 });
 
 describe("rankSatellites", () => {
+  it("breaks ties by momentum only while that factor is on", () => {
+    expect(symbols(rankSatellites(list))).toEqual(["TECH.XETRA", "ASML.AS"]);
+    expect(symbols(rankSatellites(list, new Set(["momentum"])))).toEqual(["ASML.AS", "TECH.XETRA"]);
+  });
+
   it("never looks at holdings, so news fetched for the top names reveals none", () => {
     const plain = symbols(rankSatellites(list));
     expect(symbols(rankSatellites(withHeld("ASML.AS")))).toEqual(plain);

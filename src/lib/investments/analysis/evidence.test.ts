@@ -45,6 +45,7 @@ describe("evidence", () => {
     expect(withoutInlineIds("It rose [S:ASML.AS.ret1y, N12]. Gold (a hedge) fell (N3).")).toBe(
       "It rose. Gold (a hedge) fell.",
     );
+    expect(withoutInlineIds("It rose [n12, s:asml.as.ret1y].")).toBe("It rose.");
   });
 
   it("states the plan's weights and what changed", () => {
@@ -61,6 +62,7 @@ describe("evidence", () => {
     expect(facts.map((f) => [f.id, f.text])).toEqual([
       ["R:moderate.AAA.AS.weight", "AAA.AS is 60.5% of the plan"],
       ["R:moderate.cash", "cash is 3% of the plan"],
+      ["R:moderate.cash.change", "cash goes from 40% to 3%"],
       ["R:moderate.AAA.AS.change", "AAA.AS goes from 50% to 60.5%"],
       ["R:moderate.OLD.AS.change", "OLD.AS goes from 10% to 0%"],
     ]);

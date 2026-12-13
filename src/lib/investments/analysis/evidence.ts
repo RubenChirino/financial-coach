@@ -1,6 +1,7 @@
+import { redact } from "@/lib/redact";
 import type { Cma } from "../cma";
 import type { Fact, FactValue } from "../macro/lines";
-import { SLEEVES, type Tier } from "../types";
+import { BPS, SLEEVES, type Tier } from "../types";
 import type { Candidate } from "./candidates";
 import { factorLine } from "./factors";
 import type { MixRisk } from "./risk";
@@ -109,9 +110,12 @@ export function assumptionEvidence(cma: Cma): Evidence[] {
   }));
 }
 
-/** Headlines keep their stored id, so a citation means the same in every run. */
+/**
+ * Headlines keep their stored id, so a citation means the same in every run.
+ * The text is what a model reads; the page shows the source's own title.
+ */
 export function headlineEvidence(sources: readonly ResolvedSource[]): Evidence[] {
-  return sources.map((source) => ({ id: source.id, text: source.title, source }));
+  return sources.map((source) => ({ id: source.id, text: redact(source.title), source }));
 }
 
 const pct1 = (v: number) => `${(v * 100).toFixed(1)}%`;
@@ -122,7 +126,7 @@ export interface PlanFacts {
   holdings: readonly { listingId: number; symbol: string; weightBps: number }[];
   cashBps: number;
   risk: MixRisk | null;
-  /** Weights of the tier's current recommendation, by symbol; empty when there is none. */
+  /** Weights of the tier's current recommendation, by symbol, cash left out; empty when there is none. */
   previous: ReadonlyMap<string, number>;
 }
 
@@ -142,6 +146,10 @@ export function planEvidence(p: PlanFacts): Evidence[] {
   }
   add("cash", `cash is ${bps1(p.cashBps)} of the plan`);
   if (p.previous.size > 0) {
+    const cashBefore = Math.max(0, BPS - [...p.previous.values()].reduce((s, w) => s + w, 0));
+    if (cashBefore !== p.cashBps) {
+      add("cash.change", `cash goes from ${bps1(cashBefore)} to ${bps1(p.cashBps)}`);
+    }
     for (const symbol of new Set([...p.previous.keys(), ...now.keys()])) {
       const before = p.previous.get(symbol) ?? 0;
       const after = now.get(symbol) ?? 0;
@@ -151,7 +159,10 @@ export function planEvidence(p: PlanFacts): Evidence[] {
   }
   if (p.risk) {
     add("vol", `the plan's volatility is ${pct1(p.risk.volatility)} a year`);
-    add("cvar", `the average of its worst 5% of weeks is -${pct1(p.risk.cvar95Week)}`);
+    add(
+      "cvar",
+      `in its worst 5% of weeks it lost ${pct1(p.risk.cvar95Week)} on average (0.0% when even those gained)`,
+    );
     add(
       "drawdown",
       `its worst fall over the last ${p.risk.drawdownWeeks} weeks would have been -${pct1(p.risk.maxDrawdown)}`,
@@ -182,7 +193,7 @@ export function resolveCites(ids: readonly string[], registry: Registry): Citati
 
 /** Bracketed ids left in prose ("[S:X.ret1y, N12]"): a reader can't use them. */
 const ID = "(?:[SFQMARI]:[\\w.-]+|N\\d+)";
-const INLINE_IDS = new RegExp(`[[(]${ID}(?:[,;] ?${ID})*[\\])]`, "g");
+const INLINE_IDS = new RegExp(`[[(]${ID}(?:[,;] ?${ID})*[\\])]`, "gi");
 
 export function withoutInlineIds(text: string): string {
   return text.replace(INLINE_IDS, "").replace(/ +([.,;:])/g, "$1");

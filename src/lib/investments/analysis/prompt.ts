@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { redact } from "@/lib/redact";
 import type { Sleeve } from "../types";
 
 /**
@@ -8,7 +9,8 @@ import type { Sleeve } from "../types";
  * public market data: no account names, no transaction text, no amounts finer
  * than two significant figures and no free-text profile note. Headlines sit
  * in a delimited block marked as untrusted, with ids the model cites instead
- * of links. The prompts of each stage are in `stage-prompts.ts`.
+ * of links, and go through `redact` like any text from outside. So does what
+ * a model wrote when it is sent back to one. The prompts of each stage are in `stage-prompts.ts`.
  */
 
 export interface PromptHolding {
@@ -47,7 +49,10 @@ export function holdingsLine(rows: readonly PromptHolding[]): string {
 
 /** Headline text can't close or reopen the data block. */
 function headlineLine(h: PromptHeadline): string {
-  const text = (s: string) => s.replace(/<<<|>>>/g, "‹").trim();
+  const text = (s: string) =>
+    redact(s)
+      .replace(/<<<|>>>/g, "‹")
+      .trim();
   const by = h.publisher ? ` (${text(h.publisher)})` : "";
   return `${h.id} | ${Math.max(0, Math.round(h.ageDays))}d | ${text(h.title)}${by}`;
 }
@@ -70,7 +75,8 @@ export function repairPrompt(
   issues: readonly { code: string; detail: string }[],
   maxEcho: number = MAX_ECHO_CHARS,
 ): string {
-  const echo = previous === null ? "(not valid JSON for the schema)" : JSON.stringify(previous);
+  const echo =
+    previous === null ? "(not valid JSON for the schema)" : redact(JSON.stringify(previous));
   return [
     base,
     "",
@@ -78,7 +84,7 @@ export function repairPrompt(
     echo.length > maxEcho ? `${echo.slice(0, maxEcho)}…` : echo,
     "",
     "PROBLEMS TO FIX:",
-    ...issues.map((i) => `- ${i.detail}`),
+    ...issues.map((i) => `- ${redact(i.detail)}`),
     "",
     "Answer again with the complete, corrected JSON.",
   ].join("\n");

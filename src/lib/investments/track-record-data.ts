@@ -85,6 +85,14 @@ export interface TrackRecordView {
 const MAX_LINES = 12;
 const DAY = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
+type RunTimes = { startedAt: Date | null; finishedAt: Date | null };
+
+/** The day a run's plans were there to follow: one that crosses midnight belongs to the day it ended. */
+function planDay({ startedAt, finishedAt }: RunTimes): string | null {
+  if (!startedAt) return null;
+  return DAY(Math.max(startedAt.getTime(), finishedAt?.getTime() ?? 0));
+}
+
 function toSeries(r: ShadowResult | null): TrackSeries | null {
   if (!r) return null;
   return { startDay: r.startDay, endDay: r.endDay, twr: r.twr, points: thinPoints(r.points) };
@@ -107,47 +115,52 @@ interface StoredBaseline {
 }
 
 function baselinePeriods(
-  rows: readonly { startedAt: Date | null; baselineJson: string | null }[],
+  rows: readonly (RunTimes & { baselineJson: string | null })[],
   tier: Tier,
 ): PlanPeriod[] {
   const out: PlanPeriod[] = [];
   for (const r of rows) {
-    if (!r.startedAt || !r.baselineJson) continue;
+    const fromDay = planDay(r);
+    if (!fromDay || !r.baselineJson) continue;
     let stored: Record<string, StoredBaseline>;
     try {
       stored = JSON.parse(r.baselineJson) as Record<string, StoredBaseline>;
     } catch {
       continue;
     }
+    const lines = stored[tier]?.lines;
+    if (!Array.isArray(lines)) continue;
+    // Without any instrument it is a plan all in cash, not a missing one.
     const weights = new Map<number, number>();
-    for (const l of stored[tier]?.lines ?? []) {
+    for (const l of lines) {
       if (typeof l.listingId === "number" && typeof l.weightBps === "number" && l.weightBps > 0) {
         weights.set(l.listingId, (weights.get(l.listingId) ?? 0) + l.weightBps);
       }
     }
-    if (weights.size > 0) out.push({ fromDay: DAY(r.startedAt.getTime()), weights });
+    out.push({ fromDay, weights });
   }
   return out;
 }
 
 type Step = "code" | "final";
 
-/** One step's plans as stored with each run; only runs that recorded them. */
+/** One step's plans as stored with each run, an empty one being all cash; only runs that recorded them. */
 function stepPeriods(
-  rows: readonly { startedAt: Date | null; plans: Record<Tier, string | null> }[],
+  rows: readonly (RunTimes & { plans: Record<Tier, string | null> })[],
   tier: Tier,
   step: Step,
 ): PlanPeriod[] {
   return rows.flatMap((r): PlanPeriod[] => {
     const plans = parseJson(r.plans[tier]);
     const lines = isRecord(plans) ? plans[step] : null;
-    if (!r.startedAt || !Array.isArray(lines)) return [];
+    const fromDay = planDay(r);
+    if (!fromDay || !Array.isArray(lines)) return [];
     const weights = new Map<number, number>();
     for (const line of lines) {
       const [id, bps] = Array.isArray(line) ? line : [];
       if (Number.isInteger(id) && typeof bps === "number" && bps > 0) weights.set(id, bps);
     }
-    return weights.size > 0 ? [{ fromDay: DAY(r.startedAt.getTime()), weights }] : [];
+    return weights.size > 0 || lines.length === 0 ? [{ fromDay, weights }] : [];
   });
 }
 
@@ -193,7 +206,9 @@ export async function getTrackRecord(userId: number, now = Date.now()): Promise<
   const today = DAY(now);
   const analyses = await db
     .select({
+      id: investAnalyses.id,
       startedAt: investAnalyses.startedAt,
+      finishedAt: investAnalyses.finishedAt,
       baselineJson: investAnalyses.baselineJson,
       plans: {
         conservative: jsonPart(investAnalyses.outputJson, "$.conservative.plans"),
@@ -306,12 +321,16 @@ export async function getTrackRecord(userId: number, now = Date.now()): Promise<
   }
   const holdings = holdingsTwr(flows, total, today);
 
+  const days = new Map(analyses.map((a) => [a.id, planDay(a)]));
+  const dayOf = (r: { analysisId: number; createdAt: Date | null }) =>
+    days.get(r.analysisId) ?? (r.createdAt ? DAY(r.createdAt.getTime()) : today);
+
   const tiers: TierTrack[] = [];
   for (const tier of TIERS) {
     const tierRecs = recs.filter((r) => r.tier === tier);
     const byAnalysis = new Map<number, { day: string; weights: Map<number, number> }>();
     for (const r of tierRecs) {
-      const day = r.createdAt ? DAY(r.createdAt.getTime()) : today;
+      const day = dayOf(r);
       const plan = byAnalysis.get(r.analysisId) ?? { day, weights: new Map<number, number>() };
       plan.weights.set(r.listingId, (plan.weights.get(r.listingId) ?? 0) + r.weightBps);
       byAnalysis.set(r.analysisId, plan);
@@ -331,7 +350,7 @@ export async function getTrackRecord(userId: number, now = Date.now()): Promise<
       .sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0))
       .slice(0, MAX_LINES)
       .map((r): TrackLine => {
-        const day = r.createdAt ? DAY(r.createdAt.getTime()) : today;
+        const day = dayOf(r);
         const s = total.get(r.listingId);
         return {
           recommendationId: r.id,

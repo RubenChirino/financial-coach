@@ -6,6 +6,7 @@ import { addDays } from "../exchanges";
 import type { MacroPoint } from "../macro/fetch";
 import { type MacroSnapshot, macroSnapshot } from "../macro/lines";
 import { maxDrawdown, seriesStats } from "../stats";
+import { bandBreaks, emptyWeights, TIER_SPECS } from "../tiers";
 import { BPS, type Tier } from "../types";
 import { type CandidateSource, MAX_CANDIDATES, selectCandidates } from "./candidates";
 import {
@@ -27,10 +28,12 @@ import { baselinePlan, type TierPlan } from "./validate";
  *
  * At the end of every month it stands where the app would have stood: the
  * factors, the covariance, the rates and the optimizer see only what was known
- * that day, and the same stability rule decides whether the plan changes. The
- * orders fill at the next trading day's close and pay a fee; from then on the
- * portfolio earns what its instruments earned. Nothing is fitted to the
- * result, so every month is out of sample for rules fixed beforehand.
+ * that day, and the same stability rule decides whether the plan changes. Orders
+ * go out only when it does, or when the holdings have drifted out of the tier's
+ * bands, which is when the app suggests sales. They fill together at the next
+ * close that all of them have and pay a fee; from then on the portfolio earns
+ * what its instruments earned. Nothing is fitted to the result, so every month
+ * is out of sample for rules fixed beforehand.
  *
  * What it can't undo is listed in `CAVEATS`, and belongs next to any number
  * from here.
@@ -58,6 +61,10 @@ export const MIN_BACKTEST_MONTHS = 24;
 const MIN_RANKED = MIN_PEERS + 1;
 const WEEKS_PER_YEAR = 52;
 const DAYS_PER_YEAR = 365.25;
+/** The ECB and the Fed publish a day's value on the next working day, dated the day it describes. */
+const PUBLISHED_AFTER_DAYS = 1;
+/** A close this many days after the one wanted no longer stands for it. */
+const MAX_WAIT_DAYS = 7;
 
 /** Price signals can be replayed; filings are stored only as they are today. */
 export const TESTABLE_FACTORS: readonly Factor[] = ["momentum", "trend", "lowVol", "recovery"];
@@ -107,7 +114,8 @@ export function snapshotAt(input: BacktestInput, day: string): Snapshot {
     });
     weekly.set(item.listingId, weeklyLevels(total));
   }
-  const points = new Map([...input.macro].map(([id, p]) => [id, upTo(p, day)]));
+  const published = addDays(day, -PUBLISHED_AFTER_DAYS);
+  const points = new Map([...input.macro].map(([id, p]) => [id, upTo(p, published)]));
   return { day, sources, weekly, macro: macroSnapshot(points, day) };
 }
 
@@ -289,6 +297,50 @@ function choose(
 const weightsOf = (plan: TierPlan) =>
   new Map(plan.holdings.map((h) => [h.listingId, h.weightBps / BPS]));
 
+function sameWeights(a: TierPlan, b: TierPlan): boolean {
+  const before = weightsOf(a);
+  const after = weightsOf(b);
+  return before.size === after.size && [...after].every(([id, w]) => before.get(id) === w);
+}
+
+/** Whether prices alone have taken a plan's holdings out of the tier's bands. */
+function drifted(tier: Tier, plan: TierPlan, owned: ReadonlyMap<number, number>): boolean {
+  const weights = emptyWeights();
+  let invested = 0;
+  for (const h of plan.holdings) {
+    const bps = Math.round((owned.get(h.listingId) ?? 0) * BPS);
+    weights[h.sleeve] += bps;
+    invested += bps;
+  }
+  weights.cash += BPS - invested;
+  return bandBreaks(TIER_SPECS[tier], weights).length > 0;
+}
+
+/**
+ * Whether every instrument an order touches has a close on `day` to fill at.
+ * One that never trades again doesn't hold up the rest: its last price stands.
+ */
+function canFill(ids: Iterable<number>, day: string, returns: DayReturns): boolean {
+  for (const id of ids) {
+    const own = returns.get(id);
+    if (!own || own.has(day)) continue;
+    if ([...own.keys()].some((d) => d > day)) return false;
+  }
+  return true;
+}
+
+/** Fills the orders that take the book to `target`, if the day allows it. */
+function fill(
+  book: Book,
+  target: ReadonlyMap<number, number>,
+  day: string,
+  returns: DayReturns,
+): boolean {
+  if (!canFill(new Set([...book.weights().keys(), ...target.keys()]), day, returns)) return false;
+  book.rebalance(target);
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // The replay
 // ---------------------------------------------------------------------------
@@ -339,15 +391,12 @@ export function replay(
     last = day;
     book.step(day, growth);
     cash *= growth;
-    if (pending) {
-      if (points.length === 0) {
-        // The fee of the first purchase is part of the result, so the count starts before it.
-        points.push({ day: addDays(day, -1), value: 1 });
-        cashPoints.push({ day: addDays(day, -1), value: cash });
-      }
-      book.rebalance(weightsOf(pending));
-      pending = null;
+    if (pending && points.length === 0) {
+      // Every strategy counts from the first day it could have bought, and from before the fee.
+      points.push({ day: addDays(day, -1), value: book.value });
+      cashPoints.push({ day: addDays(day, -1), value: cash });
     }
+    if (pending && fill(book, weightsOf(pending), day, returns)) pending = null;
     if (points.length > 0) {
       points.push({ day, value: book.value });
       cashPoints.push({ day, value: cash });
@@ -356,16 +405,23 @@ export function replay(
     if (!snap) continue;
     const cma = resolveCma(null, null, liveReturns(snap.macro, input.opts.home));
     cashRate = cma.sleeves.cash.returnBps / BPS;
-    plan = choose(input, snap, tier, strategy, book.weights(), plan).plan;
-    pending = plan;
+    const owned = book.weights();
+    const next: TierPlan = choose(input, snap, tier, strategy, owned, plan).plan;
+    // A plan that stays sends no orders; one still waiting to fill goes on waiting.
+    const moved = !plan || !sameWeights(plan, next);
+    if (moved || (!pending && drifted(tier, next, owned))) pending = next;
+    plan = next;
   }
   if (points.length < 2) return null;
   return { points, ...performance(points, cashPoints, book) };
 }
 
-const weekly = (points: readonly SeriesPoint[]) => {
-  const levels = [...weeklyLevels(points)].sort(([a], [b]) => a.localeCompare(b));
-  return levels.slice(1).map(([, v], i) => v / (levels[i] as [string, number])[1] - 1);
+/** Weekly returns from the first point on: the value before the first fee opens the first week. */
+export const weeklyReturns = (points: readonly SeriesPoint[]): number[] => {
+  const [first, ...rest] = points;
+  if (!first) return [];
+  const weeks = [...weeklyLevels(rest)].sort(([a], [b]) => a.localeCompare(b)).map(([, v]) => v);
+  return weeks.map((v, i) => v / (weeks[i - 1] ?? first.value) - 1);
 };
 
 function performance(
@@ -379,8 +435,8 @@ function performance(
     1 / DAYS_PER_YEAR,
     (Date.parse(end.day) - Date.parse(first.day)) / 86_400_000 / DAYS_PER_YEAR,
   );
-  const returns = weekly(points);
-  const free = weekly(cash);
+  const returns = weeklyReturns(points);
+  const free = weeklyReturns(cash);
   const excess = returns.map((r, i) => r - (free[i] ?? 0));
   const sd = stdDev(excess);
   return {
@@ -395,8 +451,8 @@ function performance(
 
 /** How many standard errors the average weekly difference is from zero; null without any. */
 export function differenceT(a: readonly SeriesPoint[], b: readonly SeriesPoint[]): number | null {
-  const ra = weekly(a);
-  const rb = weekly(b);
+  const ra = weeklyReturns(a);
+  const rb = weeklyReturns(b);
   return tStat(ra.map((r, i) => r - (rb[i] ?? 0)));
 }
 
@@ -443,18 +499,24 @@ export function rankCorrelation(a: readonly number[], b: readonly number[]): num
   return aa > 0 && bb > 0 ? ab / Math.sqrt(aa * bb) : null;
 }
 
-/** Return from the trading day after one signal to the trading day after the next. */
-function forwardReturn(
+/** The first close from `day` on, the earliest an order could fill at; null when it comes too late. */
+function closeFrom(series: readonly SeriesPoint[], day: string): SeriesPoint | null {
+  const p = series[upTo(series, addDays(day, -1)).length];
+  return p && p.value > 0 && p.day <= addDays(day, MAX_WAIT_DAYS) ? p : null;
+}
+
+/**
+ * Return from the first close after one signal to the first after the next.
+ * A close from before either would count a move nobody could have had.
+ */
+export function forwardReturn(
   series: readonly SeriesPoint[],
   fromDay: string,
   toDay: string,
 ): number | null {
-  const start = upTo(series, fromDay).at(-1);
-  const end = upTo(series, toDay).at(-1);
-  // A series that stopped has no return to rank.
-  if (!start || !end || start.value <= 0 || !isFresh(end.day, toDay) || end.day <= start.day)
-    return null;
-  return end.value / start.value - 1;
+  const start = closeFrom(series, fromDay);
+  const end = closeFrom(series, toDay);
+  return start && end && end.day > start.day ? end.value / start.value - 1 : null;
 }
 
 /**
@@ -526,7 +588,7 @@ export function factorIcs(
   );
 }
 
-export type Verdict = "helps" | "switch_off" | "too_short" | "untestable";
+export type Verdict = "helps" | "switch_off" | "too_short" | "no_comparison" | "untestable";
 
 export interface FactorResult {
   factor: Factor;
@@ -545,7 +607,8 @@ export function verdictOf(
   contribution: number | null,
 ): Verdict {
   if (!TESTABLE_FACTORS.includes(factor)) return "untestable";
-  if (!ic || contribution === null || ic.months < MIN_BACKTEST_MONTHS) return "too_short";
+  if (!ic || ic.months < MIN_BACKTEST_MONTHS) return "too_short";
+  if (contribution === null) return "no_comparison";
   return ic.mean > 0 && contribution > 0 ? "helps" : "switch_off";
 }
 
@@ -579,7 +642,7 @@ export const CAVEATS: readonly string[] = [
   "The factor verdicts use the same months as the table above them. Switching factors off because of it makes the next table look better than the future will be.",
   "Quality, value and growth are left out: only the latest filings are stored, and using them in the past would be looking ahead. Nothing here says whether they help.",
   "Instrument data (costs, categories) is today's. Without stored rates for a month, the default long-term assumptions are used.",
-  "Orders fill at the next trading day's close, at a flat fee. Spreads and taxes aren't counted.",
+  "Orders fill together at the next close all their instruments have, at a flat fee. Spreads and taxes aren't counted.",
 ];
 
 /**

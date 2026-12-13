@@ -43,7 +43,15 @@ async function seedFunds() {
   }
 }
 
-async function insertRun(userId: number, day: string, output: unknown, inputs: unknown = {}) {
+const MODEL = { provider: "anthropic", model: "claude-opus-5-5" } as const;
+
+async function insertRun(
+  userId: number,
+  day: string,
+  output: unknown,
+  inputs: unknown = {},
+  more: Partial<typeof schema.investAnalyses.$inferInsert> = {},
+) {
   const [row] = await fixture.db
     .insert(schema.investAnalyses)
     .values({
@@ -51,12 +59,14 @@ async function insertRun(userId: number, day: string, output: unknown, inputs: u
       kind: "full",
       trigger: "manual",
       status: "ok",
+      ...MODEL,
       startedAt: new Date(`${day}T22:30:00Z`),
       baselineJson: JSON.stringify({
         moderate: { lines: [{ listingId: ids[0], weightBps: 10_000 }] },
       }),
       outputJson: typeof output === "string" ? output : JSON.stringify(output),
       inputsJson: JSON.stringify(inputs),
+      ...more,
     })
     .returning();
   return row!.id;
@@ -64,7 +74,7 @@ async function insertRun(userId: number, day: string, output: unknown, inputs: u
 
 beforeAll(async () => {
   await seedFunds();
-  for (const id of [1, 2, 3]) {
+  for (const id of [1, 2, 3, 4, 5]) {
     await fixture.db.insert(schema.users).values({ id, encryptionSalt: `salt-${id}` });
   }
 });
@@ -118,6 +128,61 @@ describe("track record attribution", () => {
   });
 });
 
+describe("the days a plan earns", () => {
+  const moderate = async (user: number) =>
+    (await getTrackRecord(user, NOW)).tiers.find((t) => t.tier === "moderate")!;
+  const show = (userId: number, analysisId: number, day: string) =>
+    fixture.db.insert(schema.investRecommendations).values({
+      userId,
+      analysisId,
+      tier: "moderate",
+      listingId: ids[3]!,
+      origin: "llm",
+      sleeve: "core_equity",
+      weightBps: 10_000,
+      targetCents: 0,
+      orderCents: 0,
+      orderUnitsE8: 0,
+      currency: "EUR",
+      status: "active",
+      createdAt: new Date(`${day}T23:58:00Z`),
+    });
+  const plans = (final: unknown[]) => ({
+    moderate: { plans: { code: [[ids[1], 10_000]], final } },
+  });
+
+  it("start when its run ends, on the next day if it crossed midnight", async () => {
+    const day = addDays(START, 20);
+    const run = await insertRun(
+      4,
+      day,
+      plans([[ids[2], 10_000]]),
+      {},
+      {
+        startedAt: new Date(`${day}T23:58:00Z`),
+        finishedAt: new Date(`${addDays(day, 1)}T00:12:00Z`),
+      },
+    );
+    await show(4, run, day);
+    const own = await moderate(4);
+    expect(own.attribution!.startDay).toBe(addDays(day, 1));
+    // 78 days are left, not 79, for every step alike.
+    expect(own.attribution!.optimizer).toBeCloseTo(1.001 ** 78 - 1);
+    expect(own.recommended!.startDay).toBe(addDays(day, 1));
+    expect(own.lines[0]!.day).toBe(addDays(day, 1));
+  });
+
+  it("earn nothing while the plan is all in cash", async () => {
+    const run = await insertRun(5, addDays(START, 20), plans([[ids[2], 10_000]]));
+    await show(5, run, addDays(START, 20));
+    await insertRun(5, addDays(START, 30), plans([]));
+    const own = await moderate(5);
+    const { baseline, optimizer, ai } = own.attribution!;
+    // Ten days of the fund, then cash to the end.
+    expect(baseline + optimizer + ai).toBeCloseTo(1.002 ** 10 - 1);
+  });
+});
+
 describe("loadCalibration", () => {
   it("reads one run a week, from the user's own finished runs", async () => {
     const opinion = { view: 1, confidence: 0.5 };
@@ -142,14 +207,24 @@ describe("loadCalibration", () => {
       ]),
     );
     const now = Date.parse("2024-01-15T12:00:00Z");
-    const c = await loadCalibration(3, { universe, series, today: "2024-01-15" }, now);
+    const c = await loadCalibration(3, MODEL, { universe, series, today: "2024-01-15" }, now);
     expect(c).toMatchObject({ factor: 1, measured: false });
     // The 14 runs are one opinion: the same instrument over overlapping months.
     expect(c.horizons).toEqual([
       expect.objectContaining({ months: 3, views: 1, hits: 1, fromDay: "2023-01-02" }),
       expect.objectContaining({ months: 6, views: 1, hits: 1, fromDay: "2023-01-02" }),
     ]);
-    const other = await loadCalibration(1, { universe, series, today: "2024-01-15" }, now);
+    const other = await loadCalibration(1, MODEL, { universe, series, today: "2024-01-15" }, now);
     expect(other.horizons.every((h) => h.views === 0)).toBe(true);
+    // A model the user has just switched to starts without the last one's record.
+    const fresh = { provider: "openai", model: "gpt-5" } as const;
+    const switched = await loadCalibration(
+      3,
+      fresh,
+      { universe, series, today: "2024-01-15" },
+      now,
+    );
+    expect(switched).toMatchObject({ factor: 1, measured: false });
+    expect(switched.horizons.every((h) => h.views === 0)).toBe(true);
   });
 });

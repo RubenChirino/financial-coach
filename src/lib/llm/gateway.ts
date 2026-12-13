@@ -505,6 +505,20 @@ async function ollamaReadsImages(model: string, fetchImpl: typeof fetch): Promis
 }
 
 /**
+ * The model `userId` has chosen. Says which, and no more: it checks no consent,
+ * uses no quota and can't be called, so a caller can plan around it first.
+ */
+export async function modelInfoForUser(userId: number): Promise<ProviderInfo> {
+  const [user] = await db
+    .select({ provider: users.llmProvider, model: users.llmModel })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!user) throw new Error("user not found");
+  return resolveProvider(user);
+}
+
+/**
  * Resolve the model `userId` may use for `purpose`.
  *
  * Order matters: consent is checked before the quota, so a refused call does

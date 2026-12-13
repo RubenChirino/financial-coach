@@ -35,13 +35,15 @@ const cells = (p: Performance) => [
 const VERDICTS: Readonly<Record<Verdict, string>> = {
   helps: "helps: keep",
   switch_off: "doesn't help: switch off",
-  too_short: `under ${MIN_BACKTEST_MONTHS} months: no verdict`,
+  too_short: `under ${MIN_BACKTEST_MONTHS} ranked months: no verdict`,
+  no_comparison: "no Sharpe to compare: no verdict",
   untestable: "can't be replayed: no verdict",
 };
 
 const factorRow = (f: FactorResult) => [
   f.factor,
   f.enabled ? "on" : "off",
+  String(f.ic?.months ?? 0),
   signed(f.ic?.mean ?? null, 3),
   signed(f.ic?.t ?? null, 1),
   signed(f.contribution),
@@ -84,7 +86,7 @@ export function backtestReport(r: BacktestResult): string {
     ),
     "",
     ...table(
-      ["Factor", "Now", "Rank corr.", "t", "Sharpe added", "Verdict"],
+      ["Factor", "Now", "Months ranked", "Rank corr.", "t", "Sharpe added", "Verdict"],
       r.factors.map(factorRow),
     ),
     ...changes(r.factors),

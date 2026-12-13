@@ -125,7 +125,9 @@ export function parseBrief(raw: unknown): BriefView | null {
     // A statement whose sources can't be shown isn't shown either.
     return own.length > 0 ? [{ text: words, sources: own }] : [];
   });
-  return drivers.length > 0 ? { regime, drivers: drivers.slice(0, MAX_DRIVERS) } : null;
+  // The model can repeat itself: once is enough.
+  const unique = [...new Map(drivers.map((d) => [d.text, d])).values()];
+  return unique.length > 0 ? { regime, drivers: unique.slice(0, MAX_DRIVERS) } : null;
 }
 
 /** One tier's entry of `validation_json`; null when the run didn't reach a decision. */

@@ -1,3 +1,4 @@
+import { redact } from "@/lib/redact";
 import { equityRest, type TierSpec } from "../tiers";
 import type { Tier } from "../types";
 import type { Candidate } from "./candidates";
@@ -62,10 +63,30 @@ const factLines = (facts: readonly Evidence[]) =>
 // Stage 1: the market brief
 // ---------------------------------------------------------------------------
 
+/** The fund that anchors a sleeve: what a view compares an instrument with. */
+export interface Anchor {
+  symbol: string;
+  facts: readonly Evidence[];
+}
+
+/** Each anchor once, with the facts a comparison needs. */
+function anchorBlock(anchors: readonly (Anchor | null)[]): string[] {
+  const each = new Map(anchors.flatMap((a) => (a ? [[a.symbol, a] as const] : [])));
+  if (each.size === 0) return [];
+  return [
+    "BROAD FUNDS (what the rows above are compared with; not to be rated):",
+    ...[...each.values()].map(
+      (a) => `- ${a.symbol} | ${instrumentFacts(a.facts) || "no history yet"}`,
+    ),
+  ];
+}
+
+const COMPARE =
+  "BROAD FUNDS has the facts of each `versus`. When the facts can't compare the two, the view is 0.";
+
 export interface ExposureRow {
   exposure: string;
-  /** The fund that anchors its sleeve: what the view compares it with. */
-  versus: string;
+  versus: Anchor;
   fund: string;
   facts: readonly Evidence[];
 }
@@ -86,7 +107,7 @@ const BRIEF_INSTRUCTIONS = instructions(
     `\`regime\` is one of: ${REGIMES.join(", ")}.`,
     "`drivers` lists 2 to 5 short statements about what matters most now, each with the facts behind it. A non-expert investor reads them: plain language, what is happening and not what will happen. Write a figure only if a fact the statement cites has it.",
     `\`exposures\` has one entry per row of EXPOSURES, same spelling. ${VIEW_SCALE} An exposure without at least one cited fact is ignored.`,
-    "Compare like with like: a view is about this exposure against its `versus`, not about whether markets will rise.",
+    `Compare like with like: a view is about this exposure against its \`versus\`, not about whether markets will rise. ${COMPARE}`,
     STAT_LEGEND,
   ],
 );
@@ -103,9 +124,10 @@ export function briefPrompt(input: BriefInput): BuiltPrompt {
       ...(input.exposures.length > 0
         ? input.exposures.map(
             (e) =>
-              `- ${e.exposure} | versus ${e.versus} | fund ${e.fund} | ${instrumentFacts(e.facts) || "no history yet"}`,
+              `- ${e.exposure} | versus ${e.versus.symbol} | fund ${e.fund} | ${instrumentFacts(e.facts) || "no history yet"}`,
           )
         : ["- none"]),
+      ...anchorBlock(input.exposures.map((e) => e.versus)),
       ...headlineBlock(input.headlines),
       writeIn(input.language),
     ].join("\n"),
@@ -119,6 +141,8 @@ export function briefPrompt(input: BriefInput): BuiltPrompt {
 export interface ResearchItem {
   candidate: Pick<Candidate, "symbol" | "name" | "kind" | "sleeve" | "exposure" | "exposureKey">;
   facts: readonly Evidence[];
+  /** Null when the plan has no fund in its sleeve. */
+  versus: Anchor | null;
   headlines: readonly PromptHeadline[];
 }
 
@@ -128,7 +152,8 @@ const RESEARCH_INSTRUCTIONS = instructions(
     ...SHARED_RULES,
     "`instruments` has one entry per row of INSTRUMENTS, same symbol.",
     `${VIEW_SCALE} An entry without at least one cited fact is ignored.`,
-    "Judge each instrument only on its own facts and the headlines that name it. Say what would prove you wrong in `risks`. Don't use anything you remember about the company: it may be out of date.",
+    `A view is about the instrument against its \`versus\`. ${COMPARE}`,
+    "Judge each instrument only on its own facts, those of its `versus` and the headlines that name it. Say what would prove you wrong in `risks`. Don't use anything you remember about the company: it may be out of date.",
     "`thesis` and `risks` are one or two plain sentences each.",
     STAT_LEGEND,
   ],
@@ -142,6 +167,7 @@ export function researchLine(item: ResearchItem): string {
     c.kind === "tilt" ? `${c.sleeve} tilt` : c.kind === "stock" ? "single stock" : "thematic fund",
     ...(c.exposureKey && c.exposureKey !== "single_stock" ? [`exposure ${c.exposureKey}`] : []),
     c.name,
+    ...(item.versus ? [`versus ${item.versus.symbol}`] : []),
   ];
   const cited = item.headlines.map((h) => h.id).join(", ");
   return `- ${about.join(" | ")} | ${instrumentFacts(item.facts) || "no history yet"}${cited ? ` | headlines ${cited}` : ""}`;
@@ -154,6 +180,7 @@ export function researchPrompt(items: readonly ResearchItem[]): BuiltPrompt {
     prompt: [
       "INSTRUMENTS:",
       ...items.map(researchLine),
+      ...anchorBlock(items.map((i) => i.versus)),
       ...headlineBlock([...headlines.values()]),
     ].join("\n"),
   };
@@ -293,7 +320,7 @@ function explainRow(r: ExplainRow): string {
   ];
   const o = r.opinion;
   const opinion = o
-    ? ` | OPINION view ${o.view.toFixed(1)}, confidence ${o.confidence.toFixed(2)}: ${o.text} Risks: ${o.risks}`
+    ? ` | OPINION view ${o.view.toFixed(1)}, confidence ${o.confidence.toFixed(2)}: ${redact(`${o.text} Risks: ${o.risks}`)}`
     : "";
   return `- ${about.join(" | ")} | ${instrumentFacts(r.facts) || "no history yet"}${opinion}`;
 }
@@ -315,7 +342,9 @@ export function explainPrompt(input: ExplainInput): BuiltPrompt {
       ...input.rows.map(explainRow),
       "MARKET:",
       ...factLines(input.market),
-      ...(brief ? [`MARKET READING: ${brief.regime}. ${brief.drivers.join(" ")}`.trim()] : []),
+      ...(brief
+        ? [`MARKET READING: ${brief.regime}. ${redact(brief.drivers.join(" "))}`.trim()]
+        : []),
       `KNOWN: ${input.known.join(", ") || "none"}`,
       ...headlineBlock(input.headlines),
       writeIn(input.language),
@@ -349,7 +378,7 @@ const CRITIC_INSTRUCTIONS = instructions(
 );
 
 /** Text inside a claim can't open or close a block. */
-const plainClaim = (s: string) => s.replace(/<<<|>>>/g, "‹");
+const plainClaim = (s: string) => redact(s).replace(/<<<|>>>/g, "‹");
 
 export function criticPrompt(
   claims: readonly CriticClaim[],

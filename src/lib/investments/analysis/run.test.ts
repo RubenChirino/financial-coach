@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, like } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
@@ -21,7 +21,9 @@ const { CloudConsentRequired, LlmBadAnswer } = await import("@/lib/llm/gateway")
 const { runAnalysis, startAnalysisRow, regimeFacts, STALE_RUN_MS } = await import("./run");
 const { getRecommendations } = await import("../recommendations");
 const decisions = await import("./decisions");
+const { TIERS } = await import("../types");
 type LlmHandle = import("@/lib/llm/gateway").LlmHandle;
+type LlmPurpose = import("@/lib/llm/gateway").LlmPurpose;
 type MarketDataProvider = import("../providers/market-data").MarketDataProvider;
 type ExplainAnswer = import("./schema").ExplainAnswer;
 type Stage = import("./stages").Stage;
@@ -126,9 +128,9 @@ function weekdays(count: number, lastDay: string): string[] {
   return days;
 }
 
-async function seedUniverse() {
+async function seedUniverse(instruments: readonly Instrument[] = INSTRUMENTS) {
   const days = weekdays(300, "2026-11-19");
-  for (const [k, inst] of INSTRUMENTS.entries()) {
+  for (const [k, inst] of instruments.entries()) {
     const [sec] = await fixture.db
       .insert(schema.investSecurities)
       .values({
@@ -354,6 +356,9 @@ const DEFAULTS: Required<Script> = {
 const LOCAL = { provider: "ollama", model: "test-model", isLocal: true } as const;
 const CLOUD = { provider: "anthropic", model: "claude-opus-5-5", isLocal: false } as const;
 
+/** The model each scripted resolver stands for: what the user has in settings. */
+const infos = new WeakMap<object, LlmHandle["info"]>();
+
 /** A resolver whose handles answer from `script`; records every call. */
 function scripted(script: Script = {}, info: LlmHandle["info"] = LOCAL) {
   const calls: Call[] = [];
@@ -388,6 +393,7 @@ function scripted(script: Script = {}, info: LlmHandle["info"] = LOCAL) {
       throw new Error("not used");
     },
   });
+  infos.set(resolveModel, info);
   const count = (stage: Stage) => calls.filter((c) => c.stage === stage).length;
   return { calls, count, resolveModel };
 }
@@ -427,7 +433,7 @@ const dataFetch = (async (input: RequestInfo | URL) => {
 async function analyze(
   userId: number,
   useLlm: boolean,
-  resolveModel?: () => Promise<LlmHandle>,
+  resolveModel?: (userId: number, purpose: LlmPurpose) => Promise<LlmHandle>,
   now = NOW,
   provider: MarketDataProvider | null = null,
 ) {
@@ -437,6 +443,7 @@ async function analyze(
     {
       provider,
       resolveModel,
+      modelInfo: async () => (resolveModel && infos.get(resolveModel)) ?? LOCAL,
       modelDigest: async () => "abc123def456",
       newsFetch,
       dataFetch,
@@ -482,7 +489,7 @@ async function journal(userId: number) {
     .orderBy(asc(schema.investJournal.id));
 }
 
-beforeAll(seedUniverse);
+beforeAll(() => seedUniverse());
 
 describe("analysis run", () => {
   it("stores the optimizer's plan for every tier when the model isn't used", async () => {
@@ -658,8 +665,91 @@ describe("analysis run", () => {
     const row = await analyze(user, true, model.resolveModel);
     expect(row).toMatchObject({ status: "skipped", skipReason: "llm_unavailable" });
     expect(model.count("explain")).toBe(0);
-    expect((await recs(user)).every((r) => r.origin === "quant")).toBe(true);
+    const saved = await recs(user);
+    expect(saved.length).toBeGreaterThan(0);
+    expect(saved.every((r) => r.origin === "quant")).toBe(true);
     expect(JSON.parse(row.usageJson!).calls).toBe(6);
+  });
+
+  it("throws away the batches that were done when a later one fails", async () => {
+    const extra = Array.from(
+      { length: 8 },
+      (_, i): Instrument => ({
+        symbol: `XTRA${i}.AS`,
+        exchange: "AS",
+        vehicle: "stock",
+        sleeve: "satellite",
+        exposureKey: "single_stock",
+        base: 50 + i,
+        drift: 0.0005,
+      }),
+    );
+    await seedUniverse(extra);
+    try {
+      const user = await newUser({ holds: true });
+      let batch = "";
+      const model = scripted(
+        {
+          research: (call) => {
+            batch ||= call.prompt;
+            return call.prompt === batch ? DEFAULTS.research(call) : new Error("connect ETIMEDOUT");
+          },
+        },
+        CLOUD,
+      );
+      const row = await analyze(user, true, model.resolveModel);
+      expect(model.count("research")).toBe(6);
+      expect(symbolsOf(batch).length).toBeGreaterThanOrEqual(8);
+      expect(row).toMatchObject({ status: "skipped", skipReason: "llm_unavailable" });
+      const saved = await recs(user);
+      expect(saved.length).toBeGreaterThan(0);
+      expect(saved.every((r) => r.origin === "quant")).toBe(true);
+      const { tiers } = JSON.parse(row.inputsJson!);
+      const views = TIERS.flatMap((t) => tiers[t].quant.views as { source: string }[]);
+      expect(views.filter((v) => v.source === "ai")).toEqual([]);
+    } finally {
+      await fixture.db
+        .update(schema.investListings)
+        .set({ status: "invalid" })
+        .where(like(schema.investListings.symbol, "XTRA%"));
+    }
+  });
+
+  it("keeps the words of a tier that was done when the next one fails", async () => {
+    const user = await newUser({ holds: true });
+    const model = scripted(
+      { explain: (tier) => (tier === "moderate" ? new Error("connect ETIMEDOUT") : EXPLAINED) },
+      CLOUD,
+    );
+    await analyze(user, true, model.resolveModel);
+    const view = await getRecommendations(user, { now: NOW });
+    expect(view.tiers.map((t) => t.summary)).toEqual(["A balanced mix.", null, null]);
+    expect(model.count("critic")).toBe(1);
+  });
+
+  it("stops when the user changes the model halfway, and stores nothing under the wrong one", async () => {
+    const user = await newUser({ holds: true });
+    const first = scripted({}, CLOUD);
+    const other = scripted({}, { ...CLOUD, model: "claude-haiku-5-5" });
+    const resolveModel = (_: number, purpose: LlmPurpose) =>
+      purpose === "invest-brief" ? first.resolveModel() : other.resolveModel();
+    infos.set(resolveModel, CLOUD);
+    const row = await analyze(user, true, resolveModel);
+    expect(row).toMatchObject({ skipReason: "model_changed", model: CLOUD.model });
+    expect(other.calls).toEqual([]);
+    expect(JSON.parse(row.outputJson!).research).toBeUndefined();
+  });
+
+  it("asks a local model only for explanations, and uses none of the brief's quota", async () => {
+    const user = await newUser({ holds: true });
+    const local = scripted();
+    const purposes: LlmPurpose[] = [];
+    const resolveModel = (_: number, purpose: LlmPurpose) => {
+      purposes.push(purpose);
+      return local.resolveModel();
+    };
+    await analyze(user, true, resolveModel);
+    expect(new Set(purposes)).toEqual(new Set(["invest-explain"]));
   });
 
   it("keeps the rated plans and says so when the model goes down before explaining them", async () => {
@@ -892,13 +982,23 @@ describe("analysis run", () => {
 describe("prompt privacy", () => {
   it("sends no names, merchants, goals or notes, and money only to two figures", async () => {
     const user = await userWithPrivateData();
-    const model = scripted({}, CLOUD);
+    const summary = [says("It leaves room for your savings.", "I:money")];
+    const model = scripted({ explain: () => ({ ...EXPLAINED, summary }) }, CLOUD);
     const row = await analyze(user, true, model.resolveModel);
     expect(row.status).toBe("ok");
     for (const call of model.calls) {
       expect(`${call.instructions}\n${call.prompt}`).not.toContain("PRIVATE-");
-      // Only the explanation knows there is an investor at all.
-      if (call.stage !== "explain") expect(call.prompt).not.toMatch(/I:|HOLDINGS|age=/);
+      // The questions about public data don't know there is an investor at all.
+      if (call.stage === "brief" || call.stage === "research") {
+        expect(call.prompt).not.toMatch(/I:|HOLDINGS|age=/);
+      }
+    }
+    // The critic gets the rounded fact a claim cites, and nothing else about the investor.
+    const checked = model.calls.filter((c) => c.stage === "critic");
+    expect(checked).toHaveLength(3);
+    for (const { prompt } of checked) {
+      expect(prompt).toMatch(/fact I:money: MONEY \(rounded, EUR\)/);
+      expect(prompt).not.toMatch(/I:(?!money)|HOLDINGS|age=|12,?345/);
     }
     const explained = model.calls.filter((c) => c.stage === "explain");
     expect(explained).toHaveLength(3);

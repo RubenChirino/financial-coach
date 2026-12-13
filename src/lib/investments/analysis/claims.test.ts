@@ -107,6 +107,15 @@ describe("figuresGrounded", () => {
     }
   });
 
+  it("tells a rise from a fall when both are written with a sign", () => {
+    const fell = [{ text: "10-year yield 3.1%, 1m change -0.25pp" }];
+    expect(figuresGrounded("It moved -0.25 points.", fell)).toBe(true);
+    expect(figuresGrounded("It moved \u22120,25 points.", fell)).toBe(true);
+    expect(figuresGrounded("It fell 0.25 points, on 10-year bonds.", fell)).toBe(true);
+    expect(figuresGrounded("It moved +0.25 points.", fell)).toBe(false);
+    expect(figuresGrounded("Between 2-3%.", [{ text: "from 2% to 3%" }])).toBe(true);
+  });
+
   it("refuses one that no cited fact has", () => {
     for (const bad of ["At 3.2%", "It could gain 12%", "3.14% and 40%"]) {
       expect(figuresGrounded(bad, facts), bad).toBe(false);

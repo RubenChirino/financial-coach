@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Baseline } from "../baseline";
 import type { Headline } from "../news";
-import type { Tier } from "../types";
+import type { Sleeve, Tier } from "../types";
 import type { Candidate } from "./candidates";
 import {
   type Evidence,
@@ -15,7 +15,7 @@ import { blend, type Consensus, type Rating } from "./opinions";
 import type { PromptHeadline } from "./prompt";
 import type { QuantResult } from "./quant";
 import { researchHash, type StoredOpinion } from "./research-cache";
-import type { ExplainRow, ExposureRow, ResearchItem } from "./stage-prompts";
+import type { Anchor, ExplainRow, ExposureRow, ResearchItem } from "./stage-prompts";
 import {
   BATCH_SIZE,
   MAX_BATCHES,
@@ -102,15 +102,25 @@ function contenders(drafts: readonly Draft[]): Candidate[] {
   );
 }
 
-function exposureRows(drafts: readonly Draft[], funds: readonly Candidate[]): ExposureRow[] {
-  const anchors = new Map(
-    drafts.flatMap((d) =>
-      d.baseline.lines.flatMap((l) => (l.pick ? [[l.sleeve, l.pick.item.symbol] as const] : [])),
-    ),
-  );
+/** The fund each instrument would sit next to, with its facts; null when no tier has one. */
+function anchorFinder(drafts: readonly Draft[]): (c: Pick<Candidate, "sleeve">) => Anchor | null {
+  const anchors = new Map<Sleeve, Anchor>();
+  for (const d of drafts) {
+    for (const l of d.baseline.lines) {
+      const fund = d.candidates.find((c) => c.listingId === l.pick?.item.listingId);
+      if (fund) anchors.set(l.sleeve, { symbol: fund.symbol, facts: instrumentEvidence(fund) });
+    }
+  }
+  return (c) => anchors.get(c.sleeve === "satellite" ? "core_equity" : c.sleeve) ?? null;
+}
+
+function exposureRows(
+  funds: readonly Candidate[],
+  anchorOf: ReturnType<typeof anchorFinder>,
+): ExposureRow[] {
   const rows = new Map<string, ExposureRow>();
   for (const c of funds) {
-    const versus = anchors.get(c.sleeve === "satellite" ? "core_equity" : c.sleeve);
+    const versus = anchorOf(c);
     if (c.kind === "stock" || !c.exposureKey || !versus || rows.has(c.exposureKey)) continue;
     rows.set(c.exposureKey, {
       exposure: c.exposureKey,
@@ -158,8 +168,10 @@ export async function gatherViews(ctx: StageContext, input: ViewsInput): Promise
   const { drafts, news, registry, now } = input;
   const rated = contenders(drafts);
   if (rated.length === 0 || drafts.every((d) => d.quant === null)) return null;
+  // Asked before resolving: a brief that is never sent mustn't use up the hour's.
+  if (ctx.model.isLocal) return null;
   const llm = await ctx.resolve("invest-brief");
-  if (llm.info.isLocal) return null;
+  const anchorOf = anchorFinder(drafts);
 
   input.onStep("brief");
   const brief = await runBrief(
@@ -168,7 +180,7 @@ export async function gatherViews(ctx: StageContext, input: ViewsInput): Promise
     {
       market: input.market,
       assumptions: input.assumptions,
-      exposures: exposureRows(drafts, rated),
+      exposures: exposureRows(rated, anchorOf),
       headlines: news.general.slice(0, GENERAL_HEADLINES).map((h) => toPrompt(h, now)),
       language: input.language,
     },
@@ -180,11 +192,12 @@ export async function gatherViews(ctx: StageContext, input: ViewsInput): Promise
     (candidate): ResearchItem => ({
       candidate,
       facts: instrumentEvidence(candidate),
+      versus: anchorOf(candidate),
       headlines: (news.company.get(candidate.securityId) ?? []).map((h) => toPrompt(h, now)),
     }),
   );
   const hashes = new Map(items.map((i) => [i.candidate.symbol, researchHash(i)]));
-  const cached = await input.cached(llm.info.model);
+  const cached = await input.cached(ctx.model.model);
   const research = new Map<string, StoredOpinion>();
   for (const [symbol, hash] of hashes) {
     const hit = cached.get(hash);

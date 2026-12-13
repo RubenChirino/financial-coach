@@ -39,7 +39,12 @@ function model(answers: Answer[], used = { inputTokens: 1_000, outputTokens: 1_0
       throw new Error("not used");
     },
   };
-  const ctx: StageContext = { meter: usageMeter(), numCtx: 16_384, resolve: async () => handle };
+  const ctx: StageContext = {
+    model: handle.info,
+    meter: usageMeter(),
+    numCtx: 16_384,
+    resolve: async () => handle,
+  };
   return { ctx, handle, prompts, signals };
 }
 
@@ -48,6 +53,7 @@ const stock = { ...items.asml, kind: "stock" as const };
 const item = {
   candidate: stock,
   facts: instrumentEvidence(stock),
+  versus: null,
   headlines: [],
 } as unknown as Parameters<typeof runResearch>[1][number];
 const registry = registryOf(item.facts);
@@ -107,6 +113,28 @@ describe("runResearch", () => {
     expect(await rated(["S:WRLD.XETRA.ret1y"])).toBeUndefined();
     expect(await rated(["N2"])).toBeUndefined();
     expect(await rated(["N1", "S:WRLD.XETRA.ret1y"])).toEqual(["N1"]);
+  });
+
+  it("shows the broad fund a view is against, and lets the view cite it", async () => {
+    const versus = {
+      symbol: "WRLD.XETRA",
+      facts: instrumentEvidence({ ...items.wrld, kind: "core" as const }),
+    };
+    const both = rates(1, ["S:ASML.AS.ret1y", "S:WRLD.XETRA.ret1y"]);
+    const { ctx, prompts } = model([both, both, both]);
+    const out = await runResearch(ctx, [{ ...item, versus }], registry);
+    expect(prompts[0]).toContain("| versus WRLD.XETRA |");
+    expect(prompts[0]).toMatch(/BROAD FUNDS.*\n- WRLD\.XETRA \| S:WRLD\.XETRA\.\* ret1m/);
+    expect(out.get("ASML.AS")?.cites).toEqual(["S:ASML.AS.ret1y", "S:WRLD.XETRA.ret1y"]);
+  });
+
+  it("takes personal details out of a headline", async () => {
+    const { ctx, prompts } = model([rates(1), rates(1), rates(1)]);
+    const title = "Write to alice@example.test about ASML";
+    const headlines = [{ id: "N1", title, publisher: null, ageDays: 0 }];
+    await runResearch(ctx, [{ ...item, headlines }], registry);
+    expect(prompts[0]).toContain("Write to [EMAIL] about ASML");
+    expect(prompts[0]).not.toContain("alice@");
   });
 
   it("asks once per question when the run has already cost a lot", async () => {
@@ -283,6 +311,49 @@ describe("critique", () => {
     const silent = model([verdicts("supported")]);
     const d = await critique(silent.ctx, explanation("It fell."), null, []);
     expect(d?.explanation.summary).toEqual([]);
+  });
+
+  it("keeps what passed next to a replacement, and counts what nothing replaced", async () => {
+    const world = (...texts: string[]): Explanation => ({
+      holdings: new Map([["WRLD.XETRA", texts.map((t) => claim(t))]]),
+      summary: [],
+      continuity: [],
+    });
+    const words = (e?: Explanation) => e?.holdings.get("WRLD.XETRA")?.map((c) => c.text);
+    const first = verdicts("supported", "unsupported");
+    // The rewrite brings only the replacement.
+    const replaced = model([first, verdicts("supported")]);
+    const c = await critique(replaced.ctx, world("A.", "B."), async () => world("C."), []);
+    expect(words(c?.explanation)).toEqual(["A.", "C."]);
+    expect(c).toMatchObject({ rejected: 1, dropped: 0 });
+    // The rewrite leaves the rejected claim out.
+    const left = await critique(model([first]).ctx, world("A.", "B."), async () => world("A."), []);
+    expect(words(left?.explanation)).toEqual(["A."]);
+    expect(left).toMatchObject({ rejected: 1, dropped: 1, repaired: true });
+    // The replacement fails too: one claim is lost, not two.
+    const failed = model([first, verdicts("unsupported")]);
+    const d = await critique(failed.ctx, world("A.", "B."), async () => world("C."), []);
+    expect(d).toMatchObject({ dropped: 1 });
+  });
+
+  it("doesn't confirm a claim checked twice with different answers, in any order", async () => {
+    const says = (claim: string, verdict: string) => ({ claim, verdict, problem: "" });
+    for (const pair of [
+      ["supported", "contradicted"],
+      ["contradicted", "supported"],
+    ]) {
+      const checks = [...pair.map((v) => says("C1", v)), says("c2", "supported")];
+      const c = await critique(model([{ checks }]).ctx, explanation("It fell."), null, []);
+      expect(c?.explanation.holdings.size).toBe(0);
+      expect(c?.explanation.summary).toHaveLength(1);
+    }
+  });
+
+  it("drops a sentence written twice when either copy is rejected", async () => {
+    const twice = { ...explanation("It fell."), summary: [claim("Calm."), claim("Calm.")] };
+    const { ctx } = model([verdicts("supported", "supported", "unsupported")]);
+    const c = await critique(ctx, twice, null, []);
+    expect(c?.explanation.summary).toEqual([]);
   });
 
   it("checks the same words again when they rest on other facts", async () => {

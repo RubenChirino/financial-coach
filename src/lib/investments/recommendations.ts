@@ -265,6 +265,7 @@ const MODEL_NOTES: Readonly<Record<string, ModelNote>> = {
   invalid_answer: "invalid_answer",
   llm_unavailable: "interrupted",
   rateLimited: "interrupted",
+  model_changed: "interrupted",
 };
 
 const textOrNull = (v: unknown): string | null => (typeof v === "string" && v ? v : null);

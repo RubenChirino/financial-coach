@@ -85,6 +85,9 @@ describe("the nightly analysis", () => {
     expect(next("2026-06-10T21:30:00Z")).toBe("2026-06-11T21:30:00.000Z");
     expect(next("2026-06-10T20:30:00Z")).toBe("2026-06-11T21:30:00.000Z");
     expect(next("2026-06-10T19:30:00Z")).toBe("2026-06-10T21:30:00.000Z");
+    // In the weeks between the two clock changes New York closes at 21:00 in Madrid.
+    expect(next("2026-03-10T20:30:00Z")).toBe("2026-03-11T22:30:00.000Z");
+    expect(next("2026-03-10T19:30:00Z")).toBe("2026-03-10T22:30:00.000Z");
     // Made up the next morning: the same day's night still runs.
     expect(next("2026-06-11T06:00:00Z")).toBe("2026-06-11T21:30:00.000Z");
   });

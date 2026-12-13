@@ -68,6 +68,11 @@ describe("parseBrief", () => {
     }
   });
 
+  it("shows a repeated statement once", () => {
+    const twice = [1, 2].map(() => ({ text: "Calm.", cites: ["M:vix"] }));
+    expect(parseBrief(brief({ drivers: twice }))?.drivers).toHaveLength(1);
+  });
+
   it("is null for runs without a brief, before its sources were kept, and for odd values", () => {
     expect(parseBrief(null)).toBeNull();
     expect(parseBrief(brief({ sources: undefined }))).toBeNull();

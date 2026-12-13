@@ -8,14 +8,18 @@ import {
   type BacktestSeries,
   Book,
   CAVEATS,
+  type FactorResult,
+  forwardReturn,
   MIN_BACKTEST_MONTHS,
   monthEnds,
   rankCorrelation,
+  replay,
   runBacktest,
   snapshotAt,
   TESTABLE_FACTORS,
   upTo,
   verdictOf,
+  weeklyReturns,
 } from "./backtest";
 import { backtestReport } from "./backtest-report";
 
@@ -111,6 +115,84 @@ describe("what was known on a day", () => {
   });
 });
 
+describe("a replay's orders", () => {
+  const { wrld, bond, gold } = universe().items;
+  const items = [wrld, bond, gold];
+  const days = DAYS.slice(0, 120);
+  type Prices = Partial<Record<string, (i: number) => number | null>>;
+
+  /** The rules-based plan over prices that stay at 100 but for what `change` says. */
+  function run(change: Prices, signals: readonly string[]) {
+    const series = new Map(
+      items.map((item) => {
+        const points = days.flatMap((day, i): SeriesPoint[] => {
+          const of = change[item.symbol];
+          const value = of ? of(i) : 100;
+          return value === null ? [] : [{ day, value }];
+        });
+        return [item.listingId, { price: points, total: points }];
+      }),
+    );
+    const input = { items, series, macro: new Map(), opts: OPTS, feeRate: 0.01 };
+    const returns = new Map(
+      [...series].map(([id, s]) => [
+        id,
+        new Map(
+          s.total.slice(1).map((p, i) => [p.day, p.value / (s.total[i] as SeriesPoint).value - 1]),
+        ),
+      ]),
+    );
+    const snaps = signals.map((d) => snapshotAt(input, d));
+    return replay(input, "moderate", { kind: "baseline" }, snaps, days, returns)!;
+  }
+  const at = (i: number) => days[i] as string;
+
+  it("wait for a close of every instrument, and never earn the move before it", () => {
+    // The world fund has no close on the day after the signal and opens 10% higher.
+    const late = run({ "WRLD.XETRA": (i) => (i === 11 ? null : i > 11 ? 110 : 100) }, [at(10)]);
+    expect(late.points[0]).toEqual({ day: addDays(at(11), -1), value: expect.closeTo(1, 3) });
+    expect(Math.max(...late.points.map((p) => p.value))).toBeLessThan(1.001);
+    // One that has closed for good holds nothing up.
+    const gone = run({ "WRLD.XETRA": (i) => (i > 10 ? null : 100) }, [at(10)]);
+    expect(gone.costs).toBeGreaterThan(0);
+  });
+
+  it("aren't sent again while the plan stays and its bands hold", () => {
+    const signals = [at(10), at(30), at(50)];
+    const mild = run({ "WRLD.XETRA": (i) => 100 + i / 20 }, signals);
+    expect(mild.turnover).toBe(0);
+    // A rise that takes equity past its band is brought back.
+    const wild = run({ "WRLD.XETRA": (i) => (i > 20 ? 200 : 100) }, signals);
+    expect(wild.turnover).toBeGreaterThan(0);
+  });
+});
+
+describe("returns", () => {
+  it("count the first purchase's fee in the first week, whatever day it falls on", () => {
+    // Filled on a Tuesday: the value before the fee is Monday's, in the same week.
+    const points = [
+      { day: "2024-01-08", value: 1 },
+      { day: "2024-01-09", value: 0.99 },
+      { day: "2024-01-12", value: 0.99 },
+      { day: "2024-01-19", value: 0.99 },
+    ];
+    expect(weeklyReturns(points)).toEqual([expect.closeTo(-0.01, 10), 0]);
+  });
+
+  it("of a factor's month start and end at closes an order could have had", () => {
+    const series = [
+      { day: "2024-01-31", value: 100 },
+      { day: "2024-02-02", value: 120 },
+      { day: "2024-02-29", value: 126 },
+      { day: "2024-03-04", value: 132 },
+    ];
+    // No close on 1 February or 1 March: the next one, never the one before.
+    expect(forwardReturn(series, "2024-02-01", "2024-03-01")).toBeCloseTo(0.1, 10);
+    expect(forwardReturn(series, "2024-02-02", "2024-02-29")).toBeCloseTo(0.05, 10);
+    expect(forwardReturn(series, "2024-02-01", "2024-04-01")).toBeNull();
+  });
+});
+
 describe("Book", () => {
   it("earns what it holds and pays for what it trades", () => {
     const returns = new Map([[1, new Map([["d1", 0.1]])]]);
@@ -156,6 +238,7 @@ describe("verdictOf", () => {
   it("says nothing on a short history or on filings", () => {
     expect(verdictOf("momentum", ic(0.04, MIN_BACKTEST_MONTHS - 1), 0.1)).toBe("too_short");
     expect(verdictOf("momentum", null, 0.1)).toBe("too_short");
+    expect(verdictOf("momentum", ic(0.04), null)).toBe("no_comparison");
     expect(verdictOf("quality", ic(0.04), 0.1)).toBe("untestable");
   });
 });
@@ -229,8 +312,21 @@ describe("backtestReport", () => {
     expect(text).toContain("aggressive rules-based");
     expect(text).toContain("can't be replayed: no verdict");
     for (const c of CAVEATS) expect(text).toContain(c);
-    const off = result!.factors.filter((f) => f.verdict === "switch_off");
-    expect(text.includes("Add to DISABLED_FACTORS")).toBe(off.length > 0);
+    const momentum = result!.factors.find((f) => f.factor === "momentum")!;
+    expect(text).toMatch(new RegExp(`momentum +\\w+ +${momentum.ic!.months} `));
+  });
+
+  it("only asks for changes to what is in use", () => {
+    const one = (enabled: boolean, verdict: FactorResult["verdict"]) =>
+      backtestReport({
+        ...result!,
+        factors: [{ factor: "trend", ic: null, contribution: null, enabled, verdict }],
+      });
+    expect(one(true, "switch_off")).toMatch(/Add to DISABLED_FACTORS in .*: trend/);
+    expect(one(false, "switch_off")).not.toContain("DISABLED_FACTORS");
+    expect(one(false, "helps")).toContain("Remove from DISABLED_FACTORS: trend");
+    expect(one(true, "helps")).not.toContain("DISABLED_FACTORS");
+    expect(one(true, "no_comparison")).not.toContain("DISABLED_FACTORS");
   });
 
   it("warns when the replay is too short", () => {

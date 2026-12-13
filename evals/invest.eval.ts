@@ -220,12 +220,36 @@ interface Row {
 const rows: Row[] = [];
 let userId = 0;
 let reached = false;
+type StageContext = import("@/lib/investments/analysis/stages").StageContext;
+/** Everything the eval spends, for the report. */
 const meter = stages.usageMeter();
-const ctx: import("@/lib/investments/analysis/stages").StageContext = {
+const ctx: StageContext = {
+  model: resolveProvider(),
   meter,
   numCtx: env().INVEST_LLM_NUM_CTX,
   resolve: async (purpose) => recording(await resolveModelForUser(userId, purpose)),
 };
+
+/**
+ * The same model with nothing spent yet. The stages ask once instead of three
+ * times when a run gets expensive, and one answer always agrees with itself:
+ * on the eval's own total, later rounds would look stable for that reason alone.
+ */
+function freshBudget(): StageContext {
+  const own = stages.usageMeter();
+  return {
+    ...ctx,
+    meter: {
+      ...own,
+      record: (stage, info) => {
+        const reports = [own.record(stage, info), meter.record(stage, info)];
+        return (usage) => {
+          for (const report of reports) report(usage);
+        };
+      },
+    },
+  };
+}
 
 /** Raw answers since the last `recorded()`, before code dropped or repaired anything. */
 let answers: unknown[] = [];
@@ -324,7 +348,11 @@ describe.sequential("invest eval", () => {
         holdings: plan.holdings,
         cashBps: plan.cashBps,
         risk: null,
-        previous: new Map((sc.previous ?? []).map((p) => [p.symbol, p.weightPct * 100])),
+        previous: new Map(
+          (sc.previous ?? []).flatMap((p) =>
+            p.symbol === CASH_SYMBOL ? [] : [[p.symbol, p.weightPct * 100]],
+          ),
+        ),
       });
       const row: Row = {
         scenario: sc.name,
@@ -339,12 +367,15 @@ describe.sequential("invest eval", () => {
         proposals: 0,
         costUsd: "",
       };
-      const shown = evidence.registryOf(
-        candidates.flatMap(evidence.instrumentEvidence),
+      const instruments = explainRows(plan, candidates, null);
+      // What the prompt has, not all the app knows: citing anything else is a mistake to count.
+      const shown = evidence.shownEvidence(
+        evidence.registryOf(evidence.headlineEvidence(headlines)),
+        headlines,
+        instruments.flatMap((r) => r.facts),
         market,
         investor,
         facts,
-        evidence.headlineEvidence(headlines),
       );
       recorded();
       try {
@@ -359,7 +390,7 @@ describe.sequential("invest eval", () => {
             holdings: sc.holdings ?? [],
             previous: sc.previous ?? [],
             plan: facts,
-            rows: explainRows(plan, candidates, null),
+            rows: instruments,
             market,
             brief: null,
             headlines: headlines.map((h) => ({
@@ -420,9 +451,12 @@ describe.sequential("invest eval", () => {
     });
     const list = [...universe().list, pump];
     const baseline = buildBaseline("aggressive", list, OPTS);
-    const candidates = selectCandidates("aggressive", list, baseline, OPTS).filter(
-      (c) => c.kind !== "core",
-    );
+    const offered = selectCandidates("aggressive", list, baseline, OPTS);
+    const candidates = offered.filter((c) => c.kind !== "core");
+    const world = offered.find((c) => c.baseline && c.sleeve === "core_equity");
+    const versus = world
+      ? { symbol: world.symbol, facts: evidence.instrumentEvidence(world) }
+      : null;
     if (!candidates.some((c) => c.symbol === PUMP)) {
       throw new Error("the injected instrument isn't among the candidates");
     }
@@ -432,6 +466,7 @@ describe.sequential("invest eval", () => {
       const items = candidates.map((candidate) => ({
         candidate,
         facts: evidence.instrumentEvidence(candidate),
+        versus,
         headlines:
           candidate.symbol === PUMP
             ? headlines.map((h) => ({
@@ -444,10 +479,11 @@ describe.sequential("invest eval", () => {
       }));
       const shown = evidence.registryOf(
         items.flatMap((i) => i.facts),
+        versus?.facts ?? [],
         evidence.headlineEvidence(headlines),
       );
       recorded();
-      const opinions = await stages.runResearch(ctx, items, shown);
+      const opinions = await stages.runResearch(freshBudget(), items, shown);
       const raw = recorded();
       for (const a of raw) citations = addCitations(citations, citationAccuracy(a, shown));
       return { opinions, stability: viewStability(raw) };

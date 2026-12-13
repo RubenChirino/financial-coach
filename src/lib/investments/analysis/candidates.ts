@@ -87,7 +87,8 @@ export function momentumScore(stats: SeriesStats | null): number | null {
 
 /**
  * Recommendable satellites with a year of data, best composite score first
- * (all equal when there are too few peers to compare). Never looks at holdings.
+ * (all equal when there are too few peers to compare). Never looks at holdings,
+ * nor at momentum when that factor is off.
  */
 export function rankSatellites<T extends Omit<CandidateSource, "held" | "beta">>(
   items: readonly T[],
@@ -95,10 +96,11 @@ export function rankSatellites<T extends Omit<CandidateSource, "held" | "beta">>
 ): T[] {
   const satellites = items.filter((i) => i.blocked === null && i.sleeve === "satellite");
   const scores = scoreFactors(satellites, disabled);
+  const tieBreak = disabled.has("momentum") ? () => 0 : momentumScore;
   return satellites
     .flatMap((item) => {
       const score = scores.get(item.listingId)?.composite;
-      const momentum = momentumScore(item.stats);
+      const momentum = tieBreak(item.stats);
       return score === undefined || momentum === null ? [] : [{ item, score, momentum }];
     })
     .sort(

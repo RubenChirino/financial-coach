@@ -21,8 +21,10 @@ import { planWeights, type TierPlan } from "./validate";
  * the set is kept and the run is journaled as a reconfirmation. A plan of a
  * higher kind that barely moves anything replaces the set without that check:
  * sales are only suggested when a band breaks, so it brings no trades of its own.
- * The same goes for a model's plan with reasons over one saved without any,
- * which is what a model that stopped partway leaves behind.
+ * The same goes for a model's plan of the same instruments that explains all
+ * the saved one did and something it didn't, which is what a model that
+ * stopped partway, or a claim that failed its check, leaves behind. A change
+ * of instrument never gets in that way.
  */
 
 export const SLEEVE_MOVE_BPS = 300;
@@ -102,11 +104,31 @@ export function currentWeights(
   return w;
 }
 
+/** Whether a model's plan has every word the saved one had, about the same instruments, and more. */
+function explainsMore(
+  current: readonly CurrentRec[],
+  plan: TierPlan,
+  summarized: boolean,
+): boolean {
+  if (plan.origin !== "llm" || current.length !== plan.holdings.length) return false;
+  const saved = new Map(current.map((r) => [r.listingId, r]));
+  let more = plan.summary !== null && !summarized;
+  if (summarized && !plan.summary) return false;
+  for (const h of plan.holdings) {
+    const r = saved.get(h.listingId);
+    if (r?.sleeve !== h.sleeve || (r.rationale && !h.reason)) return false;
+    if (h.reason && !r.rationale) more = true;
+  }
+  return more;
+}
+
 export function decideStability(
   current: readonly CurrentRec[],
   plan: TierPlan,
   blockedListings: ReadonlySet<number>,
   value: SwitchValue | null = null,
+  /** The saved plan has a summary in words. */
+  summarized = false,
 ): StabilityDecision {
   const after = planWeights(plan);
   if (current.length === 0) return { action: "replace", reason: "first", movedBps: 0 };
@@ -118,16 +140,12 @@ export function decideStability(
   const currentRank = Math.max(...current.map((r) => RANK[r.origin]));
   const rank = RANK[plan.origin];
   if (rank < currentRank) return { action: "keep", movedBps };
-  const explains =
-    plan.origin === "llm" &&
-    plan.holdings.some((h) => h.reason) &&
-    current.every((r) => !r.rationale);
   const tiltBps = tiltMoveBps(current, plan);
   const large = movedBps >= SLEEVE_MOVE_BPS || tiltBps >= SLEEVE_MOVE_BPS;
   if (large && value && value.gainBps <= value.costBps) {
     return { action: "keep", movedBps, notWorthIt: value };
   }
-  if (rank > currentRank || explains) {
+  if (rank > currentRank || explainsMore(current, plan, summarized)) {
     const reason = plan.origin === "llm" ? "model_review" : "quant_plan";
     return {
       action: "replace",

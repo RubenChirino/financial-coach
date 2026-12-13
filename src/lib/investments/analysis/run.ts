@@ -9,6 +9,7 @@ import {
   type LlmHandle,
   type LlmPurpose,
   llmRefusalCode,
+  modelInfoForUser,
   modelDigest as ollamaDigest,
   resolveModelForUser,
 } from "@/lib/llm/gateway";
@@ -70,7 +71,7 @@ import {
 } from "./candidates";
 import { type Explanation, isEmpty, withExplanation } from "./claims";
 import { positionCosts } from "./costs";
-import { type CurrentRecRow, currentPlanRows } from "./current";
+import { type CurrentRecRow, currentPlanRows, summarizedTiers } from "./current";
 import {
   assumptionEvidence,
   type Evidence,
@@ -514,6 +515,7 @@ export type LlmStop =
   | "cloudConsentRequired"
   | "rateLimited"
   | "llm_unavailable"
+  | "model_changed"
   | SizingGuard;
 
 export type TierError = "prompt_too_long" | "invalid_answer" | LlmStop;
@@ -572,6 +574,8 @@ interface RunContext {
   inputs: AnalysisInputs;
   market: Market;
   current: Map<Tier, CurrentRecRow[]>;
+  /** The tiers whose current plan was saved with a summary in words. */
+  summarized: ReadonlySet<Tier>;
   memory: MemoryEvent[];
   /** Every dismissal and purchase that can still rule an instrument out. */
   decisions: MemoryEvent[];
@@ -706,8 +710,18 @@ function optimizeTier(ctx: RunContext, draft: Draft, views: Views | null): TierO
   return { ...outcome, quant, rated, plan: { ...quant.plan, origin: "llm" } };
 }
 
+/**
+ * The user picked another model while the run was going. What the first one
+ * said can't be finished by the second, nor stored as its own.
+ */
+class ModelChanged extends Error {}
+
 /** Stops the model for the rest of the run, saying why. */
 function stopModel(llm: LlmUse, err: unknown): LlmStop {
+  if (err instanceof ModelChanged) {
+    llm.stop = "model_changed";
+    return llm.stop;
+  }
   const refusal = llmRefusalCode(err);
   if (!refusal) {
     // Usually just a stopped local model: the message says enough.
@@ -758,6 +772,21 @@ async function explainOutcome(ctx: RunContext, o: TierOutcome, desk: Desk): Prom
   });
   o.error = o.explained.error;
   if (o.explained.outage) throw o.explained.outage;
+}
+
+/** The independent check of a cloud model's words. */
+async function checkOutcome(
+  ctx: RunContext,
+  o: TierOutcome,
+  stages: StageContext,
+  onStep: () => void,
+): Promise<void> {
+  const e = o.explained;
+  if (!e?.explanation || e.isLocal) return;
+  onStep();
+  o.critique = await critique(stages, e.explanation, e.rewrite, planFacts(ctx, o));
+  if (o.critique?.outage) throw o.critique.outage;
+  if (!finalWords(o)) o.error = "invalid_answer";
 }
 
 function planFacts(ctx: RunContext, o: TierOutcome): Evidence[] {
@@ -813,29 +842,19 @@ async function advise(
   onStep("optimize");
   const outcomes = drafts.map((d) => optimizeTier(ctx, d, views));
 
-  const each = async (step: Stage, f: (o: TierOutcome) => Promise<void>) => {
-    if (!llm.stop) onStep(step);
-    for (const o of outcomes) {
-      if (llm.stop) {
-        o.error ??= llm.stop;
-        continue;
-      }
-      try {
-        await f(o);
-      } catch (err) {
-        o.error = stopModel(llm, err);
-      }
+  for (const o of outcomes) {
+    if (llm.stop) {
+      o.error ??= llm.stop;
+      continue;
     }
-  };
-  await each("explain", (o) => explainOutcome(ctx, o, { ...desk, market, registry, views }));
-  if (outcomes.some((o) => o.explained?.explanation && !o.explained.isLocal)) {
-    await each("critic", async (o) => {
-      const e = o.explained;
-      if (!e?.explanation || e.isLocal) return;
-      o.critique = await critique(desk.stages, e.explanation, e.rewrite, planFacts(ctx, o));
-      if (o.critique?.outage) throw o.critique.outage;
-      if (!finalWords(o)) o.error = "invalid_answer";
-    });
+    // Each tier is finished before the next one, so a later failure doesn't cost it its words.
+    try {
+      onStep("explain");
+      await explainOutcome(ctx, o, { ...desk, market, registry, views });
+      await checkOutcome(ctx, o, desk.stages, () => onStep("critic"));
+    } catch (err) {
+      o.error = stopModel(llm, err);
+    }
   }
   for (const o of outcomes) {
     const words = finalWords(o);
@@ -1046,7 +1065,13 @@ async function persist(
   const decisions = new Map<Tier, StabilityDecision>();
   for (const o of outcomes) {
     const rows = ctx.current.get(o.tier) ?? [];
-    const decision = decideStability(rows, o.plan, blocked, valueOfSwitch(ctx, o, rows));
+    const decision = decideStability(
+      rows,
+      o.plan,
+      blocked,
+      valueOfSwitch(ctx, o, rows),
+      ctx.summarized.has(o.tier),
+    );
     decisions.set(o.tier, decision);
     const previousId = rows[0]?.analysisId ?? null;
     if (decision.action === "keep") {
@@ -1206,6 +1231,7 @@ export interface RunOptions {
 export interface RunDeps {
   provider?: MarketDataProvider | null;
   resolveModel?: (userId: number, purpose: LlmPurpose) => Promise<LlmHandle>;
+  modelInfo?: (userId: number) => Promise<ProviderInfo>;
   modelDigest?: (info: ProviderInfo) => Promise<string | null>;
   newsFetch?: typeof fetch;
   /** Macro series (ECB, FRED) and filings (SEC EDGAR). */
@@ -1251,6 +1277,8 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
 
   steps.set(analysisId, "news");
   const feeds = llm.stop ? [] : await refreshFeeds(market, now, deps.newsFetch);
+  const model = await (deps.modelInfo ?? modelInfoForUser)(userId);
+  const current = await currentPlanRows(userId);
   const ctx: RunContext = {
     userId,
     analysisId,
@@ -1258,11 +1286,13 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
     language: await languageOf(userId),
     inputs,
     market,
-    current: await currentPlanRows(userId),
+    current,
+    summarized: await summarizedTiers(current),
     memory: await loadMemory(userId, now),
     decisions: await loadDecisions(userId, DISMISSED_DAYS, now),
     calibration: await loadCalibration(
       userId,
+      model,
       { universe: inputs.universe, series: market.totals, today: inputs.today },
       now,
     ),
@@ -1274,10 +1304,13 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
   const meter = usageMeter();
   const resolve = deps.resolveModel ?? resolveModelForUser;
   const stages: StageContext = {
+    model,
     meter,
     numCtx: env().INVEST_LLM_NUM_CTX,
     resolve: async (purpose) => {
       const handle = await resolve(userId, purpose);
+      const { provider: from, model: name } = handle.info;
+      if (from !== model.provider || name !== model.model) throw new ModelChanged();
       llm.info ??= handle.info;
       return handle;
     },

@@ -6,6 +6,11 @@
  *   docker compose run --rm dev pnpm backtest:invest
  *   docker compose run --rm dev pnpm backtest:invest --fee-bps 40 --home EUR
  *
+ * That reads the default database. If your DATABASE_URL is in .env.local, name
+ * the file, or the script replays another database than the one the app uses:
+ *
+ *   docker compose run --rm -e DOTENV_CONFIG_PATH=.env.local dev pnpm backtest:invest
+ *
  * It only reads: prices, splits, dividends, exchange rates and macro series.
  * No holdings, no network, no AI model. It needs about two years of prices
  * before the first plan, so a database that has just started to collect them
@@ -40,8 +45,15 @@ async function main() {
   const { runBacktest } = await import("../src/lib/investments/analysis/backtest");
   const { backtestReport } = await import("../src/lib/investments/analysis/backtest-report");
   const { TIERS } = await import("../src/lib/investments/types");
+  const { ECB_CURRENCIES } = await import("../src/lib/currency/codes");
   const { client } = await import("../src/db/client");
 
+  // Without rates to it every price is left out, which would look like an empty database.
+  if (home !== "EUR" && !ECB_CURRENCIES.has(home)) {
+    throw new Error(
+      `there are no exchange rates for ${home}: use EUR or a currency the ECB quotes`,
+    );
+  }
   const today = new Date().toISOString().slice(0, 10);
   const { universe } = await loadUniverse(home, new Set(), today);
   const items = universe.filter((u) => u.blocked === null);
@@ -66,9 +78,9 @@ async function main() {
   );
   if (process.stderr.isTTY) process.stderr.write("\r\x1b[K");
   if (!result) {
-    const days = [...series.values()].map((s) => s.total.length);
+    const days = [...series.values()].map((s) => s.total.length).filter((n) => n > 0);
     console.info(
-      `Nothing to replay yet: ${series.size} of ${items.length} instruments have prices, the longest with ${Math.max(0, ...days)} days. ` +
+      `Nothing to replay yet: ${days.length} of ${items.length} instruments have prices in ${home}, the longest with ${Math.max(0, ...days)} days. ` +
         "Every part of the plan needs a fund with at least a year of weekly prices in common with the others before a first plan can be made. Factors stay as they are, unproven.",
     );
   } else {

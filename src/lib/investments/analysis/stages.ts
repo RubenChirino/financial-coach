@@ -6,15 +6,16 @@ import type { ProviderInfo } from "@/lib/llm/provider";
 import { costUsd, type LlmUsage } from "@/lib/llm/usage";
 import { cleanText } from "../text";
 import {
+  addClaims,
   type Checked,
   type Claim,
   checkExplanation,
+  claimKey,
   type Explanation,
   figuresGrounded,
   filterClaims,
   isEmpty,
   listClaims,
-  mergeExplanations,
   mergeRepair,
   type PlacedClaim,
 } from "./claims";
@@ -42,6 +43,7 @@ import {
   briefPrompt,
   criticPrompt,
   type ExplainInput,
+  type ExposureRow,
   explainPrompt,
   REGIMES,
   type Regime,
@@ -146,6 +148,8 @@ export function usageMeter(): Meter {
 // ---------------------------------------------------------------------------
 
 export interface StageContext {
+  /** The model the run started with. Every handle `resolve` gives is of this one. */
+  model: ProviderInfo;
   resolve(purpose: LlmPurpose): Promise<LlmHandle>;
   meter: Meter;
   /** Context window to ask a local model for. */
@@ -274,7 +278,8 @@ export async function runBrief(
   if (ranks.length === 0) return null;
   const regime = REGIMES[Math.ceil(median(ranks))] as Regime;
   const shared = shownEvidence(registry, headlines, market, assumptions);
-  const shown = new Map([...shared, ...registryOf(input.exposures.flatMap((e) => e.facts))]);
+  const factsOf = (e: ExposureRow) => registryOf(e.facts, e.versus.facts);
+  const shown = new Map([...shared, ...input.exposures.flatMap((e) => [...factsOf(e)])]);
   // The statements come whole from one answer that read the market as the middle one did.
   // Without such an answer there are none: another reading's reasons don't explain this one.
   const speaker = answers.find((a) => a.regime.trim().toLowerCase() === regime);
@@ -289,7 +294,7 @@ export async function runBrief(
     answers.map((a) =>
       a.exposures.map((e) => ({ ...e, key: e.exposure.trim(), text: e.reason, risks: "" })),
     ),
-    new Map(input.exposures.map((e) => [e.exposure, new Map([...shared, ...registryOf(e.facts)])])),
+    new Map(input.exposures.map((e) => [e.exposure, new Map([...shared, ...factsOf(e)])])),
   );
   return { regime, drivers: drivers.slice(0, MAX_DRIVERS), exposures, samples: answers.length };
 }
@@ -315,7 +320,10 @@ export async function runResearch(
         a.instruments.map((r) => ({ ...r, key: r.symbol.trim().toUpperCase(), text: r.thesis })),
       ),
       new Map(
-        batch.map((b) => [b.candidate.symbol, shownEvidence(registry, b.headlines, b.facts)]),
+        batch.map((b) => [
+          b.candidate.symbol,
+          shownEvidence(registry, b.headlines, b.facts, b.versus?.facts ?? []),
+        ]),
       ),
     );
     for (const [symbol, c] of rated) out.set(symbol, c);
@@ -515,19 +523,41 @@ async function rejections(
     if (err instanceof LlmBadAnswer) return null;
     throw err;
   }
-  const verdicts = new Map(answer.checks.map((c) => [c.claim.trim().toUpperCase(), c]));
+  const supported = (v: { verdict: string }) => v.verdict.trim().toLowerCase() === "supported";
   const out = new Map<string, string>();
   for (const c of claims) {
-    const v = verdicts.get(c.id);
-    if (v?.verdict.trim().toLowerCase() === "supported") continue;
-    out.set(c.id, (v && tidy(v.problem)) || "It could not be confirmed from the facts it cites.");
+    // A claim checked twice with different answers isn't confirmed, whichever came last.
+    const own = answer.checks.filter((v) => v.claim.trim().toUpperCase() === c.id);
+    if (own.length > 0 && own.every(supported)) continue;
+    const against = own.find((v) => !supported(v));
+    out.set(
+      c.id,
+      (against && tidy(against.problem)) || "It could not be confirmed from the facts it cites.",
+    );
   }
   return out;
 }
 
-/** A claim is its words and what they rest on: the same words over other facts are another claim. */
-const keyOf = (c: Claim, about: string) =>
-  JSON.stringify([about, c.text, c.cites.map((e) => e.id).sort()]);
+const keyOf = (c: Claim, about: string) => `${about} ${claimKey(c)}`;
+
+/**
+ * Claims that were lost: in each section, the rejected ones nothing took the
+ * place of, or the new ones that didn't pass either, whichever are more.
+ */
+function lostClaims(
+  rejected: readonly PlacedClaim[],
+  fresh: readonly PlacedClaim[],
+  passes: (c: PlacedClaim) => boolean,
+): number {
+  let lost = 0;
+  for (const about of new Set([...rejected, ...fresh].map((c) => c.about))) {
+    const here = (c: PlacedClaim) => c.about === about;
+    const added = fresh.filter(here);
+    const passed = added.filter(passes).length;
+    lost += Math.max(rejected.filter(here).length - passed, added.length - passed);
+  }
+  return lost;
+}
 
 /**
  * Checks an explanation and keeps what holds. Null when the critic gave no
@@ -549,7 +579,10 @@ export async function critique(
       ? []
       : [{ code: "rejected_claim", detail: `${c.about}: "${c.text}" — ${problem}` }];
   });
-  const passed = new Set(claims.filter((c) => !first.has(c.id)).map((c) => keyOf(c, c.about)));
+  const bad = claims.filter((c) => first.has(c.id));
+  const refused = new Set(bad.map((c) => keyOf(c, c.about)));
+  // By its words and facts, so a claim written twice and rejected once is out.
+  const passed = new Set(claims.map((c) => keyOf(c, c.about)).filter((k) => !refused.has(k)));
   const surviving = filterClaims(explanation, (c, about) => passed.has(keyOf(c, about)));
   const kept: Critique = {
     explanation: surviving,
@@ -565,18 +598,16 @@ export async function critique(
     const rewritten = await rewrite(issues);
     if (!rewritten) return kept;
     // Only what is new needs checking; what was rejected word for word stays rejected.
-    const refused = new Set(claims.filter((c) => first.has(c.id)).map((c) => keyOf(c, c.about)));
     const fresh = listClaims(rewritten).filter((c) => !passed.has(keyOf(c, c.about)));
     const changed = fresh.filter((c) => !refused.has(keyOf(c, c.about)));
     const second = await rejections(ctx, llm, changed, plan);
     for (const c of changed) if (second && !second.has(c.id)) passed.add(keyOf(c, c.about));
+    const passes = (c: Claim, about: string) => passed.has(keyOf(c, about));
     return {
       ...kept,
-      explanation: mergeExplanations(
-        filterClaims(rewritten, (c, about) => passed.has(keyOf(c, about))),
-        surviving,
-      ),
-      dropped: fresh.filter((c) => !passed.has(keyOf(c, c.about))).length,
+      // What passed stays, whatever the rewrite left out; what it adds goes after.
+      explanation: addClaims(surviving, filterClaims(rewritten, passes)),
+      dropped: lostClaims(bad, fresh, (c) => passes(c, c.about)),
       repaired: true,
     };
   } catch (err) {
