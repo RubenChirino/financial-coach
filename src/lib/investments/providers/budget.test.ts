@@ -160,6 +160,106 @@ describe("one count per account", () => {
   });
 });
 
+describe("calls that come back", () => {
+  const usage = { used: 0, dailyLimit: 20, extra: 0, day: "2026-12-12" };
+  const down = () => new ProviderError("unavailable", "down");
+  const all = { useReserve: true };
+
+  /** A provider whose history calls wait until the test ends them. */
+  function waiting(reported: ProviderUsage) {
+    const { p } = fakeProvider(reported);
+    const ends: { ok: () => void; fail: () => void }[] = [];
+    p.dailyBars = () =>
+      new Promise((resolve, reject) => {
+        ends.push({ ok: () => resolve([]), fail: () => reject(down()) });
+      });
+    return { p, ends };
+  }
+
+  it("restores a call that failed when nothing else was spent", async () => {
+    const { p, ends } = waiting(usage);
+    const a = await budgeted(p, NOW, all);
+    const call = a.provider.dailyBars("A", "2026-01-01");
+    await budgeted(p, NOW, all);
+    ends[0]?.fail();
+    await expect(call).rejects.toMatchObject({ code: "unavailable" });
+    expect((await budgeted(p, NOW, all)).budget?.left).toBe(20);
+  });
+
+  it("never gives back more than the provider reported meanwhile", async () => {
+    const now = { ...usage };
+    const { p, ends } = waiting(now);
+    // Allowed the whole day, and reading the shared count without a new report.
+    const other = await budgeted(p, NOW, all);
+    const a = await budgeted(p, NOW, all);
+    const call = a.provider.dailyBars("A", "2026-01-01");
+    expect(other.budget?.left).toBe(19);
+    now.used = 3;
+    await budgeted(p, NOW, all);
+    expect(other.budget?.left).toBe(17);
+    ends[0]?.fail();
+    await expect(call).rejects.toMatchObject({ code: "unavailable" });
+    expect(other.budget?.left).toBe(17);
+  });
+
+  it("keeps the quote requests that were answered before one failed", async () => {
+    const { p } = fakeProvider(usage);
+    const asked: number[] = [];
+    p.quotes = async (symbols) => {
+      asked.push(symbols.length);
+      if (asked.length === 2) throw down();
+      return new Map();
+    };
+    const run = await budgeted(p, NOW, all);
+    const symbols = Array.from({ length: 16 }, (_, i) => `S${i}`);
+    await expect(run.provider.quotes(symbols)).rejects.toMatchObject({ code: "unavailable" });
+    expect(asked).toEqual([15, 1]);
+    expect((await budgeted(p, NOW, all)).budget?.left).toBe(5);
+  });
+});
+
+describe("a new day", () => {
+  const day = 86_400_000;
+
+  it("keeps one count for runs that began before midnight and after it", async () => {
+    const now = { used: 0, dailyLimit: 20, extra: 0, day: "2026-12-12" };
+    const { p } = fakeProvider(now);
+    const old = await budgeted(p, NOW, { useReserve: true });
+    const fresh = await budgeted(p, NOW + day, { useReserve: true });
+    await old.provider.dailyBars("A", "2026-01-01");
+    expect(fresh.budget?.left).toBe(19);
+  });
+
+  it.each(["2026-12-13", null])(
+    "isn't started again by a run that asks with yesterday's date (reported day: %s)",
+    async (reported) => {
+      const { p } = fakeProvider({ used: 0, dailyLimit: 20, extra: 0, day: reported });
+      const today = await budgeted(p, NOW + day, { useReserve: true });
+      await today.provider.quotes(["A", "B", "C"]);
+      const late = await budgeted(p, NOW, { useReserve: true });
+      expect(late.budget?.left).toBe(17);
+      await late.provider.dailyBars("A", "2026-01-01");
+      expect(today.budget?.left).toBe(16);
+    },
+  );
+
+  it("doesn't take back a call from the day before", async () => {
+    const { p } = fakeProvider({ used: 0, dailyLimit: 20, extra: 0, day: "2026-12-12" });
+    let fail = () => {};
+    p.dailyBars = () =>
+      new Promise((_, reject) => {
+        fail = () => reject(new ProviderError("unavailable", "down"));
+      });
+    const old = await budgeted(p, NOW, { useReserve: true });
+    const call = old.provider.dailyBars("A", "2026-01-01");
+    const fresh = await budgeted(p, NOW + day, { useReserve: true });
+    fresh.budget?.take(1, "a call of the new day");
+    fail();
+    await expect(call).rejects.toMatchObject({ code: "unavailable" });
+    expect((await budgeted(p, NOW + day, { useReserve: true })).budget?.left).toBe(19);
+  });
+});
+
 describe("small plans", () => {
   it("flags a daily limit of 1,000 or less, and nests budgets instead of stacking them", async () => {
     const free = await budgeted(

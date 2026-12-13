@@ -55,7 +55,7 @@ export async function macroState(): Promise<Map<string, { lastDay: string; fetch
   }
 }
 
-/** Every stored point from `sinceDay` on, per series, oldest first. Empty before migration 0041. */
+/** Every stored point from `sinceDay` on, per series, oldest first. Empty before migration 0042. */
 export async function loadMacro(sinceDay: string): Promise<Map<string, MacroPoint[]>> {
   try {
     const rows = await db

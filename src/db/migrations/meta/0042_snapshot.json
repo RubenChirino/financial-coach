@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "3ce8da80-0e2a-4735-bab1-b50eaf12101d",
-  "prevId": "81293166-f1ce-4ef8-9596-5c8313cbb764",
+  "id": "b8696b37-a0a6-49e4-aa86-5564acf588a9",
+  "prevId": "de34effa-7ded-4c6e-b3f1-8e21fa0ccfd4",
   "tables": {
     "account_link_choices": {
       "name": "account_link_choices",
@@ -1875,13 +1875,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
-        },
-        "usage_json": {
-          "name": "usage_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         },
         "started_at": {
           "name": "started_at",
@@ -4895,6 +4888,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "name_key": {
+          "name": "name_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "image": {
           "name": "image",
           "type": "text",
@@ -4963,6 +4963,22 @@
           "autoincrement": false,
           "default": false
         },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'member'"
+        },
+        "must_change_pin": {
+          "name": "must_change_pin",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
         "digest_email_opt_in": {
           "name": "digest_email_opt_in",
           "type": "integer",
@@ -5000,6 +5016,21 @@
           "name": "users_email_idx",
           "columns": [
             "email"
+          ],
+          "isUnique": true
+        },
+        "users_one_owner_idx": {
+          "name": "users_one_owner_idx",
+          "columns": [
+            "role"
+          ],
+          "isUnique": true,
+          "where": "\"users\".\"role\" = 'owner'"
+        },
+        "users_person_name_idx": {
+          "name": "users_person_name_idx",
+          "columns": [
+            "name_key"
           ],
           "isUnique": true
         }
