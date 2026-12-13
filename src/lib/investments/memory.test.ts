@@ -5,7 +5,7 @@ const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 
 const schema = await import("@/db/schema");
-const { loadMemory } = await import("./memory");
+const { loadDecisions, loadMemory } = await import("./memory");
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 const DAY = 86_400_000;
@@ -71,5 +71,33 @@ describe("loadMemory", () => {
       ["bought", "TWLD.XETRA", NOW - 4 * DAY],
       ["sold", "TWLD.XETRA", NOW - 10 * DAY],
     ]);
+  });
+
+  it("finds an old dismissal behind a busy journal", async () => {
+    const [me] = await fixture.db.insert(schema.users).values({ encryptionSalt: "c" }).returning();
+    await fixture.db.insert(schema.investJournal).values([
+      {
+        userId: me!.id,
+        type: "rec_dismissed",
+        payloadJson: "{}",
+        createdAt: new Date(NOW - 30 * DAY),
+      },
+      {
+        userId: me!.id,
+        type: "rec_dismissed",
+        payloadJson: "{}",
+        createdAt: new Date(NOW - 95 * DAY),
+      },
+      ...Array.from({ length: 420 }, (_, i) => ({
+        userId: me!.id,
+        type: "review_hold" as const,
+        payloadJson: "{}",
+        createdAt: new Date(NOW - i * 60_000),
+      })),
+    ]);
+    const kinds = (events: Awaited<ReturnType<typeof loadMemory>>) =>
+      events.filter((e) => e.kind === "rec_dismissed").map((e) => e.at);
+    expect(kinds(await loadMemory(me!.id, NOW))).toEqual([]);
+    expect(kinds(await loadDecisions(me!.id, 90, NOW))).toEqual([NOW - 30 * DAY]);
   });
 });

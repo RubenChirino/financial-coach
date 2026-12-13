@@ -71,6 +71,11 @@ describe("resolveCma with live rates", () => {
     const own = resolveCma(JSON.stringify({ sleeves: { cash: { returnBps: 100 } } }), null, live);
     expect(own.sleeves.cash.returnBps).toBe(100);
     expect(own.source).toBe("custom");
+    // The only live return was replaced, so no rate is behind these numbers.
+    expect(own.liveAsOf).toBeNull();
+    const inflationOnly = resolveCma(null, 300, live);
+    expect(inflationOnly).toMatchObject({ source: "custom", liveAsOf: "2026-12-11" });
+    expect(resolveCma(null, null).liveAsOf).toBeNull();
     // What an empty field falls back to ignores the user's own numbers.
     expect(assumptionsWithout(live).cash.returnBps).toBe(190);
   });

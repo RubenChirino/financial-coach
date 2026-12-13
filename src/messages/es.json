@@ -2181,6 +2181,7 @@
           "volatility": "Volatilidad",
           "perYear": "{value}/año",
           "assumptionsLive": "Las rentabilidades esperadas salen de los tipos de interés del {day}, no de la evolución reciente.",
+          "assumptionsMixed": "Usa las hipótesis a largo plazo que has fijado. Las rentabilidades esperadas que dejaste vacías salen de los tipos de interés del {day}, no de la evolución reciente.",
           "assumptionsCustom": "Usa las hipótesis a largo plazo que has fijado, no la evolución reciente.",
           "assumptionsDefault": "Usa supuestos prudentes a largo plazo para cada parte de la mezcla, no la evolución reciente.",
           "footnote": "Caso flojo y caso bueno: 1 de cada 10 resultados queda por debajo o por encima. Es un abanico de posibilidades, no una previsión ni una promesa.",

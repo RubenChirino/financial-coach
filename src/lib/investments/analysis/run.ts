@@ -27,7 +27,7 @@ import { loadFundamentals } from "../fundamentals/store";
 import { earningsYield, type FundamentalsView } from "../fundamentals/types";
 import { macroLines } from "../macro/lines";
 import { refreshMacro } from "../macro/refresh";
-import { loadMemory, type MemoryEvent } from "../memory";
+import { loadDecisions, loadMemory, type MemoryEvent } from "../memory";
 import { memoryPromptLines } from "../memory-digest";
 import {
   companyFeed,
@@ -80,6 +80,7 @@ import {
 } from "./prompt";
 import {
   buildQuant,
+  DISMISSED_DAYS,
   dismissedSymbols,
   planRisk,
   type QuantResult,
@@ -586,6 +587,28 @@ async function attempt(
 }
 
 /**
+ * Fewer candidates for a small context: the funds of the rules-based and the
+ * optimizer's plans first. The optimizer's plan is only shown when all of it
+ * is still there, or the model would be told to keep a fund it can't name.
+ */
+export function shortlist(
+  candidates: readonly Candidate[],
+  quant: PromptInput["quant"],
+): { fewer: Candidate[]; quant: PromptInput["quant"] } {
+  const planned = new Set(quant?.lines.map((l) => l.symbol).filter((s) => s !== CASH_SYMBOL));
+  const first = (c: Candidate) => c.baseline || planned.has(c.symbol);
+  const kept = new Set(
+    [...candidates.filter(first), ...candidates.filter((c) => !first(c))].slice(
+      0,
+      SMALL_CANDIDATES,
+    ),
+  );
+  const fewer = candidates.filter((c) => kept.has(c));
+  const symbols = new Set(fewer.map((c) => c.symbol));
+  return { fewer, quant: [...planned].every((s) => symbols.has(s)) ? quant : null };
+}
+
+/**
  * The model's plan for a tier, retrying once with less input when the prompt
  * doesn't fit. Exported for `pnpm eval:invest`.
  */
@@ -599,9 +622,13 @@ export async function refineTier(
   } catch (err) {
     if (!(err instanceof LlmPromptTooLong)) throw err;
   }
-  const fewer = candidates.slice(0, SMALL_CANDIDATES);
+  const { fewer, quant } = shortlist(candidates, input.base.quant);
   try {
-    return await attempt(input, fewer, headlines.slice(0, SMALL_HEADLINES));
+    return await attempt(
+      { ...input, base: { ...input.base, quant } },
+      fewer,
+      headlines.slice(0, SMALL_HEADLINES),
+    );
   } catch (err) {
     if (!(err instanceof LlmPromptTooLong)) throw err;
     return {
@@ -699,6 +726,8 @@ interface RunContext {
   feeds: readonly NewsFeed[];
   current: Map<Tier, CurrentRecRow[]>;
   memory: MemoryEvent[];
+  /** Every dismissal and purchase that can still rule an instrument out. */
+  decisions: MemoryEvent[];
   resolveModel: (userId: number) => Promise<LlmHandle>;
 }
 
@@ -776,6 +805,7 @@ function costsFor(inputs: AnalysisInputs) {
         : [],
     ),
     newMoneyCents: inputs.sizing.deployableCents,
+    eurRate: inputs.fx.rate(inputs.home, "EUR", inputs.today)?.rate ?? null,
   });
 }
 
@@ -796,7 +826,7 @@ function quantFor(
     macro: inputs.macro,
     costOf: costsFor(inputs),
     allowSells: inputs.allowSells,
-    dismissed: dismissedSymbols(ctx.memory, tier, ctx.now),
+    dismissed: dismissedSymbols(ctx.decisions, tier, ctx.now),
   });
 }
 
@@ -942,10 +972,10 @@ function valueOfSwitch(ctx: RunContext, o: TierOutcome, rows: readonly CurrentRe
   const costOf = costsFor(ctx.inputs);
   return switchValue(rows, o.plan.holdings, o.quant.model, (id) => {
     const source = ctx.market.byId.get(id);
-    if (!source) return { feeRate: 0, taxRate: 0 };
+    if (!source) return { buyRate: 0, sellRate: 0 };
     const { feeRate, taxRate } = costOf(source);
-    // Without permission to sell, nothing is sold, so no gain is taxed.
-    return { feeRate, taxRate: ctx.inputs.allowSells ? taxRate : 0 };
+    // Without permission to sell, nothing is sold: no fee and no tax.
+    return { buyRate: feeRate, sellRate: ctx.inputs.allowSells ? feeRate + taxRate : 0 };
   });
 }
 
@@ -956,7 +986,8 @@ function storedQuant(ctx: RunContext, o: TierOutcome) {
   if (!o.quant) return null;
   const { model, plan } = o.quant;
   const symbol = (id: number) => ctx.market.byId.get(id)?.symbol ?? `#${id}`;
-  const risk = outcomeRisk(ctx, o);
+  // Of the optimizer's own weights, which the model may have changed since.
+  const risk = plan && planRisk(plan, model, ctx.market.weekly);
   return {
     riskAversion: round4(model.riskAversion),
     shrinkage: round4(model.shrinkage),
@@ -1199,6 +1230,7 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
     feeds,
     current: await currentPlanRows(userId),
     memory: await loadMemory(userId, now),
+    decisions: await loadDecisions(userId, DISMISSED_DAYS, now),
     resolveModel: deps.resolveModel ?? ((id) => resolveModelForUser(id, "invest-analysis")),
   };
   const outcomes: TierOutcome[] = [];

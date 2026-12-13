@@ -226,11 +226,35 @@ describe("optimize", () => {
         for (const a of lines((x) => x.kind !== "anchor")) {
           const bps = weights!.get(a.listingId)!;
           expect(bps).toBeLessThanOrEqual(Math.round(a.cap * BPS));
-          expect(bps).toBeGreaterThanOrEqual(MIN_LINE_BPS - 10);
+          expect(bps).toBeGreaterThanOrEqual(MIN_LINE_BPS);
           expect(bps % 10).toBe(0);
         }
       }
     }
+  });
+
+  it("keeps tilts within their share after the sleeve is rounded", () => {
+    const { spec } = setup("moderate");
+    const asset = (listingId: number, over: Pick<Asset, "sleeve" | "kind" | "cap">): Asset => ({
+      listingId,
+      target: 0,
+      ...over,
+    });
+    // Worth buying up to every cap: 25.24% in bonds, 40% of it in the tilt.
+    const weights = optimize({
+      assets: [
+        asset(1, { sleeve: "core_equity", kind: "anchor", cap: 0.65 }),
+        asset(2, { sleeve: "fixed_income", kind: "anchor", cap: 0.15144 }),
+        asset(3, { sleeve: "real_assets", kind: "anchor", cap: 0.05 }),
+        asset(4, { sleeve: "fixed_income", kind: "tilt", cap: 0.10096 }),
+      ],
+      cov: [0, 1, 2, 3].map((i) => [0, 1, 2, 3].map((j) => (i === j ? 0.01 : 0))),
+      returns: [0.1, 0.1, 0.1, 0.1],
+      riskAversion: 1,
+      spec,
+    })!;
+    // Rounded on its own the tilt would be 10.1% of a 25.2% sleeve: above 40%.
+    expect([weights.get(2), weights.get(4)]).toEqual([1_520, 1_000]);
   });
 
   it("adds what a view favours and ignores what it doesn't", () => {

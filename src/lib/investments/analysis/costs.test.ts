@@ -7,6 +7,7 @@ const base: CostInput = {
   today: "2026-12-12",
   holdings: [],
   newMoneyCents: 0,
+  eurRate: 1,
 };
 const eur = (securityId: number) => ({ securityId, quoteCurrency: "EUR" });
 
@@ -44,5 +45,28 @@ describe("positionCosts", () => {
     expect(es(eur(1)).taxRate).toBeCloseTo(0.2 * 0.19);
     expect(es(eur(2)).taxRate).toBe(0);
     expect(positionCosts({ ...base, holdings, jurisdiction: "other" })(eur(1)).taxRate).toBe(0);
+  });
+
+  it("prices fees and tax in euros when the home currency is another", () => {
+    const inEur = {
+      ...base,
+      brokerName: "Trade Republic",
+      holdings: [{ securityId: 1, valueCents: 1_000_000, unrealizedCents: 900_000 }],
+    };
+    // The same portfolio in a currency worth 1/150 of a euro.
+    const inYen = {
+      ...inEur,
+      eurRate: 1 / 150,
+      holdings: [{ securityId: 1, valueCents: 150_000_000, unrealizedCents: 135_000_000 }],
+    };
+    const [a, b] = [positionCosts(inEur)(eur(1)), positionCosts(inYen)(eur(1))];
+    expect(a.feeRate).toBeCloseTo(1 / 500);
+    expect(b.feeRate).toBeCloseTo(a.feeRate, 6);
+    expect(b.taxRate).toBeCloseTo(a.taxRate, 6);
+    // Without a rate: the default fee, and the first bracket on the gain.
+    expect(positionCosts({ ...inYen, eurRate: null })(eur(1))).toMatchObject({
+      feeRate: DEFAULT_FEE_RATE,
+      taxRate: expect.closeTo(0.9 * 0.19, 6),
+    });
   });
 });

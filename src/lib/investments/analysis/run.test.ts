@@ -18,7 +18,9 @@ vi.mock("@/lib/investments/universe", () => ({ ensureUniverse: async () => {} })
 
 const schema = await import("@/db/schema");
 const { CloudConsentRequired } = await import("@/lib/llm/gateway");
-const { runAnalysis, startAnalysisRow, regimeLines, STALE_RUN_MS } = await import("./run");
+const { runAnalysis, startAnalysisRow, regimeLines, shortlist, STALE_RUN_MS } = await import(
+  "./run"
+);
 const { getRecommendations } = await import("../recommendations");
 const decisions = await import("./decisions");
 type LlmHandle = import("@/lib/llm/gateway").LlmHandle;
@@ -856,5 +858,35 @@ describe("market lines", () => {
       "VIX 17.3",
       "EUR/USD 1.0800 (1m -1.8%)",
     ]);
+  });
+});
+
+describe("shortlist", () => {
+  const candidate = (symbol: string, baseline = false) =>
+    ({ symbol, baseline }) as Parameters<typeof shortlist>[0][number];
+  const list = [
+    candidate("CORE", true),
+    ...Array.from({ length: 14 }, (_, i) => candidate(`C${i}`)),
+  ];
+  const plan = (symbols: string[]) => ({
+    lines: symbols.map((symbol) => ({ symbol, sleeve: "satellite" as const, weightPct: 2 })),
+    risk: null,
+  });
+
+  it("keeps the optimizer's funds among fewer candidates", () => {
+    const quant = plan(["CORE", "C13", "CASH"]);
+    const short = shortlist(list, quant);
+    expect(short.fewer.map((c) => c.symbol)).toEqual([
+      "CORE",
+      ...Array.from({ length: 10 }, (_, i) => `C${i}`),
+      "C13",
+    ]);
+    expect(short.quant).toBe(quant);
+  });
+
+  it("leaves the optimizer's plan out when not all of it fits", () => {
+    const short = shortlist(list, plan(list.slice(1).map((c) => c.symbol)));
+    expect(short.fewer).toHaveLength(12);
+    expect(short.quant).toBeNull();
   });
 });

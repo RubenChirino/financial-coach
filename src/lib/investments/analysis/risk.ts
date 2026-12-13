@@ -94,8 +94,10 @@ export function coverable(
   let weeks = own;
   for (const id of optional) {
     const levels = weekly.get(id);
-    if (!levels || ids.includes(id) || !recent.some((w) => levels.has(w))) continue;
+    if (!levels || ids.includes(id)) continue;
     const common = weeks.filter((w) => levels.has(w));
+    // Asked of the joint window: two that each miss a different week would lose both.
+    if (!recent.some((w) => common.includes(w))) continue;
     if (common.length < needed || common.length - 1 < MIN_WEEKS) continue;
     weeks = common;
     ids.push(id);

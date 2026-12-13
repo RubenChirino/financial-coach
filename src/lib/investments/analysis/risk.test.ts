@@ -74,6 +74,19 @@ describe("coverable", () => {
     expect(coverable([1], [2], weekly)).toEqual([1]);
   });
 
+  it("keeps a recent week when two instruments each miss a different one", () => {
+    const weeks = [...long.keys()];
+    const without = (w: string) => new Map([...long].filter(([k]) => k !== w));
+    const weekly = new Map([
+      [1, long],
+      [2, without(weeks.at(-1)!)],
+      [3, without(weeks.at(-2)!)],
+    ]);
+    expect(coverable([1], [2], weekly)).toEqual([1, 2]);
+    expect(coverable([1], [3], weekly)).toEqual([1, 3]);
+    expect(coverable([1], [2, 3], weekly)).toEqual([1, 2]);
+  });
+
   it("is null without a year of common weeks for the required ones", () => {
     expect(coverable([1], [], new Map([[1, levels(noise(1, 40, 0.02))]]))).toBeNull();
     expect(coverable([1, 9], [], new Map([[1, long]]))).toBeNull();

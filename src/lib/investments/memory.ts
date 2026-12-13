@@ -31,6 +31,8 @@ const READ_TYPES = [
   "security_confirmed",
   "security_rejected",
 ] as const;
+/** Those that say whether a dismissal still stands. */
+const DECISION_TYPES = ["rec_accepted", "rec_dismissed", "txn_recorded"] as const;
 
 /**
  * The user's recent decisions, newest first: what the advisor remembers
@@ -38,8 +40,28 @@ const READ_TYPES = [
  * recommendation, the listing in the payload or the security's first
  * listing. A trade is dated when it happened, not when it was typed in.
  */
-export async function loadMemory(userId: number, now = Date.now()): Promise<MemoryEvent[]> {
-  const rows = await db
+export function loadMemory(userId: number, now = Date.now()): Promise<MemoryEvent[]> {
+  return readEvents(userId, { types: READ_TYPES, days: MEMORY_DAYS, limit: MAX_ROWS }, now);
+}
+
+/**
+ * Dismissals and purchases of the last `days`, newest first and all of them:
+ * they decide what may be recommended, so a busy journal must not hide one.
+ */
+export function loadDecisions(
+  userId: number,
+  days: number,
+  now = Date.now(),
+): Promise<MemoryEvent[]> {
+  return readEvents(userId, { types: DECISION_TYPES, days, limit: null }, now);
+}
+
+async function readEvents(
+  userId: number,
+  read: { types: readonly (typeof READ_TYPES)[number][]; days: number; limit: number | null },
+  now: number,
+): Promise<MemoryEvent[]> {
+  const query = db
     .select({
       id: investJournal.id,
       type: investJournal.type,
@@ -63,12 +85,12 @@ export async function loadMemory(userId: number, now = Date.now()): Promise<Memo
     .where(
       and(
         eq(investJournal.userId, userId),
-        inArray(investJournal.type, [...READ_TYPES]),
-        gte(investJournal.createdAt, new Date(now - MEMORY_DAYS * 86_400_000)),
+        inArray(investJournal.type, [...read.types]),
+        gte(investJournal.createdAt, new Date(now - read.days * 86_400_000)),
       ),
     )
-    .orderBy(desc(investJournal.createdAt), desc(investJournal.id))
-    .limit(MAX_ROWS);
+    .orderBy(desc(investJournal.createdAt), desc(investJournal.id));
+  const rows = await (read.limit === null ? query : query.limit(read.limit));
 
   const listingIds = new Set<number>();
   const securityIds = new Set<number>();
