@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, lte, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   type InvestSettingsRow,
@@ -79,8 +79,11 @@ export interface AnalysisInputs {
   fx: FxTable;
 }
 
-/** The latest good close per listing. SQLite takes the bare `close` from the max-day row. */
-async function latestCloses(): Promise<Map<number, { day: string; close: number }>> {
+/**
+ * The latest good close per listing up to `today`, the same ones that value the
+ * portfolio. SQLite takes the bare `close` from the max-day row.
+ */
+async function latestCloses(today: string): Promise<Map<number, { day: string; close: number }>> {
   const rows = await db
     .select({
       listingId: investPriceBars.listingId,
@@ -88,7 +91,7 @@ async function latestCloses(): Promise<Map<number, { day: string; close: number 
       close: investPriceBars.close,
     })
     .from(investPriceBars)
-    .where(eq(investPriceBars.badBar, false))
+    .where(and(eq(investPriceBars.badBar, false), lte(investPriceBars.day, today)))
     .groupBy(investPriceBars.listingId);
   return new Map(rows.map((r) => [r.listingId, { day: r.day, close: r.close }]));
 }
@@ -151,7 +154,7 @@ export async function loadUniverse(
     })
     .from(investListings)
     .innerJoin(investSecurities, eq(investListings.securityId, investSecurities.id));
-  const closes = await latestCloses();
+  const closes = await latestCloses(today);
   const fx = await loadFxTable(
     new Set([home, ...rows.map((r) => r.quoteCurrency)]),
     addDays(today, -30),

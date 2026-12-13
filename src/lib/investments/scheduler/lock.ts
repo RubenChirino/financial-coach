@@ -57,14 +57,21 @@ export type JobOutcome =
   | { status: "skipped"; nextRunAt: number | null; reason?: string }
   | { status: "error"; error: unknown };
 
-/** Records how the run went and frees the lease (only the holder can). */
+/**
+ * Records how the run went and frees the lease (only the holder can).
+ * `dueWhenTaken`: when the job was due as the run started. Another due time by
+ * now is a request (`requestRun`) that came meanwhile, for something the run
+ * may not have seen: it stands.
+ */
 export async function releaseLease(
   key: string,
   owner: string,
   outcome: JobOutcome,
   now: number,
+  dueWhenTaken?: Date | null,
 ): Promise<void> {
   const at = new Date(now);
+  const next = outcome.status === "error" || outcome.nextRunAt === null ? null : outcome.nextRunAt;
   const [row] = await db
     .select({ failures: investJobs.failures })
     .from(investJobs)
@@ -89,9 +96,11 @@ export async function releaseLease(
       nextRunAt:
         outcome.status === "error"
           ? new Date(now + backoffMs(failures))
-          : outcome.nextRunAt === null
-            ? null
-            : new Date(outcome.nextRunAt),
+          : dueWhenTaken === undefined
+            ? next === null
+              ? null
+              : new Date(next)
+            : sql`case when ${investJobs.nextRunAt} is not ${dueWhenTaken?.getTime() ?? null} then ${investJobs.nextRunAt} else ${next} end`,
       updatedAt: at,
     })
     .where(and(eq(investJobs.key, key), eq(investJobs.leaseOwner, owner)));

@@ -35,6 +35,14 @@ export function isFresh(priceDay: string | null, today: string): boolean {
   return age !== null && age <= MAX_DATA_AGE_DAYS;
 }
 
+/** The price when it is current: a valuation over an old one describes another market. */
+export function freshPrice(
+  item: { price: number | null; priceDay: string | null },
+  today: string,
+): number | null {
+  return isFresh(item.priceDay, today) ? item.price : null;
+}
+
 /**
  * What the rules-based baseline may choose from: instruments with a current
  * price and holdings, so a cheaper fund with an old price never beats a

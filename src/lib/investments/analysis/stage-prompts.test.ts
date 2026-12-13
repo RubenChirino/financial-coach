@@ -158,7 +158,7 @@ describe("researchPrompt and criticPrompt", () => {
     // The price in an earnings yield is today's, and debt is a snapshot: the legend tells them apart.
     const rules = criticPrompt([], []).instructions;
     expect(rules).toContain("latest balance sheet available at or before it");
-    expect(rules).toContain("over the current price");
+    expect(rules).toContain("over the latest price, from the last few days");
     expect(critic).toMatch(/fact S:ASML\.AS\.ret1y \(ASML\.AS\): ret1y=\S+$/m);
   });
 

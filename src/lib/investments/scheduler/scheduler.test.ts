@@ -175,6 +175,21 @@ describe("leases", () => {
     expect(row?.leaseOwner).toBe("b");
   });
 
+  it("keeps a request that came while the job ran, and only that", async () => {
+    const next = { status: "ok", nextRunAt: NOW + 360 * MIN } as const;
+    const nextRunAt = async () =>
+      (await jobRows(["review:1"])).get("review:1")?.nextRunAt?.getTime() ?? null;
+    // Never run: nothing was due, and another process asks meanwhile.
+    await acquireLease("review:1", "a", { now: NOW });
+    await requestRun("review:1", NOW + MIN, 1);
+    await releaseLease("review:1", "a", next, NOW + 2 * MIN, null);
+    expect(await nextRunAt()).toBe(NOW + MIN);
+    // That request's own run: handled.
+    await acquireLease("review:1", "a", { now: NOW + 3 * MIN });
+    await releaseLease("review:1", "a", next, NOW + 4 * MIN, new Date(NOW + MIN));
+    expect(await nextRunAt()).toBe(NOW + 360 * MIN);
+  });
+
   it("records outcomes and backs off exponentially after failures, up to six hours", async () => {
     expect(backoffMs(1)).toBe(MIN);
     expect(backoffMs(3)).toBe(4 * MIN);

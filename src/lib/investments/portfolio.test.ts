@@ -251,6 +251,13 @@ describe("a stored quote and the close of its own day", () => {
 
   it("goes by the caller's clock, so a run that crosses midnight prices it one way", async () => {
     const started = Date.parse("2026-11-26T20:00:00Z");
+    await upsertBars(eurId, [
+      { day: "2026-11-26", open: 100, high: 106, low: 99, close: 105, volume: 1 },
+    ]);
+    await fixture.db
+      .update(investListings)
+      .set({ lastPrice: 100, previousClose: 99, lastPriceAt: new Date("2026-11-26T10:00:00Z") })
+      .where(eq(investListings.id, eurId));
     vi.useFakeTimers({ now: new Date("2026-11-27T08:00:00Z"), toFake: ["Date"] });
     try {
       const { holdings } = await getPortfolio(USER, undefined, started);

@@ -343,6 +343,27 @@ describe("calls that come back", () => {
     expect((await budgeted(p, NOW, all)).budget?.left).toBe(14);
   });
 
+  it("stops asking after a refusal for lack of calls, until a count says there are some", async () => {
+    const now: ProviderUsage = { ...usage };
+    const { p } = fakeProvider(now);
+    const left = async () => (await budgeted(p, NOW, all)).budget?.left;
+    expect(await left()).toBe(20);
+    let asked = 0;
+    p.dailyBars = async () => {
+      asked++;
+      throw new ProviderError("rate_limited", "quota reached", { status: 402 });
+    };
+    now.used = null;
+    for (let i = 0; i < 3; i++) {
+      const run = await budgeted(p, NOW, all);
+      await expect(run.provider.dailyBars("A", "2026-01-01")).rejects.toThrow();
+    }
+    expect(asked).toBe(1);
+    expect(await left()).toBe(0);
+    now.used = 5;
+    expect(await left()).toBe(15);
+  });
+
   it("keeps the charge of a call refused for going too fast", async () => {
     const { p } = fakeProvider(usage);
     p.dailyBars = async () => {

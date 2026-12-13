@@ -49,6 +49,12 @@ export const SMALL_PLAN_LIMIT = 1_000;
 /** Calls an account has left today, shared by every run that spends them. */
 export interface Allowance {
   left: number;
+  /**
+   * What a refusal for lack of calls (402) showed: fewer remain than the call
+   * cost, whatever `left` says. Stands until the provider reports a count, so
+   * runs that can't read one don't keep asking. Infinity without a refusal.
+   */
+  ceiling: number;
   /** The charges still under way. */
   open: Set<Charge>;
   /** The UTC day it counts; empty for a budget of its own. */
@@ -87,7 +93,9 @@ export class CallBudget {
     private readonly reserve = 0,
   ) {
     this.allowance =
-      typeof allowance === "number" ? { left: allowance, open: new Set(), day: "" } : allowance;
+      typeof allowance === "number"
+        ? { left: allowance, ceiling: Infinity, open: new Set(), day: "" }
+        : allowance;
     this.cap = Math.max(0, this.allowance.left - reserve);
   }
 
@@ -97,7 +105,8 @@ export class CallBudget {
   }
 
   get left(): number {
-    return Math.max(0, Math.min(this.cap - this.spent, this.allowance.left - this.reserve));
+    const { left, ceiling } = this.allowance;
+    return Math.max(0, Math.min(this.cap - this.spent, Math.min(left, ceiling) - this.reserve));
   }
 
   get used(): number {
@@ -121,6 +130,7 @@ export class CallBudget {
     }
     const charge: Charge = { cost, day: this.allowance.day, limits: [] };
     this.allowance.left -= cost;
+    this.allowance.ceiling -= cost;
     this.allowance.open.add(charge);
     this.spent += cost;
     return charge;
@@ -129,15 +139,17 @@ export class CallBudget {
   /**
    * Closes a charge. One the provider didn't bill goes back to the account, so
    * an outage doesn't use up the day, but never past what the provider reported
-   * meanwhile. Not to this run, which would retry without end.
+   * meanwhile. Not to this run, which would retry without end. `refused`: the
+   * provider had fewer calls left than it cost.
    */
-  settle(charge: Charge, billed: boolean): void {
+  settle(charge: Charge, billed: boolean, refused = false): void {
     this.allowance.open.delete(charge);
     // The count has started a new day since: this call isn't in it.
     if (charge.day !== this.allowance.day) return;
     const back = Math.min(charge.cost, ...charge.limits.map((l) => l.calls));
     for (const limit of charge.limits) limit.calls -= back;
     if (!billed) this.allowance.left += back;
+    if (refused) this.allowance.ceiling = Math.min(this.allowance.ceiling, charge.cost - 1);
   }
 }
 
@@ -215,18 +227,30 @@ function allowanceFor(
     if (available === null) return Object.assign(known, { dailyLimit });
     known.left = Math.min(known.left + Math.max(0, total - known.total), available);
     capRefunds(known.open, available - known.left);
-    return Object.assign(known, { total, dailyLimit });
+    return Object.assign(known, { total, dailyLimit, ceiling: Infinity });
   }
-  const fresh = { day, total, dailyLimit, left: available ?? total, open: new Set<Charge>() };
+  const fresh: AccountDay = {
+    day,
+    total,
+    dailyLimit,
+    left: available ?? total,
+    ceiling: Infinity,
+    open: new Set(),
+  };
   if (known) return Object.assign(known, fresh);
   if (provider.account) namedAccounts().set(provider.account, fresh);
   else unnamed.set(provider, fresh);
   return fresh;
 }
 
-/** Whether a failed call cost nothing: it got no answer, or EODHD refused it for lack of calls (402). */
+/** EODHD refused the call for lack of calls (402). */
+function outOfCalls(err: unknown): boolean {
+  return err instanceof ProviderError && err.status === 402;
+}
+
+/** Whether a failed call cost nothing: it got no answer, or was refused for lack of calls. */
 function notBilled(err: unknown): boolean {
-  return err instanceof ProviderError && (err.code === "unavailable" || err.status === 402);
+  return outOfCalls(err) || (err instanceof ProviderError && err.code === "unavailable");
 }
 
 const budgets = new WeakMap<MarketDataProvider, CallBudget>();
@@ -241,13 +265,15 @@ export function withBudget(provider: MarketDataProvider, budget: CallBudget): Ma
   const charged = async <T>(cost: number, what: string, call: () => Promise<T>): Promise<T> => {
     const charge = budget.take(cost, what);
     let billed = true;
+    let refused = false;
     try {
       return await call();
     } catch (err) {
       billed = !notBilled(err);
+      refused = outOfCalls(err);
       throw err;
     } finally {
-      budget.settle(charge, billed);
+      budget.settle(charge, billed, refused);
     }
   };
   const wrapped: MarketDataProvider = {
