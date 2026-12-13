@@ -256,7 +256,8 @@
       "samePin": "Elige un PIN distinto del que te dieron.",
       "failed": "No se pudo guardar tu PIN. Inténtalo de nuevo.",
       "back": "Empezar de nuevo"
-    }
+    },
+    "forgotMember": "Pide a {owner} que te dé uno nuevo desde Ajustes → Personas. Conservas tu historial; tendrás que volver a conectar tus bancos."
   },
   "dashboard": {
     "title": "Resumen",
@@ -1157,6 +1158,16 @@
       "removeConfirm": "Eliminar a {name}",
       "save": "Guardar",
       "cancel": "Cancelar",
+      "reset": "PIN nuevo",
+      "resetLabel": "Dar un PIN nuevo a {name}",
+      "resetWarning": "Para cuando {name} ha olvidado su PIN. Conserva sus movimientos, objetivos, chats e inversiones, pero se quitan sus conexiones bancarias y las claves de proveedor guardadas: tendrá que volver a conectar sus bancos. Se cierra su sesión y elegirá su propio PIN la próxima vez que desbloquee.",
+      "newPinLabel": "PIN nuevo para {name}",
+      "resetConfirm": "Poner el PIN nuevo",
+      "transfer": "Hacer titular",
+      "transferLabel": "Hacer titular a {name}",
+      "transferWarning": "{name} pasa a ser titular: gestiona quién usa esta app y descarga o restaura la copia de seguridad con los datos de todas las personas. Tú pasas a ser miembro y no podrás deshacerlo por tu cuenta.",
+      "transferConfirm": "Hacer titular a {name}",
+      "transferNeedsPin": "Antes, {name} tiene que elegir su propio PIN la próxima vez que desbloquee.",
       "errors": {
         "generic": "Algo ha fallado. Inténtalo de nuevo.",
         "notAvailable": "Esto no está disponible aquí.",
@@ -1174,7 +1185,11 @@
         "cannotRemoveSelf": "No puedes eliminarte a ti.",
         "wrongPin": "Tu PIN no es correcto.",
         "lockedOut": "Demasiados intentos. Espera un momento y vuelve a probar.",
-        "pinNotConfigured": "Tu cuenta no tiene PIN."
+        "pinNotConfigured": "Tu cuenta no tiene PIN.",
+        "cannotResetSelf": "Cambia tu propio PIN en Seguridad.",
+        "tryAgain": "Algo ha cambiado mientras tanto. Revísalo y vuelve a probar.",
+        "alreadyOwner": "Ya eres titular.",
+        "pinNotChosen": "Antes tiene que elegir su propio PIN."
       }
     }
   },

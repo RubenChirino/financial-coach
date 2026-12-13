@@ -15,8 +15,10 @@
    descriptions are never sent — only redacted, rounded aggregates.
 4. **Read-only bank access.** The app cannot initiate payments even if
    compromised.
-5. **Per-user isolation (hosted mode).** One user can never read or mutate
-   another user's data, and the isolation fails *closed*.
+5. **Per-user isolation.** One user can never read or mutate another user's
+   data through the app, and the isolation fails *closed*. In local mode this
+   holds between the people sharing an install, with the limits under
+   [People on one install](#people-on-one-install).
 
 ## Trust boundaries
 
@@ -48,7 +50,8 @@ exfiltration channel.
 | Weak / guessed PIN | scrypt KDF makes brute force expensive; the stored PIN verifier is peppered with an `APP_SECRET` subkey (`v2:` HMAC over the scrypt output), so the database or a backup alone can't be used to guess the PIN offline; encryption *also* requires `APP_SECRET` (in `.env`, outside the DB); PIN-unlock attempts are rate-limited with exponential backoff. |
 | Ciphertext moved between columns, users or sessions by someone who can write the database | Column values are stored as `v2:` + AES-256-GCM with the column name as associated data (session keys: the token hash too), so a value copied to another column, another user (different data key) or another session fails to decrypt instead of being misread. Not covered: two values of the same column and user can still be swapped between rows. Legacy untagged values are still read and are re-encrypted the next time their owner unlocks. |
 | "Harvest now, decrypt later" (recorded traffic or stolen files decrypted by a future quantum computer) | Everything the app encrypts itself is symmetric (AES-256-GCM, HKDF/HMAC-SHA256, scrypt): Grover's algorithm leaves ~128-bit security, which NIST, NCSC and BSI accept. The exposure is TLS key exchange, which Node.js 24 (OpenSSL 3.5) and Vercel run as hybrid X25519MLKEM768 when the other side supports it; `scripts/pq-tls-check.ts` reports which hosts do. Details: [pqc-readiness.md](pqc-readiness.md). |
-| Online PIN brute force | In-process backoff limiter: free retries for typos, escalating lockouts (5s → 15s → 30s → 60s → 5min) on top of scrypt's ~100ms cost. |
+| Online PIN brute force | In-process backoff limiter: free retries for typos, escalating lockouts (5s → 15s → 30s → 60s → 5min) on top of scrypt's ~100ms cost. With several people, each has their own bucket and the install has a shared one that one person's success never clears, so guessing at every person doesn't multiply the tries. Confirming your PIN before something destructive has its own bucket. |
+| One person on a local install reading another's data | Every query is scoped to the signed-in person, as between hosted users; their PIN is checked against their own row; only the owner manages people, backups and the wipe, and the role is read from the database on each call. Limits are [below](#people-on-one-install). |
 | Shoulder surfing / left machine unlocked | 15-minute inactivity timeout; PIN required to unlock; session token stored hashed. |
 | Stolen session cookie (local) | Cookie holds a random token; the DB stores only its SHA-256 hash; the wrapped encryption key needs `APP_SECRET` to unwrap; rotating `APP_SECRET` invalidates all sessions. |
 | Stolen session JWT (hosted) | 24h max lifetime with 6h sliding refresh (vs. the 30-day Auth.js default) — short because the session reads bank data. |
@@ -92,6 +95,32 @@ because the PIN (which the server never stores in plaintext) is also required.
 
 This is an accepted, documented tradeoff for the "share an instance with family"
 use case. If your threat model includes a full host compromise, run local mode.
+
+## People on one install
+
+A local install can hold up to eight people, each with their own PIN and data
+key. The separation between them is enforced by the app, not by cryptography:
+
+- Only bank tokens, provider keys and provider references are encrypted with
+  a person's data key. Amounts, descriptions, goals, chats and holdings are
+  plaintext in the database file, so anyone who can read that file (the
+  computer's user account) reads everyone's money.
+- The owner's backup (download and weekly copies) holds everyone's data, and a
+  restore replaces everyone's.
+- The owner can reach a member's profile by resetting their PIN. The member
+  notices: their own PIN stops working and their bank connections are gone.
+  Nobody can reset the owner's PIN.
+- A PIN reset loses the id of the member's bank consents along with their data
+  key, so the app stops using them but can't withdraw them at the provider.
+  They end on their own date, or when the member ends them from their bank.
+- Only one person is signed in per browser at a time; switching person ends the
+  session and reloads the page.
+- An install that has had several people must never run an older version of
+  the app, which assumes one person: it unlocks only the first and would show
+  or wipe everyone's data.
+
+This fits a household sharing one computer. People who don't trust each other,
+or the computer's owner, should each run their own install.
 
 ## Non-goals
 

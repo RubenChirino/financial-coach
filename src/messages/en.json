@@ -256,7 +256,8 @@
       "samePin": "Choose a different PIN from the one you were given.",
       "failed": "Your PIN couldn't be saved. Try again.",
       "back": "Start again"
-    }
+    },
+    "forgotMember": "Ask {owner} to give you a new one, from Settings → People. You keep your history; you'll need to link your banks again."
   },
   "dashboard": {
     "title": "Dashboard",
@@ -1157,6 +1158,16 @@
       "removeConfirm": "Remove {name}",
       "save": "Save",
       "cancel": "Cancel",
+      "reset": "New PIN",
+      "resetLabel": "Give {name} a new PIN",
+      "resetWarning": "For when {name} forgot their PIN. They keep their transactions, goals, chats and investments, but their bank connections and stored provider keys are removed: they'll link their banks again. They're signed out, and choose their own PIN the next time they unlock.",
+      "newPinLabel": "New PIN for {name}",
+      "resetConfirm": "Set the new PIN",
+      "transfer": "Make owner",
+      "transferLabel": "Make {name} the owner",
+      "transferWarning": "{name} becomes the owner: they manage who uses this app, and download or restore the backup of everyone's data. You become a member and can't undo this yourself.",
+      "transferConfirm": "Make {name} the owner",
+      "transferNeedsPin": "{name} has to choose their own PIN first, the next time they unlock.",
       "errors": {
         "generic": "Something went wrong. Try again.",
         "notAvailable": "This isn't available here.",
@@ -1174,7 +1185,11 @@
         "cannotRemoveSelf": "You can't remove yourself.",
         "wrongPin": "Your PIN is incorrect.",
         "lockedOut": "Too many tries. Wait a moment and try again.",
-        "pinNotConfigured": "Your account has no PIN."
+        "pinNotConfigured": "Your account has no PIN.",
+        "cannotResetSelf": "Change your own PIN in Security.",
+        "tryAgain": "Something changed meanwhile. Check and try again.",
+        "alreadyOwner": "You're already the owner.",
+        "pinNotChosen": "They have to choose their own PIN first."
       }
     }
   },

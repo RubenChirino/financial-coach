@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, type SQL } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -17,6 +17,7 @@ import {
   getCurrentSession,
   getUnlockedSession,
   replaceSessionsIfPinHash,
+  sessionIsOpen,
   setSessionCookie,
 } from "./session";
 import { getUser } from "./user";
@@ -109,13 +110,14 @@ export async function changePinAction(formData: FormData): Promise<SecurityActio
  * Store a new PIN for `user`: new salt and verifier, the same data key
  * re-wrapped under the new PIN's KEK, `must_change_pin` cleared, and this
  * user's sessions replaced by one new session (cookie set). One batch,
- * guarded on the old verifier: if a concurrent change won, nothing applies
- * and this returns false.
+ * guarded on the old verifier (and `stillValid`, when given): if a
+ * concurrent change won, nothing applies and this returns false.
  */
 async function storeNewPin(
   user: { id: number; encryptionSalt: string; pinHash: string },
   dataKey: Buffer,
   newPin: string,
+  stillValid?: SQL,
 ): Promise<boolean> {
   const newPinSalt = generateSalt();
   const newPinHash = pinVerifier(newPin, newPinSalt);
@@ -135,7 +137,7 @@ async function storeNewPin(
         mustChangePin: false,
         updatedAt: new Date(),
       })
-      .where(and(eq(users.id, user.id), eq(users.pinHash, user.pinHash)))
+      .where(and(eq(users.id, user.id), eq(users.pinHash, user.pinHash), stillValid))
       .returning({ id: users.id }),
     next.revoke,
     next.insert,
@@ -157,7 +159,7 @@ async function storeNewPin(
 export async function chooseOwnPinAction(formData: FormData): Promise<SecurityActionResult> {
   if (env().AUTH_MODE === "oauth") return { ok: false, error: "notAvailable" };
   const session = await getUnlockedSession();
-  if (!session || !madeFor(formData, session.userId)) {
+  if (!session?.tokenHash || !madeFor(formData, session.userId)) {
     return { ok: false, error: "notAuthenticated" };
   }
 
@@ -175,8 +177,13 @@ export async function chooseOwnPinAction(formData: FormData): Promise<SecurityAc
     { id: user.id, encryptionSalt: user.encryptionSalt, pinHash: user.pinHash },
     session.encryptionKey,
     newPin,
+    // The key comes from the session, the verifier was read after it. If the
+    // owner reset the PIN in between, that session is gone and its key is the
+    // old one: storing it would undo the reset's.
+    sessionIsOpen(session.tokenHash),
   );
-  if (!changed) return { ok: false, error: "wrongPin" };
+  // Either way this session is over: they unlock again.
+  if (!changed) return { ok: false, error: "notAuthenticated" };
 
   revalidatePath("/", "layout");
   return { ok: true };
@@ -246,7 +253,11 @@ export async function deleteMyProfileAction(formData: FormData): Promise<Securit
     redirect("/onboarding");
   }
 
-  await deletePerson(session.userId);
+  // Made the owner since the check above (or already removed): nothing was deleted.
+  if (!(await deletePerson(session.userId))) {
+    const nowOwner = await isOwner(session.userId);
+    return { ok: false, error: nowOwner ? "transferOwnershipFirst" : "notAuthenticated" };
+  }
   await clearSessionCookie();
   redirect("/lock");
 }

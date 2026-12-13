@@ -78,7 +78,7 @@ from **one codebase**, switched by the `AUTH_MODE` environment variable.
 
 | Dimension        | `AUTH_MODE=local` (default)            | `AUTH_MODE=oauth` (hosted)                       |
 | ---------------- | -------------------------------------- | ------------------------------------------------ |
-| Users            | Exactly one                            | Many (one row per OAuth identity)                |
+| Users            | 1–8 people, each with a PIN; one owner | Many (one row per OAuth identity)                |
 | Authentication   | 4-digit PIN, custom DB-backed sessions | Auth.js v5, Google / Microsoft / GitHub          |
 | Database         | SQLite file on disk (`data/*.db`)      | libSQL / Turso (hosted SQLite over HTTP)         |
 | At-rest key      | Random DEK, wrapped by `scrypt(PIN ∷ APP_SECRET, salt)` | Random DEK, wrapped by `HKDF(APP_SECRET, salt)` |
@@ -231,7 +231,9 @@ can read and audit.
 ### 4.4 Authentication — split by mode
 
 - **Local mode** uses a hand-rolled PIN + session system. There is no heavyweight
-  auth library because there is one user and no third party. A 4-digit PIN feeds
+  auth library because the people are a household on one machine and there is
+  no third party (see [§7.4](#74-multi-user-isolation-that-fails-closed) for
+  several people on one install). A 4-digit PIN feeds
   `scrypt`; sessions are random tokens stored *hashed* in the DB. (Why not the
   original in-memory `Map`? See [§7.2](#72-sessions).)
 - **Hosted mode** uses [Auth.js v5](https://authjs.dev) (`next-auth@5`) with a
@@ -620,6 +622,15 @@ architectural shape of it.
     mode remains strictly stronger.
   - Changing the PIN re-wraps the DEK; no ciphertext is rewritten and bank
     links keep working.
+  - The owner resetting a member's forgotten PIN can't re-wrap: nobody holds
+    the old DEK. The member gets a new one, and what was encrypted under the
+    old one is replaced
+    ([`src/lib/auth/reset-pin.ts`](src/lib/auth/reset-pin.ts)): stored provider
+    keys and pending link questions are deleted, bank connections are marked
+    revoked (sync skips them; the consent at the provider runs out on its own
+    date), every provider reference is written again under the new key (`DETACHED_REF` where the old value is lost), and the account-number
+    index, keyed by the old DEK, is cleared. Transactions and history stay; the
+    next bank link asks which new account continues which old one.
   - Users from before envelope encryption (`wrapped_dek IS NULL`) keep their
     derived key (`scrypt(PIN ∷ APP_SECRET, salt)` / `scrypt("oauth" ∷
     APP_SECRET, salt)`) as their DEK; it is wrapped on their next unlock or
@@ -684,12 +695,44 @@ real user**. So any row not yet claimed by the
 to *nobody* rather than to everybody. Fail-closed, not fail-open. Every read and
 write is scoped by the session's `userId`; the client never supplies it.
 
+**Several people on a local install** reuse exactly this. Each person is a
+`users` row with their own PIN, salts and data key; one has `role = 'owner'`
+(a partial unique index allows one), the rest are members. The owner adds,
+renames and removes people, resets a member's forgotten PIN, hands ownership
+over, downloads and restores the backup and wipes the install; the role is read
+from the database on every call
+([`src/lib/auth/people-actions.ts`](src/lib/auth/people-actions.ts)). Writes
+that depend on who is there (adding a person, handing over ownership) carry
+their conditions in the statement itself, so a concurrent change makes them
+refuse instead of breaking a rule. Ten tables got their `user_id` from an
+`ALTER TABLE` and have no foreign key, so `deletePerson` empties them
+explicitly and migration `0043` adds triggers that do the same.
+
+The separation between people is enforced by the app, not by cryptography.
+Only the `FIELD` columns are encrypted with a person's data key; amounts,
+descriptions and everything else are plaintext in the file, so whoever can
+read the database file (or the owner's backup, which holds everyone) can read
+everyone's money. The owner can also reach a member's profile by resetting
+their PIN, which the member notices: their own PIN stops working and their
+bank connections are gone. That is the right trade for a household sharing a
+computer, and the wrong one for people who don't trust each other: they should
+each run their own install.
+
+Only one person is signed in per browser at a time (one session cookie).
+"Switch person" ends the session and does a full page load of `/lock`, so no
+client state crosses over. An install that has had several people must never
+run an older version of the app: older code assumes one person, unlocks only
+the first and would show or wipe everyone's data.
+
 ### 7.5 Rate limiting & PII redaction
 
 - **PIN unlock** is guarded by an exponential-backoff limiter
   ([`src/lib/security/rate-limit.ts`](src/lib/security/rate-limit.ts)) — free
   retries for human typos, escalating lockouts for bots, on top of scrypt's
-  inherent ~100ms cost.
+  inherent ~100ms cost. Each person has a bucket, and the install has one more
+  with a looser schedule that no success clears (its failures expire after a
+  quiet quarter of an hour), so trying every person doesn't multiply anyone's
+  guesses.
 - **Redaction** ([`src/lib/redact.ts`](src/lib/redact.ts)) strips IBANs, card
   numbers, emails, phones, DNI/NIE, postal codes, and long digit runs from *any*
   text bound for an LLM — local or cloud. It is intentionally over-eager: a false

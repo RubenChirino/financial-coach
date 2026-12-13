@@ -4,6 +4,7 @@ import path from "node:path";
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { accounts, institutions, requisitions, transactions, users } from "../src/db/schema";
+import { seedUserQuery } from "./seed-user";
 
 const MERCHANTS = [
   { name: "Mercadona", category: "groceries", amount: () => -(2000 + Math.random() * 8000) },
@@ -53,9 +54,24 @@ async function main() {
   );
 
   // Synthetic data is owned by a real user so the per-user scoped queries can
-  // see it. Reuse the first existing user, or create a throwaway dev one.
-  const [existingUser] = await db.select({ id: users.id }).from(users).limit(1);
+  // see it. Reuse the owner (or the person SEED_USER_ID names), or create a
+  // throwaway dev one on an empty database.
+  const target = seedUserQuery();
+  if ("error" in target) {
+    console.error(target.error);
+    process.exit(1);
+  }
+  const [existingUser] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(target.where)
+    .orderBy(...target.orderBy)
+    .limit(1);
   let userId = existingUser?.id;
+  if (!userId && target.where) {
+    console.error("No person with that SEED_USER_ID.");
+    process.exit(1);
+  }
   if (!userId) {
     const [u] = await db
       .insert(users)
@@ -73,7 +89,11 @@ async function main() {
       country: "ES",
       logoUrl: null,
     })
-    .onConflictDoNothing()
+    // Shared by everyone: there already when another person was seeded first.
+    .onConflictDoUpdate({
+      target: institutions.providerInstitutionId,
+      set: { name: "Dev Sandbox" },
+    })
     .returning();
   if (!inst) throw new Error("failed to insert institution");
 

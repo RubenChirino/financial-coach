@@ -19,9 +19,7 @@ import { catalogEntry } from "@/lib/interest/catalog";
 import { interestRateWrites, MAX_INTEREST_BPS, setInterestRate } from "@/lib/interest/rates";
 import { ensureFxRates, homeCurrencyOf } from "./balances";
 import { snapshotBalances } from "./history";
-import { MANUAL_INSTITUTION_GCID } from "./local-institutions";
-
-const MANUAL_REFERENCE = "manual-local";
+import { MANUAL_INSTITUTION_GCID, MANUAL_REFERENCE } from "./local-institutions";
 
 export type ManualAccountKind = "cash" | "investment" | "property" | "vehicle" | "loan" | "other";
 const MANUAL_KINDS: ManualAccountKind[] = [
