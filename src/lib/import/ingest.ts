@@ -10,10 +10,11 @@ import {
   IMPORTED_INSTITUTION_GCID,
   IMPORTED_REFERENCE,
 } from "@/lib/accounts/local-institutions";
+import { expectBankCopies } from "@/lib/accounts/targets";
 import { decryptField, encryptField, FIELD } from "@/lib/crypto";
 import { formatIban, maskAccountNumber } from "@/lib/format/iban";
 import { upsertInstitution } from "@/lib/ingest/institutions";
-import { type IngestRow, ingestTransactions } from "@/lib/ingest/pipeline";
+import { type BalanceUpdate, type IngestRow, ingestTransactions } from "@/lib/ingest/pipeline";
 import type { ParsedCsvRow } from "./csv";
 
 /**
@@ -357,6 +358,15 @@ export function dedupeIdFor(row: {
   return `importCsv:${hash}`;
 }
 
+/** What an import into an account the user chose does to its balance. */
+function chosenBalance(
+  chosen: { balanceMode: "add" | "set" | "keep" },
+  stated: number | null | undefined,
+): BalanceUpdate {
+  if (chosen.balanceMode === "set" && stated != null) return { mode: "set", cents: stated };
+  return { mode: chosen.balanceMode === "add" ? "add" : "keep" };
+}
+
 export interface ImportParsedRowsResult {
   inserted: number;
   duplicates: number;
@@ -422,6 +432,16 @@ export async function importParsedRows(
      * window of activity, so summing rows produces a meaningless number.
      */
     accountBalanceCents?: number | null;
+    /**
+     * Set when the user chose `accountRowId` for the whole file: what the
+     * import does to its balance, recorded with the batch so that undoing it
+     * does the opposite. "set" needs `accountBalanceCents`.
+     */
+    chosen?: {
+      balanceMode: "add" | "set" | "keep";
+      /** It is a bank's account: rows the bank already brought are skipped. */
+      fromBank: boolean;
+    };
   },
 ): Promise<ImportParsedRowsResult> {
   // Always create a batch record so import history is complete, even if all
@@ -433,10 +453,18 @@ export async function importParsedRows(
       filename: opts.filename ?? null,
       rowsParsed: rows.length,
       status: "running",
+      ...(opts.chosen
+        ? { accountId: opts.accountRowId, balanceMode: opts.chosen.balanceMode }
+        : {}),
     })
     .returning({ id: importBatches.id });
   const batchId = batchRow[0]?.id;
   if (!batchId) throw new Error("failed to create import batch");
+
+  if (opts.chosen?.fromBank && rows.length > 0) {
+    const latest = rows.reduce((max, r) => Math.max(max, r.date.getTime()), 0);
+    await expectBankCopies(opts.userId, opts.accountRowId, new Date(latest));
+  }
 
   // Every row's identity is its content hash; the pipeline gives identical
   // rows in one file occurrence ordinals. Force-reimport makes every row new
@@ -465,10 +493,13 @@ export async function importParsedRows(
     });
   });
 
+  const ownBalance = opts.chosen ? chosenBalance(opts.chosen, opts.accountBalanceCents) : null;
+
   // Prefer the export's own balance header (a real "current balance" snapshot
   // from the bank). Otherwise sum the account's rows — sensible only when the
   // import is the user's full ledger, but the best available. An account with
-  // rows in several currencies has no such sum: see `BalanceUpdate`.
+  // rows in several currencies has no such sum: see `BalanceUpdate`. An account
+  // the user chose has a balance of its own, which the rows add to at most.
   const result = await ingestTransactions({
     userId: opts.userId,
     source: "csv",
@@ -479,10 +510,12 @@ export async function importParsedRows(
         accountId,
         rows: part,
         balance:
-          main && opts.accountBalanceCents != null
+          ownBalance ??
+          (main && opts.accountBalanceCents != null
             ? { mode: "set" as const, cents: opts.accountBalanceCents }
-            : { mode: "sum" as const },
+            : { mode: "sum" as const }),
         currency: main ? (opts.currency ?? null) : null,
+        matchStored: opts.chosen?.fromBank ? !opts.forceReimport : undefined,
       };
     }),
   });

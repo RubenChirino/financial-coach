@@ -104,7 +104,12 @@ describe("getInterestViews", () => {
 
 describe("getInterestSummary", () => {
   it("leaves out an account the app doesn't list, which couldn't be opened", async () => {
+    // Only one added by hand is listed while it has nothing in it.
     const empty = await account(0, [["2026-12-01", 200]]);
+    await fixture.db
+      .update(schema.accounts)
+      .set({ isManual: false })
+      .where(eq(schema.accounts.id, empty));
     expect(await getInterestSummary(USER, "EUR", { now: NOW })).toBeNull();
     const held = await account(1_000_000, [["2026-12-01", 300]]);
     const summary = await getInterestSummary(USER, "EUR", { now: NOW });

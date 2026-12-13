@@ -3,11 +3,13 @@
 import {
   Check,
   Ellipsis,
+  FileUp,
   ListMinus,
   Loader2,
   Pencil,
   Percent,
   PiggyBank,
+  Plus,
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
@@ -152,6 +154,18 @@ export function AccountRow({
                 <ListMinus aria-hidden />
                 {t("viewTransactions")}
               </Link>
+              {account.kind === "property" || account.kind === "vehicle" ? null : (
+                <>
+                  <Link href={`/import?account=${id}#import-manual-card`} className={itemClass}>
+                    <Plus aria-hidden />
+                    {t("row.addTransaction")}
+                  </Link>
+                  <Link href={`/import?account=${id}#import-upload-card`} className={itemClass}>
+                    <FileUp aria-hidden />
+                    {t("row.importFile")}
+                  </Link>
+                </>
+              )}
               {isMoney ? (
                 <InterestItems
                   id={id}

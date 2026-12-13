@@ -9,12 +9,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
+import type { TransactionTarget } from "@/lib/accounts/targets";
 import { TRANSACTION_CURRENCIES } from "@/lib/currency/iso";
 import { useCurrencyOptions } from "@/lib/currency/use-currency-options";
 import { parseCents } from "@/lib/format/parse-cents";
 import type { CategoryOption } from "@/lib/transactions/actions";
 import { cn } from "@/lib/utils";
 import { addManualTransactionAction } from "./manual-transaction-action";
+import { pickedAccount, TargetAccountField } from "./target-account-field";
 
 type TransactionType = "expense" | "income";
 type ErrorKey =
@@ -22,6 +24,7 @@ type ErrorKey =
   | "manualErrorInvalidAmount"
   | "manualErrorMissingDescription"
   | "manualErrorGeneric"
+  | "invalidAccountError"
   | "guestNudge";
 
 const ERRORS: Record<string, ErrorKey> = {
@@ -29,6 +32,7 @@ const ERRORS: Record<string, ErrorKey> = {
   invalidAmount: "manualErrorInvalidAmount",
   missingDescription: "manualErrorMissingDescription",
   guestReadOnly: "guestNudge",
+  invalidAccount: "invalidAccountError",
 };
 
 /** `crypto.randomUUID` is missing on plain-HTTP addresses (a phone on the home network). */
@@ -44,6 +48,8 @@ export function ManualTransactionForm({
   locale,
   currency: homeCurrency,
   today,
+  accounts,
+  initialAccountId,
 }: {
   categories: CategoryOption[];
   locale: string;
@@ -51,6 +57,9 @@ export function ManualTransactionForm({
   currency: string;
   /** "YYYY-MM-DD" from the server, so both renders agree. */
   today: string;
+  accounts: readonly TransactionTarget[];
+  /** The account picked to start with, when the page was opened from one. */
+  initialAccountId: number | null;
 }) {
   const t = useTranslations("import");
   const router = useRouter();
@@ -60,9 +69,13 @@ export function ManualTransactionForm({
   const [amount, setAmount] = useState("");
   // The home currency when the list has it; a stored code it lacks would be
   // refused on save without the select showing it.
-  const [currency, setCurrency] = useState(() =>
+  const [ownCurrency, setCurrency] = useState(() =>
     TRANSACTION_CURRENCIES.includes(homeCurrency) ? homeCurrency : "EUR",
   );
+  const [accountId, setAccountId] = useState(initialAccountId);
+  const account = pickedAccount(accounts, accountId);
+  // An account holds one currency, so choosing one settles it.
+  const currency = account?.currency ?? ownCurrency;
   const [merchant, setMerchant] = useState("");
   const [description, setDescription] = useState("");
   const [categoryId, setCategoryId] = useState<number | null>(null);
@@ -96,6 +109,7 @@ export function ManualTransactionForm({
     if (problem) return;
 
     const values = {
+      accountId: account?.id ?? null,
       date,
       amountCents: cents * (type === "expense" ? -1 : 1),
       currency,
@@ -141,6 +155,22 @@ export function ManualTransactionForm({
           ]}
           className="self-start"
         />
+        <TargetAccountField
+          id="manual-tx-account"
+          accounts={accounts}
+          selected={account}
+          onSelect={(id) => {
+            setAccountId(id);
+            edited("invalidAccountError");
+          }}
+          hint={
+            account?.bankKeepsBalance
+              ? t("targetBankHint")
+              : account
+                ? t("manualTargetHint")
+                : t("manualTargetAutoHint")
+          }
+        />
         <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-3">
           <Field id="manual-tx-date" label={t("manualDateLabel")} className="max-sm:col-span-2">
             <Input
@@ -176,7 +206,11 @@ export function ManualTransactionForm({
               id="manual-tx-currency"
               value={currency}
               onChange={(e) => setCurrency(e.target.value)}
+              disabled={account !== null}
             >
+              {account && !currencyOptions.some((o) => o.code === currency) ? (
+                <option value={currency}>{currency}</option>
+              ) : null}
               {currencyOptions.map((o) => (
                 <option key={o.code} value={o.code}>
                   {o.label}

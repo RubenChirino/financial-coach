@@ -915,7 +915,7 @@
     "viewTransactions": "View transactions",
     "zeroInsertedHint": "These transactions look like ones you already have. If they are new, turn on “Import duplicates too” and try again.",
     "accountTitle": "Add an account by hand",
-    "accountSubtitle": "With a name and a balance: day to day, emergency fund, savings, or a debt you're paying off.",
+    "accountSubtitle": "With a name and a balance, or empty to fill it later: day to day, emergency fund, savings, or a debt you're paying off.",
     "accountAdd": "Add account",
     "accountAddDebt": "Add a debt",
     "accountGuest": "Guest mode is read-only. Sign in to add your own accounts.",
@@ -942,7 +942,20 @@
     "historyResetAllHint": "Also your import list. Your accounts stay.",
     "headerMissing": "Missing columns: {columns}.",
     "uploadGuest": "Sign in to import a file: guest mode is read-only.",
-    "historyDeleteRunning": "“{name}” is still importing. This takes it off the list and deletes any transactions it has added so far. It can't be undone."
+    "historyDeleteRunning": "“{name}” is still importing. This takes it off the list and deletes any transactions it has added so far. It can't be undone.",
+    "targetLabel": "Account",
+    "targetAuto": "Automatic",
+    "targetAutoHint": "Uses the account number in the file. Without one, everything goes to “Imported Transactions”.",
+    "targetChosenHint": "Every transaction in the file goes into this account. They must be in {currency}.",
+    "targetBankHint": "Your bank sets this account's balance, so adding transactions here won't change it.",
+    "manualTargetHint": "It also updates this account's balance.",
+    "manualTargetAutoHint": "Goes to “Imported Transactions”. Choose an account to add it there.",
+    "updateBalanceLabel": "Update the account's balance",
+    "updateBalanceOnHint": "Uses the balance in the file if it has one. If not, adds its transactions to the current balance.",
+    "updateBalanceOffHint": "The balance stays as it is. Right when it already includes these transactions.",
+    "invalidAccountError": "That account no longer exists. Choose another one.",
+    "currencyMismatchError": "The file has transactions in a different currency from the account's. Choose an account in that currency, or Automatic to split them by currency.",
+    "historyInto": "into {name}"
   },
   "advisor": {
     "title": "AI Coach",
@@ -1235,7 +1248,9 @@
       "minPaymentLabel": "Minimum monthly payment",
       "errorRate": "Enter an interest rate between 0 and 100%.",
       "errorMinPayment": "Enter a valid minimum payment.",
-      "errorInterestRate": "Enter an interest rate between 0 and 100%."
+      "errorInterestRate": "Enter an interest rate between 0 and 100%.",
+      "emptyBalanceHint": "Leave it empty to start at zero. You can then import a file or add transactions to this account.",
+      "errorCurrencyInUse": "This account already has transactions, so its currency can't change."
     },
     "connectionDeleted": "Bank connection removed",
     "connectionDeleteBody": "{name} will stop syncing. You can reconnect any time from Settings → Bank.",
@@ -1382,7 +1397,9 @@
       "purposeAria": "What {name} is for",
       "purposeError": "Couldn't change what this account is for. Try again.",
       "edit": "Edit account",
-      "menu": "Options for {name}"
+      "menu": "Options for {name}",
+      "addTransaction": "Add a transaction",
+      "importFile": "Import a file"
     },
     "accountsTitle": "Accounts",
     "accountsSubtitle": "What you have and what you owe, bank by bank.",

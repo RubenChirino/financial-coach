@@ -237,6 +237,8 @@ async function ruleLowBalance(ctx: RuleContext): Promise<Hit[]> {
         eq(accounts.userId, ctx.userId),
         eq(requisitions.status, "linked"),
         gte(accounts.balanceCents, 0),
+        // Not one just added by hand to be filled: it isn't low, it's empty.
+        sql`not (${accounts.isManual} = 1 and ${accounts.balanceCents} = 0 and not exists (select 1 from ${transactions} where ${transactions.accountId} = ${accounts.id}))`,
       ),
     );
   const currencies = rows.map((r) => r.currency);

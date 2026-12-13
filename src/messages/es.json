@@ -915,7 +915,7 @@
     "viewTransactions": "Ver movimientos",
     "zeroInsertedHint": "Estos movimientos parecen ser los que ya tienes. Si son nuevos, activa «Importar también los duplicados» y vuelve a intentarlo.",
     "accountTitle": "Añade una cuenta a mano",
-    "accountSubtitle": "Con un nombre y un saldo: día a día, fondo de emergencia, ahorro o una deuda que estés pagando.",
+    "accountSubtitle": "Con un nombre y un saldo, o vacía para llenarla después: día a día, fondo de emergencia, ahorro o una deuda que estés pagando.",
     "accountAdd": "Añadir cuenta",
     "accountAddDebt": "Añadir una deuda",
     "accountGuest": "El modo invitado es de solo lectura. Inicia sesión para añadir tus cuentas.",
@@ -942,7 +942,20 @@
     "historyResetAllHint": "También tu lista de importaciones. Tus cuentas se quedan.",
     "headerMissing": "Faltan estas columnas: {columns}.",
     "uploadGuest": "Inicia sesión para importar un archivo: el modo invitado es de solo lectura.",
-    "historyDeleteRunning": "La importación de «{name}» sigue en marcha. Esto la quita de la lista y elimina los movimientos que ya haya añadido. No se puede deshacer."
+    "historyDeleteRunning": "La importación de «{name}» sigue en marcha. Esto la quita de la lista y elimina los movimientos que ya haya añadido. No se puede deshacer.",
+    "targetLabel": "Cuenta",
+    "targetAuto": "Automático",
+    "targetAutoHint": "Usa el número de cuenta del archivo. Si no lo trae, todo va a «Imported Transactions».",
+    "targetChosenHint": "Todos los movimientos del archivo van a esta cuenta. Tienen que estar en {currency}.",
+    "targetBankHint": "El saldo de esta cuenta lo da tu banco, así que añadir movimientos aquí no lo cambia.",
+    "manualTargetHint": "También actualiza el saldo de esta cuenta.",
+    "manualTargetAutoHint": "Va a «Imported Transactions». Elige una cuenta para añadirlo ahí.",
+    "updateBalanceLabel": "Actualizar el saldo de la cuenta",
+    "updateBalanceOnHint": "Usa el saldo del archivo si lo trae. Si no, suma sus movimientos al saldo actual.",
+    "updateBalanceOffHint": "El saldo se queda como está. Es lo correcto si ya incluye estos movimientos.",
+    "invalidAccountError": "Esa cuenta ya no existe. Elige otra.",
+    "currencyMismatchError": "El archivo tiene movimientos en una moneda distinta a la de la cuenta. Elige una cuenta en esa moneda, o Automático para repartirlos por moneda.",
+    "historyInto": "en {name}"
   },
   "advisor": {
     "title": "Coach IA",
@@ -1235,7 +1248,9 @@
       "minPaymentLabel": "Cuota mínima mensual",
       "errorRate": "Introduce un interés entre 0 y 100 %.",
       "errorMinPayment": "Introduce una cuota mínima válida.",
-      "errorInterestRate": "Indica un interés entre 0 y 100 %."
+      "errorInterestRate": "Indica un interés entre 0 y 100 %.",
+      "emptyBalanceHint": "Déjalo vacío para empezar en cero. Después puedes importar un archivo o añadir movimientos a esta cuenta.",
+      "errorCurrencyInUse": "Esta cuenta ya tiene movimientos, así que no se puede cambiar su moneda."
     },
     "connectionDeleted": "Conexión bancaria eliminada",
     "connectionDeleteBody": "{name} dejará de sincronizarse. Puedes reconectar cuando quieras desde Ajustes → Banco.",
@@ -1382,7 +1397,9 @@
       "purposeAria": "Para qué es {name}",
       "purposeError": "No se pudo cambiar para qué es esta cuenta. Inténtalo de nuevo.",
       "edit": "Editar cuenta",
-      "menu": "Opciones de {name}"
+      "menu": "Opciones de {name}",
+      "addTransaction": "Añadir un movimiento",
+      "importFile": "Importar un archivo"
     },
     "accountsTitle": "Cuentas",
     "accountsSubtitle": "Lo que tienes y lo que debes, banco a banco.",

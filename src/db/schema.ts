@@ -322,8 +322,10 @@ export const accounts = sqliteTable(
     /**
      * Set when a re-link adopted this account: rows booked on or before this
      * instant were stored under the previous consent, whose transaction ids
-     * may differ from the new one's. The pipeline matches such rows by
-     * (booking date, amount) instead of by id, so the overlap is not doubled.
+     * may differ from the new one's. Also set when the user imports a file or
+     * adds a transaction to a bank-linked account (`expectBankCopies`). The
+     * pipeline matches such rows by (booking day, amount) instead of by id, so
+     * the overlap is not doubled.
      */
     relinkedThrough: integer("relinked_through", { mode: "timestamp_ms" }),
   },
@@ -489,6 +491,19 @@ export const importBatches = sqliteTable(
     status: text("status", { enum: ["running", "complete"] })
       .notNull()
       .default("complete"),
+    /**
+     * The account the user chose for the whole file. NULL when the importer
+     * picked the accounts itself (and for batches from before this column).
+     */
+    accountId: integer("account_id").references(() => accounts.id, { onDelete: "set null" }),
+    /**
+     * With a chosen account, what the import did to its balance, so undoing it
+     * reverses exactly that: "add" moved it by the rows inserted, "set" put the
+     * file's own figure there (`balanceDeltaCents` is how far that moved it),
+     * "keep" left it alone.
+     */
+    balanceMode: text("balance_mode", { enum: ["add", "set", "keep"] }),
+    balanceDeltaCents: integer("balance_delta_cents", { mode: "number" }),
   },
   (t) => [index("import_batches_user_created_idx").on(t.userId, t.createdAt)],
 );

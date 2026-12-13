@@ -5,6 +5,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { db } from "@/db/client";
 import { accounts, importBatches, transactions } from "@/db/schema";
 import { snapshotBalances } from "@/lib/accounts/history";
+import { utcDay } from "@/lib/accounts/series";
 import { loadCategoryIdsBySlug, loadRules, matchDeterministic } from "@/lib/categorize";
 import { detectRecurringSubscriptions } from "@/lib/recurring/detect";
 import { detectTransfers } from "@/lib/transfers/detect";
@@ -84,6 +85,12 @@ export interface AccountIngest {
   /** Updates the account's currency when set. */
   currency?: string | null;
   /**
+   * Whether these rows may already be stored under other ids, to be matched by
+   * day and amount: true for a file going into a bank's account, false for rows
+   * known to be new. Left out, the account's `relinked_through` decides.
+   */
+  matchStored?: boolean;
+  /**
    * When the bank was asked for `balance`. Two syncs can overlap and finish in
    * the other order: the figure read first must not replace the later one.
    */
@@ -116,6 +123,8 @@ export class AccountNotOwned extends Error {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** The latest date there is: every row is booked before it. */
+const ANY_DATE = new Date(8.64e15);
 /** Re-fetch this much before the last successful sync, so a failed run's gap is refilled. */
 export const SYNC_OVERLAP_DAYS = 10;
 /** History fetched on the first sync, and the furthest back any sync reaches. */
@@ -163,8 +172,8 @@ async function assertOwnsAccounts(
  * adopted an account, the bank may report the overlap under new transaction
  * ids. Rows booked on or before `through` whose id is not stored are matched
  * against stored rows of the account whose id the input does not contain
- * (those came from the previous consent): same booking date and amount,
- * preferring the same description. Each stored row matches at most one
+ * (those came from the previous consent, or from a file or a manual entry):
+ * same booking day, amount and currency, preferring the same description. Each stored row matches at most one
  * incoming row, so a genuinely new row with the same date and amount as an
  * old one still goes in. Rows whose id is stored are left to the unique index.
  */
@@ -175,14 +184,17 @@ async function dropRelinkOverlap(
 ): Promise<IngestRow[]> {
   const guarded = rows.filter((r) => r.bookingDate.getTime() <= through.getTime());
   if (guarded.length === 0) return [...rows];
-  const from = new Date(
+  const earliest = new Date(
     guarded.reduce((min, r) => Math.min(min, r.bookingDate.getTime()), Number.POSITIVE_INFINITY),
   );
+  // Whole days: a source may store a time of day, another just the date.
+  const from = new Date(`${utcDay(earliest)}T00:00:00Z`);
   const stored = await db
     .select({
       externalId: transactions.externalId,
       bookingDate: transactions.bookingDate,
       amountCents: transactions.amountCents,
+      currency: transactions.currency,
       rawDescription: transactions.rawDescription,
     })
     .from(transactions)
@@ -196,11 +208,12 @@ async function dropRelinkOverlap(
 
   const incomingIds = new Set(rows.map((r) => r.externalId));
   const storedIds = new Set(stored.map((s) => s.externalId));
-  const key = (date: Date, cents: number) => `${date.getTime()}|${cents}`;
+  const key = (r: Pick<IngestRow, "bookingDate" | "amountCents" | "currency">) =>
+    `${utcDay(r.bookingDate)}|${r.amountCents}|${r.currency.toUpperCase()}`;
   const previous = new Map<string, { rawDescription: string; used: boolean }[]>();
   for (const s of stored) {
     if (incomingIds.has(s.externalId)) continue;
-    const k = key(s.bookingDate, s.amountCents);
+    const k = key(s);
     const bucket = previous.get(k) ?? [];
     bucket.push({ rawDescription: s.rawDescription, used: false });
     previous.set(k, bucket);
@@ -212,7 +225,7 @@ async function dropRelinkOverlap(
     for (const r of candidates) {
       if (dropped.has(r)) continue;
       const match = previous
-        .get(key(r.bookingDate, r.amountCents))
+        .get(key(r))
         ?.find((p) => !p.used && (!sameText || p.rawDescription === r.rawDescription));
       if (match) {
         match.used = true;
@@ -221,6 +234,12 @@ async function dropRelinkOverlap(
     }
   }
   return rows.filter((r) => !dropped.has(r));
+}
+
+/** Until when an account's rows are matched by content (`matchStored`); null = never. */
+function matchThrough(part: AccountIngest, account: OwnedAccount | undefined): Date | null {
+  if (part.matchStored === undefined) return account?.relinkedThrough ?? null;
+  return part.matchStored ? ANY_DATE : null;
 }
 
 type Categorized = Pick<
@@ -357,7 +376,7 @@ export async function ingestTransactions(input: IngestInput): Promise<IngestResu
     let rows = withOccurrenceOrdinals(part.rows);
     const account = owned.get(part.accountId);
     const currency = (part.currency ?? account?.currency ?? "EUR").toUpperCase();
-    const through = account?.relinkedThrough;
+    const through = matchThrough(part, account);
     if (through) {
       const kept = await dropRelinkOverlap(part.accountId, rows, through);
       result.duplicates += rows.length - kept.length;
@@ -426,6 +445,20 @@ async function finalize(
       .where(and(eq(accounts.userId, input.userId), eq(accounts.id, part.accountId)));
   });
   if (input.importBatchId != null) {
+    const set = input.accounts.find((part) => part.balance?.mode === "set");
+    if (set?.balance?.mode === "set") {
+      // First: how far the balance is about to move, for an undo to move it back.
+      statements.unshift(
+        db
+          .update(importBatches)
+          .set({
+            balanceDeltaCents: sql`${set.balance.cents} - (select "accounts"."balance_cents" from "accounts" where "accounts"."id" = ${set.accountId})`,
+          })
+          .where(
+            and(eq(importBatches.userId, input.userId), eq(importBatches.id, input.importBatchId)),
+          ),
+      );
+    }
     statements.push(
       db
         .update(importBatches)

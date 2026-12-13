@@ -3,6 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { revalidatePath } from "next/cache";
+import { findTransactionTarget, type TransactionTarget } from "@/lib/accounts/targets";
 import { isRemovedPerson } from "@/lib/auth/removed";
 import { getCurrentSession } from "@/lib/auth/session";
 import { llmRefusalCode, resolveModelForUser } from "@/lib/llm/gateway";
@@ -63,8 +64,15 @@ export type ImportActionResult = ImportActionOk | ImportActionErr;
  */
 const MAX_CSV_BYTES = MAX_IMPORT_BYTES;
 
-function parseAndSummarize(text: string): ParseCsvResult {
-  return parseCsv(text);
+/** Where the user wants a file's transactions, instead of letting the importer pick. */
+export interface ImportTarget {
+  accountId: number;
+  /**
+   * Whether the import moves the account's balance: to the figure in the file
+   * when it has one, else by its rows. False when the balance the user typed
+   * already includes them. Ignored for an account whose bank sets the balance.
+   */
+  updateBalance: boolean;
 }
 
 interface RunImportOptions {
@@ -74,6 +82,8 @@ interface RunImportOptions {
   filename?: string;
   /** Bypass dedup checks. Each row gets a unique id so the UNIQUE constraint passes. */
   forceReimport?: boolean;
+  /** The account the user chose; left out, the importer finds it (`accountsWithoutIban`). */
+  target?: ImportTarget | null;
   /**
    * Let a read-only guest through. The ONLY caller that may set this is
    * `importSampleDataAction`, which imports a fixed, repo-bundled CSV of
@@ -96,9 +106,11 @@ async function resolveParse(
   text: string,
   mode: "auto" | "ai" | "strict",
   userId: number,
+  /** The chosen account's: what a row that names no currency is in. */
+  accountCurrency?: string,
 ): Promise<ParseOutcome> {
   if (mode !== "ai") {
-    const strict = parseAndSummarize(text);
+    const strict = parseCsv(text, accountCurrency);
     if (!strict.headerError) return { kind: "parsed", parsed: strict, ai: { used: false } };
     if (mode === "strict") return { kind: "error", error: `header:${strict.headerError}` };
   }
@@ -192,17 +204,94 @@ async function accountsWithoutIban(
   };
 }
 
+/** The account the file itself points to, when the user chose none. */
+async function automaticTarget(
+  session: { userId: number; encryptionKey: Buffer },
+  text: string,
+  rows: readonly { currency: string }[],
+) {
+  // Pull IBAN / current balance / currency from the file's header block —
+  // banks like Santander put them above the transaction rows. Falls back to
+  // null fields for files that don't expose any of this.
+  const meta = extractAccountMetadata(text);
+  if (!meta.iban) return accountsWithoutIban(session, rows, meta);
+  const account = await ensureImportedAccount({
+    userId: session.userId,
+    encryptionKey: session.encryptionKey,
+    iban: meta.iban,
+    currency: meta.currency,
+  });
+  return {
+    ...account,
+    currency: meta.currency ?? rows[0]?.currency,
+    accountBalanceCents: meta.balanceCents,
+  };
+}
+
+/**
+ * Everything into the account the user chose. Its rows must be in its
+ * currency, since a balance adds up one currency only.
+ * Without a currency column, it is the one the file's header names, or else
+ * the account's, rather than the AI's guess.
+ */
+function intoChosenAccount(
+  account: TransactionTarget,
+  text: string,
+  { parsed, ai }: { parsed: ParseCsvResult; ai: AiDetectionInfo },
+  updateBalance = true,
+) {
+  // Only the lines above the column names: a "20 EUR" in a transaction's text
+  // is not the account's balance. The standard format has none.
+  const header = text.split(/\r?\n/).slice(0, ai.spec?.headerLineIndex ?? 0);
+  const meta = extractAccountMetadata(header.join("\n"));
+  const unstated = ai.spec !== undefined && ai.spec.currencyColumn < 0;
+  const currency = meta.currency ?? account.currency;
+  const rows = unstated ? parsed.rows.map((r) => ({ ...r, currency })) : parsed.rows;
+  if (rows.some((r) => r.currency.toUpperCase() !== account.currency)) {
+    return "currencyMismatch" as const;
+  }
+
+  // What a card's statement calls its balance may be what is owed or what is
+  // left, so a debt only ever moves by its rows.
+  const stated =
+    account.kind !== "loan" && meta.currency === account.currency ? meta.balanceCents : null;
+  const balanceMode =
+    account.bankKeepsBalance || !updateBalance
+      ? ("keep" as const)
+      : stated !== null
+        ? ("set" as const)
+        : ("add" as const);
+  return {
+    rows,
+    opts: {
+      accountRowId: account.id,
+      accountBalanceCents: stated,
+      chosen: { balanceMode, fromBank: account.bankName !== null },
+    },
+  };
+}
+
+function sizeError(text: string): string | null {
+  if (text.length === 0) return "emptyFile";
+  return text.length > MAX_CSV_BYTES ? "fileTooLarge" : null;
+}
+
 async function runImport(text: string, opts: RunImportOptions = {}): Promise<ImportActionResult> {
   const session = await getCurrentSession();
   if (!session) return { ok: false, error: "unauthenticated" };
   if (session.isGuest && !opts.allowGuest) return { ok: false, error: "guestReadOnly" };
+  const badSize = sizeError(text);
+  if (badSize) return { ok: false, error: badSize };
 
-  if (text.length === 0) return { ok: false, error: "emptyFile" };
-  if (text.length > MAX_CSV_BYTES) return { ok: false, error: "fileTooLarge" };
+  // Before parsing, which may spend a call to the AI.
+  const account = opts.target
+    ? await findTransactionTarget(session.userId, opts.target.accountId)
+    : null;
+  if (opts.target && !account) return { ok: false, error: "invalidAccount" };
 
-  const outcome = await resolveParse(text, opts.mode ?? "auto", session.userId);
+  const outcome = await resolveParse(text, opts.mode ?? "auto", session.userId, account?.currency);
   if (outcome.kind === "error") {
-    return { ok: false, error: outcome.error, ...(outcome.ai ? { ai: outcome.ai } : {}) };
+    return { ok: false, error: outcome.error, ai: outcome.ai };
   }
   const { parsed, ai } = outcome;
 
@@ -210,24 +299,12 @@ async function runImport(text: string, opts: RunImportOptions = {}): Promise<Imp
     return { ok: false, error: "allRowsFailed", ai };
   }
 
+  const chosen = account && intoChosenAccount(account, text, outcome, opts.target?.updateBalance);
+  if (chosen === "currencyMismatch") return { ok: false, error: chosen };
+
   try {
-    // Pull IBAN / current balance / currency from the file's header block —
-    // banks like Santander put them above the transaction rows. Falls back to
-    // null fields for files that don't expose any of this.
-    const meta = extractAccountMetadata(text);
-    const target = meta.iban
-      ? {
-          ...(await ensureImportedAccount({
-            userId: session.userId,
-            encryptionKey: session.encryptionKey,
-            iban: meta.iban,
-            currency: meta.currency,
-          })),
-          currency: meta.currency ?? parsed.rows[0]?.currency,
-          accountBalanceCents: meta.balanceCents,
-        }
-      : await accountsWithoutIban(session, parsed.rows, meta);
-    const ingest = await importParsedRows(parsed.rows, {
+    const target = chosen?.opts ?? (await automaticTarget(session, text, parsed.rows));
+    const ingest = await importParsedRows(chosen?.rows ?? parsed.rows, {
       userId: session.userId,
       ...target,
       filename: opts.filename,
@@ -235,6 +312,7 @@ async function runImport(text: string, opts: RunImportOptions = {}): Promise<Imp
     });
 
     revalidatePath("/");
+    revalidatePath("/banks");
     revalidatePath("/transactions");
     revalidatePath("/import");
 
@@ -269,14 +347,18 @@ async function runImport(text: string, opts: RunImportOptions = {}): Promise<Imp
  *  - "ai" — skip the strict parser, ask the configured LLM to infer the
  *    format. Useful when the user knows their export is non-canonical.
  *  - "strict" — disable AI; reject anything that isn't already canonical.
+ *
+ * `target` — the account everything goes into. Without one, the importer picks
+ * by the file's IBAN, or the shared imported account of each currency.
  */
 export async function importCsvAction(
   text: string,
   mode: "auto" | "ai" | "strict" = "auto",
   filename?: string,
   forceReimport = false,
+  target: ImportTarget | null = null,
 ): Promise<ImportActionResult> {
-  return runImport(text, { mode, filename, forceReimport });
+  return runImport(text, { mode, filename, forceReimport, target });
 }
 
 /**

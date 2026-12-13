@@ -98,6 +98,7 @@ function parseRow(
   idx: Record<Header, number>,
   lineNumber: number,
   raw: string,
+  defaultCurrency: string,
 ): ParsedCsvRow | CsvRowError {
   if (cells.length < REQUIRED_HEADERS.length) {
     return {
@@ -109,7 +110,7 @@ function parseRow(
 
   const dateStr = (cells[idx.date] ?? "").trim();
   const amountStr = (cells[idx.amount] ?? "").trim();
-  const currencyStr = (cells[idx.currency] ?? "").trim().toUpperCase() || "EUR";
+  const currencyStr = (cells[idx.currency] ?? "").trim().toUpperCase() || defaultCurrency;
   const merchantStr = (cells[idx.merchant] ?? "").trim();
   const descriptionStr = (cells[idx.description] ?? "").trim();
 
@@ -165,8 +166,9 @@ function isParsedRow(r: ParsedCsvRow | CsvRowError): r is ParsedCsvRow {
 /**
  * Parse the whole file. Never throws — malformed rows go into `errors`.
  * If the header itself is invalid, `headerError` is set and no rows are returned.
+ * A blank currency means `defaultCurrency`.
  */
-export function parseCsv(input: string): ParseCsvResult {
+export function parseCsv(input: string, defaultCurrency = "EUR"): ParseCsvResult {
   // Strip BOM; Excel loves adding one.
   const cleaned = input.replace(/^\uFEFF/, "");
   const lines = cleaned.split(/\r?\n/).filter((l, i, arr) => {
@@ -200,7 +202,7 @@ export function parseCsv(input: string): ParseCsvResult {
   for (let i = 1; i < lines.length; i++) {
     const raw = lines[i]!;
     if (raw.trim() === "") continue; // skip blank rows silently
-    const parsed = parseRow(splitRow(raw), idx, i, raw);
+    const parsed = parseRow(splitRow(raw), idx, i, raw, defaultCurrency);
     if (isParsedRow(parsed)) rows.push(parsed);
     else errors.push(parsed);
   }
