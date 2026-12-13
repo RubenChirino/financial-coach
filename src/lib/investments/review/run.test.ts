@@ -539,4 +539,39 @@ describe("review run", () => {
       .delete(schema.investPriceBars)
       .where(eq(schema.investPriceBars.listingId, vix!.id));
   });
+
+  it("takes an old VIX spike for unknown, not for today's market", async () => {
+    const user = await holder();
+    const [vix] = await fixture.db
+      .select()
+      .from(schema.investListings)
+      .where(eq(schema.investListings.symbol, "VIX.INDX"));
+    const ofVix = eq(schema.investPriceBars.listingId, vix!.id);
+    const seen = async (days: Record<string, number>, quotedAt: string | null = null) => {
+      await fixture.db.delete(schema.investPriceBars).where(ofVix);
+      await fixture.db.insert(schema.investPriceBars).values(
+        Object.entries(days).map(([day, close]) => ({
+          listingId: vix!.id,
+          day,
+          close,
+          badBar: close <= 0,
+        })),
+      );
+      await fixture.db
+        .update(schema.investListings)
+        .set({ lastPrice: quotedAt ? 33 : null, lastPriceAt: quotedAt ? new Date(quotedAt) : null })
+        .where(eq(schema.investListings.id, vix!.id));
+      return (await loadReviewSnapshot(user, { now: NOW, manual: true })).market.vix;
+    };
+    // NOW is Friday the 20th: Thursday's close, or Wednesday's if Thursday was a holiday.
+    expect(await seen({ "2026-11-18": 36, "2026-11-19": 0 })).toBe(36);
+    expect(await seen({ "2026-11-17": 36, "2026-11-19": 0 })).toBeNull();
+    expect(await seen({ "2026-11-17": 36 }, "2026-11-17T20:00:00Z")).toBeNull();
+    expect(await seen({ "2026-11-17": 36 }, "2026-11-19T20:00:00Z")).toBe(33);
+    await fixture.db.delete(schema.investPriceBars).where(ofVix);
+    await fixture.db
+      .update(schema.investListings)
+      .set({ lastPrice: null, lastPriceAt: null })
+      .where(eq(schema.investListings.id, vix!.id));
+  });
 });

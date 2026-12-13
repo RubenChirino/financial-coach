@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, gte } from "drizzle-orm";
 import { db } from "@/db/client";
 import { investJournal, investListings, investPriceBars, users } from "@/db/schema";
 import { getInvestorProfile } from "@/lib/opportunities/profile";
@@ -16,6 +16,7 @@ import { heldUnitsAt, type LedgerTxn } from "../lots";
 import { getCorporateActions, type ListingActions } from "../market-store";
 import { type Headline, recentHeadlines } from "../news";
 import { getPortfolio, type HoldingView, type PortfolioView } from "../portfolio";
+import { lastClosedWeekday } from "../refresh";
 import { loadHomeSeries } from "../series";
 import { getInvestSettings } from "../settings";
 import { monthsBefore, seriesStats } from "../stats";
@@ -89,20 +90,37 @@ export interface ReviewSnapshot {
   lastMarketEventAt: number | null;
 }
 
-/** The latest VIX close, or its last quote. */
-async function latestVix(): Promise<number | null> {
+/**
+ * The latest VIX close, or its last quote. Null when neither is recent: an old
+ * spike says nothing about the market now. The last closed weekday counts, and
+ * the one before it, since the last one can be a holiday.
+ */
+async function latestVix(today: string): Promise<number | null> {
+  const since = lastClosedWeekday(lastClosedWeekday(today));
   const [listing] = await db
-    .select({ id: investListings.id, lastPrice: investListings.lastPrice })
+    .select({
+      id: investListings.id,
+      lastPrice: investListings.lastPrice,
+      lastPriceAt: investListings.lastPriceAt,
+    })
     .from(investListings)
     .where(eq(investListings.symbol, VIX_SYMBOL));
   if (!listing) return null;
   const [bar] = await db
     .select({ close: investPriceBars.close })
     .from(investPriceBars)
-    .where(and(eq(investPriceBars.listingId, listing.id), eq(investPriceBars.badBar, false)))
+    .where(
+      and(
+        eq(investPriceBars.listingId, listing.id),
+        eq(investPriceBars.badBar, false),
+        gte(investPriceBars.day, since),
+      ),
+    )
     .orderBy(desc(investPriceBars.day))
     .limit(1);
-  return bar?.close ?? listing.lastPrice ?? null;
+  if (bar) return bar.close;
+  const quoted = listing.lastPriceAt && dayOf(listing.lastPriceAt.getTime()) >= since;
+  return quoted ? listing.lastPrice : null;
 }
 
 async function lastMarketEvent(userId: number): Promise<number | null> {
@@ -192,7 +210,7 @@ export async function loadReviewSnapshot(
   const { now } = opts;
   const today = dayOf(now);
   const [portfolio, settings, profile, language, plans, ledger] = await Promise.all([
-    getPortfolio(userId),
+    getPortfolio(userId, undefined, now),
     getInvestSettings(userId),
     getInvestorProfile(userId),
     languageOf(userId),
@@ -293,7 +311,7 @@ export async function loadReviewSnapshot(
     }
   }
   const market: MarketPulse = {
-    vix: await latestVix(),
+    vix: await latestVix(today),
     benchSymbol: bench?.symbol ?? null,
     benchM1,
   };

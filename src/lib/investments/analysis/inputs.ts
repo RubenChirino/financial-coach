@@ -268,7 +268,7 @@ export async function loadAnalysisInputs(
     homeCurrencyOf(userId),
     getInvestSettings(userId),
     getInvestorProfile(userId),
-    preloaded.portfolio ?? getPortfolio(userId),
+    preloaded.portfolio ?? getPortfolio(userId, undefined, now),
     brokerFor(userId),
     loadMacro(addDays(today, -MACRO_DAYS)),
   ]);

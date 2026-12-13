@@ -248,4 +248,15 @@ describe("a stored quote and the close of its own day", () => {
     expect(await priceAt("2026-11-26T20:00:00Z")).toMatchObject({ value: 100, source: "quote" });
     expect(await priceAt("2026-11-27T08:00:00Z")).toMatchObject({ value: 105, source: "close" });
   });
+
+  it("goes by the caller's clock, so a run that crosses midnight prices it one way", async () => {
+    const started = Date.parse("2026-11-26T20:00:00Z");
+    vi.useFakeTimers({ now: new Date("2026-11-27T08:00:00Z"), toFake: ["Date"] });
+    try {
+      const { holdings } = await getPortfolio(USER, undefined, started);
+      expect(holdings.find((h) => h.listingId === eurId)?.price).toMatchObject({ value: 100 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

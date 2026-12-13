@@ -126,8 +126,10 @@ export default async function InvestmentsPage({
   }
 
   const { userId } = session;
+  // One clock for both: the portfolio and the suggested orders price listings by the same day.
+  const now = Date.now();
   const [portfolio, history, transactions, brokers, settings, locale] = await Promise.all([
-    getPortfolio(userId),
+    getPortfolio(userId, undefined, now),
     getHistory(userId),
     listTransactions(userId),
     listBrokers(userId),
@@ -135,13 +137,15 @@ export default async function InvestmentsPage({
     getLocale(),
   ]);
   // A broken read model must not take the ledger down with it.
-  const recommendations = await getRecommendations(userId, { portfolio }).catch((err: unknown) => {
-    console.error(
-      "[investments] recommendations failed:",
-      err instanceof Error ? err.message : String(err),
-    );
-    return null;
-  });
+  const recommendations = await getRecommendations(userId, { portfolio, now }).catch(
+    (err: unknown) => {
+      console.error(
+        "[investments] recommendations failed:",
+        err instanceof Error ? err.message : String(err),
+      );
+      return null;
+    },
+  );
   const alerts = await listAlerts(userId).catch((err: unknown) => {
     console.error("[investments] alerts failed:", err instanceof Error ? err.message : String(err));
     return null;

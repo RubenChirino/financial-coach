@@ -1223,7 +1223,8 @@ marks it invalid. Either way the listing stays in the universe, so the model
 can't propose it again.
 
 **Market events** ([`review/market.ts`](src/lib/investments/review/market.ts))
-run inside the review. A VIX close above 30, or the tier's core equity
+run inside the review. A VIX close above 30 (from the last closed weekday or
+the one before it; an older one counts as unknown), or the tier's core equity
 benchmark down 10% over a month, adds a `market:<tier>` alert of kind
 `rebalance`: each sleeve against its band and the groups new money should
 fill first, largest gap first. It is context, at info severity, so it stays

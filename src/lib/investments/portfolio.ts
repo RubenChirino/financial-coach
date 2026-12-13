@@ -163,8 +163,8 @@ export interface HistoryView {
 const UNITS = 100_000_000;
 const DAY_MS = 86_400_000;
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
+function utcDay(now: number): string {
+  return new Date(now).toISOString().slice(0, 10);
 }
 
 async function homeCurrencyOf(userId: number): Promise<string> {
@@ -232,10 +232,10 @@ export async function loadPortfolioContext(userId: number) {
   };
 }
 
-async function priceOf(listing: LedgerListing): Promise<PriceInfo | null> {
-  const bar = await barOnOrBefore(listing.id, today());
+async function priceOf(listing: LedgerListing, now: number): Promise<PriceInfo | null> {
+  const bar = await barOnOrBefore(listing.id, utcDay(now));
   const quoteAt = listing.lastPriceAt?.getTime() ?? null;
-  const localToday = localDay(Date.now(), listing.timezone);
+  const localToday = localDay(now, listing.timezone);
   if (
     listing.lastPrice !== null &&
     quoteAt !== null &&
@@ -303,17 +303,21 @@ function valueLot(lot: Lot, price: PriceInfo | null, fxNow: number | null): LotV
 
 export type PortfolioContext = Awaited<ReturnType<typeof loadPortfolioContext>>;
 
-/** `loaded`: a context the caller also reads, so both describe the same ledger. */
+/**
+ * `loaded`: a context the caller also reads, so both describe the same ledger.
+ * `now`: the caller's own clock when it prices listings too, so both take the
+ * same side of an exchange's midnight.
+ */
 export async function getPortfolio(
   userId: number,
   loaded?: PortfolioContext,
+  now: number = Date.now(),
 ): Promise<PortfolioView> {
   const ctx = loaded ?? (await loadPortfolioContext(userId));
   const { home, ledger, fx, txns } = ctx;
   const { open, realized, problems } = buildLots(txns);
   const brokers = await brokerNames(userId);
-  const now = Date.now();
-  const day = today();
+  const day = utcDay(now);
   const recommended = new Set(
     ledger.rows.filter((r) => r.recommendationId !== null).map((r) => r.id),
   );
@@ -322,7 +326,7 @@ export async function getPortfolio(
   for (const lot of open) {
     if (!prices.has(lot.listingId)) {
       const listing = ledger.listings.get(lot.listingId);
-      prices.set(lot.listingId, listing ? await priceOf(listing) : null);
+      prices.set(lot.listingId, listing ? await priceOf(listing, now) : null);
     }
   }
   const fxNow = (currency: string): number | null => {
@@ -432,7 +436,7 @@ export async function getPortfolio(
       flows.push({ at: t.executedAt, cents: -(t.grossCents + t.feesCents) });
     }
   }
-  if (valueCents !== null && valueCents > 0) flows.push({ at: Date.now(), cents: valueCents });
+  if (valueCents !== null && valueCents > 0) flows.push({ at: now, cents: valueCents });
   const rate = valueCents === null ? null : xirr(flows);
   const xirrState: XirrState =
     rate !== null
