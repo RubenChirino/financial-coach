@@ -74,7 +74,7 @@ async function runJob(job: JobDef, state: SchedulerState): Promise<boolean> {
   const ctx: JobContext = { now, provider: marketData(), requested: state.requested };
   try {
     const outcome = await job.run(ctx);
-    await releaseLease(job.key, state.owner, outcome, Date.now());
+    await releaseLease(job.key, state.owner, outcome, Date.now(), row?.nextRunAt ?? null);
   } catch (err) {
     console.error(`[investments] job ${job.key} failed:`, errorText(err));
     await releaseLease(job.key, state.owner, { status: "error", error: err }, Date.now());

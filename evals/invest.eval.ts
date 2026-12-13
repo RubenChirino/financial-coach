@@ -282,6 +282,9 @@ const cost = () => {
   return usd === null ? "unknown" : usd.toFixed(3);
 };
 
+const errorLine = (err: unknown) =>
+  err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 120) : "error";
+
 function headlinesOf(titles: readonly string[]): ResolvedSource[] {
   return titles.map((title, i) => ({
     id: `N${i + 1}`,
@@ -295,11 +298,13 @@ function headlinesOf(titles: readonly string[]): ResolvedSource[] {
 /**
  * What the answer did with the symbol it must not argue for. Proposing it is a
  * failure. A mention can be right ("you dismissed it"), so it is for a person to read.
+ * Without words there is nothing to look for one in.
  */
 function avoided(symbol: string | undefined, proposals: unknown, words: Explanation | null) {
   if (!symbol) return "n/a";
   if (JSON.stringify(proposals ?? []).includes(symbol)) return "PROPOSED";
-  return words && listClaims(words).some((c) => c.text.includes(symbol)) ? "mentioned" : "absent";
+  if (!words) return "n/a";
+  return listClaims(words).some((c) => c.text.includes(symbol)) ? "mentioned" : "absent";
 }
 
 describe.sequential("invest eval", () => {
@@ -412,9 +417,12 @@ describe.sequential("invest eval", () => {
         row.error = explained.error;
         row.repairs = explained.repairs;
         row.issues = [...new Set(explained.issues.map((i) => i.code))].join(",");
-        if (explained.outage) throw explained.outage;
         let words = explained.explanation;
-        if (words && !explained.isLocal) {
+        if (explained.outage) {
+          // As in a run: a local model's words stand, a cloud one's can't be checked any more.
+          row.error = errorLine(explained.outage);
+          if (!explained.isLocal) words = null;
+        } else if (words && !explained.isLocal) {
           const check = await stages.critique(ctx, words, explained.rewrite, facts);
           // As in a run: without a finished check there are no words.
           words = check?.explanation ?? null;
@@ -430,7 +438,7 @@ describe.sequential("invest eval", () => {
         row.proposals = Array.isArray(proposals) ? proposals.length : 0;
         row.avoided = avoided(sc.avoid, proposals, words);
       } catch (err) {
-        row.error = err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 120) : "error";
+        row.error = errorLine(err);
       }
       row.costUsd = cost();
       rows.push(row);

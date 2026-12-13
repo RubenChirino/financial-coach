@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, lt } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
@@ -448,5 +448,130 @@ describe("review run", () => {
     const raised = (await alertsOf(user)).map((a) => a.dedupeKey);
     expect(raised).toContain(`exit:${ids.acmeSec}`);
     expect(raised).not.toContain(`split:${ids.acmeSec}`);
+  });
+
+  it("falls back to a held core fund when the plan's anchor has no month of history", async () => {
+    const user = await holder();
+    const fresh = await instrument("NEWF.AS", "etf", "core_equity");
+    await fixture.db
+      .delete(schema.investPriceBars)
+      .where(
+        and(
+          eq(schema.investPriceBars.listingId, fresh.listing),
+          lt(schema.investPriceBars.day, DAYS.at(-5) as string),
+        ),
+      );
+    const [analysis] = await fixture.db
+      .insert(schema.investAnalyses)
+      .values({
+        userId: user,
+        kind: "full",
+        trigger: "manual",
+        status: "ok",
+        startedAt: new Date(NOW),
+      })
+      .returning();
+    await fixture.db.insert(schema.investRecommendations).values(
+      (["conservative", "moderate", "aggressive"] as const).map((tier) => ({
+        userId: user,
+        analysisId: analysis!.id,
+        tier,
+        listingId: fresh.listing,
+        origin: "baseline" as const,
+        sleeve: "core_equity" as const,
+        weightBps: 6_000,
+        targetCents: 0,
+        currency: "EUR",
+      })),
+    );
+    const { market } = await loadReviewSnapshot(user, { now: NOW, manual: true });
+    expect(market.benchSymbol).toBe("WRLD.AS");
+    expect(market.benchM1).toBeLessThan(-0.1);
+  });
+
+  it("doesn't spend a small plan's calls on a VIX close it already has", async () => {
+    const user = await holder();
+    const fetched = { historyFetchedAt: new Date(NOW), quoteFetchedAt: new Date(NOW) };
+    const [vix] = await fixture.db
+      .select()
+      .from(schema.investListings)
+      .where(eq(schema.investListings.symbol, "VIX.INDX"));
+    const bar = { listingId: vix!.id, day: "2026-11-19", close: 15 };
+    await fixture.db.insert(schema.investPriceBars).values(bar);
+    const asked = async (dailyLimit: number) => {
+      const calls: string[] = [];
+      const ask = (what: string) => async (symbol: string) => {
+        calls.push(`${what}:${symbol}`);
+        return [];
+      };
+      await fixture.db
+        .update(schema.investListings)
+        .set({ ...fetched, actionsFetchedAt: new Date(NOW) });
+      // Both older than a routine refresh allows; the actions, not older than a month.
+      const old = new Date(NOW - 10 * 86_400_000);
+      await fixture.db
+        .update(schema.investListings)
+        .set({ historyFetchedAt: old, actionsFetchedAt: old })
+        .where(eq(schema.investListings.id, vix!.id));
+      const provider: MarketDataProvider = {
+        id: "fake",
+        usage: async () => ({ used: 0, dailyLimit, extra: 0, day: "2026-11-20" }),
+        dailyBars: ask("bars"),
+        intraday: async () => [],
+        quotes: async () => new Map(),
+        splits: ask("splits"),
+        dividends: ask("dividends"),
+        search: async () => [],
+      };
+      await runReview(
+        { userId: user, trigger: "manual", useLlm: false, now: NOW },
+        { ...deps(), provider },
+      );
+      return calls;
+    };
+    expect(await asked(20)).toEqual([]);
+    expect(await asked(100_000)).toEqual([
+      "bars:VIX.INDX",
+      "splits:VIX.INDX",
+      "dividends:VIX.INDX",
+    ]);
+    await fixture.db
+      .delete(schema.investPriceBars)
+      .where(eq(schema.investPriceBars.listingId, vix!.id));
+  });
+
+  it("takes an old VIX spike for unknown, not for today's market", async () => {
+    const user = await holder();
+    const [vix] = await fixture.db
+      .select()
+      .from(schema.investListings)
+      .where(eq(schema.investListings.symbol, "VIX.INDX"));
+    const ofVix = eq(schema.investPriceBars.listingId, vix!.id);
+    const seen = async (days: Record<string, number>, quotedAt: string | null = null) => {
+      await fixture.db.delete(schema.investPriceBars).where(ofVix);
+      await fixture.db.insert(schema.investPriceBars).values(
+        Object.entries(days).map(([day, close]) => ({
+          listingId: vix!.id,
+          day,
+          close,
+          badBar: close <= 0,
+        })),
+      );
+      await fixture.db
+        .update(schema.investListings)
+        .set({ lastPrice: quotedAt ? 33 : null, lastPriceAt: quotedAt ? new Date(quotedAt) : null })
+        .where(eq(schema.investListings.id, vix!.id));
+      return (await loadReviewSnapshot(user, { now: NOW, manual: true })).market.vix;
+    };
+    // NOW is Friday the 20th: Thursday's close, or Wednesday's if Thursday was a holiday.
+    expect(await seen({ "2026-11-18": 36, "2026-11-19": 0 })).toBe(36);
+    expect(await seen({ "2026-11-17": 36, "2026-11-19": 0 })).toBeNull();
+    expect(await seen({ "2026-11-17": 36 }, "2026-11-17T20:00:00Z")).toBeNull();
+    expect(await seen({ "2026-11-17": 36 }, "2026-11-19T20:00:00Z")).toBe(33);
+    await fixture.db.delete(schema.investPriceBars).where(ofVix);
+    await fixture.db
+      .update(schema.investListings)
+      .set({ lastPrice: null, lastPriceAt: null })
+      .where(eq(schema.investListings.id, vix!.id));
   });
 });

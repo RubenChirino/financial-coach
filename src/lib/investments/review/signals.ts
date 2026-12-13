@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, gte } from "drizzle-orm";
 import { db } from "@/db/client";
 import { investJournal, investListings, investPriceBars, users } from "@/db/schema";
 import { getInvestorProfile } from "@/lib/opportunities/profile";
@@ -16,6 +16,7 @@ import { heldUnitsAt, type LedgerTxn } from "../lots";
 import { getCorporateActions, type ListingActions } from "../market-store";
 import { type Headline, recentHeadlines } from "../news";
 import { getPortfolio, type HoldingView, type PortfolioView } from "../portfolio";
+import { lastClosedWeekday } from "../refresh";
 import { loadHomeSeries } from "../series";
 import { getInvestSettings } from "../settings";
 import { monthsBefore, seriesStats } from "../stats";
@@ -89,20 +90,37 @@ export interface ReviewSnapshot {
   lastMarketEventAt: number | null;
 }
 
-/** The latest VIX close, or its last quote. */
-async function latestVix(): Promise<number | null> {
+/**
+ * The latest VIX close, or its last quote. Null when neither is recent: an old
+ * spike says nothing about the market now. The last closed weekday counts, and
+ * the one before it, since the last one can be a holiday.
+ */
+async function latestVix(today: string): Promise<number | null> {
+  const since = lastClosedWeekday(lastClosedWeekday(today));
   const [listing] = await db
-    .select({ id: investListings.id, lastPrice: investListings.lastPrice })
+    .select({
+      id: investListings.id,
+      lastPrice: investListings.lastPrice,
+      lastPriceAt: investListings.lastPriceAt,
+    })
     .from(investListings)
     .where(eq(investListings.symbol, VIX_SYMBOL));
   if (!listing) return null;
   const [bar] = await db
     .select({ close: investPriceBars.close })
     .from(investPriceBars)
-    .where(eq(investPriceBars.listingId, listing.id))
+    .where(
+      and(
+        eq(investPriceBars.listingId, listing.id),
+        eq(investPriceBars.badBar, false),
+        gte(investPriceBars.day, since),
+      ),
+    )
     .orderBy(desc(investPriceBars.day))
     .limit(1);
-  return bar?.close ?? listing.lastPrice ?? null;
+  if (bar) return bar.close;
+  const quoted = listing.lastPriceAt && dayOf(listing.lastPriceAt.getTime()) >= since;
+  return quoted ? listing.lastPrice : null;
 }
 
 async function lastMarketEvent(userId: number): Promise<number | null> {
@@ -192,7 +210,7 @@ export async function loadReviewSnapshot(
   const { now } = opts;
   const today = dayOf(now);
   const [portfolio, settings, profile, language, plans, ledger] = await Promise.all([
-    getPortfolio(userId),
+    getPortfolio(userId, undefined, now),
     getInvestSettings(userId),
     getInvestorProfile(userId),
     languageOf(userId),
@@ -267,33 +285,33 @@ export async function loadReviewSnapshot(
   }
 
   // The benchmark: the plan's core-equity anchor (its largest core-equity fund; tilts are
-  // always smaller), else the largest core-equity holding.
+  // always smaller), else the core-equity holdings, largest first. One without a month of
+  // history gives way to the next, so a new anchor doesn't hide a falling market.
   const benchRow = planRows
     .filter((r) => r.sleeve === "core_equity")
     .sort((a, b) => b.weightBps - a.weightBps)[0];
-  const benchHolding = held
-    .filter((h) => h.sleeve === "core_equity")
-    .sort((a, b) => (b.holding.valueCents ?? 0) - (a.holding.valueCents ?? 0))[0]?.holding;
-  const bench = benchRow
-    ? { id: benchRow.listingId, symbol: benchRow.symbol, currency: benchRow.quoteCurrency }
-    : benchHolding
-      ? {
-          id: benchHolding.listingId,
-          symbol: benchHolding.symbol,
-          currency: benchHolding.quoteCurrency,
-        }
-      : null;
+  const benches = [
+    ...(benchRow ? [benchRow] : []),
+    ...held
+      .filter((h) => h.sleeve === "core_equity")
+      .map((h) => h.holding)
+      .sort((a, b) => (b.valueCents ?? 0) - (a.valueCents ?? 0)),
+  ].map((b) => ({ id: b.listingId, symbol: b.symbol, currency: b.quoteCurrency }));
+  let bench = benches[0] ?? null;
   let benchM1: number | null = null;
-  if (bench) {
-    const own = series.get(bench.id);
+  for (const b of benches) {
     const total =
-      own?.total ??
-      (await loadHomeSeries([bench], home, { years: 0.25, today })).get(bench.id)?.total ??
+      series.get(b.id)?.total ??
+      (await loadHomeSeries([b], home, { years: 0.25, today })).get(b.id)?.total ??
       [];
     benchM1 = returnSince(total, monthsBefore(today, 1));
+    if (benchM1 !== null) {
+      bench = b;
+      break;
+    }
   }
   const market: MarketPulse = {
-    vix: await latestVix(),
+    vix: await latestVix(today),
     benchSymbol: bench?.symbol ?? null,
     benchM1,
   };

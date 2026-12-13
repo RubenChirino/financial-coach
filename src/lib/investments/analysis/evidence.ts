@@ -31,6 +31,8 @@ export interface Evidence {
   text: string;
   /** The instrument it is about, when it is about one. */
   symbol?: string;
+  /** End of the latest period filed when the figure comes from filings: it can be a while ago. */
+  periodEnd?: string;
   /** For the card: the statistic or headline behind it. */
   stat?: StatValue;
   source?: ResolvedSource;
@@ -88,12 +90,16 @@ export function instrumentEvidence(c: Instrument): Evidence[] {
     beta: c.beta,
     fundamentals: c.fundamentals,
   });
-  const out: Evidence[] = stats.map((stat) => ({
-    id: `${FUNDAMENTAL_KEYS.has(stat.key) ? "F" : "S"}:${c.symbol}.${stat.key}`,
-    text: `${stat.key}=${formatStatForPrompt(stat)}`,
-    symbol: c.symbol,
-    stat,
-  }));
+  const out: Evidence[] = stats.map((stat) => {
+    const filed = FUNDAMENTAL_KEYS.has(stat.key);
+    return {
+      id: `${filed ? "F" : "S"}:${c.symbol}.${stat.key}`,
+      text: `${stat.key}=${formatStatForPrompt(stat)}`,
+      symbol: c.symbol,
+      ...(filed && c.fundamentals && { periodEnd: c.fundamentals.asOf }),
+      stat,
+    };
+  });
   const score = c.kind === "core" ? null : factorLine(c.factors);
   if (score) out.push({ id: `Q:${c.symbol}.score`, text: score, symbol: c.symbol });
   return out;

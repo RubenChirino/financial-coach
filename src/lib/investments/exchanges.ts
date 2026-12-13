@@ -185,3 +185,12 @@ export function isSessionOpen(exchange: string, atMs: number): boolean {
     local.minutes < toMinutes(info.close)
   );
 }
+
+/**
+ * Whether a stored quote prices a listing better than its latest daily close.
+ * A delayed quote can be from any minute of its session, so once that day is
+ * over its close wins; a newer quote than the close always stands.
+ */
+export function quoteStands(quoteDay: string, closeDay: string | null, today: string): boolean {
+  return closeDay === null || quoteDay > closeDay || (quoteDay === closeDay && quoteDay >= today);
+}

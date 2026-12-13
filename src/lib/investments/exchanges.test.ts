@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isSessionOpen,
   localParts,
+  quoteStands,
   snapToSession,
   weekdayOnOrAfter,
   zonedToUtc,
@@ -59,5 +60,17 @@ describe("snapToSession", () => {
     const at = Date.parse("2026-11-29T12:00:00Z");
     expect(snapToSession("INDX", at)).toEqual({ atMs: at, day: "2026-11-29", snapped: false });
     expect(snapToSession("UNKNOWN", at).snapped).toBe(false);
+  });
+});
+
+describe("quoteStands", () => {
+  it.each([
+    ["with no close", "2026-11-20", null, true],
+    ["newer than the close", "2026-11-26", "2026-11-25", true],
+    ["from today, next to today's close", "2026-11-27", "2026-11-27", true],
+    ["from an earlier day that has closed", "2026-11-26", "2026-11-26", false],
+    ["older than the close", "2026-11-25", "2026-11-26", false],
+  ])("a quote %s", (_, quoteDay, closeDay, stands) => {
+    expect(quoteStands(quoteDay, closeDay, "2026-11-27")).toBe(stands);
   });
 });

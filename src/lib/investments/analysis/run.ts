@@ -93,6 +93,7 @@ import {
   completeness,
   completenessLine,
   type DataCompleteness,
+  freshPrice,
   isFresh,
 } from "./freshness";
 import { type AnalysisInputs, loadAnalysisInputs, type UniverseListing } from "./inputs";
@@ -401,7 +402,8 @@ async function buildMarket(inputs: AnalysisInputs, refresh: DataRefresh): Promis
   );
   const fundamentalsOf = (u: UniverseListing): FundamentalsView | null => {
     const f = fundamentals.get(u.securityId)?.fundamentals;
-    return f ? { ...f, earningsYield: earningsYield(f, u.price, u.quoteCurrency) } : null;
+    if (!f) return null;
+    return { ...f, earningsYield: earningsYield(f, freshPrice(u, today), u.quoteCurrency) };
   };
   const opts = baselineOptions(inputs);
   const bench = pickCore(baselineItems(universe, today, opts), "core_equity", opts)?.item ?? null;

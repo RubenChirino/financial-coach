@@ -811,6 +811,7 @@ function noteFor(last: Awaited<ReturnType<typeof lastAnalysis>>, tier: Tier): Mo
 export interface RecommendationsOptions {
   /** Already loaded by the page; saves a second ledger read. */
   portfolio?: PortfolioView;
+  /** The clock the portfolio was loaded with, when it's passed. */
   now?: number;
   /** New money to plan orders for; the sizing's deployable cash by default. */
   newMoneyCents?: number;

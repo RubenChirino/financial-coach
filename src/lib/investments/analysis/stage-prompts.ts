@@ -33,7 +33,7 @@ const SHARED_RULES = [
 ];
 
 const STAT_LEGEND =
-  "Stat keys: ret1m, ret6m, ret1y are total returns in the investor's currency; ret3y and ret5y are per year; vol1y is annual volatility; volRatio is recent over usual volatility; maxDD is the worst fall on record; dd52w is the distance from the 52-week high; sma200gap is the distance from the 200-day average; beta is against global equities; ter is the yearly fund cost. revGrowth, netMargin, roe, debtEq and earnYield come from public filings and can be months old. `score` compares an instrument with its peers in standard deviations (0 is average).";
+  "Stat keys: ret1m, ret6m, ret1y are total returns in the investor's currency; ret3y and ret5y are per year; vol1y is annual volatility; volRatio is recent over usual volatility; maxDD is the worst fall on record; dd52w is the distance from the 52-week high; sma200gap is the distance from the 200-day average; beta is against global equities; ter is the yearly fund cost. revGrowth, netMargin, roe, debtEq and earnYield come from public filings up to the date given with them, which can be months ago: revGrowth, netMargin and roe cover the twelve months to that date, debtEq (and the equity in roe) is from the latest balance sheet available at or before it, and earnYield is the earnings per share of those twelve months over the latest price, from the last few days. `score` compares an instrument with its peers in standard deviations (0 is average).";
 
 const VIEW_SCALE = `\`view\` goes from -${MAX_VIEW} to +${MAX_VIEW}: 0 means no evidence either way, ±1 a modest reason, ±${MAX_VIEW} a strong and well-supported one. Most honest views are between -1 and +1. \`confidence\` (0 to 1) is how much the cited facts support that view; above 0.7 needs several independent facts that agree. Momentum, trend and valuation explain only a little of what comes next, and a single headline explains less.`;
 
@@ -44,14 +44,16 @@ function instructions(role: string, rules: readonly string[]): string {
   return [role, "", "Rules:", ...rules.map((r, i) => `${i + 1}. ${r}`)].join("\n");
 }
 
-/** "S:X.* ret1y=… vol1y=…", "F:X.* roe=…", "Q:X.score score=…": one line per kind of fact. */
+const period = (f: Evidence) => (f.periodEnd ? `(filings to ${f.periodEnd})` : "");
+
+/** "S:X.* ret1y=… vol1y=…", "F:X.* (filings to …) roe=…", "Q:X.score score=…": one line per kind of fact. */
 export function instrumentFacts(facts: readonly Evidence[]): string {
   const groups = new Map<string, string[]>();
   for (const f of facts) {
     const prefix = `${f.id.slice(0, f.id.lastIndexOf("."))}.${f.stat ? "*" : "score"}`;
     const own = groups.get(prefix);
     if (own) own.push(f.text);
-    else groups.set(prefix, [f.text]);
+    else groups.set(prefix, f.periodEnd ? [period(f), f.text] : [f.text]);
   }
   return [...groups].map(([prefix, texts]) => `${prefix} ${texts.join(" ")}`).join(" | ");
 }
@@ -395,7 +397,8 @@ export function criticPrompt(
         `${c.id} | about ${c.about} | ${plain(redact(c.text))}`,
         // Facts as they are: computed ones keep their figures, and headlines were redacted on entry.
         ...c.cites.map(
-          (e) => `    fact ${e.id}${e.symbol ? ` (${e.symbol})` : ""}: ${plain(e.text)}`,
+          (e) =>
+            `    fact ${e.id}${e.symbol ? ` (${e.symbol})` : ""}: ${plain(e.text)}${e.periodEnd ? ` ${period(e)}` : ""}`,
         ),
         ...(c.cites.length === 0 ? ["    no facts cited"] : []),
       ]),

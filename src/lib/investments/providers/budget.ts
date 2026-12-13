@@ -16,8 +16,8 @@ import {
  * check of proposed symbols may spend (`useReserve`).
  * Every call is charged before it is made; one the budget can't cover fails
  * with `rate_limited`, which callers already treat as "stop for now". When the
- * provider can't report usage, there is no budget and calls go through as
- * before: the provider's own 402 is the limit then.
+ * provider hasn't reported usage today, there is no budget and calls go through
+ * as before: the provider's own 402 is the limit then.
  *
  * Runs overlap (a page open, the scheduler, an analysis), so they all draw on
  * one count per provider account and day: a call one of them makes is gone for
@@ -50,19 +50,32 @@ export const SMALL_PLAN_LIMIT = 1_000;
 export interface Allowance {
   left: number;
   /**
-   * Of the calls still under way, how many may come back if they get no
-   * answer. Charged calls add to it; the provider reporting fewer calls left
-   * than that would allow lowers it.
+   * What a refusal for lack of calls (402) showed: fewer remain than the call
+   * cost, whatever `left` says. Stands until the provider reports a count, so
+   * runs that can't read one don't keep asking. Infinity without a refusal.
    */
-  refundable: number;
+  ceiling: number;
+  /** The charges still under way. */
+  open: Set<Charge>;
   /** The UTC day it counts; empty for a budget of its own. */
   day: string;
+}
+
+/** Calls that may still go back to the account. */
+interface Refund {
+  calls: number;
 }
 
 /** A call charged to an allowance and not settled yet. */
 export interface Charge {
   cost: number;
   day: string;
+  /**
+   * What may come back if it isn't billed: its own cost, and no more than each
+   * usage report since has left room for. A report's room is shared by the
+   * charges that were under way then.
+   */
+  limits: Refund[];
 }
 
 export class CallBudget {
@@ -80,7 +93,9 @@ export class CallBudget {
     private readonly reserve = 0,
   ) {
     this.allowance =
-      typeof allowance === "number" ? { left: allowance, refundable: 0, day: "" } : allowance;
+      typeof allowance === "number"
+        ? { left: allowance, ceiling: Infinity, open: new Set(), day: "" }
+        : allowance;
     this.cap = Math.max(0, this.allowance.left - reserve);
   }
 
@@ -90,7 +105,8 @@ export class CallBudget {
   }
 
   get left(): number {
-    return Math.max(0, Math.min(this.cap - this.spent, this.allowance.left - this.reserve));
+    const { left, ceiling } = this.allowance;
+    return Math.max(0, Math.min(this.cap - this.spent, Math.min(left, ceiling) - this.reserve));
   }
 
   get used(): number {
@@ -112,23 +128,28 @@ export class CallBudget {
         `the day's market data budget is spent (needed ${cost} for ${what}, ${this.left} left)`,
       );
     }
+    const charge: Charge = { cost, day: this.allowance.day, limits: [] };
     this.allowance.left -= cost;
-    this.allowance.refundable += cost;
+    this.allowance.ceiling -= cost;
+    this.allowance.open.add(charge);
     this.spent += cost;
-    return { cost, day: this.allowance.day };
+    return charge;
   }
 
   /**
-   * Closes a charge. One that got no answer goes back to the account, so an
-   * outage doesn't use up the day, but never past what the provider reported
-   * meanwhile. Not to this run, which would retry without end.
+   * Closes a charge. One the provider didn't bill goes back to the account, so
+   * an outage doesn't use up the day, but never past what the provider reported
+   * meanwhile. Not to this run, which would retry without end. `refused`: the
+   * provider had fewer calls left than it cost.
    */
-  settle(charge: Charge, answered: boolean): void {
+  settle(charge: Charge, billed: boolean, refused = false): void {
+    this.allowance.open.delete(charge);
     // The count has started a new day since: this call isn't in it.
     if (charge.day !== this.allowance.day) return;
-    const back = Math.min(charge.cost, this.allowance.refundable);
-    this.allowance.refundable -= back;
-    if (!answered) this.allowance.left += back;
+    const back = Math.min(charge.cost, ...charge.limits.map((l) => l.calls));
+    for (const limit of charge.limits) limit.calls -= back;
+    if (!billed) this.allowance.left += back;
+    if (refused) this.allowance.ceiling = Math.min(this.allowance.ceiling, charge.cost - 1);
   }
 }
 
@@ -140,17 +161,20 @@ export function reserveOf(dailyLimit: number): number {
 /**
  * Calls left today, from the provider's usage: the daily allowance plus extra
  * calls, minus what was spent today (a counter dated another day has reset).
- * Null when usage is unknown.
+ * Null when usage is unknown, or today's count is.
  */
 export function callsAvailable(usage: ProviderUsage | null, todayUtc: string): number | null {
   if (!usage || usage.dailyLimit <= 0) return null;
   const used = usage.day === null || usage.day === todayUtc ? usage.used : 0;
+  if (used === null) return null;
   return Math.max(0, usage.dailyLimit + usage.extra - used);
 }
 
 interface AccountDay extends Allowance {
   /** The day's allowance as last reported: buying calls or a bigger plan raises it. */
   total: number;
+  /** The plan's daily limit as last reported, without extra calls. */
+  dailyLimit: number;
 }
 
 const ACCOUNTS = Symbol.for("financial-coach.investments.call-allowances");
@@ -165,11 +189,24 @@ function namedAccounts(): Map<string, AccountDay> {
   return g[ACCOUNTS];
 }
 
+function knownAccount(provider: MarketDataProvider): AccountDay | undefined {
+  return provider.account ? namedAccounts().get(provider.account) : unnamed.get(provider);
+}
+
+/** The charges under way may give back `room` calls between them, on top of earlier limits. */
+function capRefunds(open: ReadonlySet<Charge>, room: number): void {
+  const shared: Refund = { calls: room };
+  for (const charge of open) charge.limits.push(shared);
+}
+
 /**
  * The account's shared count for the day, brought in line with what the
  * provider just reported; null when there's nothing to count. The lower of
  * the two counts wins: ours knows the calls still under way, theirs the calls
- * made outside these budgets.
+ * made outside these budgets. A report without today's count changes only the
+ * plan's size: our own count stands, since nothing shows that calls were
+ * added, or the whole day when there is none yet (the size still decides what
+ * is worth fetching, and the provider refuses what it can't cover).
  *
  * There is one count per account, started again in place each day, so a run
  * that began before midnight keeps charging the count everyone else reads. A
@@ -180,22 +217,40 @@ function allowanceFor(
   usage: ProviderUsage,
   today: string,
 ): AccountDay | null {
-  const known = provider.account ? namedAccounts().get(provider.account) : unnamed.get(provider);
+  if (usage.dailyLimit <= 0) return null;
+  const known = knownAccount(provider);
   const day = [today, usage.day ?? today, known?.day ?? today].reduce((a, b) => (a > b ? a : b));
   const available = callsAvailable(usage, day);
-  if (available === null) return null;
-  const total = usage.dailyLimit + usage.extra;
+  const { dailyLimit } = usage;
+  const total = dailyLimit + usage.extra;
   if (known && known.day === day) {
+    if (available === null) return Object.assign(known, { dailyLimit });
     known.left = Math.min(known.left + Math.max(0, total - known.total), available);
-    known.refundable = Math.min(known.refundable, available - known.left);
-    known.total = total;
-    return known;
+    capRefunds(known.open, available - known.left);
+    return Object.assign(known, { total, dailyLimit, ceiling: Infinity });
   }
-  const fresh = { day, total, left: available, refundable: 0 };
+  const fresh: AccountDay = {
+    day,
+    total,
+    dailyLimit,
+    left: available ?? total,
+    ceiling: Infinity,
+    open: new Set(),
+  };
   if (known) return Object.assign(known, fresh);
   if (provider.account) namedAccounts().set(provider.account, fresh);
   else unnamed.set(provider, fresh);
   return fresh;
+}
+
+/** EODHD refused the call for lack of calls (402). */
+function outOfCalls(err: unknown): boolean {
+  return err instanceof ProviderError && err.status === 402;
+}
+
+/** Whether a failed call cost nothing: it got no answer, or was refused for lack of calls. */
+function notBilled(err: unknown): boolean {
+  return outOfCalls(err) || (err instanceof ProviderError && err.code === "unavailable");
 }
 
 const budgets = new WeakMap<MarketDataProvider, CallBudget>();
@@ -209,14 +264,16 @@ export function budgetOf(provider: MarketDataProvider): CallBudget | null {
 export function withBudget(provider: MarketDataProvider, budget: CallBudget): MarketDataProvider {
   const charged = async <T>(cost: number, what: string, call: () => Promise<T>): Promise<T> => {
     const charge = budget.take(cost, what);
-    let answered = true;
+    let billed = true;
+    let refused = false;
     try {
       return await call();
     } catch (err) {
-      answered = !(err instanceof ProviderError && err.code === "unavailable");
+      billed = !notBilled(err);
+      refused = outOfCalls(err);
       throw err;
     } finally {
-      budget.settle(charge, answered);
+      budget.settle(charge, billed, refused);
     }
   };
   const wrapped: MarketDataProvider = {
@@ -264,12 +321,13 @@ export function withBudget(provider: MarketDataProvider, budget: CallBudget): Ma
 
 export interface BudgetedProvider {
   provider: MarketDataProvider;
-  /** Null when the provider doesn't report usage: no budget applies. */
+  /** Null when the provider never reported usage today: no budget applies. */
   budget: CallBudget | null;
 }
 
 /**
- * The provider for one run, wrapped in today's budget when usage is known.
+ * The provider for one run, wrapped in today's budget when usage is known:
+ * just reported, or counted here since an earlier report of the same day.
  * A provider that already charges a budget is returned as it is, so nested
  * refreshes share one budget. `useReserve` is for what the user is waiting
  * for (a page open, a proposed symbol): it may spend the calls refreshes leave.
@@ -285,17 +343,20 @@ export async function budgeted(
   try {
     usage = provider.usage ? await provider.usage() : null;
   } catch {
-    // Usage is a courtesy: without it the provider's own limit applies.
+    // Usage is a courtesy: without it, and without a count of our own, the provider's limit applies.
     usage = null;
   }
   const today = new Date(now).toISOString().slice(0, 10);
-  const allowance = usage ? allowanceFor(provider, usage, today) : null;
-  if (!usage || !allowance) return { provider, budget: null };
-  const budget = new CallBudget(
-    allowance,
-    usage.dailyLimit,
-    opts.useReserve ? 0 : reserveOf(usage.dailyLimit),
-  );
+  const known = knownAccount(provider);
+  const allowance = usage
+    ? allowanceFor(provider, usage, today)
+    : known && known.day >= today
+      ? known
+      : null;
+  if (!allowance) return { provider, budget: null };
+  const { dailyLimit } = allowance;
+  const reserve = opts.useReserve ? 0 : reserveOf(dailyLimit);
+  const budget = new CallBudget(allowance, dailyLimit, reserve);
   return { provider: withBudget(provider, budget), budget };
 }
 

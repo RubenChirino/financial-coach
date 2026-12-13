@@ -56,6 +56,13 @@ describe("callsAvailable", () => {
     ).toBe(20);
   });
 
+  it("doesn't know what's left when today's count is missing", () => {
+    const usage = { used: null, dailyLimit: 20, extra: 0, day: "2026-12-12" };
+    expect(callsAvailable(usage, "2026-12-12")).toBeNull();
+    expect(callsAvailable({ ...usage, day: null }, "2026-12-12")).toBeNull();
+    expect(callsAvailable({ ...usage, day: "2026-12-11" }, "2026-12-12")).toBe(20);
+  });
+
   it("never goes below zero, and is null when usage is unknown", () => {
     expect(
       callsAvailable({ used: 20, dailyLimit: 20, extra: 0, day: "2026-12-12" }, "2026-12-12"),
@@ -93,6 +100,54 @@ describe("budgeted", () => {
     expect(failing.budget).toBeNull();
     const unknown = await budgeted(fakeProvider(null).p, NOW);
     expect(unknown.budget).toBeNull();
+  });
+
+  it("keeps the day's own count when a later lookup fails", async () => {
+    const { p, calls } = fakeProvider({ used: 10, dailyLimit: 20, extra: 0, day: "2026-12-12" });
+    const first = await budgeted(p, NOW);
+    await first.provider.dailyBars("A", "2026-01-01");
+    for (const usage of [
+      async () => null,
+      async () => {
+        throw new ProviderError("unavailable", "down");
+      },
+    ]) {
+      p.usage = usage;
+      const later = await budgeted(p, NOW);
+      expect(later.budget?.smallPlan).toBe(true);
+      expect(later.budget?.left).toBe(7);
+      expect((await budgeted(p, NOW, { useReserve: true })).budget?.left).toBe(9);
+    }
+    expect(calls).toEqual(["bars:A"]);
+    // Another day's count says nothing about today's.
+    expect((await budgeted(p, NOW + 86_400_000)).budget).toBeNull();
+  });
+
+  it("adds no calls on a report that can't show they were bought", async () => {
+    const now: ProviderUsage = { used: 100, dailyLimit: 20, extra: 100, day: "2026-12-12" };
+    const { p } = fakeProvider(now);
+    const left = async () => (await budgeted(p, NOW, { useReserve: true })).budget?.left;
+    expect(await left()).toBe(20);
+    // Neither the count nor the extra calls, then the extra calls again.
+    Object.assign(now, { used: null, extra: 0 });
+    expect(await left()).toBe(20);
+    now.extra = 100;
+    expect(await left()).toBe(20);
+    // Bought for real: the count says so.
+    Object.assign(now, { used: 100, extra: 150 });
+    expect(await left()).toBe(70);
+  });
+
+  it("follows the plan, not a made-up count, when the report has no count", async () => {
+    const now: ProviderUsage = { used: 15, dailyLimit: 20, extra: 0, day: "2026-12-12" };
+    const { p } = fakeProvider(now);
+    expect((await budgeted(p, NOW)).budget?.left).toBe(3);
+    now.used = null;
+    expect((await budgeted(p, NOW)).budget?.left).toBe(3);
+    // With no count at all the whole day is the limit, and the plan is still a small one.
+    const { p: fresh } = fakeProvider(now);
+    const run = await budgeted(fresh, NOW);
+    expect([run.budget?.left, run.budget?.smallPlan]).toEqual([18, true]);
   });
 });
 
@@ -200,6 +255,123 @@ describe("calls that come back", () => {
     ends[0]?.fail();
     await expect(call).rejects.toMatchObject({ code: "unavailable" });
     expect(other.budget?.left).toBe(17);
+  });
+
+  it("doesn't give back a call that started after the report with one from before it", async () => {
+    const now = { ...usage };
+    const { p, ends } = waiting(now);
+    const a = await budgeted(p, NOW, all);
+    const before = a.provider.dailyBars("A", "2026-01-01");
+    now.used = 3;
+    const b = await budgeted(p, NOW, all);
+    const after = b.provider.dailyBars("B", "2026-01-01");
+    ends[0]?.fail();
+    await expect(before).rejects.toMatchObject({ code: "unavailable" });
+    expect((await budgeted(p, NOW, all)).budget?.left).toBe(16);
+    ends[1]?.ok();
+    await after;
+    expect((await budgeted(p, NOW, all)).budget?.left).toBe(16);
+  });
+
+  it("still gives back the later call when it is the one that fails", async () => {
+    const now = { ...usage };
+    const { p, ends } = waiting(now);
+    const a = await budgeted(p, NOW, all);
+    const before = a.provider.dailyBars("A", "2026-01-01");
+    now.used = 3;
+    const b = await budgeted(p, NOW, all);
+    const after = b.provider.dailyBars("B", "2026-01-01");
+    ends[1]?.fail();
+    await expect(after).rejects.toMatchObject({ code: "unavailable" });
+    ends[0]?.ok();
+    await before;
+    expect((await budgeted(p, NOW, all)).budget?.left).toBe(17);
+  });
+
+  it("doesn't lend a call a later call's refund when the same report comes twice", async () => {
+    const now = { ...usage, used: 5 };
+    const { p, ends } = waiting(now);
+    let refuse = () => {};
+    p.quotes = () =>
+      new Promise((_, reject) => {
+        refuse = () => reject(new ProviderError("rate_limited", "quota", { status: 402 }));
+      });
+    const a = await budgeted(p, NOW, all);
+    const batch = a.provider.quotes(Array.from({ length: 15 }, (_, i) => `S${i}`));
+    // The report leaves nothing to give back: the batch has been counted.
+    now.used = 20;
+    await budgeted(p, NOW, all);
+    now.extra = 14;
+    const b = await budgeted(p, NOW, all);
+    expect(b.budget?.left).toBe(14);
+    const later = b.provider.dailyBars("B", "2026-01-01");
+    await budgeted(p, NOW, all);
+    refuse();
+    await expect(batch).rejects.toMatchObject({ status: 402 });
+    ends[0]?.ok();
+    await later;
+    expect((await budgeted(p, NOW, all)).budget?.left).toBe(13);
+  });
+
+  it("shares what a report leaves room for between the calls under way", async () => {
+    const now = { ...usage };
+    const { p, ends } = waiting(now);
+    const run = await budgeted(p, NOW, all);
+    const calls = ["A", "B", "C"].map((s) => run.provider.dailyBars(s, "2026-01-01"));
+    // Two of the three have been counted: only one can still come back.
+    now.used = 2;
+    await budgeted(p, NOW, all);
+    for (const end of ends) end.fail();
+    await Promise.allSettled(calls);
+    now.used = 0;
+    expect((await budgeted(p, NOW, all)).budget?.left).toBe(18);
+  });
+
+  it("gives back a batch the provider refused for lack of calls, up to what it then reports", async () => {
+    const now = { ...usage, used: 5 };
+    const { p } = fakeProvider(now);
+    const refusal = new ProviderError("rate_limited", "quota reached", { status: 402 });
+    p.quotes = async () => {
+      throw refusal;
+    };
+    const run = await budgeted(p, NOW, all);
+    const symbols = Array.from({ length: 15 }, (_, i) => `S${i}`);
+    await expect(run.provider.quotes(symbols)).rejects.toBe(refusal);
+    // Not to the run itself, which would ask again without end.
+    expect(run.budget?.left).toBe(0);
+    now.used = 6;
+    expect((await budgeted(p, NOW, all)).budget?.left).toBe(14);
+  });
+
+  it("stops asking after a refusal for lack of calls, until a count says there are some", async () => {
+    const now: ProviderUsage = { ...usage };
+    const { p } = fakeProvider(now);
+    const left = async () => (await budgeted(p, NOW, all)).budget?.left;
+    expect(await left()).toBe(20);
+    let asked = 0;
+    p.dailyBars = async () => {
+      asked++;
+      throw new ProviderError("rate_limited", "quota reached", { status: 402 });
+    };
+    now.used = null;
+    for (let i = 0; i < 3; i++) {
+      const run = await budgeted(p, NOW, all);
+      await expect(run.provider.dailyBars("A", "2026-01-01")).rejects.toThrow();
+    }
+    expect(asked).toBe(1);
+    expect(await left()).toBe(0);
+    now.used = 5;
+    expect(await left()).toBe(15);
+  });
+
+  it("keeps the charge of a call refused for going too fast", async () => {
+    const { p } = fakeProvider(usage);
+    p.dailyBars = async () => {
+      throw new ProviderError("rate_limited", "slow down", { status: 429 });
+    };
+    const run = await budgeted(p, NOW, all);
+    await expect(run.provider.dailyBars("A", "2026-01-01")).rejects.toMatchObject({ status: 429 });
+    expect((await budgeted(p, NOW, all)).budget?.left).toBe(19);
   });
 
   it("keeps the quote requests that were answered before one failed", async () => {

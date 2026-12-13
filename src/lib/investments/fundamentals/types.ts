@@ -19,7 +19,7 @@ export interface Fundamentals {
 
 /** Fundamentals with the valuation the price gives, for the prompt and the cards. */
 export interface FundamentalsView extends Fundamentals {
-  /** Trailing EPS over today's price (0.04 = 4%); null when the price or EPS is unusable. */
+  /** Trailing EPS over the latest price (0.04 = 4%); null when the EPS is unusable or the price isn't recent. */
   earningsYield: number | null;
 }
 

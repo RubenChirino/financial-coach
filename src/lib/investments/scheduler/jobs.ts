@@ -175,15 +175,24 @@ async function lastAnalysisAt(userId: number): Promise<number | null> {
   return row?.at ? row.at.getTime() : null;
 }
 
-/** After a refresh: make the reviews with an unreviewed severe signal due now. */
+/**
+ * After a refresh: make the reviews with an unreviewed severe signal due now.
+ * One user's failure doesn't cost the others their check; it fails the job
+ * once all are done, so it is retried.
+ */
 async function escalate(userIds: Iterable<number>, ctx: JobContext): Promise<void> {
+  const errors: unknown[] = [];
   for (const userId of userIds) {
     if (ctx.requested.has(userId)) continue;
-    if (await severeReviewPending(userId, ctx.now)) {
-      ctx.requested.add(userId);
+    try {
+      if (!(await severeReviewPending(userId, ctx.now))) continue;
       await requestRun(`review:${userId}`, ctx.now, userId);
+      ctx.requested.add(userId);
+    } catch (err) {
+      errors.push(err);
     }
   }
+  if (errors.length > 0) throw errors[0];
 }
 
 // ---------------------------------------------------------------------------
@@ -251,6 +260,9 @@ function historyJob(users: readonly number[]): JobDef {
         // Home currency only orders a security's listings; the first user's stands for all.
         const home = users[0] === undefined ? "EUR" : await homeCurrencyOf(users[0]);
         const universe = await refreshUniverse(provider, { now: ctx.now, home });
+        // Everyone, not only who got something new: it also retries holdings whose own refresh
+        // failed, and a check that an earlier run missed is made up here. It reads only the database.
+        await escalate(users, ctx);
         if (!universe.complete && universe.issues.some((i) => isBudgetCode(i.code))) {
           return budgetSpent(HISTORY_EVERY_MS, ctx.now);
         }

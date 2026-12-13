@@ -252,7 +252,9 @@ export function filterClaims(e: Explanation, keep: (c: Claim, about: string) => 
   };
 }
 
-export const isEmpty = (e: Explanation) => e.holdings.size === 0 && e.summary.length === 0;
+/** Nothing to show at all. What is still missing from the rest is up to `gaps`. */
+export const isEmpty = (e: Explanation) =>
+  e.holdings.size === 0 && e.summary.length === 0 && e.continuity.length === 0;
 
 const prose = (claims: readonly Claim[], max: number) =>
   cleanText(claims.map((c) => c.text).join(" "), max) || null;

@@ -72,10 +72,10 @@ const rates = (view: number, cites = ["S:ASML.AS.ret1y"]) => ({
 
 describe("runResearch", () => {
   it("asks three times and clamps the middle view", async () => {
-    const { ctx, prompts } = model([rates(9), rates(2), rates(2)]);
+    const { ctx, prompts } = model([rates(9), rates(1), rates(0)]);
     const out = await runResearch(ctx, [item], registry);
     expect(prompts).toHaveLength(3);
-    expect(out.get("ASML.AS")).toMatchObject({ view: 2, samples: 3, spread: 0 });
+    expect(out.get("ASML.AS")).toMatchObject({ view: 1, samples: 3, spread: 2 });
   });
 
   it("ignores an opinion that rests on no known fact", async () => {

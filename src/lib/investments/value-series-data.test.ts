@@ -389,11 +389,14 @@ describe("portfolio additions", () => {
   });
 
   it("has no change today from an earlier day's quote, which still values the holding", async () => {
+    // Tuesday: Monday's quote is newer than the last close, Friday's.
+    vi.setSystemTime(new Date("2026-12-08T12:00:00Z"));
     await fixture.db
       .update(investListings)
-      .set({ lastPrice: 110, previousClose: 100, lastPriceAt: new Date("2026-12-04T16:00:00Z") })
+      .set({ lastPrice: 110, previousClose: 100, lastPriceAt: new Date("2026-12-07T16:00:00Z") })
       .where(eq(investListings.id, etfId));
     const portfolio = await getPortfolio(USER);
+    vi.setSystemTime(NOW);
     const etf = portfolio.holdings.find((h) => h.listingId === etfId);
     expect([etf?.valueCents, etf?.dayChangeCents]).toEqual([66_000, null]);
     expect(portfolio.dayChange).toBeNull();

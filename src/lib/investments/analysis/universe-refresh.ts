@@ -8,6 +8,7 @@ import { budgeted, refreshRank } from "../providers/budget";
 import { redact } from "../providers/http";
 import type { MarketDataProvider } from "../providers/market-data";
 import {
+  asksDividends,
   hasFeed,
   isFatal,
   issueFor,
@@ -74,7 +75,7 @@ export async function refreshUniverse(
   const { provider, budget } = await budgeted(base, opts.now);
   const lean = budget?.smallPlan ?? false;
   const today = new Date(opts.now).toISOString().slice(0, 10);
-  const { universe } = await loadUniverse(opts.home, opts.held ?? new Set(), today);
+  const { universe } = await loadUniverse(opts.home, opts.held ?? new Set(), today, opts.now);
   const wanted = rotationOrder(
     universe.filter((u) => u.blocked === null || u.symbol === VIX_SYMBOL),
     opts.home,
@@ -103,8 +104,7 @@ export async function refreshUniverse(
       await refreshListing(listing, provider, {
         now: opts.now,
         lean,
-        // Accumulating funds pay no dividends: on a small plan that call is skipped.
-        dividends: !(lean && item.distribution === "acc"),
+        dividends: asksDividends(lean, item.distribution),
         actionsMaxAgeMs: lean && !item.held ? LEAN_ACTIONS_MAX_AGE_MS : undefined,
       });
     } catch (err) {

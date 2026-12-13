@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { universe } from "@/test/invest-fixtures";
 import { buildBaseline } from "../baseline";
-import { checkExplanation, figuresGrounded, withExplanation } from "./claims";
+import { checkExplanation, figuresGrounded, isEmpty, withExplanation } from "./claims";
 import { headlineEvidence, instrumentEvidence, registryOf } from "./evidence";
 import type { ExplainAnswer } from "./schema";
 import { baselinePlan, MAX_REASON_CHARS } from "./validate";
@@ -61,6 +61,25 @@ describe("checkExplanation", () => {
     expect(explanation.holdings.size).toBe(0);
     expect(notes).toEqual([{ code: "dropped_symbol", symbol: "PUMP.AS" }]);
     expect(issues.filter((i) => i.code === "missing_reason")).toHaveLength(3);
+  });
+});
+
+describe("isEmpty", () => {
+  const only = (over: Partial<ExplainAnswer>) =>
+    checkExplanation(answer({ holdings: [], summary: [], ...over }), plan, registry);
+
+  it("keeps an explanation of which only what changed is left", () => {
+    expect(isEmpty(only({}).explanation)).toBe(true);
+    const { explanation, issues } = only({ continuity: [says("Gold came in.")] });
+    expect(isEmpty(explanation)).toBe(false);
+    expect(withExplanation(plan, explanation, (id) => byId.get(id))).toMatchObject({
+      summary: null,
+      continuity: "Gold came in.",
+    });
+    // The rest is still asked for.
+    expect(new Set(issues.map((i) => i.code))).toEqual(
+      new Set(["missing_reason", "missing_summary"]),
+    );
   });
 });
 

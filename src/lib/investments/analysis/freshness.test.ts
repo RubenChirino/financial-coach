@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { UniverseItem } from "../baseline";
-import { baselineItems, completeness, completenessLine, dataAgeDays, isFresh } from "./freshness";
+import {
+  baselineItems,
+  completeness,
+  completenessLine,
+  dataAgeDays,
+  freshPrice,
+  isFresh,
+} from "./freshness";
 
 describe("dataAgeDays", () => {
   it("counts calendar days and is null without a price", () => {
@@ -16,6 +23,14 @@ describe("isFresh", () => {
     expect(isFresh("2026-12-04", "2026-12-11")).toBe(true);
     expect(isFresh("2026-12-04", "2026-12-12")).toBe(false);
     expect(isFresh(null, "2026-12-11")).toBe(false);
+  });
+});
+
+describe("freshPrice", () => {
+  it("is the price while it's current, and nothing after that", () => {
+    const item = { price: 100, priceDay: "2026-12-04" };
+    expect(freshPrice(item, "2026-12-11")).toBe(100);
+    expect(freshPrice(item, "2026-12-12")).toBeNull();
   });
 });
 

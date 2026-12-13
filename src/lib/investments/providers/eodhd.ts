@@ -30,8 +30,9 @@ import { Throttle, withRetry } from "./throttle";
  *  - the per-minute limit is 1200 requests; a spent daily quota answers 402.
  * Checked against the docs on 2026-12-12 (api-limits, user-api, pricing):
  *  - `/user` costs nothing and reports `apiRequests` (calls spent on
- *    `apiRequestsDate`), `dailyRateLimit` and `extraLimit`; the counter
- *    resets at midnight GMT;
+ *    `apiRequestsDate`), `dailyRateLimit` and `extraLimit`, each of them
+ *    optional; the counter resets at midnight GMT;
+ *  - a request refused with 402 is not charged (checked on 2026-12-13);
  *  - EOD, splits and dividends cost 1 call each, a real-time quote 1 per
  *    symbol, search 1, intraday 5;
  *  - Free: 20 calls a day (20 a minute); every paid plan: 100,000 a day;
@@ -98,8 +99,15 @@ const DividendRow = z.object({
   paymentDate: z.string().nullable().optional(),
 });
 
+/** A counter that is missing, blank or negative is unknown, not zero. */
+const counter = z
+  .union([z.number(), z.string().trim().min(1).transform(Number)])
+  .pipe(z.number().min(0))
+  .nullable()
+  .catch(null);
+
 const UserRow = z.object({
-  apiRequests: optNum,
+  apiRequests: counter,
   apiRequestsDate: z.string().nullable().optional(),
   dailyRateLimit: optNum,
   extraLimit: optNum,
@@ -198,7 +206,7 @@ export class EodhdProvider implements MarketDataProvider {
     if (!parsed.success || parsed.data.dailyRateLimit === null) return null;
     const r = parsed.data;
     return {
-      used: Math.max(0, Math.round(r.apiRequests ?? 0)),
+      used: r.apiRequests === null ? null : Math.round(r.apiRequests),
       dailyLimit: Math.max(0, Math.round(r.dailyRateLimit ?? 0)),
       extra: Math.max(0, Math.round(r.extraLimit ?? 0)),
       day: r.apiRequestsDate && isDay(r.apiRequestsDate) ? r.apiRequestsDate : null,
