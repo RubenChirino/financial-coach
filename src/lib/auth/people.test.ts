@@ -182,6 +182,24 @@ describe("adding a person", () => {
     ).toEqual({ ok: false, error: "nameTaken" });
   });
 
+  it("folds the sharp s in either case, when adding and when renaming", async () => {
+    await setupOwner();
+    const add = (name: string) =>
+      createPersonAction(form({ name, pin: "1111", confirm: "1111", language: "es" }));
+    const strasse = await addPerson("Straße");
+    for (const name of ["STRAẞE", "STRASSE", "strasse"]) {
+      expect(await add(name)).toEqual({ ok: false, error: "nameTaken" });
+    }
+    const ana = await addPerson("Ana");
+    expect(await renamePersonAction(form({ id: ana, name: "STRAẞE" }))).toEqual({
+      ok: false,
+      error: "nameTaken",
+    });
+    // Their own name with the capital sharp s is still theirs to take.
+    expect((await renamePersonAction(form({ id: strasse, name: "STRAẞE" }))).ok).toBe(true);
+    expect(await add("Straße")).toEqual({ ok: false, error: "nameTaken" });
+  });
+
   it("lets one of two simultaneous additions of the same name in", async () => {
     await setupOwner();
     const add = (name: string) =>

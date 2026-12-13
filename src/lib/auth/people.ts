@@ -98,10 +98,12 @@ export async function isOwner(userId: number): Promise<boolean> {
  * What makes two names the same person's: case and Unicode form are ignored,
  * accents are not. Stored in `users.name_key`, whose unique index settles a
  * race; SQLite's own `lower()` folds ASCII only, so it would tell "María" and
- * "MARÍA" apart. Upper before lower case, so "ß" and "SS" match too.
+ * "MARÍA" apart. JavaScript has no full case folding, so lower, upper and
+ * lower again: the round trip through upper case turns "ß" and "ẞ" alike into
+ * "ss", and the first lower case gives "ẞ" its "ß" (`toUpperCase` keeps "ẞ").
  */
 export function personNameKey(name: string): string {
-  return name.normalize("NFKC").toUpperCase().toLowerCase().normalize("NFC");
+  return name.normalize("NFKC").toLowerCase().toUpperCase().toLowerCase().normalize("NFC");
 }
 
 /**
