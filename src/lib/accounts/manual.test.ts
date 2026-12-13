@@ -165,3 +165,12 @@ describe("manual accounts in another currency", () => {
     });
   });
 });
+
+describe("a person removed while the request was under way", () => {
+  it("gets the signed-out answer and no account", async () => {
+    await fixture.db.delete(schema.users).where(eq(schema.users.id, USER));
+    expect(await createManualAccountAction(cash)).toEqual({ ok: false, error: "unauthenticated" });
+    expect(await fixture.db.select().from(schema.accounts)).toEqual([]);
+    expect(await fixture.db.select().from(schema.requisitions)).toEqual([]);
+  });
+});

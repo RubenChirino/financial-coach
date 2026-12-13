@@ -57,6 +57,8 @@ const { getUser } = await import("./user");
 const { confirmOwnPin } = await import("./pin-confirm");
 const { deletePerson, UNCASCADED_PERSON_TABLES, wipeLocalInstallation } = await import("./wipe");
 const { MAX_PEOPLE, provisionPinUser } = await import("./people");
+const { isRemovedPerson } = await import("./removed");
+const { appendMessage, startTurn } = await import("@/lib/advisor/conversations");
 const { PROFILE_COOKIE, SESSION_COOKIE } = await import("./constants");
 const { _resetAll } = await import("@/lib/security/rate-limit");
 const { ensureImportedAccount } = await import("@/lib/import/ingest");
@@ -585,6 +587,30 @@ describe("deletePerson", () => {
       sql`select count(*) as n from advisor_messages where conversation_id not in (select id from advisor_conversations)`,
     );
     expect(orphans[0]?.n).toBe(0);
+  });
+
+  it("refuses what a request already under way writes for them afterwards", async () => {
+    await setupOwner();
+    const maria = await addPerson("María");
+    const conversation = await startTurn(maria, null, "hi");
+    await deletePerson(maria);
+
+    const late = [
+      () => startTurn(maria, null, "hi again"),
+      () => fixture.db.insert(s.goals).values({ userId: maria, title: "Trip", targetCents: 1000 }),
+      () => fixture.db.insert(s.importBatches).values({ userId: maria }),
+    ];
+    for (const write of late) {
+      const err = await write().then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(isRemovedPerson(err)).toBe(true);
+    }
+    // Its conversation went with them, so a reply has nothing to hang off.
+    await expect(appendMessage(conversation, "assistant", "hello")).rejects.toThrow();
+    expect(await rowsOf(maria)).toEqual({});
+    expect(await fixture.db.select().from(s.advisorMessages)).toEqual([]);
   });
 });
 

@@ -3,6 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { revalidatePath } from "next/cache";
+import { isRemovedPerson } from "@/lib/auth/removed";
 import { getCurrentSession } from "@/lib/auth/session";
 import { llmRefusalCode, resolveModelForUser } from "@/lib/llm/gateway";
 import { type CsvMappingSpec, parseCsvWithAi, parseCsvWithSpec } from "./ai-mapper";
@@ -252,6 +253,7 @@ async function runImport(text: string, opts: RunImportOptions = {}): Promise<Imp
       },
     };
   } catch (err) {
+    if (isRemovedPerson(err)) return { ok: false, error: "unauthenticated", ai };
     console.error("CSV import failed", err);
     return { ok: false, error: err instanceof Error ? err.message : "unknown", ai };
   }

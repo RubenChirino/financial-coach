@@ -80,8 +80,10 @@ export async function wipeLocalInstallation(
  * Tables whose `user_id` has no `ON DELETE CASCADE` to `users` in the real
  * database: migration 0013 added those columns with `ALTER TABLE`, which
  * can't add a foreign key in SQLite (and `category_rules` got `NO ACTION`).
- * `deletePerson` empties them for the person explicitly; every other table
- * with a `user_id` cascades. `user-cascade.test.ts` holds the schema to this.
+ * The triggers of migration 0042 stand in for it: deleting a user empties
+ * them for that user, and an insert for a user who doesn't exist is refused
+ * (see `isRemovedPerson`). Every other table with a `user_id` cascades.
+ * `user-cascade.test.ts` holds the schema to this.
  */
 export const UNCASCADED_PERSON_TABLES = [
   "category_rules",
@@ -98,24 +100,12 @@ export const UNCASCADED_PERSON_TABLES = [
 
 /**
  * Remove one person from a local install: everything that is theirs and their
- * user row, in ONE atomic batch. Other people's rows are untouched. Children
- * go before parents (`transactions` before `import_batches`, which it points
- * to with `NO ACTION`; rules before the user, likewise); deleting the user
- * row then cascades through the rest, sessions included. Shared caches stay,
- * as in the install wipe. The caller checks who may do this.
+ * user row, in ONE atomic statement. The database does the rest: cascades and
+ * the `users_delete_rows` trigger take their rows, sessions included, and a
+ * write of theirs still under way is refused from then on. Other people's
+ * rows are untouched. Shared caches stay, as in the install wipe. The caller
+ * checks who may do this.
  */
 export async function deletePerson(userId: number): Promise<void> {
-  await db.batch([
-    db.delete(s.categoryRules).where(eq(s.categoryRules.userId, userId)),
-    db.delete(s.transactions).where(eq(s.transactions.userId, userId)),
-    db.delete(s.importBatches).where(eq(s.importBatches.userId, userId)),
-    db.delete(s.recurringSubscriptions).where(eq(s.recurringSubscriptions.userId, userId)),
-    db.delete(s.goals).where(eq(s.goals.userId, userId)),
-    db.delete(s.insights).where(eq(s.insights.userId, userId)),
-    db.delete(s.advisorConversations).where(eq(s.advisorConversations.userId, userId)),
-    db.delete(s.travelCityLabels).where(eq(s.travelCityLabels.userId, userId)),
-    db.delete(s.accounts).where(eq(s.accounts.userId, userId)),
-    db.delete(s.requisitions).where(eq(s.requisitions.userId, userId)),
-    db.delete(s.users).where(eq(s.users.id, userId)),
-  ]);
+  await db.delete(s.users).where(eq(s.users.id, userId));
 }

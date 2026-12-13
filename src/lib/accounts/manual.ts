@@ -11,6 +11,7 @@ import {
   institutions,
   requisitions,
 } from "@/db/schema";
+import { unlessRemoved } from "@/lib/auth/removed";
 import { getCurrentSession } from "@/lib/auth/session";
 import { encryptField, FIELD } from "@/lib/crypto";
 import { isAccountCurrency } from "@/lib/currency/codes";
@@ -179,31 +180,33 @@ export async function createManualAccountAction(
   const invalid = validate(input);
   if (invalid) return { ok: false, error: invalid };
 
-  const requisitionId = await ensureManualRequisition(session.userId, session.encryptionKey);
-  const inserted = await db
-    .insert(accounts)
-    .values({
-      userId: session.userId,
-      requisitionId,
-      providerAccountId: encryptField(
-        `manual-${randomUUID()}`,
-        session.encryptionKey,
-        FIELD.accountRef,
-      ),
-      name: input.name.trim().slice(0, 80),
-      kind: input.kind,
-      isManual: true,
-      balanceCents: normalizeBalance(input.kind, input.balanceCents),
-      currency: input.currency.trim().toUpperCase(),
-      ...extraColumns(input),
-    })
-    .returning({ id: accounts.id });
+  return unlessRemoved(async () => {
+    const requisitionId = await ensureManualRequisition(session.userId, session.encryptionKey);
+    const inserted = await db
+      .insert(accounts)
+      .values({
+        userId: session.userId,
+        requisitionId,
+        providerAccountId: encryptField(
+          `manual-${randomUUID()}`,
+          session.encryptionKey,
+          FIELD.accountRef,
+        ),
+        name: input.name.trim().slice(0, 80),
+        kind: input.kind,
+        isManual: true,
+        balanceCents: normalizeBalance(input.kind, input.balanceCents),
+        currency: input.currency.trim().toUpperCase(),
+        ...extraColumns(input),
+      })
+      .returning({ id: accounts.id });
 
-  await syncRatesFor(session.userId, input.currency);
-  await snapshotBalances(session.userId).catch(() => 0);
-  revalidatePath("/");
-  revalidatePath("/banks");
-  return { ok: true, accountId: inserted[0]?.id };
+    await syncRatesFor(session.userId, input.currency);
+    await snapshotBalances(session.userId).catch(() => 0);
+    revalidatePath("/");
+    revalidatePath("/banks");
+    return { ok: true, accountId: inserted[0]?.id };
+  });
 }
 
 export async function updateManualAccountAction(

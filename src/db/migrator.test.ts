@@ -193,12 +193,16 @@ describe("applyMigrations", () => {
     await client.execute("PRAGMA foreign_keys = ON");
 
     expect(await applyMigrations(client, real)).toContain("0039_target_currency");
-    for (const table of ["budgets", "goals"]) {
+    // 0042, also applied here, then removes the goal of the user who is gone.
+    for (const [table, gone] of [
+      ["budgets", [[3, "EUR"]]],
+      ["goals", []],
+    ] as const) {
       const rows = await client.execute(`SELECT user_id, currency FROM ${table} ORDER BY user_id`);
       expect(rows.rows.map((r) => [Number(r.user_id), r.currency])).toEqual([
         [1, "EUR"],
         [2, "USD"],
-        [3, "EUR"],
+        ...gone,
       ]);
     }
     client.close();
