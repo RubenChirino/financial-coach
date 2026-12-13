@@ -193,23 +193,32 @@ export class Book {
     }
   }
 
-  /** Trades to `target` (shares of the portfolio; the rest is cash) and pays the fees. */
-  rebalance(target: ReadonlyMap<number, number>): void {
+  /**
+   * Trades to `target` (shares of the portfolio; the rest is cash) and pays the
+   * fees. What is held of a `closed` instrument stays as it is: no order, no
+   * fee out of it, and less for the others when it was meant to be sold.
+   */
+  rebalance(target: ReadonlyMap<number, number>, closed: ReadonlySet<number> = new Set()): void {
     const total = this.value;
+    const open = [...target].filter(([id, w]) => w > 0 && !closed.has(id));
+    const before = new Map([...this.held].filter(([id]) => !closed.has(id)));
+    let free = this.cash;
+    for (const v of before.values()) free += v;
+    const wanted = open.reduce((s, [, w]) => s + w * total, 0);
+    const scale = wanted > free ? free / wanted : 1;
+    const after = new Map(open.map(([id, w]) => [id, w * total * scale]));
     let traded = 0;
-    for (const id of new Set([...this.held.keys(), ...target.keys()])) {
-      traded += Math.abs((target.get(id) ?? 0) * total - (this.held.get(id) ?? 0));
+    for (const id of new Set([...before.keys(), ...after.keys()])) {
+      traded += Math.abs((after.get(id) ?? 0) - (before.get(id) ?? 0));
     }
     const fee = traded * this.feeRate;
-    const left = total - fee;
-    this.held.clear();
-    let invested = 0;
-    for (const [id, w] of target) {
-      if (w <= 0) continue;
-      this.held.set(id, w * left);
-      invested += w;
+    const paid = free > 0 ? (free - fee) / free : 1;
+    for (const id of before.keys()) this.held.delete(id);
+    this.cash = free * paid;
+    for (const [id, v] of after) {
+      this.held.set(id, v * paid);
+      this.cash -= v * paid;
     }
-    this.cash = (1 - invested) * left;
     this.costs += fee / total;
     if (this.built) this.turnover += traded / total / 2;
     this.built = true;
@@ -333,20 +342,14 @@ function fill(
   day: string,
   returns: DayReturns,
 ): boolean {
-  const owned = book.weights();
   const closed = new Set<number>();
-  for (const id of new Set([...owned.keys(), ...target.keys()])) {
+  for (const id of new Set([...book.weights().keys(), ...target.keys()])) {
     const own = returns.get(id);
     if (own?.has(day)) continue;
     if (own && [...own.keys()].some((d) => d > day)) return false;
     closed.add(id);
   }
-  const stuck = [...owned].filter(([id]) => closed.has(id));
-  const open = [...target].filter(([id]) => !closed.has(id));
-  const sum = (rows: readonly (readonly [number, number])[]) => rows.reduce((s, [, w]) => s + w, 0);
-  // What can't be sold leaves less for the rest.
-  const scale = Math.min(1, (1 - sum(stuck)) / Math.max(sum(open), 1e-9));
-  book.rebalance(new Map([...stuck, ...open.map(([id, w]) => [id, w * scale] as const)]));
+  book.rebalance(target, closed);
   return true;
 }
 

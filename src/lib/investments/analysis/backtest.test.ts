@@ -231,6 +231,24 @@ describe("Book", () => {
     expect(book.weights().size).toBe(0);
   });
 
+  it("leaves a closed instrument as it is and takes the fees from the rest", () => {
+    const book = new Book(new Map(), 0.01);
+    book.rebalance(new Map([[1, 0.6]]));
+    const value = () => (book.weights().get(1) ?? 0) * book.value;
+    const held = value();
+    const total = book.value;
+    // The plan sells it and puts everything in another: only the cash can move.
+    book.rebalance(new Map([[2, 1]]), new Set([1]));
+    expect(value()).toBeCloseTo(held, 12);
+    expect(book.value).toBeCloseTo(total - (total - held) * 0.01, 12);
+    expect((book.weights().get(1) ?? 0) + (book.weights().get(2) ?? 0)).toBeCloseTo(1, 12);
+    // Nor is it bought.
+    const empty = new Book(new Map(), 0.01);
+    empty.rebalance(new Map([[1, 0.6]]), new Set([1]));
+    expect(empty.weights().size).toBe(0);
+    expect(empty.value).toBe(1);
+  });
+
   it("lets cash earn its rate", () => {
     const book = new Book(new Map(), 0);
     book.step("d1", 1.02);
