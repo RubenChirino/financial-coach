@@ -15,6 +15,21 @@ const testEnv: Record<string, unknown> = {
 vi.mock("@/lib/env", () => ({ env: () => testEnv }));
 // The test inserts its own small universe instead of the seeds.
 vi.mock("@/lib/investments/universe", () => ({ ensureUniverse: async () => {} }));
+let viewer = 0;
+vi.mock("@/lib/auth/session", () => ({ getCurrentSession: async () => ({ userId: viewer }) }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+/** Runs just before the proposals of a saved run are stored. */
+let beforeStoring: (() => Promise<void>) | null = null;
+vi.mock("../proposals", async (original) => {
+  const real = await original<typeof import("../proposals")>();
+  return {
+    ...real,
+    storeProposals: async (...args: Parameters<typeof real.storeProposals>) => {
+      await beforeStoring?.();
+      return real.storeProposals(...args);
+    },
+  };
+});
 
 const schema = await import("@/db/schema");
 const { CloudConsentRequired, LlmBadAnswer } = await import("@/lib/llm/gateway");
@@ -22,6 +37,7 @@ const { MODEL_TIME_MS, runAnalysis, startAnalysisRow, regimeFacts, STALE_RUN_MS 
   "./run"
 );
 const { getRecommendations } = await import("../recommendations");
+const { analysisStatusAction } = await import("../recommend-actions");
 const decisions = await import("./decisions");
 const { TIERS } = await import("../types");
 type LlmHandle = import("@/lib/llm/gateway").LlmHandle;
@@ -1009,6 +1025,34 @@ describe("analysis run", () => {
       .from(schema.investAnalyses)
       .where(eq(schema.investAnalyses.id, a.analysisId));
     expect(old).toMatchObject({ status: "failed", skipReason: "timed_out" });
+  });
+});
+
+describe("the status poll", () => {
+  it("says a run is done only once its proposals are stored", async () => {
+    const user = await newUser({ holds: true });
+    viewer = user;
+    let during: unknown;
+    let stored: string | undefined;
+    beforeStoring = async () => {
+      const [row] = await fixture.db
+        .select({ id: schema.investAnalyses.id, status: schema.investAnalyses.status })
+        .from(schema.investAnalyses)
+        .where(eq(schema.investAnalyses.userId, user));
+      stored = row?.status;
+      during = await analysisStatusAction(row!.id);
+    };
+    try {
+      const row = await analyze(user, true, scripted().resolveModel);
+      expect(stored).toBe("ok");
+      expect(during).toMatchObject({ ok: true, data: { status: "running", step: "saving" } });
+      expect(await analysisStatusAction(row.id)).toMatchObject({
+        ok: true,
+        data: { status: "ok", step: null },
+      });
+    } finally {
+      beforeStoring = null;
+    }
   });
 });
 

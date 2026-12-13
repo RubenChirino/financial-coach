@@ -82,11 +82,15 @@ export async function analysisStatusAction(id: number): Promise<ActionResult<Ana
     const running = row.status === "running";
     const dead =
       running && (row.startedAt === null || Date.now() - row.startedAt.getTime() >= STALE_RUN_MS);
+    const step = analysisStep(analysisId);
+    // Saved, but still storing the instruments it proposes: the page refreshes
+    // once when a run ends, and would miss them.
+    const finishing = (row.status === "ok" || row.status === "skipped") && step !== null;
     return {
       ok: true,
       data: {
-        status: dead ? "failed" : row.status,
-        step: running && !dead ? analysisStep(analysisId) : null,
+        status: dead ? "failed" : finishing ? "running" : row.status,
+        step: (running && !dead) || finishing ? step : null,
         skipReason: dead ? "timed_out" : row.skipReason,
       },
     };
