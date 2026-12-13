@@ -20,6 +20,7 @@ import {
   type PlacedClaim,
 } from "./claims";
 import {
+  comparable,
   type Evidence,
   type Registry,
   registryOf,
@@ -266,9 +267,14 @@ export interface MarketBrief {
 export async function runBrief(
   ctx: StageContext,
   llm: LlmHandle,
-  input: BriefInput,
+  asked: BriefInput,
   registry: Registry,
 ): Promise<MarketBrief | null> {
+  // A view compares: without facts on both sides there is nothing to ask, whatever a model would say.
+  const input = {
+    ...asked,
+    exposures: asked.exposures.filter((e) => comparable(e.facts, e.versus.facts)),
+  };
   const { market, assumptions, headlines } = input;
   const answers = await ensemble(ctx, llm, "brief", briefPrompt(input), BriefAnswer);
   const ranks = answers.flatMap((a) => {
@@ -303,14 +309,19 @@ export async function runBrief(
 // Stage 2: instrument research
 // ---------------------------------------------------------------------------
 
-/** What the model makes of each instrument, by symbol; one it said nothing usable about is absent. */
+/**
+ * What the model makes of each instrument, by symbol. One it said nothing
+ * usable about is absent, and so is one without a fund to compare it with.
+ */
 export async function runResearch(
   ctx: StageContext,
   items: readonly ResearchItem[],
   registry: Registry,
 ): Promise<Map<string, Consensus>> {
   const out = new Map<string, Consensus>();
-  const asked = items.slice(0, BATCH_SIZE * MAX_BATCHES);
+  const asked = items
+    .filter((i) => i.versus !== null && comparable(i.facts, i.versus.facts))
+    .slice(0, BATCH_SIZE * MAX_BATCHES);
   for (let i = 0; i < asked.length; i += BATCH_SIZE) {
     const batch = asked.slice(i, i + BATCH_SIZE);
     const llm = await ctx.resolve("invest-research");

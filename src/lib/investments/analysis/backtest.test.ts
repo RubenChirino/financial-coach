@@ -12,6 +12,7 @@ import {
   forwardReturn,
   MIN_BACKTEST_MONTHS,
   monthEnds,
+  publishedBy,
   rankCorrelation,
   replay,
   runBacktest,
@@ -86,6 +87,19 @@ describe("what was known on a day", () => {
     expect(upTo(points, "2026-02-01")).toHaveLength(3);
   });
 
+  it("leaves out a rate that wasn't published yet, across a holiday too", () => {
+    const rates = ["2024-03-26", "2024-03-27", "2024-03-28", "2024-04-02"].map((day) => ({
+      day,
+      value: 3.9,
+    }));
+    const last = (day: string) => publishedBy(rates, day).at(-1)?.day;
+    expect(last("2024-03-28")).toBe("2024-03-27");
+    // Good Friday: Thursday's value comes out after Easter Monday.
+    expect(last("2024-03-29")).toBe("2024-03-27");
+    expect(last("2024-04-01")).toBe("2024-03-27");
+    expect(last("2024-04-02")).toBe("2024-03-28");
+  });
+
   it("keeps month ends that have a trading day after them", () => {
     expect(monthEnds(["2026-01-29", "2026-01-30", "2026-02-02", "2026-02-27"])).toEqual([
       "2026-01-30",
@@ -152,9 +166,17 @@ describe("a replay's orders", () => {
     const late = run({ "WRLD.XETRA": (i) => (i === 11 ? null : i > 11 ? 110 : 100) }, [at(10)]);
     expect(late.points[0]).toEqual({ day: addDays(at(11), -1), value: expect.closeTo(1, 3) });
     expect(Math.max(...late.points.map((p) => p.value))).toBeLessThan(1.001);
-    // One that has closed for good holds nothing up.
+  });
+
+  it("never trade an instrument that has closed for good, nor wait for it", () => {
+    const all = run({}, [at(10)]);
+    // Never bought: its share stays in cash and pays no fee.
     const gone = run({ "WRLD.XETRA": (i) => (i > 10 ? null : 100) }, [at(10)]);
     expect(gone.costs).toBeGreaterThan(0);
+    expect(gone.costs).toBeLessThan(all.costs / 2);
+    // Held when it closes, and dropped from the next plan: it stays, unsold.
+    const stuck = run({ "WRLD.XETRA": (i) => (i > 30 ? null : 100) }, [at(10), at(60)]);
+    expect(stuck.turnover).toBeLessThan(0.01);
   });
 
   it("aren't sent again while the plan stays and its bands hold", () => {

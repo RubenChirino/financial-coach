@@ -377,8 +377,8 @@ const CRITIC_INSTRUCTIONS = instructions(
   ],
 );
 
-/** Text inside a claim can't open or close a block. */
-const plainClaim = (s: string) => redact(s).replace(/<<<|>>>/g, "‹");
+/** Text inside a claim or a fact can't open or close a block. */
+const plain = (s: string) => s.replace(/<<<|>>>/g, "‹");
 
 export function criticPrompt(
   claims: readonly CriticClaim[],
@@ -392,9 +392,10 @@ export function criticPrompt(
       "CLAIMS (data):",
       "<<<",
       ...claims.flatMap((c) => [
-        `${c.id} | about ${c.about} | ${plainClaim(c.text)}`,
+        `${c.id} | about ${c.about} | ${plain(redact(c.text))}`,
+        // Facts as they are: computed ones keep their figures, and headlines were redacted on entry.
         ...c.cites.map(
-          (e) => `    fact ${e.id}${e.symbol ? ` (${e.symbol})` : ""}: ${plainClaim(e.text)}`,
+          (e) => `    fact ${e.id}${e.symbol ? ` (${e.symbol})` : ""}: ${plain(e.text)}`,
         ),
         ...(c.cites.length === 0 ? ["    no facts cited"] : []),
       ]),

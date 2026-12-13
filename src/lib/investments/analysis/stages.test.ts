@@ -53,7 +53,10 @@ const stock = { ...items.asml, kind: "stock" as const };
 const item = {
   candidate: stock,
   facts: instrumentEvidence(stock),
-  versus: null,
+  versus: {
+    symbol: "WRLD.XETRA",
+    facts: instrumentEvidence({ ...items.wrld, kind: "core" as const }),
+  },
   headlines: [],
 } as unknown as Parameters<typeof runResearch>[1][number];
 const registry = registryOf(item.facts);
@@ -93,7 +96,7 @@ describe("runResearch", () => {
   });
 
   it("only lets an instrument rest on its own facts and headlines", async () => {
-    const other = instrumentEvidence({ ...items.wrld, kind: "core" as const });
+    const other = instrumentEvidence({ ...items.bond, kind: "core" as const });
     const news = headlineEvidence(
       ["N1", "N2"].map((id) => ({
         id,
@@ -109,23 +112,28 @@ describe("runResearch", () => {
       const { ctx } = model([rates(1, cites), rates(1, cites), rates(1, cites)]);
       return (await runResearch(ctx, [own], all)).get("ASML.AS")?.cites;
     };
-    expect(other.map((e) => e.id)).toContain("S:WRLD.XETRA.ret1y");
-    expect(await rated(["S:WRLD.XETRA.ret1y"])).toBeUndefined();
+    expect(other.map((e) => e.id)).toContain("S:BOND.XETRA.ret1y");
+    expect(await rated(["S:BOND.XETRA.ret1y"])).toBeUndefined();
     expect(await rated(["N2"])).toBeUndefined();
-    expect(await rated(["N1", "S:WRLD.XETRA.ret1y"])).toEqual(["N1"]);
+    expect(await rated(["N1", "S:BOND.XETRA.ret1y"])).toEqual(["N1"]);
   });
 
   it("shows the broad fund a view is against, and lets the view cite it", async () => {
-    const versus = {
-      symbol: "WRLD.XETRA",
-      facts: instrumentEvidence({ ...items.wrld, kind: "core" as const }),
-    };
     const both = rates(1, ["S:ASML.AS.ret1y", "S:WRLD.XETRA.ret1y"]);
     const { ctx, prompts } = model([both, both, both]);
-    const out = await runResearch(ctx, [{ ...item, versus }], registry);
+    const out = await runResearch(ctx, [item], registry);
     expect(prompts[0]).toContain("| versus WRLD.XETRA |");
     expect(prompts[0]).toMatch(/BROAD FUNDS.*\n- WRLD\.XETRA \| S:WRLD\.XETRA\.\* ret1m/);
     expect(out.get("ASML.AS")?.cites).toEqual(["S:ASML.AS.ret1y", "S:WRLD.XETRA.ret1y"]);
+  });
+
+  it("has no view, and asks for none, without the fund's returns to compare", async () => {
+    const bare = { symbol: "WRLD.XETRA", facts: [] };
+    for (const versus of [null, bare]) {
+      const { ctx, prompts } = model([rates(2), rates(2), rates(2)]);
+      expect((await runResearch(ctx, [{ ...item, versus }], registry)).size).toBe(0);
+      expect(prompts).toEqual([]);
+    }
   });
 
   it("takes personal details out of a headline", async () => {
@@ -188,6 +196,20 @@ describe("runBrief", () => {
     const input = { market: vix, assumptions: [], exposures: [], headlines: [] };
     const b = await runBrief(ctx, handle, { ...input, language: "es" }, registryOf(vix));
     expect(b?.drivers.map((d) => d.text)).toEqual(["El VIX está en 17,3.", "It is calm."]);
+  });
+
+  it("takes no view on an exposure whose anchor has no returns, whatever the model says", async () => {
+    const facts = instrumentEvidence(stock);
+    const view = { view: 2, confidence: 0.9, reason: "Strong.", cites: ["S:ASML.AS.ret1y"] };
+    const answer = { ...reads("mixed"), exposures: [{ exposure: "eq_us_tech", ...view }] };
+    const ask = async (versus: typeof item.versus & object) => {
+      const { ctx, handle } = model([answer, answer, answer]);
+      const exposures = [{ exposure: "eq_us_tech", fund: "ASML.AS", facts, versus }];
+      const input = { market, assumptions: [], exposures, headlines: [], language: "es" as const };
+      return (await runBrief(ctx, handle, input, registryOf(market)))?.exposures.size;
+    };
+    expect(await ask(item.versus!)).toBe(1);
+    expect(await ask({ symbol: "WRLD.XETRA", facts: [] })).toBe(0);
   });
 
   it("gives no reasons for a reading that no answer gave", async () => {

@@ -60,6 +60,14 @@ export function shownEvidence(
   );
 }
 
+/** Whether two instruments have a return over the same period: without one, neither can be called better. */
+export function comparable(a: readonly Evidence[], b: readonly Evidence[]): boolean {
+  const periods = (facts: readonly Evidence[]) =>
+    facts.flatMap((f) => (f.stat?.key.startsWith("ret") ? [f.stat.key] : []));
+  const other = new Set(periods(b));
+  return periods(a).some((key) => other.has(key));
+}
+
 const FUNDAMENTAL_KEYS: ReadonlySet<StatKey> = new Set<StatKey>([
   "revGrowth",
   "netMargin",
@@ -161,7 +169,7 @@ export function planEvidence(p: PlanFacts): Evidence[] {
     add("vol", `the plan's volatility is ${pct1(p.risk.volatility)} a year`);
     add(
       "cvar",
-      `in its worst 5% of weeks it lost ${pct1(p.risk.cvar95Week)} on average (0.0% when even those gained)`,
+      `in its worst 5% of weeks it lost ${pct1(p.risk.cvar95Week)} on average (a gain counts as 0.0%)`,
     );
     add(
       "drawdown",

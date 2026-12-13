@@ -61,8 +61,6 @@ export const MIN_BACKTEST_MONTHS = 24;
 const MIN_RANKED = MIN_PEERS + 1;
 const WEEKS_PER_YEAR = 52;
 const DAYS_PER_YEAR = 365.25;
-/** The ECB and the Fed publish a day's value on the next working day, dated the day it describes. */
-const PUBLISHED_AFTER_DAYS = 1;
 /** A close this many days after the one wanted no longer stands for it. */
 const MAX_WAIT_DAYS = 7;
 
@@ -84,6 +82,14 @@ export function upTo<T extends { day: string }>(points: readonly T[], day: strin
   }
   return points.slice(0, lo);
 }
+
+/**
+ * The rates that were out by `day`. The ECB and the Fed publish a day's value
+ * on their next working day, which is the day the next value is dated. So the
+ * latest one on or before `day` wasn't out yet, whatever holidays came between.
+ */
+export const publishedBy = (points: readonly MacroPoint[], day: string): MacroPoint[] =>
+  upTo(points, day).slice(0, -1);
 
 export interface Snapshot {
   day: string;
@@ -114,8 +120,7 @@ export function snapshotAt(input: BacktestInput, day: string): Snapshot {
     });
     weekly.set(item.listingId, weeklyLevels(total));
   }
-  const published = addDays(day, -PUBLISHED_AFTER_DAYS);
-  const points = new Map([...input.macro].map(([id, p]) => [id, upTo(p, published)]));
+  const points = new Map([...input.macro].map(([id, p]) => [id, publishedBy(p, day)]));
   return { day, sources, weekly, macro: macroSnapshot(points, day) };
 }
 
@@ -317,27 +322,31 @@ function drifted(tier: Tier, plan: TierPlan, owned: ReadonlyMap<number, number>)
 }
 
 /**
- * Whether every instrument an order touches has a close on `day` to fill at.
- * One that never trades again doesn't hold up the rest: its last price stands.
+ * Fills the orders that take the book to `target`, or says it has to wait for
+ * a close of an instrument they touch. One that never trades again holds
+ * nothing up and isn't traded: what is held of it stays, and what was to be
+ * bought stays in cash.
  */
-function canFill(ids: Iterable<number>, day: string, returns: DayReturns): boolean {
-  for (const id of ids) {
-    const own = returns.get(id);
-    if (!own || own.has(day)) continue;
-    if ([...own.keys()].some((d) => d > day)) return false;
-  }
-  return true;
-}
-
-/** Fills the orders that take the book to `target`, if the day allows it. */
 function fill(
   book: Book,
   target: ReadonlyMap<number, number>,
   day: string,
   returns: DayReturns,
 ): boolean {
-  if (!canFill(new Set([...book.weights().keys(), ...target.keys()]), day, returns)) return false;
-  book.rebalance(target);
+  const owned = book.weights();
+  const closed = new Set<number>();
+  for (const id of new Set([...owned.keys(), ...target.keys()])) {
+    const own = returns.get(id);
+    if (own?.has(day)) continue;
+    if (own && [...own.keys()].some((d) => d > day)) return false;
+    closed.add(id);
+  }
+  const stuck = [...owned].filter(([id]) => closed.has(id));
+  const open = [...target].filter(([id]) => !closed.has(id));
+  const sum = (rows: readonly (readonly [number, number])[]) => rows.reduce((s, [, w]) => s + w, 0);
+  // What can't be sold leaves less for the rest.
+  const scale = Math.min(1, (1 - sum(stuck)) / Math.max(sum(open), 1e-9));
+  book.rebalance(new Map([...stuck, ...open.map(([id, w]) => [id, w * scale] as const)]));
   return true;
 }
 
