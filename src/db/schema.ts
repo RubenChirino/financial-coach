@@ -385,6 +385,38 @@ export const balanceHistory = sqliteTable(
   ],
 );
 
+/**
+ * The yearly interest a money account (`bank`, `cash`) earns, as a history:
+ * each row holds from its day until the next row, so changing the rate never
+ * rewrites what was estimated before. A NULL rate means the account stopped
+ * earning that day. One row per account per UTC day; a second change that day
+ * replaces it. Interest is only estimated from this, never added to a balance.
+ * See `src/lib/interest/`.
+ */
+export const accountInterestRates = sqliteTable(
+  "account_interest_rates",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: integer("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    /** Yearly rate (AER) in basis points; NULL from this day on = no interest. */
+    rateBps: integer("rate_bps"),
+    /** The curated bank entry it came from (`src/lib/interest/catalog.ts`); NULL = typed. */
+    catalogKey: text("catalog_key"),
+    /** Start of the UTC day the rate holds from. */
+    effectiveFrom: integer("effective_from", { mode: "timestamp_ms" }).notNull(),
+    createdAt: timestamp("created_at"),
+  },
+  (t) => [
+    index("account_interest_rates_user_idx").on(t.userId),
+    uniqueIndex("account_interest_rates_account_day_uniq").on(t.accountId, t.effectiveFrom),
+  ],
+);
+
 export const categories = sqliteTable("categories", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   slug: text("slug").notNull().unique(),

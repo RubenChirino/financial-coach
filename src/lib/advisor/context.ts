@@ -30,7 +30,12 @@ import {
   targetInHome,
   totalsInHome,
 } from "@/lib/transactions/totals";
-import { type AdvisorDebts, type AdvisorSizing, advisorMoney } from "./money-context";
+import {
+  type AdvisorDebts,
+  type AdvisorInterest,
+  type AdvisorSizing,
+  advisorMoney,
+} from "./money-context";
 
 export interface AdvisorContext {
   generatedAt: string;
@@ -53,6 +58,8 @@ export interface AdvisorContext {
   debts: AdvisorDebts | null;
   /** The app's own answer to "how much can I invest"; it already accounts for debts. */
   investmentSizing: AdvisorSizing | null;
+  /** Estimated interest on bank and cash accounts with a rate; null when none has one. */
+  interest: AdvisorInterest | null;
   months: AdvisorMonth[];
   topMerchants: AdvisorMerchant[];
   budgets: AdvisorBudget[];
@@ -243,6 +250,7 @@ export async function buildAdvisorContext(opts: {
     },
     debts: money.debts,
     investmentSizing: money.investmentSizing,
+    interest: money.interest,
     months,
     topMerchants,
     budgets: budgetRows,

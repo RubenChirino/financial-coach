@@ -15,6 +15,8 @@ import { unlessRemoved } from "@/lib/auth/removed";
 import { getCurrentSession } from "@/lib/auth/session";
 import { encryptField, FIELD } from "@/lib/crypto";
 import { isAccountCurrency } from "@/lib/currency/codes";
+import { catalogEntry } from "@/lib/interest/catalog";
+import { MAX_INTEREST_BPS, setInterestRate } from "@/lib/interest/rates";
 import { ensureFxRates, homeCurrencyOf } from "./balances";
 import { snapshotBalances } from "./history";
 import { MANUAL_INSTITUTION_GCID } from "./local-institutions";
@@ -43,6 +45,10 @@ export interface ManualAccountInput {
   debtRateBps?: number | null;
   /** Debts only: the minimum monthly payment in cents; null when none. */
   debtMinPaymentCents?: number | null;
+  /** Money accounts only: yearly interest (AER) in basis points; null = none. */
+  interestRateBps?: number | null;
+  /** The curated bank entry the rate came from; null when typed. */
+  interestCatalogKey?: string | null;
 }
 
 export interface ManualAccountResult {
@@ -60,6 +66,8 @@ export interface ManualAccountRow {
   purpose: AccountPurpose | null;
   debtRateBps: number | null;
   debtMinPaymentCents: number | null;
+  interestRateBps?: number | null;
+  interestCatalogKey?: string | null;
 }
 
 /** Kinds that hold money and can have a purpose. */
@@ -105,7 +113,31 @@ function validate(input: ManualAccountInput): string | null {
   }
   const min = input.debtMinPaymentCents;
   if (min != null && (!Number.isInteger(min) || min < 0)) return "invalidMinPayment";
+  const interest = input.interestRateBps;
+  if (
+    interest != null &&
+    (!Number.isInteger(interest) || interest < 0 || interest > MAX_INTEREST_BPS)
+  ) {
+    return "invalidInterestRate";
+  }
+  if (input.interestCatalogKey != null && !catalogEntry(input.interestCatalogKey)) {
+    return "invalidInterestBank";
+  }
   return null;
+}
+
+/**
+ * The interest to store for an input: none unless it holds money; the bank
+ * entry only when it is in the account's currency (the currency may have
+ * changed after the bank was picked), and with no rate there is no bank.
+ */
+function interestOf(input: ManualAccountInput): { rateBps: number | null; key: string | null } {
+  if (!PURPOSE_KINDS.has(input.kind) || input.interestRateBps == null) {
+    return { rateBps: null, key: null };
+  }
+  const entry = catalogEntry(input.interestCatalogKey);
+  const sameCurrency = entry?.currency === input.currency.trim().toUpperCase();
+  return { rateBps: input.interestRateBps, key: entry && sameCurrency ? entry.key : null };
 }
 
 /**
@@ -200,12 +232,17 @@ export async function createManualAccountAction(
         ...extraColumns(input),
       })
       .returning({ id: accounts.id });
+    const accountId = inserted[0]?.id;
+    if (accountId !== undefined) {
+      const interest = interestOf(input);
+      await setInterestRate(session.userId, accountId, interest.rateBps, interest.key);
+    }
 
     await syncRatesFor(session.userId, input.currency);
     await snapshotBalances(session.userId).catch(() => 0);
     revalidatePath("/");
     revalidatePath("/banks");
-    return { ok: true, accountId: inserted[0]?.id };
+    return { ok: true, accountId };
   });
 }
 
@@ -219,7 +256,7 @@ export async function updateManualAccountAction(
   const invalid = validate(input);
   if (invalid) return { ok: false, error: invalid };
 
-  await db
+  const updated = await db
     .update(accounts)
     .set({
       name: input.name.trim().slice(0, 80),
@@ -234,7 +271,11 @@ export async function updateManualAccountAction(
         eq(accounts.userId, session.userId),
         eq(accounts.isManual, true),
       ),
-    );
+    )
+    .returning({ id: accounts.id });
+  if (updated.length === 0) return { ok: false, error: "invalidAccount" };
+  const interest = interestOf(input);
+  await setInterestRate(session.userId, accountId, interest.rateBps, interest.key);
 
   await syncRatesFor(session.userId, input.currency);
   await snapshotBalances(session.userId).catch(() => 0);
@@ -271,6 +312,50 @@ export async function setAccountPurposeAction(
     )
     .returning({ id: accounts.id });
   if (updated.length === 0) return { ok: false, error: "invalidAccount" };
+  revalidatePath("/");
+  revalidatePath("/banks");
+  return { ok: true, accountId };
+}
+
+/**
+ * Sets the yearly interest a bank or cash account earns from today, from a
+ * picked bank (`catalogKey`, which must be in the account's currency) or a
+ * typed rate; a null rate clears it. Works for bank-linked accounts too.
+ */
+export async function setAccountInterestAction(
+  accountId: number,
+  input: { rateBps: number | null; catalogKey: string | null },
+): Promise<ManualAccountResult> {
+  const session = await getCurrentSession();
+  if (!session) return { ok: false, error: "unauthenticated" };
+  if (session.isGuest) return { ok: false, error: "guestReadOnly" };
+  if (!Number.isInteger(accountId)) return { ok: false, error: "invalidAccount" };
+  const { rateBps } = input;
+  if (
+    rateBps !== null &&
+    (!Number.isInteger(rateBps) || rateBps < 0 || rateBps > MAX_INTEREST_BPS)
+  ) {
+    return { ok: false, error: "invalidInterestRate" };
+  }
+  const entry = catalogEntry(input.catalogKey);
+  if (input.catalogKey != null && !entry) return { ok: false, error: "invalidInterestBank" };
+  const [account] = await db
+    .select({ currency: accounts.currency })
+    .from(accounts)
+    .where(
+      and(
+        eq(accounts.id, accountId),
+        eq(accounts.userId, session.userId),
+        inArray(accounts.kind, ["bank", "cash"]),
+      ),
+    )
+    .limit(1);
+  if (!account) return { ok: false, error: "invalidAccount" };
+  if (entry && entry.currency !== account.currency.toUpperCase()) {
+    return { ok: false, error: "invalidInterestBank" };
+  }
+  const ok = await setInterestRate(session.userId, accountId, rateBps, entry?.key ?? null);
+  if (!ok) return { ok: false, error: "invalidAccount" };
   revalidatePath("/");
   revalidatePath("/banks");
   return { ok: true, accountId };

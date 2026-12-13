@@ -19,8 +19,13 @@ vi.mock("@/lib/auth/session", () => ({
 
 const schema = await import("@/db/schema");
 const { eq } = await import("drizzle-orm");
-const { createManualAccountAction, setAccountPurposeAction, updateManualAccountAction } =
-  await import("./manual");
+const {
+  createManualAccountAction,
+  setAccountInterestAction,
+  setAccountPurposeAction,
+  updateManualAccountAction,
+} = await import("./manual");
+const { currentRates } = await import("@/lib/interest/rates");
 const { setDebtPlanMonthlyAction } = await import("@/lib/debts/actions");
 
 const read = async (id: number) => {
@@ -34,7 +39,8 @@ const debt = { name: "Card", kind: "loan", balanceCents: 120_000, currency: "EUR
 beforeEach(async () => {
   guest = false;
   await fixture.client.executeMultiple(`
-    DELETE FROM balance_history; DELETE FROM accounts; DELETE FROM requisitions;
+    DELETE FROM balance_history; DELETE FROM account_interest_rates; DELETE FROM accounts;
+    DELETE FROM requisitions;
     DELETE FROM institutions; DELETE FROM users;
   `);
   await fixture.db.insert(schema.users).values({ id: USER, encryptionSalt: "a" });
@@ -90,6 +96,92 @@ describe("manual accounts with a purpose or a debt", () => {
     expect(
       await createManualAccountAction({ ...cash, purpose: "holidays" as "savings" }),
     ).toMatchObject({ ok: false, error: "invalidPurpose" });
+  });
+});
+
+describe("interest on manual accounts", () => {
+  const rateOf = async (id: number) => (await currentRates(USER)).get(id) ?? null;
+
+  it("stores the rate and the bank it came from, and clears them", async () => {
+    const { accountId } = await createManualAccountAction({
+      ...cash,
+      currency: "USD",
+      interestRateBps: 366,
+      interestCatalogKey: "wise-usd",
+    });
+    expect(await rateOf(accountId!)).toEqual({ rateBps: 366, catalogKey: "wise-usd" });
+    await updateManualAccountAction(accountId!, {
+      ...cash,
+      currency: "USD",
+      interestRateBps: null,
+    });
+    expect(await rateOf(accountId!)).toBeNull();
+  });
+
+  it("drops a bank in another currency, keeping the typed rate", async () => {
+    const { accountId } = await createManualAccountAction({
+      ...cash,
+      interestRateBps: 366,
+      interestCatalogKey: "wise-usd",
+    });
+    expect(await rateOf(accountId!)).toEqual({ rateBps: 366, catalogKey: null });
+  });
+
+  it("stops the interest when the account is no longer a money account", async () => {
+    const { accountId } = await createManualAccountAction({ ...cash, interestRateBps: 200 });
+    await updateManualAccountAction(accountId!, { ...debt, interestRateBps: 200 });
+    expect(await rateOf(accountId!)).toBeNull();
+  });
+
+  it("rejects a rate out of range and an unknown bank", async () => {
+    expect(await createManualAccountAction({ ...cash, interestRateBps: 10_001 })).toMatchObject({
+      ok: false,
+      error: "invalidInterestRate",
+    });
+    expect(
+      await createManualAccountAction({ ...cash, interestRateBps: 100, interestCatalogKey: "x" }),
+    ).toMatchObject({ ok: false, error: "invalidInterestBank" });
+  });
+
+  it("refuses to edit an account that isn't the user's manual one", async () => {
+    expect(await updateManualAccountAction(999, cash)).toMatchObject({
+      ok: false,
+      error: "invalidAccount",
+    });
+  });
+});
+
+describe("setAccountInterestAction", () => {
+  it("sets, changes and clears the rate of a money account, and refuses a debt", async () => {
+    const { accountId } = await createManualAccountAction(cash);
+    expect(
+      await setAccountInterestAction(accountId!, { rateBps: 232, catalogKey: "wise-eur" }),
+    ).toMatchObject({ ok: true });
+    expect((await currentRates(USER)).get(accountId!)).toEqual({
+      rateBps: 232,
+      catalogKey: "wise-eur",
+    });
+    await setAccountInterestAction(accountId!, { rateBps: null, catalogKey: null });
+    expect((await currentRates(USER)).has(accountId!)).toBe(false);
+
+    const owed = await createManualAccountAction(debt);
+    expect(
+      await setAccountInterestAction(owed.accountId!, { rateBps: 200, catalogKey: null }),
+    ).toMatchObject({ ok: false, error: "invalidAccount" });
+  });
+
+  it("refuses a bank in another currency, a bad rate, and guests", async () => {
+    const { accountId } = await createManualAccountAction(cash);
+    expect(
+      await setAccountInterestAction(accountId!, { rateBps: 366, catalogKey: "wise-usd" }),
+    ).toMatchObject({ ok: false, error: "invalidInterestBank" });
+    expect(
+      await setAccountInterestAction(accountId!, { rateBps: -5, catalogKey: null }),
+    ).toMatchObject({ ok: false, error: "invalidInterestRate" });
+    guest = true;
+    expect(
+      await setAccountInterestAction(accountId!, { rateBps: 100, catalogKey: null }),
+    ).toMatchObject({ ok: false, error: "guestReadOnly" });
   });
 });
 

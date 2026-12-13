@@ -8,6 +8,7 @@ vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 vi.mock("@/lib/investments/config", () => ({ investEnabled: () => false, marketData: () => null }));
 
 const {
+  accountInterestRates,
   accounts,
   budgets,
   categories,
@@ -156,6 +157,7 @@ describe("buildAdvisorContext", () => {
     await fixture.client.execute("DELETE FROM invest_fx_rates");
     await fixture.client.execute("DELETE FROM budgets");
     await fixture.client.execute("DELETE FROM transactions");
+    await fixture.client.execute("DELETE FROM account_interest_rates");
     await fixture.client.execute("DELETE FROM accounts");
     await fixture.client.execute("DELETE FROM requisitions");
     await fixture.client.execute("DELETE FROM institutions");
@@ -453,6 +455,43 @@ describe("buildAdvisorContext", () => {
     expect(ctx.debts?.plan?.monthlyPayment).toBeGreaterThanOrEqual(100);
     expect(ctx.investmentSizing?.guard).toBe("pay_debt_first");
     expect(JSON.stringify(ctx)).not.toContain("Alex");
+  });
+
+  it("sends the estimated interest of accounts with a rate, without their names", async () => {
+    expect((await buildAdvisorContext({ userId })).interest).toBeNull();
+    const [first] = await fixture.db
+      .select({ requisitionId: accounts.requisitionId })
+      .from(accounts)
+      .limit(1);
+    const [pot] = await fixture.db
+      .insert(accounts)
+      .values({
+        userId,
+        requisitionId: first!.requisitionId,
+        providerAccountId: "ENC",
+        currency: "EUR",
+        name: "Holiday pot at Alex's bank",
+        kind: "cash",
+        balanceCents: 1_200_000,
+        purpose: "savings",
+      })
+      .returning({ id: accounts.id });
+    const now = new Date();
+    await fixture.db.insert(accountInterestRates).values({
+      userId,
+      accountId: pot!.id,
+      rateBps: 300,
+      effectiveFrom: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())),
+    });
+    const ctx = await buildAdvisorContext({ userId });
+    expect(ctx.interest).toMatchObject({
+      accounts: [{ purpose: "savings", balance: 12_000, ratePct: 3 }],
+      page: "/banks",
+    });
+    // About 3% of 12,000 over a year, compounding.
+    expect(ctx.interest?.expectedNext12Months).toBeGreaterThan(340);
+    expect(ctx.interest?.expectedNext12Months).toBeLessThan(370);
+    expect(JSON.stringify(ctx.interest)).not.toContain("Alex");
   });
 
   it("redacts PII in merchant names — IBAN never reaches the LLM payload", async () => {

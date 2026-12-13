@@ -38,6 +38,13 @@ const ctx: AdvisorContext = {
     monthlyContribution: 0,
     page: "/investments",
   },
+  interest: {
+    expectedThisMonth: 42,
+    expectedNext12Months: 510,
+    earnedSoFar: 12,
+    accounts: [{ purpose: "savings", balance: 14000, ratePct: 3.66 }],
+    page: "/banks",
+  },
   months: [
     {
       month: "2026-04",
@@ -100,6 +107,18 @@ describe("buildSystemPrompt", () => {
       expect(p).toContain('"guard":"pay_debt_first"');
       expect(p).toContain("investmentSizing");
       expect(p).toContain("debts.expensiveTotal");
+    }
+  });
+
+  it("carries the estimated interest, with the rule that it is an estimate", () => {
+    for (const lang of ["en", "es"] as const) {
+      const p = buildSystemPrompt(lang, ctx);
+      expect(p).toContain('"expectedNext12Months":510');
+      expect(p).toContain('"ratePct":3.66');
+      const rules = p.split("USER_FINANCIAL_SNAPSHOT (JSON")[0]!;
+      const rule = rules.split("\n").find((l) => l.includes('"interest"'));
+      expect(rule).toContain('"accountsLeftOut"');
+      expect(rule).toContain("/banks");
     }
   });
 
