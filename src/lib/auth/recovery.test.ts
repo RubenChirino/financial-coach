@@ -6,6 +6,10 @@ import { createTestDb } from "@/test/db-fixture";
  * who forgot their PIN a new one, and hands ownership over.
  */
 
+// Each sign-in and PIN change runs scrypt, slow on purpose, and a test here
+// does up to a dozen: over the default 5 seconds on a CI runner.
+vi.setConfig({ testTimeout: 30_000 });
+
 const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 

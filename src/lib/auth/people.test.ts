@@ -7,6 +7,10 @@ import { createTestDb } from "@/test/db-fixture";
  * the owner (only) removes people or wipes the install.
  */
 
+// Each sign-in and PIN change runs scrypt, slow on purpose: several in one
+// test come close to the default 5 seconds on a CI runner.
+vi.setConfig({ testTimeout: 30_000 });
+
 const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 
