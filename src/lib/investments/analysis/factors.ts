@@ -59,6 +59,17 @@ export const FACTOR_WEIGHTS: Readonly<
   bond_tilt: { momentum: 0.6, trend: 0.4 },
 };
 
+/**
+ * Factors that count for nothing. A factor stays out of this list only while
+ * it helps on months it wasn't chosen on: `pnpm backtest:invest` replays the
+ * stored history and says which to add. Its verdict is applied here by hand,
+ * so a ranking never changes without a commit that says why.
+ *
+ * Empty until that replay has run on enough real history: until then every
+ * weight above is the literature's, not something measured on this universe.
+ */
+export const DISABLED_FACTORS: ReadonlySet<Factor> = new Set<Factor>();
+
 /** Fewer peers with a value than this can't say what is usual: the signal is left out. */
 export const MIN_PEERS = 4;
 /** About a year of sessions: momentum needs it. */
@@ -145,9 +156,13 @@ const scorable = (i: Item): i is Item & { stats: SeriesStats } =>
  * Scores for every instrument with a peer group and a year of data, keyed by
  * listing. Peers are recommendable instruments with a current price, one
  * listing per security; anything else is scored against them without moving
- * their averages.
+ * their averages. A disabled factor is as if it had never been defined: the
+ * others keep their proportions.
  */
-export function scoreFactors(items: readonly Item[]): Map<number, FactorScores> {
+export function scoreFactors(
+  items: readonly Item[],
+  disabled: ReadonlySet<Factor> = DISABLED_FACTORS,
+): Map<number, FactorScores> {
   const groups = new Map<PeerGroup, (Item & { stats: SeriesStats })[]>();
   for (const item of items) {
     const group = peerGroup(item);
@@ -168,7 +183,7 @@ export function scoreFactors(items: readonly Item[]): Map<number, FactorScores> 
       ...signal,
       z: zScorer(peers.map((p) => signal.read(p, p.stats)).filter(finite)),
     }));
-    for (const m of members) out.set(m.listingId, scoreOne(group, m, scorers));
+    for (const m of members) out.set(m.listingId, scoreOne(group, m, scorers, disabled));
   }
   return out;
 }
@@ -177,6 +192,7 @@ function scoreOne(
   group: PeerGroup,
   item: Item & { stats: SeriesStats },
   scorers: readonly ((typeof SIGNALS)[number] & { z: ((v: number) => number) | null })[],
+  disabled: ReadonlySet<Factor>,
 ): FactorScores {
   const weights = FACTOR_WEIGHTS[group];
   const z = {} as Record<Factor, number | null>;
@@ -184,7 +200,7 @@ function scoreOne(
   let covered = 0;
   let total = 0;
   for (const factor of FACTORS) {
-    const weight = weights[factor] ?? 0;
+    const weight = disabled.has(factor) ? 0 : (weights[factor] ?? 0);
     // Signals no peer group can be compared on say nothing about this instrument.
     const comparable = scorers.filter((s) => s.factor === factor && s.z);
     const values = comparable.flatMap((s) => {
@@ -200,6 +216,7 @@ function scoreOne(
     composite += weight * (z[factor] as number);
     covered += (weight * values.length) / comparable.length;
   }
+  if (total === 0) return { group, composite: 0, coverage: 0, z };
   return { group, composite: composite / total, coverage: covered / total, z };
 }
 

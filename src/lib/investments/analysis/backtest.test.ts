@@ -1,0 +1,240 @@
+import { describe, expect, it } from "vitest";
+import { source, universe } from "@/test/invest-fixtures";
+import type { SeriesPoint } from "../adjust";
+import { addDays, isWeekday } from "../exchanges";
+import { seededRandom } from "../projection";
+import {
+  type BacktestInput,
+  type BacktestSeries,
+  Book,
+  CAVEATS,
+  MIN_BACKTEST_MONTHS,
+  monthEnds,
+  rankCorrelation,
+  runBacktest,
+  snapshotAt,
+  TESTABLE_FACTORS,
+  upTo,
+  verdictOf,
+} from "./backtest";
+import { backtestReport } from "./backtest-report";
+
+const OPTS = { home: "EUR", jurisdiction: "ES" } as const;
+
+const DAYS = (() => {
+  const out: string[] = [];
+  for (let d = "2022-01-03"; d < "2026-02-10"; d = addDays(d, 1)) if (isWeekday(d)) out.push(d);
+  return out;
+})();
+
+/**
+ * Four years of made-up prices. `persistent` stocks keep their own drift, so
+ * past winners go on winning; otherwise every stock's drift is zero and only
+ * luck separates them.
+ */
+function market(persistent: boolean): BacktestInput {
+  const { wrld, bond, gold } = universe().items;
+  const stocks = Array.from({ length: 10 }, (_, i) =>
+    source({
+      symbol: `STK${i}.AS`,
+      vehicle: "stock",
+      sleeve: "satellite",
+      exposureKey: "single_stock",
+      distribution: null,
+      terBps: null,
+    }),
+  );
+  const items = [wrld, bond, gold, ...stocks];
+  const next = seededRandom(11);
+  const draw = () => next() + next() + next() - 1.5;
+  const world = DAYS.map(() => 0.0003 + draw() * 0.016);
+  const series = new Map<number, BacktestSeries>();
+  items.forEach((item) => {
+    const k = stocks.indexOf(item as (typeof stocks)[number]);
+    const drift = k >= 0 && persistent ? (k - 4.5) * 0.0003 : 0;
+    const [beta, own] =
+      item === bond
+        ? [0.05, 0.004]
+        : item === gold
+          ? [0.1, 0.012]
+          : item === wrld
+            ? [1, 0]
+            : [1, 0.012];
+    let value = 100;
+    const points = DAYS.map((day, t): SeriesPoint => {
+      value *= 1 + beta * (world[t] as number) + drift + draw() * own;
+      return { day, value };
+    });
+    series.set(item.listingId, { price: points, total: points });
+  });
+  return { items, series, macro: new Map(), opts: OPTS, feeRate: 0.0025 };
+}
+
+const trending = market(true);
+const result = runBacktest(trending, ["moderate", "aggressive"]);
+
+describe("what was known on a day", () => {
+  it("cuts a series at the day, included", () => {
+    const points = [{ day: "2026-01-01" }, { day: "2026-01-03" }, { day: "2026-01-05" }];
+    expect(upTo(points, "2026-01-03")).toHaveLength(2);
+    expect(upTo(points, "2026-01-04")).toHaveLength(2);
+    expect(upTo(points, "2025-12-31")).toHaveLength(0);
+    expect(upTo(points, "2026-02-01")).toHaveLength(3);
+  });
+
+  it("keeps month ends that have a trading day after them", () => {
+    expect(monthEnds(["2026-01-29", "2026-01-30", "2026-02-02", "2026-02-27"])).toEqual([
+      "2026-01-30",
+    ]);
+  });
+
+  it("leaves out today's filings and instruments without a current price", () => {
+    const [first, ...rest] = trending.items;
+    const gone = new Map(trending.series);
+    const own = gone.get(first!.listingId)!;
+    gone.set(first!.listingId, {
+      price: own.price.slice(0, 300),
+      total: own.total.slice(0, 300),
+    });
+    const snap = snapshotAt(
+      {
+        ...trending,
+        series: gone,
+        items: [first!, ...rest.map((i) => ({ ...i, fundamentals: { roe: 0.5 } }))],
+      },
+      "2025-06-30",
+    );
+    expect(snap.sources.map((s) => s.symbol)).not.toContain(first!.symbol);
+    expect(snap.sources).toHaveLength(rest.length);
+    expect(snap.sources.every((s) => s.fundamentals === null)).toBe(true);
+    expect(snap.sources.every((s) => s.stats!.asOf <= "2025-06-30")).toBe(true);
+  });
+});
+
+describe("Book", () => {
+  it("earns what it holds and pays for what it trades", () => {
+    const returns = new Map([[1, new Map([["d1", 0.1]])]]);
+    const book = new Book(returns, 0.01);
+    book.rebalance(new Map([[1, 0.5]]));
+    // Half the portfolio was bought at 1%.
+    expect(book.value).toBeCloseTo(0.995, 10);
+    expect(book.turnover).toBe(0);
+    book.step("d1", 1);
+    expect(book.value).toBeCloseTo(0.995 * 1.05, 10);
+    book.rebalance(new Map());
+    expect(book.value).toBeCloseTo(0.995 * 1.05 - 0.995 * 0.55 * 0.01, 10);
+    expect(book.turnover).toBeCloseTo(0.55 / 1.05 / 2, 10);
+    expect(book.weights().size).toBe(0);
+  });
+
+  it("lets cash earn its rate", () => {
+    const book = new Book(new Map(), 0);
+    book.step("d1", 1.02);
+    expect(book.value).toBeCloseTo(1.02, 10);
+  });
+});
+
+describe("rankCorrelation", () => {
+  it("is 1, -1 or nothing, and shares ranks between ties", () => {
+    expect(rankCorrelation([1, 2, 3], [10, 20, 90])).toBeCloseTo(1);
+    expect(rankCorrelation([1, 2, 3], [9, 5, 1])).toBeCloseTo(-1);
+    expect(rankCorrelation([1, 1, 1], [1, 2, 3])).toBeNull();
+    expect(rankCorrelation([1, 1, 2, 2], [1, 1, 2, 2])).toBeCloseTo(1);
+  });
+});
+
+describe("verdictOf", () => {
+  const ic = (mean: number, months = 40) => ({ mean, t: 1, months });
+
+  it("keeps a factor only when the ranking and the portfolio agree", () => {
+    expect(verdictOf("momentum", ic(0.04), 0.1)).toBe("helps");
+    expect(verdictOf("momentum", ic(0.04), -0.1)).toBe("switch_off");
+    expect(verdictOf("momentum", ic(-0.04), 0.1)).toBe("switch_off");
+    expect(verdictOf("momentum", ic(0.04), 0)).toBe("switch_off");
+  });
+
+  it("says nothing on a short history or on filings", () => {
+    expect(verdictOf("momentum", ic(0.04, MIN_BACKTEST_MONTHS - 1), 0.1)).toBe("too_short");
+    expect(verdictOf("momentum", null, 0.1)).toBe("too_short");
+    expect(verdictOf("quality", ic(0.04), 0.1)).toBe("untestable");
+  });
+});
+
+describe("runBacktest", () => {
+  it("has nothing to replay without a year of common weeks", () => {
+    const short = new Map(
+      [...trending.series].map(([id, s]) => [
+        id,
+        { price: s.price.slice(0, 200), total: s.total.slice(0, 200) },
+      ]),
+    );
+    expect(runBacktest({ ...trending, series: short }, ["moderate"])).toBeNull();
+  });
+
+  it("starts once the optimizer can run and reports both strategies over the same days", () => {
+    const r = result!;
+    expect(r.fromDay >= "2022-12-30").toBe(true);
+    expect(r.months).toBeGreaterThanOrEqual(MIN_BACKTEST_MONTHS);
+    for (const t of r.tiers) {
+      expect(t.baseline.points.map((p) => p.day)).toEqual(t.quant.points.map((p) => p.day));
+      expect(t.baseline.maxDrawdown).toBeLessThan(0);
+      expect(t.baseline.volatility).toBeGreaterThan(0);
+      expect(t.quant.turnover).toBeGreaterThan(0);
+      expect(t.quant.costs).toBeGreaterThan(0);
+    }
+  });
+
+  it("finds a trend that was planted, and judges every factor", () => {
+    const of = (f: string) => result!.factors.find((x) => x.factor === f)!;
+    expect(of("momentum").ic!.mean).toBeGreaterThan(0.1);
+    expect(of("momentum").ic!.t!).toBeGreaterThan(2);
+    for (const f of TESTABLE_FACTORS) expect(["helps", "switch_off"]).toContain(of(f).verdict);
+    for (const f of ["quality", "value", "growth"]) expect(of(f).verdict).toBe("untestable");
+    const aggressive = result!.tiers.find((t) => t.tier === "aggressive")!;
+    expect(aggressive.quant.cagr).toBeGreaterThan(aggressive.baseline.cagr);
+  });
+
+  it("finds far less when only luck separates the stocks", () => {
+    const luck = runBacktest(market(false), ["aggressive"])!;
+    const ic = luck.factors.find((f) => f.factor === "momentum")!.ic!;
+    expect(Math.abs(ic.mean)).toBeLessThan(0.1);
+  });
+
+  it("never looks ahead: changing the future changes nothing before it", () => {
+    const cut = "2025-03-14";
+    const crashed = new Map(
+      [...trending.series].map(([id, s], i) => {
+        const points = s.total.map((p) =>
+          p.day > cut ? { day: p.day, value: p.value * (i % 2 ? 0.4 : 3) } : p,
+        );
+        return [id, { price: points, total: points }];
+      }),
+    );
+    const before = runBacktest({ ...trending, series: crashed }, ["aggressive"])!.tiers[0]!;
+    const original = result!.tiers.find((t) => t.tier === "aggressive")!;
+    const until = (points: readonly SeriesPoint[]) => points.filter((p) => p.day <= cut);
+    expect(until(before.quant.points)).toEqual(until(original.quant.points));
+    expect(until(before.baseline.points)).toEqual(until(original.baseline.points));
+    expect(before.quant.points.at(-1)!.value).not.toBeCloseTo(
+      original.quant.points.at(-1)!.value,
+      3,
+    );
+  });
+});
+
+describe("backtestReport", () => {
+  it("prints the comparison, the verdicts and every caveat", () => {
+    const text = backtestReport(result!);
+    expect(text).toContain("aggressive optimized");
+    expect(text).toContain("aggressive rules-based");
+    expect(text).toContain("can't be replayed: no verdict");
+    for (const c of CAVEATS) expect(text).toContain(c);
+    const off = result!.factors.filter((f) => f.verdict === "switch_off");
+    expect(text.includes("Add to DISABLED_FACTORS")).toBe(off.length > 0);
+  });
+
+  it("warns when the replay is too short", () => {
+    expect(backtestReport({ ...result!, months: 7 })).toContain("WARNING: 7 months");
+    expect(backtestReport(result!)).not.toContain("WARNING");
+  });
+});

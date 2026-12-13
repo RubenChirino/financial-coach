@@ -11,7 +11,13 @@ import type { FundamentalsView } from "../fundamentals/types";
 import type { SeriesStats } from "../stats";
 import { TIER_SPECS } from "../tiers";
 import type { Sleeve, Tier } from "../types";
-import { type FactorScores, MIN_FACTOR_OBSERVATIONS, scoreFactors } from "./factors";
+import {
+  DISABLED_FACTORS,
+  type Factor,
+  type FactorScores,
+  MIN_FACTOR_OBSERVATIONS,
+  scoreFactors,
+} from "./factors";
 
 /**
  * What the model may choose from, per tier. Pure.
@@ -85,9 +91,10 @@ export function momentumScore(stats: SeriesStats | null): number | null {
  */
 export function rankSatellites<T extends Omit<CandidateSource, "held" | "beta">>(
   items: readonly T[],
+  disabled: ReadonlySet<Factor> = DISABLED_FACTORS,
 ): T[] {
   const satellites = items.filter((i) => i.blocked === null && i.sleeve === "satellite");
-  const scores = scoreFactors(satellites);
+  const scores = scoreFactors(satellites, disabled);
   return satellites
     .flatMap((item) => {
       const score = scores.get(item.listingId)?.composite;
@@ -132,6 +139,7 @@ export function selectCandidates(
   baseline: Baseline,
   opts: BaselineOptions,
   max = MAX_CANDIDATES,
+  disabled: ReadonlySet<Factor> = DISABLED_FACTORS,
 ): Candidate[] {
   const spec = TIER_SPECS[tier];
   const out: Candidate[] = [];
@@ -178,7 +186,7 @@ export function selectCandidates(
       exposure: i.exposureKey,
     });
     for (const held of pool.filter((i) => i.held)) add(held, fields(held));
-    for (const ranked of rankSatellites(pool)) add(ranked, fields(ranked));
+    for (const ranked of rankSatellites(pool, disabled)) add(ranked, fields(ranked));
   }
   return out;
 }
