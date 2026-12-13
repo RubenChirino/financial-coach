@@ -11,8 +11,16 @@ describe("printableTarget", () => {
     );
   });
 
-  it("keeps a file target as given, relative or absolute", () => {
-    expect(printableTarget("file:data/financial-coach.db")).toBe("file:data/financial-coach.db");
-    expect(printableTarget("file:/srv/fc.db?mode=rwc")).toBe("file:/srv/fc.db");
+  it("names the file a relative target opens from the working directory", () => {
+    expect(printableTarget("file:data/financial-coach.db", "/srv/app")).toBe(
+      "file:data/financial-coach.db (/srv/app/data/financial-coach.db)",
+    );
+    expect(printableTarget("file:./data/fc.db", "/elsewhere")).toBe(
+      "file:./data/fc.db (/elsewhere/data/fc.db)",
+    );
+  });
+
+  it("prints an absolute file target as given, without its query", () => {
+    expect(printableTarget("file:/srv/fc.db?mode=rwc", "/srv/app")).toBe("file:/srv/fc.db");
   });
 });
