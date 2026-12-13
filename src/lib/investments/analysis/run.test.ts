@@ -15,6 +15,21 @@ const testEnv: Record<string, unknown> = {
 vi.mock("@/lib/env", () => ({ env: () => testEnv }));
 // The test inserts its own small universe instead of the seeds.
 vi.mock("@/lib/investments/universe", () => ({ ensureUniverse: async () => {} }));
+let viewer = 0;
+vi.mock("@/lib/auth/session", () => ({ getCurrentSession: async () => ({ userId: viewer }) }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+/** Runs just before the proposals of a saved run are stored. */
+let beforeStoring: (() => Promise<void>) | null = null;
+vi.mock("../proposals", async (original) => {
+  const real = await original<typeof import("../proposals")>();
+  return {
+    ...real,
+    storeProposals: async (...args: Parameters<typeof real.storeProposals>) => {
+      await beforeStoring?.();
+      return real.storeProposals(...args);
+    },
+  };
+});
 
 const schema = await import("@/db/schema");
 const { CloudConsentRequired, LlmBadAnswer } = await import("@/lib/llm/gateway");
@@ -22,6 +37,7 @@ const { MODEL_TIME_MS, runAnalysis, startAnalysisRow, regimeFacts, STALE_RUN_MS 
   "./run"
 );
 const { getRecommendations } = await import("../recommendations");
+const { analysisStatusAction } = await import("../recommend-actions");
 const decisions = await import("./decisions");
 const { TIERS } = await import("../types");
 type LlmHandle = import("@/lib/llm/gateway").LlmHandle;
@@ -1012,6 +1028,34 @@ describe("analysis run", () => {
   });
 });
 
+describe("the status poll", () => {
+  it("says a run is done only once its proposals are stored", async () => {
+    const user = await newUser({ holds: true });
+    viewer = user;
+    let during: unknown;
+    let stored: string | undefined;
+    beforeStoring = async () => {
+      const [row] = await fixture.db
+        .select({ id: schema.investAnalyses.id, status: schema.investAnalyses.status })
+        .from(schema.investAnalyses)
+        .where(eq(schema.investAnalyses.userId, user));
+      stored = row?.status;
+      during = await analysisStatusAction(row!.id);
+    };
+    try {
+      const row = await analyze(user, true, scripted().resolveModel);
+      expect(stored).toBe("ok");
+      expect(during).toMatchObject({ ok: true, data: { status: "running", step: "saving" } });
+      expect(await analysisStatusAction(row.id)).toMatchObject({
+        ok: true,
+        data: { status: "ok", step: null },
+      });
+    } finally {
+      beforeStoring = null;
+    }
+  });
+});
+
 describe("a slow run", () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -1055,6 +1099,59 @@ describe("a slow run", () => {
     expect(row).toMatchObject({ status: "failed", skipReason: "timed_out", outputJson: null });
     expect(await recs(user)).toEqual([]);
     expect(await journal(user)).toEqual([]);
+  });
+
+  it("proposes instruments only when the run was saved", async () => {
+    const pass = slowClock();
+    let delay = STALE_RUN_MS;
+    const provider: MarketDataProvider = {
+      id: "fake",
+      dailyBars: async () => [],
+      intraday: async () => [],
+      quotes: async () => new Map(),
+      splits: async () => [],
+      dividends: async () => [],
+      search: async (code) => {
+        // The run times out while its last check is under way.
+        pass(delay);
+        return [
+          {
+            symbol: `${code}.US`,
+            code,
+            exchange: "US",
+            name: "Newco Inc",
+            type: "Common Stock",
+            country: "USA",
+            currency: "USD",
+            isin: null,
+          },
+        ];
+      },
+    };
+    const model = () =>
+      scripted({
+        explain: (tier) => ({
+          ...EXPLAINED,
+          proposals: tier === "moderate" ? [{ symbol: "NEWCO.US", reason: "growth" }] : [],
+        }),
+      }).resolveModel;
+    const stored = () =>
+      fixture.db
+        .select()
+        .from(schema.investListings)
+        .where(eq(schema.investListings.symbol, "NEWCO.US"));
+    const user = await newUser({ holds: true });
+
+    const late = await analyze(user, true, model(), NOW, provider);
+    expect(late).toMatchObject({ status: "failed", skipReason: "timed_out" });
+    expect(await journal(user)).toEqual([]);
+    expect(await stored()).toEqual([]);
+
+    delay = 0;
+    const saved = await analyze(user, true, model(), NOW, provider);
+    expect(saved.status).toBe("ok");
+    expect((await journal(user)).filter((j) => j.type === "security_proposed")).toHaveLength(1);
+    expect(await stored()).toHaveLength(1);
   });
 
   it("leaves the plan of the run that took its place alone", async () => {

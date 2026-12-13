@@ -39,7 +39,12 @@ import {
   recentHeadlines,
   refreshNews,
 } from "../news";
-import { collectProposals, stageProposals } from "../proposals";
+import {
+  type CheckedProposal,
+  checkProposals,
+  collectProposals,
+  storeProposals,
+} from "../proposals";
 import { budgeted } from "../providers/budget";
 import { redact } from "../providers/http";
 import type { MarketDataProvider } from "../providers/market-data";
@@ -1375,15 +1380,18 @@ async function execute(
     outcomes.map((o) => ({ tier: o.tier, answer: o.explained?.answer })),
     known,
   );
+  let checked: CheckedProposal[] = [];
   if (base && proposals.length > 0) {
     const check = await budgeted(base, now, { useReserve: true });
-    await stageProposals(userId, proposals, check.provider, now);
+    checked = await checkProposals(proposals, check.provider);
     if (budget) {
       const callsUsed = budget.used + (check.budget?.used ?? 0);
       market.data = { ...market.data, callsUsed, callsLeft: budget.left };
     }
   }
   await persist(ctx, outcomes, llm, digest, { views, registry }, meter.total(), clock);
+  // Only now: a run that was closed meanwhile throws above, and proposes nothing.
+  await storeProposals(userId, checked, now);
 }
 
 /**
