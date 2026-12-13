@@ -19,6 +19,7 @@ import type { StatKey, StatValue } from "../analysis/stat-keys";
 import type { ResolvedSource } from "../analysis/validate";
 import { marketData } from "../config";
 import type { Headline } from "../news";
+import { budgeted } from "../providers/budget";
 import { redact } from "../providers/http";
 import type { MarketDataProvider } from "../providers/market-data";
 import { isFatal, issueFor, refreshForUser, refreshListing } from "../refresh";
@@ -600,8 +601,14 @@ async function refetchSuspects(snap: ReviewSnapshot, provider: MarketDataProvide
   let refetched = false;
   for (const listing of listings) {
     try {
-      await refreshListing(listing, provider, { now, force: true });
-      refetched = true;
+      // Corrected bars can be stored before the budget refuses the splits: they count too.
+      await refreshListing(listing, provider, {
+        now,
+        force: true,
+        onStored: () => {
+          refetched = true;
+        },
+      });
     } catch (err) {
       issueFor(listing.symbol, err);
       if (isFatal(err)) break;
@@ -672,7 +679,9 @@ const REVIEWED_KINDS: ReadonlySet<AlertKind> = new Set(ALERT_KINDS);
 
 async function execute(opts: ReviewOptions, deps: ReviewDeps, now: number): Promise<ReviewResult> {
   const { userId } = opts;
-  const provider = deps.provider === undefined ? marketData() : deps.provider;
+  const base = deps.provider === undefined ? marketData() : deps.provider;
+  // The VIX and re-fetched listings count against the day's budget too.
+  const provider = base ? (await budgeted(base, now)).provider : null;
   // Skipped step by step while fresh; failures are logged there and leave the cache as it is.
   if (provider) {
     await refreshForUser(userId, { provider, now });

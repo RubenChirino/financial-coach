@@ -10,11 +10,15 @@ import {
   investSettings,
   investTransactions,
 } from "@/db/schema";
+import { homeCurrencyOf } from "@/lib/accounts/balances";
 import { writeBackup } from "@/lib/backup/snapshot";
 import { env } from "@/lib/env";
 import { runAnalysis, startAnalysisRow } from "../analysis/run";
+import { refreshUniverse } from "../analysis/universe-refresh";
 import { isSessionOpen } from "../exchanges";
 import { companyFeed, type NewsFeed, pruneNews, refreshNews } from "../news";
+import { budgeted } from "../providers/budget";
+import { ProviderError } from "../providers/http";
 import type { MarketDataProvider } from "../providers/market-data";
 import { hasFeed, refreshForUser, refreshQuotes } from "../refresh";
 import { runReview, severeReviewPending } from "../review/run";
@@ -27,7 +31,8 @@ import { type JobOutcome, type JobRow, MAX_BACKOFF_MS, requestRun } from "./lock
  *
  *   prices         delayed quotes for held listings while their exchange is
  *                  open, and once after the close
- *   history        daily bars, splits, dividends and FX for what is held
+ *   history        daily bars, splits, dividends and FX for what is held,
+ *                  then the recommendable universe in rotation
  *   news           company headlines for the curated stocks, when anyone
  *                  holds a stock (the same fixed list for everyone)
  *   review:<id>    the user's review (rules always; the model when allowed)
@@ -35,7 +40,9 @@ import { type JobOutcome, type JobRow, MAX_BACKOFF_MS, requestRun } from "./lock
  *   backup         a weekly snapshot of the local database
  *
  * After a price or history refresh, a severe signal that hasn't been
- * reviewed makes the user's review due at once.
+ * reviewed makes the user's review due at once. Price and history runs spend
+ * provider calls within the day's budget (`providers/budget.ts`): once it is
+ * spent they skip until the next run instead of draining the quota.
  */
 
 const MINUTE = 60_000;
@@ -81,6 +88,13 @@ export function dueByRow(row: JobRow | null, now: number, intervalMs: number): b
 
 function ok(intervalMs: number, now: number): JobOutcome {
   return { status: "ok", nextRunAt: now + jittered(intervalMs) };
+}
+
+const isBudgetCode = (code: string) => code === "rate_limited";
+const isBudgetSpent = (err: unknown) => err instanceof ProviderError && isBudgetCode(err.code);
+
+function budgetSpent(intervalMs: number, now: number): JobOutcome {
+  return { status: "skipped", nextRunAt: now + jittered(intervalMs), reason: "budget" };
 }
 
 // ---------------------------------------------------------------------------
@@ -189,12 +203,28 @@ function pricesJob(): JobDef {
         (t) => hasFeed(t.listing) && quoteWanted(t.listing.exchange, ctx.now),
       );
       if (traded.length === 0) return ok(intervalMs, ctx.now);
-      const saved = await refreshQuotes(
-        traded.map((t) => t.listing),
-        ctx.provider,
-        ctx.now,
-      );
-      if (saved > 0) await escalate(new Set(traded.flatMap((t) => [...t.userIds])), ctx);
+      const { provider, budget } = await budgeted(ctx.provider, ctx.now);
+      // A small plan can't afford quotes; holdings are valued at the last close.
+      if (budget?.smallPlan) {
+        return { status: "skipped", nextRunAt: ctx.now + HOUR, reason: "small_plan" };
+      }
+      let stored = false;
+      try {
+        await refreshQuotes(
+          traded.map((t) => t.listing),
+          provider,
+          ctx.now,
+          () => {
+            stored = true;
+          },
+        );
+      } catch (err) {
+        if (isBudgetSpent(err)) return budgetSpent(intervalMs, ctx.now);
+        throw err;
+      } finally {
+        // Quotes stored before a failure can raise a severe signal as well.
+        if (stored) await escalate(new Set(traded.flatMap((t) => [...t.userIds])), ctx);
+      }
       return ok(intervalMs, ctx.now);
     },
   };
@@ -208,12 +238,23 @@ function historyJob(users: readonly number[]): JobDef {
     due: (row, now) => dueByRow(row, now, HISTORY_EVERY_MS),
     async run(ctx) {
       const changed: number[] = [];
+      const provider = ctx.provider ? (await budgeted(ctx.provider, ctx.now)).provider : null;
       for (const userId of users) {
         // FX is synced without a provider too; bars and actions need one.
-        const result = await refreshForUser(userId, { provider: ctx.provider, now: ctx.now });
+        // A spent budget comes back as an issue in the result, not a throw.
+        const result = await refreshForUser(userId, { provider, now: ctx.now });
         if (result.changed) changed.push(userId);
       }
       await escalate(changed, ctx);
+      if (provider) {
+        // What's left of the day's budget keeps the analysis' universe current, stalest first.
+        // Home currency only orders a security's listings; the first user's stands for all.
+        const home = users[0] === undefined ? "EUR" : await homeCurrencyOf(users[0]);
+        const universe = await refreshUniverse(provider, { now: ctx.now, home });
+        if (!universe.complete && universe.issues.some((i) => isBudgetCode(i.code))) {
+          return budgetSpent(HISTORY_EVERY_MS, ctx.now);
+        }
+      }
       return ok(HISTORY_EVERY_MS, ctx.now);
     },
   };

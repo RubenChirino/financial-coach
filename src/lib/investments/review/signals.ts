@@ -266,8 +266,11 @@ export async function loadReviewSnapshot(
     for (const r of planRows) plan[r.sleeve] = (plan[r.sleeve] ?? 0) + r.weightBps;
   }
 
-  // The benchmark: the plan's core-equity fund, else the largest core-equity holding.
-  const benchRow = planRows.find((r) => r.sleeve === "core_equity");
+  // The benchmark: the plan's core-equity anchor (its largest core-equity fund; tilts are
+  // always smaller), else the largest core-equity holding.
+  const benchRow = planRows
+    .filter((r) => r.sleeve === "core_equity")
+    .sort((a, b) => b.weightBps - a.weightBps)[0];
   const benchHolding = held
     .filter((h) => h.sleeve === "core_equity")
     .sort((a, b) => (b.holding.valueCents ?? 0) - (a.holding.valueCents ?? 0))[0]?.holding;

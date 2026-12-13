@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { universe } from "@/test/invest-fixtures";
+import { source, universe } from "@/test/invest-fixtures";
 import { type BaselineOptions, buildBaseline } from "../baseline";
 import { TIER_SPECS } from "../tiers";
 import { BPS, type Tier } from "../types";
@@ -225,5 +225,118 @@ describe("baselinePlan", () => {
     ]);
     // Without series data a fund still shows its TER.
     expect(plan.holdings[1]?.stats.map((s) => s.key)).toEqual(["ter"]);
+  });
+});
+
+describe("tilts", () => {
+  const usa = source({ symbol: "USA.XETRA", exposureKey: "eq_us", terBps: 7 });
+  const jpn = source({ symbol: "JPN.XETRA", exposureKey: "eq_japan", terBps: 12 });
+  const em = source({ symbol: "EMKT.XETRA", exposureKey: "eq_em", terBps: 18 });
+  const short = source({
+    symbol: "SHRT.XETRA",
+    sleeve: "fixed_income",
+    exposureKey: "bond_eur_gov_short",
+    terBps: 10,
+  });
+  const all = [...list, usa, jpn, em, short];
+  const tiltCtx = (tier: Tier): ValidateContext => {
+    const baseline = buildBaseline(tier, all, ES);
+    return {
+      spec: TIER_SPECS[tier],
+      baseline,
+      candidates: selectCandidates(tier, all, baseline, ES),
+      headlines: new Map(),
+    };
+  };
+
+  it("offers one tilt per exposure, never the anchor's own", () => {
+    const tilts = tiltCtx("moderate").candidates.filter((c) => c.kind === "tilt");
+    expect(tilts.map((c) => c.symbol).sort()).toEqual([
+      "EMKT.XETRA",
+      "JPN.XETRA",
+      "SHRT.XETRA",
+      "USA.XETRA",
+    ]);
+  });
+
+  it("accepts tilts within the limits, as extra lines of their core sleeve", () => {
+    const result = validateAnswer(
+      answer([
+        h("WRLD.XETRA", 48),
+        h("USA.XETRA", 7),
+        h("BOND.XETRA", 20),
+        h("SHRT.XETRA", 10),
+        h("GOLD.XETRA", 7),
+        h("TECH.XETRA", 5),
+        h("CASH", 3),
+      ]),
+      tiltCtx("moderate"),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const usaLine = result.plan.holdings.find((x) => x.symbol === "USA.XETRA");
+    expect(usaLine).toMatchObject({ sleeve: "core_equity", replacesListingId: null });
+  });
+
+  it("clamps an oversized equity tilt into the anchor", () => {
+    const result = validateAnswer(
+      answer([
+        h("WRLD.XETRA", 45),
+        h("USA.XETRA", 10),
+        h("BOND.XETRA", 30),
+        h("GOLD.XETRA", 7),
+        h("TECH.XETRA", 5),
+        h("CASH", 3),
+      ]),
+      tiltCtx("moderate"),
+    );
+    expect(weightOf(result, "USA.XETRA")).toBe(800);
+    expect(weightOf(result, "WRLD.XETRA")).toBe(4_700);
+  });
+
+  it("refuses more tilt funds than allowed, a thin anchor or a large bond tilt", () => {
+    const tooMany = validateAnswer(
+      answer([
+        h("WRLD.XETRA", 40),
+        h("USA.XETRA", 5),
+        h("JPN.XETRA", 5),
+        h("EMKT.XETRA", 5),
+        h("BOND.XETRA", 30),
+        h("GOLD.XETRA", 7),
+        h("CASH", 8),
+      ]),
+      tiltCtx("moderate"),
+    );
+    expect(tooMany.ok).toBe(false);
+    if (!tooMany.ok) expect(tooMany.issues.map((i) => i.code)).toContain("too_many_tilts");
+
+    // Aggressive: two 12-point tilts beside a 44% anchor leave it 65% of the sleeve.
+    const thin = validateAnswer(
+      answer([
+        h("WRLD.XETRA", 44),
+        h("USA.XETRA", 12),
+        h("JPN.XETRA", 12),
+        h("BOND.XETRA", 15),
+        h("GOLD.XETRA", 5),
+        h("TECH.XETRA", 5),
+        h("CASH", 7),
+      ]),
+      tiltCtx("aggressive"),
+    );
+    expect(thin.ok).toBe(false);
+    if (!thin.ok) expect(thin.issues.map((i) => i.code)).toContain("tilt_share");
+
+    const bondHeavy = validateAnswer(
+      answer([
+        h("WRLD.XETRA", 60),
+        h("BOND.XETRA", 15),
+        h("SHRT.XETRA", 15),
+        h("GOLD.XETRA", 7),
+        h("CASH", 3),
+      ]),
+      tiltCtx("moderate"),
+    );
+    expect(bondHeavy.ok).toBe(false);
+    if (!bondHeavy.ok) expect(bondHeavy.issues.map((i) => i.code)).toContain("tilt_share");
   });
 });

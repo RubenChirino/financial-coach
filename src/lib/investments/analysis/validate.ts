@@ -16,11 +16,12 @@ import { DEFAULT_STATS, isStatKey, type StatValue, statValues } from "./stat-key
 /**
  * Code's check of a model answer. Pure.
  *
- * Accepted only when it uses candidate symbols, keeps one fund per core
- * sleeve (the baseline's exposure), stays within the satellite rules, sums
- * to about 100% and keeps every band. Then it is scaled to exactly 10,000
- * bps, per-holding caps are clamped (the excess goes to the core equity
- * fund), and the cited stat keys and headline ids are resolved to the values
+ * Accepted only when it uses candidate symbols, keeps one anchor fund per
+ * core sleeve (the baseline's exposure), stays within the tilt and
+ * satellite rules, sums to about 100% and keeps every band. Then it is
+ * scaled to exactly 10,000 bps, per-holding caps are clamped (the excess
+ * goes to the core equity anchor), and the cited stat keys and headline ids
+ * are resolved to the values
  * and links code holds. Anything else comes back as issues, worded for a
  * repair request.
  */
@@ -44,6 +45,8 @@ export type IssueCode =
   | "core_extra"
   | "satellite_not_allowed"
   | "too_many_satellites"
+  | "too_many_tilts"
+  | "tilt_share"
   | "band";
 
 export interface Issue {
@@ -211,6 +214,8 @@ function collect(
   return { cash, held: [...picked.values()].filter((p) => p.weight > 0) };
 }
 
+const isSatellite = (kind: Candidate["kind"]) => kind === "stock" || kind === "thematic";
+
 function structureIssues(held: readonly Picked[], ctx: ValidateContext): Issue[] {
   const issues: Issue[] = [];
   for (const line of ctx.baseline.lines) {
@@ -230,7 +235,22 @@ function structureIssues(held: readonly Picked[], ctx: ValidateContext): Issue[]
       });
     }
   }
-  const satellites = held.filter((p) => p.candidate.kind !== "core");
+  const tiltCount = (sleeve: Sleeve) =>
+    held.filter((p) => p.candidate.kind === "tilt" && p.candidate.sleeve === sleeve).length;
+  const limits = [
+    ["core_equity", ctx.spec.tilts.equityFunds],
+    ["fixed_income", ctx.spec.tilts.bondFunds],
+  ] as const;
+  for (const [sleeve, max] of limits) {
+    const n = tiltCount(sleeve);
+    if (n > max) {
+      issues.push({
+        code: "too_many_tilts",
+        detail: `${sleeve} holds ${n} tilt funds; at most ${max}.`,
+      });
+    }
+  }
+  const satellites = held.filter((p) => isSatellite(p.candidate.kind));
   if (satellites.length > 0 && ctx.spec.satellite.max === 0) {
     issues.push({
       code: "satellite_not_allowed",
@@ -247,7 +267,11 @@ function structureIssues(held: readonly Picked[], ctx: ValidateContext): Issue[]
 }
 
 function resolveStats(keys: readonly string[], c: Candidate, notes: ValidationNote[]): StatValue[] {
-  const available = statValues(c.stats, { terBps: c.terBps, beta: c.beta });
+  const available = statValues(c.stats, {
+    terBps: c.terBps,
+    beta: c.beta,
+    fundamentals: c.fundamentals,
+  });
   const byKey = new Map(available.map((s) => [s.key as string, s]));
   const out: StatValue[] = [];
   for (const raw of keys) {
@@ -302,9 +326,13 @@ function scaleAndClamp(
     (w) => w.p.candidate.kind === "core" && w.p.candidate.sleeve === "core_equity",
   );
   for (const w of weighted) {
-    const kind = w.p.candidate.kind;
-    if (kind === "core") continue;
-    const cap = (kind === "stock" ? spec.caps.stock : spec.caps.thematic) ?? 0;
+    const c = w.p.candidate;
+    const kind = c.kind;
+    if (kind === "core" || (kind === "tilt" && c.sleeve !== "core_equity")) continue;
+    const cap =
+      kind === "tilt"
+        ? spec.tilts.equityMaxBps
+        : ((kind === "stock" ? spec.caps.stock : spec.caps.thematic) ?? 0);
     if (w.bps <= cap) continue;
     const excess = w.bps - cap;
     w.bps = cap;
@@ -313,6 +341,34 @@ function scaleAndClamp(
     notes.push({ code: "clamped_cap", symbol: w.p.candidate.symbol });
   }
   return { cashBps, weighted };
+}
+
+/** The anchor's share of core equity, and a fixed-income tilt's share of its sleeve. */
+function tiltShareIssues(spec: TierSpec, weighted: readonly Weighted[]): Issue[] {
+  const issues: Issue[] = [];
+  const inSleeve = (sleeve: Sleeve, kind: Candidate["kind"]) =>
+    weighted
+      .filter((w) => w.p.candidate.sleeve === sleeve && w.p.candidate.kind === kind)
+      .reduce((s, w) => s + w.bps, 0);
+  const share = (part: number, whole: number) => (whole > 0 ? (part / whole) * BPS : 0);
+
+  const eqAnchor = inSleeve("core_equity", "core");
+  const eqTilts = inSleeve("core_equity", "tilt");
+  if (eqTilts > 0 && share(eqAnchor, eqAnchor + eqTilts) < spec.tilts.anchorMinShare) {
+    issues.push({
+      code: "tilt_share",
+      detail: `The core_equity anchor holds ${pct(share(eqAnchor, eqAnchor + eqTilts))} of the sleeve; it must keep at least ${pct(spec.tilts.anchorMinShare)}.`,
+    });
+  }
+  const fiAnchor = inSleeve("fixed_income", "core");
+  const fiTilts = inSleeve("fixed_income", "tilt");
+  if (fiTilts > 0 && share(fiTilts, fiAnchor + fiTilts) > spec.tilts.bondMaxShare) {
+    issues.push({
+      code: "tilt_share",
+      detail: `The fixed_income tilt holds ${pct(share(fiTilts, fiAnchor + fiTilts))} of the sleeve; at most ${pct(spec.tilts.bondMaxShare)}.`,
+    });
+  }
+  return issues;
 }
 
 function bandIssues(spec: TierSpec, weighted: readonly Weighted[], cashBps: number): Issue[] {
@@ -369,7 +425,10 @@ export function validateAnswer(answer: AnalysisAnswer, ctx: ValidateContext): Va
   if (issues.length > 0) return { ok: false, issues, notes };
 
   const { cashBps, weighted } = scaleAndClamp(cash, held, ctx.spec, notes);
-  const bands = bandIssues(ctx.spec, weighted, cashBps);
+  const bands = [
+    ...tiltShareIssues(ctx.spec, weighted),
+    ...bandIssues(ctx.spec, weighted, cashBps),
+  ];
   if (bands.length > 0) return { ok: false, issues: bands, notes };
   return {
     ok: true,

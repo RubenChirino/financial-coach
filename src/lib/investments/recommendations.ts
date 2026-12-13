@@ -5,6 +5,7 @@ import { db } from "@/db/client";
 import { investAnalyses, users } from "@/db/schema";
 import { resolveProvider } from "@/lib/llm/provider";
 import { type CurrentRecRow, currentPlanRows } from "./analysis/current";
+import { baselineItems } from "./analysis/freshness";
 import { type AnalysisInputs, loadAnalysisInputs, type UniverseListing } from "./analysis/inputs";
 import { netOrders, ordersFor, planLines } from "./analysis/plans";
 import { type AnalysisStep, analysisStep, STALE_RUN_MS } from "./analysis/run";
@@ -159,6 +160,15 @@ export interface AnalysisSummary {
   finishedAt: number | null;
   /** While running, the step it is on (when this process runs it). */
   step: AnalysisStep | null;
+  /** How current the run's market data was; null for runs before it was recorded. */
+  data: AnalysisData | null;
+}
+
+export interface AnalysisData {
+  total: number;
+  fresh: number;
+  /** Symbols without a current price, left out of the candidates (at most 20). */
+  stale: string[];
 }
 
 export interface LlmState {
@@ -267,6 +277,19 @@ export function parseSources(text: string | null): ResolvedSource[] {
       },
     ];
   });
+}
+
+/** `inputs_json.data`: the run's data completeness. */
+export function parseAnalysisData(text: string | null): AnalysisData | null {
+  const raw = parseJson(text);
+  const data = isRecord(raw) ? raw.data : null;
+  if (!isRecord(data)) return null;
+  const { total, fresh } = data;
+  if (typeof total !== "number" || typeof fresh !== "number" || total < 0 || fresh < 0) return null;
+  const stale = (Array.isArray(data.stale) ? data.stale : [])
+    .filter((s): s is string => typeof s === "string")
+    .slice(0, 20);
+  return { total, fresh: Math.min(fresh, total), stale };
 }
 
 /** One tier's entry of an analysis' per-tier JSON column. */
@@ -573,6 +596,7 @@ async function lastAnalysis(
       startedAt: investAnalyses.startedAt,
       finishedAt: investAnalyses.finishedAt,
       validationJson: investAnalyses.validationJson,
+      inputsJson: investAnalyses.inputsJson,
     })
     .from(investAnalyses)
     .where(and(eq(investAnalyses.userId, userId), eq(investAnalyses.kind, "full")))
@@ -592,6 +616,7 @@ async function lastAnalysis(
       startedAt: row.startedAt?.getTime() ?? null,
       finishedAt: row.finishedAt?.getTime() ?? null,
       step: running && !dead ? analysisStep(row.id) : null,
+      data: running ? null : parseAnalysisData(row.inputsJson),
     },
     validation: running ? null : parseJson(row.validationJson),
   };
@@ -672,17 +697,14 @@ export async function getRecommendations(
 
   const savedIds = new Set<number>();
   const baselines = new Map<Tier, Baseline>();
+  const options = { home: inputs.home, jurisdiction: inputs.jurisdiction };
+  // The same rule as the analysis, so the preview and the run pick the same funds.
+  const eligible = baselineItems(inputs.universe, inputs.today, options);
   for (const tier of wanted) {
     const first = current.get(tier)?.[0];
     if (first) savedIds.add(first.analysisId);
     else {
-      baselines.set(
-        tier,
-        buildBaseline(tier, inputs.universe, {
-          home: inputs.home,
-          jurisdiction: inputs.jurisdiction,
-        }),
-      );
+      baselines.set(tier, buildBaseline(tier, eligible, options));
     }
   }
   const [stored, sources] = await Promise.all([

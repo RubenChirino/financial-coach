@@ -615,7 +615,7 @@ export async function addManualPriceAction(
 export async function refreshMarketDataAction(): Promise<ActionResult<RefreshResult>> {
   try {
     const userId = await requireUser();
-    const result = await refreshForUser(userId);
+    const result = await refreshForUser(userId, { useReserve: true });
     // Only news re-renders the page: the kicker calls this on every visit.
     if (result.changed) revalidatePath(PATH);
     return { ok: true, data: result };

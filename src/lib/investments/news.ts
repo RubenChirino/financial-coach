@@ -33,7 +33,14 @@ interface Topic {
   exposures: readonly string[] | "all";
 }
 
-const BONDS = ["bond_eur_gov", "bond_eur_corp", "bond_global_agg_eur_h", "bond_eur_infl", "mm_eur"];
+const BONDS = [
+  "bond_eur_gov",
+  "bond_eur_gov_short",
+  "bond_eur_corp",
+  "bond_global_agg_eur_h",
+  "bond_eur_infl",
+  "mm_eur",
+];
 
 const TOPICS: readonly Topic[] = [
   { id: "markets", query: "stock market", lang: "en", exposures: "all" },
@@ -45,8 +52,16 @@ const TOPICS: readonly Topic[] = [
     id: "world",
     query: "global stocks MSCI World",
     lang: "en",
-    exposures: ["eq_global", "eq_developed"],
+    exposures: [
+      "eq_global",
+      "eq_developed",
+      "eq_world_minvol",
+      "eq_world_quality",
+      "eq_world_value",
+      "eq_world_small",
+    ],
   },
+  { id: "japan", query: "Japan stocks Nikkei", lang: "en", exposures: ["eq_japan"] },
   { id: "us", query: "S&P 500", lang: "en", exposures: ["eq_us", "eq_us_tech"] },
   { id: "em", query: "emerging markets stocks", lang: "en", exposures: ["eq_em"] },
   { id: "europe", query: "European stocks", lang: "en", exposures: ["eq_europe", "eq_eurozone"] },
