@@ -6,9 +6,8 @@ import { db } from "@/db/client";
 import { investAnalyses, investJournal, investRecommendations, users } from "@/db/schema";
 import { env } from "@/lib/env";
 import {
-  LlmBadAnswer,
   type LlmHandle,
-  LlmPromptTooLong,
+  type LlmPurpose,
   llmRefusalCode,
   modelDigest as ollamaDigest,
   resolveModelForUser,
@@ -25,7 +24,7 @@ import { marketData } from "../config";
 import { refreshFundamentals } from "../fundamentals/refresh";
 import { loadFundamentals } from "../fundamentals/store";
 import { earningsYield, type FundamentalsView } from "../fundamentals/types";
-import { macroLines } from "../macro/lines";
+import { type Fact, macroFacts } from "../macro/lines";
 import { refreshMacro } from "../macro/refresh";
 import { loadDecisions, loadMemory, type MemoryEvent } from "../memory";
 import { memoryPromptLines } from "../memory-digest";
@@ -33,7 +32,6 @@ import {
   companyFeed,
   defaultFeeds,
   feedsFor,
-  type Headline,
   type NewsFeed,
   recentHeadlines,
   refreshNews,
@@ -53,13 +51,32 @@ import { TIER_SPECS } from "../tiers";
 import { type AnalysisTrigger, BPS, TIERS, type Tier } from "../types";
 import { ensureUniverse } from "../universe";
 import {
+  type Draft,
+  explainHeadlines,
+  explainRows,
+  gatherViews,
+  type NewsDesk,
+  publicEvidence,
+  type Views,
+} from "./advise";
+import {
   type Candidate,
   type CandidateSource,
   rankSatellites,
   selectCandidates,
 } from "./candidates";
+import { type Explanation, isEmpty, withExplanation } from "./claims";
 import { positionCosts } from "./costs";
 import { type CurrentRecRow, currentPlanRows } from "./current";
+import {
+  assumptionEvidence,
+  type Evidence,
+  investorEvidence,
+  marketEvidence,
+  planEvidence,
+  type Registry,
+  registryOf,
+} from "./evidence";
 import { scoreFactors } from "./factors";
 import {
   baselineItems,
@@ -70,14 +87,7 @@ import {
 } from "./freshness";
 import { type AnalysisInputs, loadAnalysisInputs, type UniverseListing } from "./inputs";
 import { netOrders, ordersFor, planLines } from "./plans";
-import {
-  buildPrompt,
-  type PromptFinances,
-  type PromptHolding,
-  type PromptInput,
-  repairPrompt,
-  sha256,
-} from "./prompt";
+import { type PromptHolding, sha256 } from "./prompt";
 import {
   buildQuant,
   DISMISSED_DAYS,
@@ -87,20 +97,22 @@ import {
   quantLines,
   switchValue,
 } from "./quant";
+import { cachedResearch } from "./research-cache";
 import { type MixRisk, type WeeklyLevels, weeklyLevels } from "./risk";
-import { AnalysisAnswer } from "./schema";
 import { decideStability, type StabilityDecision } from "./stability";
-import { refreshUniverse } from "./universe-refresh";
+import { investorFacts, type PromptFinances } from "./stage-prompts";
 import {
-  baselinePlan,
-  CASH_SYMBOL,
-  type Issue,
-  type ResolvedSource,
-  type TierPlan,
-  type ValidateContext,
-  type ValidationNote,
-  validateAnswer,
-} from "./validate";
+  type Critique,
+  critique,
+  type Explained,
+  explain,
+  type RunUsage,
+  type Stage,
+  type StageContext,
+  usageMeter,
+} from "./stages";
+import { refreshUniverse } from "./universe-refresh";
+import { baselinePlan, CASH_SYMBOL } from "./validate";
 
 /**
  * One Investments analysis, run in the background after the request that
@@ -117,33 +129,31 @@ import {
  *     the factor ranking puts first. That ranking ignores holdings, and it
  *     runs only when every listing was refreshed, so which companies are
  *     searched never depends on what anyone holds.
- *  4. Per tier: the rules-based baseline; the quant plan the optimizer makes
- *     of it (`quant.ts`), when there is enough history; then, when a model may
- *     be used, one structured call with up to two repairs, checked by
- *     `validateAnswer`. An answer that never passes leaves the tier on its
- *     quant plan, or on the baseline without one.
- *  5. Stability decides, per tier, whether the new plan replaces the current
+ *  4. Per tier, without a model: the rules-based baseline, and the quant plan
+ *     the optimizer makes of it (`quant.ts`) when there is enough history.
+ *  5. When a model may be used, its stages (`stages.ts`, `advise.ts`): a
+ *     market brief and research on the candidates, whose ratings the optimizer
+ *     takes as weak views; then, per tier, an explanation of the plan and an
+ *     independent check of every claim in it. The model never sets a weight,
+ *     and it can only cite facts code holds (`evidence.ts`). A local model
+ *     only explains.
+ *  6. Stability decides, per tier, whether the new plan replaces the current
  *     one or the run only reconfirms it: a move has to pay for its costs.
- *  6. Everything is written in one batch: the analysis row (with what the
- *     model was shown and answered), superseded and new recommendations, and
- *     the journal.
+ *  7. Everything is written in one batch: the analysis row (with what the
+ *     model was shown, answered and cost), superseded and new recommendations,
+ *     and the journal.
  *
  * A model refusal (no cloud consent, quota) or an unreachable model stops
- * the model for the rest of the run; the tiers left keep the plan code made.
+ * the model for the rest of the run. If that happens during the research, its
+ * ratings are thrown away whole; the plans code made stand either way.
  */
 
 /** A running row older than this is a run that died (a restart): it is closed as failed. */
-export const STALE_RUN_MS = 15 * 60_000;
+export const STALE_RUN_MS = 60 * 60_000;
 const DAY_MS = 86_400_000;
-const SEED = 7_919;
-const TEMPERATURE = 0.1;
-const MAX_OUTPUT_TOKENS = 2_500;
-const MAX_REPAIRS = 2;
 const HEADLINE_DAYS = 14;
 const MAX_HEADLINES = 40;
-/** Used once when the full prompt doesn't fit the model's context. */
-const SMALL_CANDIDATES = 12;
-const SMALL_HEADLINES = 20;
+const COMPANY_HEADLINES = 5;
 const COMPANY_FEEDS = 6;
 const MAX_STORED_PROMPT_CHARS = 20_000;
 const MAX_STORED_ANSWER_CHARS = 8_000;
@@ -161,7 +171,7 @@ const FATAL_CODES: ReadonlySet<string> = new Set([
 // Rows and progress
 // ---------------------------------------------------------------------------
 
-export type AnalysisStep = "market_data" | "news" | Tier | "saving";
+export type AnalysisStep = "market_data" | "news" | Stage | "optimize" | "saving";
 
 /** Where each running analysis is, for the status poll. In-process only. */
 const steps = new Map<number, AnalysisStep>();
@@ -249,7 +259,8 @@ export type DataReport = DataCompleteness & Omit<DataRefresh, "complete">;
 interface Market {
   sources: Source[];
   byId: Map<number, Source>;
-  regime: string[];
+  /** Trend, volatility, currency, rates and data completeness, as citable facts. */
+  facts: Fact[];
   /** Every recommendable listing was refreshed (a provider, no fatal error). */
   complete: boolean;
   data: DataReport;
@@ -300,9 +311,9 @@ export interface RegimeInput {
   breadth: { above: number; total: number } | null;
 }
 
-/** Market-wide context for the prompt, in English. Public data only. */
-export function regimeLines(input: RegimeInput): string[] {
-  const lines: string[] = [];
+/** Market-wide context for the model, in English. Public data only. */
+export function regimeFacts(input: RegimeInput): Fact[] {
+  const facts: Fact[] = [];
   const s = input.bench?.stats;
   if (input.bench && s) {
     const parts = [
@@ -315,22 +326,28 @@ export function regimeLines(input: RegimeInput): string[] {
         : []),
     ];
     if (parts.length > 0) {
-      lines.push(`${input.bench.symbol} (core equity, in ${input.home}): ${parts.join(", ")}`);
+      facts.push({
+        key: "trend",
+        text: `${input.bench.symbol} (core equity, in ${input.home}): ${parts.join(", ")}`,
+      });
     }
   }
-  if (input.vix !== null && Number.isFinite(input.vix)) lines.push(`VIX ${input.vix.toFixed(1)}`);
+  if (input.vix !== null && Number.isFinite(input.vix)) {
+    facts.push({ key: "vix", text: `VIX ${input.vix.toFixed(1)}` });
+  }
   if (input.eurUsd) {
     const { now, monthAgo } = input.eurUsd;
     const change = monthAgo ? ` (1m ${signedPct(now / monthAgo - 1)})` : "";
-    lines.push(`EUR/USD ${now.toFixed(4)}${change}`);
+    facts.push({ key: "eurusd", text: `EUR/USD ${now.toFixed(4)}${change}` });
   }
   if (input.breadth && input.breadth.total >= 5) {
     const share = Math.round((input.breadth.above / input.breadth.total) * 100);
-    lines.push(
-      `breadth: ${share}% of ${input.breadth.total} equity instruments above their 200-day average`,
-    );
+    facts.push({
+      key: "breadth",
+      text: `breadth: ${share}% of ${input.breadth.total} equity instruments above their 200-day average`,
+    });
   }
-  return lines;
+  return facts;
 }
 
 function baselineOptions(inputs: AnalysisInputs): BaselineOptions {
@@ -384,7 +401,7 @@ async function buildMarket(inputs: AnalysisInputs, refresh: DataRefresh): Promis
   const eurNow = fx.rate("EUR", "USD", today)?.rate ?? null;
   const eurBefore = fx.rate("EUR", "USD", monthsBefore(today, 1))?.rate ?? null;
   const vix = universe.find((u) => u.symbol === VIX_SYMBOL);
-  const regime = regimeLines({
+  const facts = regimeFacts({
     home,
     bench: bench ? { symbol: bench.symbol, stats: stats.get(bench.listingId) ?? null } : null,
     vix: vix?.price ?? null,
@@ -394,13 +411,13 @@ async function buildMarket(inputs: AnalysisInputs, refresh: DataRefresh): Promis
       total: equities.length,
     },
   });
-  regime.push(...macroLines(inputs.macro));
+  facts.push(...macroFacts(inputs.macro));
   const dataLine = completenessLine(data);
-  if (dataLine) regime.push(dataLine);
+  if (dataLine) facts.push({ key: "data", text: dataLine });
   return {
     sources,
     byId: new Map(sources.map((s) => [s.listingId, s])),
-    regime,
+    facts,
     complete: refresh.complete,
     data: { ...data, callsUsed: refresh.callsUsed, callsLeft: refresh.callsLeft },
     weekly: new Map([...series].map(([id, s]) => [id, weeklyLevels(s.total)])),
@@ -439,20 +456,35 @@ async function refreshFeeds(
   return feeds;
 }
 
-/** Headlines about a tier's candidates, newest first, without repeats. */
-async function tierHeadlines(
+/** Headlines about the run's candidates, newest first, without repeats. */
+async function loadNews(
   feeds: readonly NewsFeed[],
-  candidates: readonly Candidate[],
+  drafts: readonly Draft[],
   now: number,
-): Promise<Headline[]> {
+): Promise<NewsDesk> {
+  const candidates = drafts.flatMap((d) => d.candidates);
   const exposures = new Set(candidates.flatMap((c) => (c.exposureKey ? [c.exposureKey] : [])));
-  const general = feedsFor(feeds, exposures).filter((f) => f.securityId === undefined);
-  return recentHeadlines({
-    feedIds: general.map((f) => f.id),
-    securityIds: candidates.filter((c) => c.kind === "stock").map((c) => c.securityId),
-    sinceMs: now - HEADLINE_DAYS * DAY_MS,
+  const sinceMs = now - HEADLINE_DAYS * DAY_MS;
+  const stocks = new Set(candidates.filter((c) => c.kind === "stock").map((c) => c.securityId));
+  const general = await recentHeadlines({
+    feedIds: feedsFor(feeds, exposures)
+      .filter((f) => f.securityId === undefined)
+      .map((f) => f.id),
+    sinceMs,
     limit: MAX_HEADLINES,
   });
+  const company = await Promise.all(
+    [...stocks].map(async (id) => {
+      const own = await recentHeadlines({
+        feedIds: [],
+        securityIds: [id],
+        sinceMs,
+        limit: COMPANY_HEADLINES,
+      });
+      return [id, own] as const;
+    }),
+  );
+  return { general, company: new Map(company) };
 }
 
 // ---------------------------------------------------------------------------
@@ -469,180 +501,12 @@ export type LlmStop =
 
 export type TierError = "prompt_too_long" | "invalid_answer" | LlmStop;
 
-interface TierOutcome {
-  tier: Tier;
-  baseline: Baseline;
-  /** The risk model and the optimizer's plan; null without enough history. */
-  quant: QuantResult | null;
-  plan: TierPlan;
-  candidates: Candidate[];
-  headlines: ResolvedSource[];
-  prompt: string | null;
-  answer: unknown;
-  repairs: number;
-  issues: Issue[];
-  notes: ValidationNote[];
+interface TierOutcome extends Draft {
+  /** Ratings of the model the optimizer weighed for this plan; 0 without any. */
+  rated: number;
+  explained: Explained | null;
+  critique: Critique | null;
   error: TierError | null;
-}
-
-export interface Refined {
-  plan: TierPlan | null;
-  candidates: Candidate[];
-  headlines: ResolvedSource[];
-  prompt: string;
-  answer: unknown;
-  repairs: number;
-  issues: Issue[];
-  notes: ValidationNote[];
-  error: "prompt_too_long" | "invalid_answer" | null;
-}
-
-export interface RefineInput {
-  llm: LlmHandle;
-  base: Omit<PromptInput, "candidates" | "headlines">;
-  baseline: Baseline;
-  numCtx: number;
-  now: number;
-}
-
-/** One call plus up to two repairs on one candidate and headline list. */
-async function attempt(
-  input: RefineInput,
-  candidates: Candidate[],
-  headlines: readonly Headline[],
-): Promise<Refined> {
-  const resolved = headlines.map(
-    (h, i): ResolvedSource => ({
-      id: `N${i + 1}`,
-      title: h.title,
-      url: h.url,
-      publisher: h.publisher,
-      publishedAt: h.publishedAt,
-    }),
-  );
-  const built = buildPrompt({
-    ...input.base,
-    candidates,
-    headlines: resolved.map((h) => ({
-      id: h.id,
-      title: h.title,
-      publisher: h.publisher,
-      ageDays: (input.now - h.publishedAt) / DAY_MS,
-    })),
-  });
-  const ctx: ValidateContext = {
-    spec: input.base.spec,
-    candidates,
-    baseline: input.baseline,
-    headlines: new Map(resolved.map((h) => [h.id, h])),
-  };
-  const done = (
-    plan: TierPlan | null,
-    rest: Omit<Refined, "plan" | "candidates" | "headlines" | "prompt">,
-  ) => ({
-    plan,
-    candidates,
-    headlines: resolved,
-    prompt: built.prompt,
-    ...rest,
-  });
-
-  const notes: ValidationNote[] = [];
-  let prompt = built.prompt;
-  let issues: Issue[] = [];
-  let answer: unknown = null;
-  for (let round = 0; round <= MAX_REPAIRS; round++) {
-    let parsed: AnalysisAnswer | null = null;
-    try {
-      parsed = await input.llm.generateStructured({
-        instructions: built.instructions,
-        prompt,
-        schema: AnalysisAnswer,
-        temperature: TEMPERATURE,
-        seed: SEED,
-        numCtx: input.numCtx,
-        maxOutputTokens: MAX_OUTPUT_TOKENS,
-        maxRetries: 1,
-      });
-    } catch (err) {
-      // A repair prompt (the answer echoed back) can outgrow the window the first one fit.
-      if (err instanceof LlmPromptTooLong && round > 0) {
-        return done(null, { answer, repairs: round - 1, issues, notes, error: "invalid_answer" });
-      }
-      if (!(err instanceof LlmBadAnswer)) throw err;
-      answer = err.text;
-      issues = [{ code: "invalid_answer", detail: "The answer was not JSON matching the schema." }];
-    }
-    if (parsed) {
-      answer = parsed;
-      const result = validateAnswer(parsed, ctx);
-      notes.push(...result.notes);
-      if (result.ok)
-        return done(result.plan, { answer, repairs: round, issues: [], notes, error: null });
-      issues = result.issues;
-    }
-    if (round < MAX_REPAIRS) prompt = repairPrompt(built.prompt, answer, issues);
-  }
-  return done(null, { answer, repairs: MAX_REPAIRS, issues, notes, error: "invalid_answer" });
-}
-
-/**
- * Fewer candidates for a small context: the funds of the rules-based and the
- * optimizer's plans first. The optimizer's plan is only shown when all of it
- * is still there, or the model would be told to keep a fund it can't name.
- */
-export function shortlist(
-  candidates: readonly Candidate[],
-  quant: PromptInput["quant"],
-): { fewer: Candidate[]; quant: PromptInput["quant"] } {
-  const planned = new Set(quant?.lines.map((l) => l.symbol).filter((s) => s !== CASH_SYMBOL));
-  const first = (c: Candidate) => c.baseline || planned.has(c.symbol);
-  const kept = new Set(
-    [...candidates.filter(first), ...candidates.filter((c) => !first(c))].slice(
-      0,
-      SMALL_CANDIDATES,
-    ),
-  );
-  const fewer = candidates.filter((c) => kept.has(c));
-  const symbols = new Set(fewer.map((c) => c.symbol));
-  return { fewer, quant: [...planned].every((s) => symbols.has(s)) ? quant : null };
-}
-
-/**
- * The model's plan for a tier, retrying once with less input when the prompt
- * doesn't fit. Exported for `pnpm eval:invest`.
- */
-export async function refineTier(
-  input: RefineInput,
-  candidates: Candidate[],
-  headlines: readonly Headline[],
-): Promise<Refined> {
-  try {
-    return await attempt(input, candidates, headlines);
-  } catch (err) {
-    if (!(err instanceof LlmPromptTooLong)) throw err;
-  }
-  const { fewer, quant } = shortlist(candidates, input.base.quant);
-  try {
-    return await attempt(
-      { ...input, base: { ...input.base, quant } },
-      fewer,
-      headlines.slice(0, SMALL_HEADLINES),
-    );
-  } catch (err) {
-    if (!(err instanceof LlmPromptTooLong)) throw err;
-    return {
-      plan: null,
-      candidates: fewer,
-      headlines: [],
-      prompt: "",
-      answer: null,
-      repairs: 0,
-      issues: [],
-      notes: [],
-      error: "prompt_too_long",
-    };
-  }
 }
 
 function holdingsForPrompt(
@@ -669,41 +533,6 @@ function holdingsForPrompt(
     .map((a) => ({ symbol: a.symbol, sleeve: a.sleeve, weightPct: (a.cents / total) * 100 }));
 }
 
-function baselineForPrompt(baseline: Baseline): PromptHolding[] {
-  return baseline.lines.map((l) => ({
-    symbol: l.pick?.item.symbol ?? CASH_SYMBOL,
-    sleeve: l.sleeve,
-    weightPct: l.weightBps / 100,
-  }));
-}
-
-const pct1 = (v: number) => `${(v * 100).toFixed(1)}%`;
-
-function quantForPrompt(quant: QuantResult | null, market: Market): PromptInput["quant"] {
-  if (!quant?.plan) return null;
-  const risk = planRisk(quant.plan, quant.model, market.weekly);
-  return {
-    lines: [
-      ...quant.plan.holdings.map((h) => ({
-        symbol: h.symbol,
-        sleeve: h.sleeve,
-        weightPct: h.weightBps / 100,
-      })),
-      { symbol: CASH_SYMBOL, sleeve: "cash" as const, weightPct: quant.plan.cashBps / 100 },
-    ],
-    risk: risk ? riskLine(risk) : null,
-  };
-}
-
-/** "volatility 9.1%/y, …": the mix's risk in plain numbers, for the prompt. */
-function riskLine(r: MixRisk): string {
-  return [
-    `volatility ${pct1(r.volatility)}/y`,
-    `average of the worst 5% of weeks -${pct1(r.cvar95Week)}`,
-    `worst fall in the last ${r.drawdownWeeks} weeks -${pct1(r.maxDrawdown)}`,
-  ].join(", ");
-}
-
 function previousForPrompt(rows: readonly CurrentRecRow[]): PromptHolding[] {
   if (rows.length === 0) return [];
   const lines: PromptHolding[] = rows.map((r) => ({
@@ -723,18 +552,16 @@ interface RunContext {
   language: "en" | "es";
   inputs: AnalysisInputs;
   market: Market;
-  feeds: readonly NewsFeed[];
   current: Map<Tier, CurrentRecRow[]>;
   memory: MemoryEvent[];
   /** Every dismissal and purchase that can still rule an instrument out. */
   decisions: MemoryEvent[];
-  resolveModel: (userId: number) => Promise<LlmHandle>;
 }
 
 interface LlmUse {
   stop: LlmStop | null;
   info: ProviderInfo | null;
-  /** At least one tier got a model plan. */
+  /** Its ratings or its words are in at least one plan. */
   used: boolean;
 }
 
@@ -751,40 +578,30 @@ function promptFinances(s: Sizing): PromptFinances {
   };
 }
 
-function promptBase(
-  ctx: RunContext,
-  tier: Tier,
-  baseline: Baseline,
-  quant: QuantResult | null,
-): RefineInput["base"] {
-  const { inputs, market } = ctx;
+/** The investor's side of an explanation: enums, percentages and rounded amounts. */
+function investorFor(ctx: RunContext, tier: Tier): Evidence[] {
+  const { inputs } = ctx;
   const p = inputs.profile;
-  return {
-    tier,
-    spec: TIER_SPECS[tier],
-    language: ctx.language,
-    home: inputs.home,
-    money: {
-      investedCents: inputs.holdingsValueCents,
-      newMoneyCents: inputs.sizing.deployableCents,
-      monthlyCents: inputs.sizing.monthlyContributionCents,
-    },
-    finances: promptFinances(inputs.sizing),
-    profile: p
-      ? {
-          riskTolerance: p.riskTolerance,
-          horizon: p.horizon,
-          ageRange: p.ageRange,
-          dependents: p.dependents,
-        }
-      : null,
-    holdings: holdingsForPrompt(inputs, market.byId),
-    baseline: baselineForPrompt(baseline),
-    quant: quantForPrompt(quant, market),
-    previous: previousForPrompt(ctx.current.get(tier) ?? []),
-    memory: memoryPromptLines(ctx.memory, tier),
-    regime: market.regime,
-  };
+  return investorEvidence(
+    investorFacts({
+      home: inputs.home,
+      money: {
+        investedCents: inputs.holdingsValueCents,
+        newMoneyCents: inputs.sizing.deployableCents,
+        monthlyCents: inputs.sizing.monthlyContributionCents,
+      },
+      finances: promptFinances(inputs.sizing),
+      profile: p
+        ? {
+            riskTolerance: p.riskTolerance,
+            horizon: p.horizon,
+            ageRange: p.ageRange,
+            dependents: p.dependents,
+          }
+        : null,
+      memory: memoryPromptLines(ctx.memory, tier),
+    }),
+  );
 }
 
 /** Fees and tax of moving each instrument, from the user's broker and holdings. */
@@ -814,6 +631,7 @@ function quantFor(
   tier: Tier,
   baseline: Baseline,
   candidates: readonly Candidate[],
+  ratings?: Views["ratings"],
 ): QuantResult | null {
   const { inputs, market } = ctx;
   return buildQuant({
@@ -827,10 +645,11 @@ function quantFor(
     costOf: costsFor(inputs),
     allowSells: inputs.allowSells,
     dismissed: dismissedSymbols(ctx.decisions, tier, ctx.now),
+    ratings,
   });
 }
 
-async function analyzeTier(ctx: RunContext, tier: Tier, llm: LlmUse): Promise<TierOutcome> {
+function draftTier(ctx: RunContext, tier: Tier): Draft {
   const opts = baselineOptions(ctx.inputs);
   const baseline = buildBaseline(
     tier,
@@ -839,55 +658,167 @@ async function analyzeTier(ctx: RunContext, tier: Tier, llm: LlmUse): Promise<Ti
   );
   const candidates = selectCandidates(tier, ctx.market.sources, baseline, opts);
   const quant = quantFor(ctx, tier, baseline, candidates);
-  const outcome: TierOutcome = {
+  return {
     tier,
     baseline,
+    candidates,
     quant,
     plan: quant?.plan ?? baselinePlan(baseline, ctx.market.byId),
-    candidates: [],
-    headlines: [],
-    prompt: null,
-    answer: null,
-    repairs: 0,
-    issues: [],
-    notes: [],
-    error: llm.stop,
   };
-  if (llm.stop) return outcome;
+}
 
-  const headlines = await tierHeadlines(ctx.feeds, candidates, ctx.now);
-  try {
-    const handle = await ctx.resolveModel(ctx.userId);
-    llm.info ??= handle.info;
-    const refined = await refineTier(
-      {
-        llm: handle,
-        base: promptBase(ctx, tier, baseline, quant),
-        baseline,
-        numCtx: env().INVEST_LLM_NUM_CTX,
-        now: ctx.now,
-      },
-      candidates,
-      headlines,
+/** The tier's plan with the model's ratings among the optimizer's views. */
+function optimizeTier(ctx: RunContext, draft: Draft, views: Views | null): TierOutcome {
+  const outcome: TierOutcome = {
+    ...draft,
+    rated: 0,
+    explained: null,
+    critique: null,
+    error: null,
+  };
+  if (!views || views.ratings.size === 0 || !draft.quant) return outcome;
+  const quant = quantFor(ctx, draft.tier, draft.baseline, draft.candidates, views.ratings);
+  const rated = quant?.model.views.filter((v) => v.source === "ai").length ?? 0;
+  if (!quant?.plan || rated === 0) return outcome;
+  return { ...outcome, quant, rated, plan: { ...quant.plan, origin: "llm" } };
+}
+
+/** Stops the model for the rest of the run, saying why. */
+function stopModel(llm: LlmUse, err: unknown): LlmStop {
+  const refusal = llmRefusalCode(err);
+  if (!refusal) {
+    // Usually just a stopped local model: the message says enough.
+    console.warn(
+      "[investments] the model failed; the rest of the run uses the plans code made:",
+      redact(err instanceof Error ? err.message : String(err)),
     );
-    Object.assign(outcome, refined, {
-      plan: refined.plan ?? outcome.plan,
-      prompt: refined.prompt || null,
-    });
-    if (refined.plan) llm.used = true;
-  } catch (err) {
-    const refusal = llmRefusalCode(err);
-    if (!refusal) {
-      // Usually just a stopped local model: the message says enough.
-      console.warn(
-        "[investments] the model failed; the rest of the run uses the plans code made:",
-        redact(err instanceof Error ? err.message : String(err)),
-      );
-    }
-    llm.stop = refusal ?? "llm_unavailable";
-    outcome.error = llm.stop;
   }
-  return outcome;
+  llm.stop = refusal ?? "llm_unavailable";
+  return llm.stop;
+}
+
+/** What the model stages share in a run. */
+interface Desk {
+  stages: StageContext;
+  news: NewsDesk;
+  market: Evidence[];
+  registry: Registry;
+  views: Views | null;
+}
+
+async function explainOutcome(ctx: RunContext, o: TierOutcome, desk: Desk): Promise<void> {
+  const previous = ctx.current.get(o.tier) ?? [];
+  const plan = planFacts(ctx, o);
+  const investor = investorFor(ctx, o.tier);
+  o.explained = await explain(desk.stages, {
+    plan: o.plan,
+    registry: new Map([...desk.registry, ...registryOf(plan, investor)]),
+    input: {
+      tier: o.tier,
+      spec: TIER_SPECS[o.tier],
+      language: ctx.language,
+      investor,
+      holdings: holdingsForPrompt(ctx.inputs, ctx.market.byId),
+      previous: previousForPrompt(previous),
+      plan,
+      rows: explainRows(o.plan, o.candidates, desk.views),
+      market: desk.market,
+      brief: desk.views?.brief
+        ? {
+            regime: desk.views.brief.regime,
+            drivers: desk.views.brief.drivers.map((d) => d.text),
+          }
+        : null,
+      headlines: explainHeadlines(o.plan, desk.news, desk.views, ctx.now),
+      known: o.candidates.map((c) => c.symbol),
+    },
+  });
+  o.error = o.explained.error;
+  if (o.explained.outage) throw o.explained.outage;
+}
+
+function planFacts(ctx: RunContext, o: TierOutcome): Evidence[] {
+  return planEvidence({
+    tier: o.tier,
+    holdings: o.plan.holdings,
+    cashBps: o.plan.cashBps,
+    risk: outcomeRisk(ctx, o),
+    previous: new Map((ctx.current.get(o.tier) ?? []).map((r) => [r.symbol, r.weightBps])),
+  });
+}
+
+/**
+ * The claims that go on the cards. A cloud model's words need a finished
+ * check: without one the plan goes without words. A local model has no
+ * critic, so its words stand on code's checks.
+ */
+function finalWords(o: TierOutcome): Explanation | null {
+  const unchecked = o.explained?.isLocal ? o.explained.explanation : null;
+  const words = o.critique?.explanation ?? unchecked;
+  return words && !isEmpty(words) ? words : null;
+}
+
+/** Every stage of the model over the drafts. Whatever fails, each tier keeps a plan code made. */
+async function advise(
+  ctx: RunContext,
+  drafts: readonly Draft[],
+  llm: LlmUse,
+  desk: Omit<Desk, "views" | "registry" | "market">,
+  onStep: (step: AnalysisStep) => void,
+): Promise<{ outcomes: TierOutcome[]; views: Views | null }> {
+  const market = marketEvidence(ctx.market.facts);
+  const assumptions = assumptionEvidence(ctx.inputs.cma);
+  const registry = publicEvidence(drafts, market, assumptions, desk.news);
+  let views: Views | null = null;
+  if (!llm.stop) {
+    try {
+      views = await gatherViews(desk.stages, {
+        drafts,
+        market,
+        assumptions,
+        news: desk.news,
+        registry,
+        now: ctx.now,
+        onStep,
+        cached: (model) => cachedResearch(ctx.userId, model, ctx.now),
+      });
+    } catch (err) {
+      stopModel(llm, err);
+    }
+  }
+  onStep("optimize");
+  const outcomes = drafts.map((d) => optimizeTier(ctx, d, views));
+
+  const each = async (step: Stage, f: (o: TierOutcome) => Promise<void>) => {
+    if (!llm.stop) onStep(step);
+    for (const o of outcomes) {
+      if (llm.stop) {
+        o.error ??= llm.stop;
+        continue;
+      }
+      try {
+        await f(o);
+      } catch (err) {
+        o.error = stopModel(llm, err);
+      }
+    }
+  };
+  await each("explain", (o) => explainOutcome(ctx, o, { ...desk, market, registry, views }));
+  if (outcomes.some((o) => o.explained?.explanation && !o.explained.isLocal)) {
+    await each("critic", async (o) => {
+      const e = o.explained;
+      if (!e?.explanation || e.isLocal) return;
+      o.critique = await critique(desk.stages, e.explanation, e.rewrite, planFacts(ctx, o));
+      if (o.critique?.outage) throw o.critique.outage;
+      if (!finalWords(o)) o.error = "invalid_answer";
+    });
+  }
+  for (const o of outcomes) {
+    const words = finalWords(o);
+    if (words) o.plan = withExplanation(o.plan, words, (id) => ctx.market.byId.get(id));
+    if (words || o.rated > 0) llm.used = true;
+  }
+  return { outcomes, views };
 }
 
 // ---------------------------------------------------------------------------
@@ -956,6 +887,34 @@ function recommendationRows(ctx: RunContext, o: TierOutcome, at: Date): NewRecom
   });
 }
 
+/** Each claim kept, with the ids behind it: the trail from a sentence to its facts. */
+function storedClaims(o: TierOutcome) {
+  const words = finalWords(o);
+  if (!words) return null;
+  const own = (claims: Explanation["summary"]) =>
+    claims.map((c) => ({ text: c.text, cites: c.cites.map((e) => e.id) }));
+  return {
+    holdings: Object.fromEntries([...words.holdings].map(([s, claims]) => [s, own(claims)])),
+    summary: own(words.summary),
+    continuity: own(words.continuity),
+  };
+}
+
+function storedViews(views: Views | null) {
+  if (!views) return {};
+  const { brief, research } = views;
+  return {
+    brief: brief && {
+      regime: brief.regime,
+      drivers: brief.drivers,
+      samples: brief.samples,
+      exposures: Object.fromEntries(brief.exposures),
+    },
+    research: Object.fromEntries(research),
+    reused: views.reused,
+  };
+}
+
 function storedAnswer(answer: unknown): string | null {
   if (answer === null || answer === undefined) return null;
   const text = typeof answer === "string" ? answer : JSON.stringify(answer);
@@ -986,7 +945,7 @@ function storedQuant(ctx: RunContext, o: TierOutcome) {
   if (!o.quant) return null;
   const { model, plan } = o.quant;
   const symbol = (id: number) => ctx.market.byId.get(id)?.symbol ?? `#${id}`;
-  // Of the optimizer's own weights, which the model may have changed since.
+  // Of the optimizer's own plan; the rules-based one that stands without it has its own record.
   const risk = plan && planRisk(plan, model, ctx.market.weekly);
   return {
     riskAversion: round4(model.riskAversion),
@@ -1018,6 +977,8 @@ async function persist(
   outcomes: readonly TierOutcome[],
   llm: LlmUse,
   digest: string | null,
+  views: Views | null,
+  usage: RunUsage,
 ): Promise<void> {
   const at = new Date(ctx.now);
   const blocked = new Set(
@@ -1072,14 +1033,14 @@ async function persist(
   if (newRows.length > 0) statements.push(db.insert(investRecommendations).values(newRows));
 
   const { status, skipReason } = runStatus(llm);
-  const prompts = outcomes.flatMap((o) => (o.prompt ? [o.prompt] : []));
+  const prompts = outcomes.flatMap((o) => (o.explained?.prompt ? [o.explained.prompt] : []));
   const inputsJson = JSON.stringify({
-    v: 1,
+    v: 2,
     today: ctx.inputs.today,
     home: ctx.inputs.home,
     language: ctx.language,
     tier: ctx.inputs.tierChoice.tier,
-    regime: ctx.market.regime,
+    regime: ctx.market.facts.map((f) => f.text),
     data: ctx.market.data,
     cma: {
       source: ctx.inputs.cma.source,
@@ -1088,11 +1049,12 @@ async function persist(
     },
     tiers: byTier(outcomes, (o) => ({
       candidates: o.candidates.map((c) => c.symbol),
-      headlines: o.headlines.map((h) => ({ id: h.id, url: h.url })),
-      prompt: o.prompt ? capText(o.prompt, MAX_STORED_PROMPT_CHARS) : null,
+      prompt: o.explained?.prompt ? capText(o.explained.prompt, MAX_STORED_PROMPT_CHARS) : null,
       quant: storedQuant(ctx, o),
     })),
   });
+  const repairsOf = (o: TierOutcome) =>
+    (o.explained?.repairs ?? 0) + (o.critique?.repaired ? 1 : 0);
   const tiersPayload = byTier(outcomes, (o) => {
     const d = decisions.get(o.tier);
     return {
@@ -1100,7 +1062,7 @@ async function persist(
       decision: d?.action ?? null,
       reason: d?.action === "replace" ? d.reason : null,
       movedBps: d?.movedBps ?? 0,
-      repairs: o.repairs,
+      repairs: repairsOf(o),
       error: o.error,
     };
   });
@@ -1135,22 +1097,31 @@ async function persist(
             missing: o.baseline.missing,
           })),
         ),
-        outputJson: JSON.stringify(
-          byTier(outcomes, (o) => ({
+        outputJson: JSON.stringify({
+          ...byTier(outcomes, (o) => ({
             origin: o.plan.origin,
             summary: o.plan.summary,
             continuity: o.plan.continuity,
-            answer: storedAnswer(o.answer),
+            rated: o.rated,
+            claims: storedClaims(o),
+            answer: storedAnswer(o.explained?.answer),
           })),
-        ),
+          ...storedViews(views),
+        }),
         validationJson: JSON.stringify(
           byTier(outcomes, (o) => ({
             ...tiersPayload[o.tier],
-            issues: o.issues,
-            notes: o.notes,
+            issues: [...(o.explained?.issues ?? []), ...(o.critique?.issues ?? [])],
+            notes: o.explained?.notes ?? [],
+            critic: o.critique && {
+              checked: o.critique.checked,
+              rejected: o.critique.rejected,
+              dropped: o.critique.dropped,
+            },
           })),
         ),
-        repairs: outcomes.reduce((s, o) => s + o.repairs, 0),
+        repairs: outcomes.reduce((s, o) => s + repairsOf(o), 0),
+        usageJson: usage.calls > 0 ? JSON.stringify(usage) : null,
         finishedAt: new Date(Math.max(ctx.now, Date.now())),
       })
       .where(eq(investAnalyses.id, ctx.analysisId)),
@@ -1174,7 +1145,7 @@ export interface RunOptions {
 /** Seams for tests; production uses the defaults. */
 export interface RunDeps {
   provider?: MarketDataProvider | null;
-  resolveModel?: (userId: number) => Promise<LlmHandle>;
+  resolveModel?: (userId: number, purpose: LlmPurpose) => Promise<LlmHandle>;
   modelDigest?: (info: ProviderInfo) => Promise<string | null>;
   newsFetch?: typeof fetch;
   /** Macro series (ECB, FRED) and filings (SEC EDGAR). */
@@ -1227,17 +1198,28 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
     language: await languageOf(userId),
     inputs,
     market,
-    feeds,
     current: await currentPlanRows(userId),
     memory: await loadMemory(userId, now),
     decisions: await loadDecisions(userId, DISMISSED_DAYS, now),
-    resolveModel: deps.resolveModel ?? ((id) => resolveModelForUser(id, "invest-analysis")),
   };
-  const outcomes: TierOutcome[] = [];
-  for (const tier of TIERS) {
-    steps.set(analysisId, tier);
-    outcomes.push(await analyzeTier(ctx, tier, llm));
-  }
+  const drafts = TIERS.map((tier) => draftTier(ctx, tier));
+  const news: NewsDesk = llm.stop
+    ? { general: [], company: new Map() }
+    : await loadNews(feeds, drafts, now);
+  const meter = usageMeter();
+  const resolve = deps.resolveModel ?? resolveModelForUser;
+  const stages: StageContext = {
+    meter,
+    numCtx: env().INVEST_LLM_NUM_CTX,
+    resolve: async (purpose) => {
+      const handle = await resolve(userId, purpose);
+      llm.info ??= handle.info;
+      return handle;
+    },
+  };
+  const { outcomes, views } = await advise(ctx, drafts, llm, { stages, news }, (step) =>
+    steps.set(analysisId, step),
+  );
 
   steps.set(analysisId, "saving");
   const digest = llm.info
@@ -1247,7 +1229,10 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
   // most three and may spend the reserve: on a small plan the refresh has
   // usually used up the rest, and no proposal would ever be checked.
   const known = new Set(inputs.universe.map((u) => u.symbol));
-  const proposals = collectProposals(outcomes, known);
+  const proposals = collectProposals(
+    outcomes.map((o) => ({ tier: o.tier, answer: o.explained?.answer })),
+    known,
+  );
   if (base && proposals.length > 0) {
     const check = await budgeted(base, now, { useReserve: true });
     await stageProposals(userId, proposals, check.provider, now);
@@ -1256,7 +1241,7 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
       market.data = { ...market.data, callsUsed, callsLeft: budget.left };
     }
   }
-  await persist(ctx, outcomes, llm, digest);
+  await persist(ctx, outcomes, llm, digest, views, meter.total());
 }
 
 /**

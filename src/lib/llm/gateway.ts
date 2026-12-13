@@ -6,6 +6,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import {
   generateText,
   type LanguageModel,
+  type LanguageModelUsage,
   type ModelMessage,
   NoObjectGeneratedError,
   NoOutputGeneratedError,
@@ -28,6 +29,7 @@ import { users } from "@/db/schema";
 import { env } from "@/lib/env";
 import { consumeQuota } from "@/lib/security/rate-limit";
 import { needsCloudConsent, type ProviderInfo, resolveProvider } from "./provider";
+import type { LlmUsage } from "./usage";
 
 /**
  * The only door to a language model.
@@ -54,7 +56,10 @@ export type LlmPurpose =
   | "csv-mapping"
   | "travel-city"
   | "travel-places"
-  | "invest-analysis"
+  | "invest-brief"
+  | "invest-research"
+  | "invest-explain"
+  | "invest-critic"
   | "invest-review"
   | "invest-invoice";
 
@@ -81,10 +86,16 @@ const POLICY: Record<LlmPurpose, PurposePolicy> = {
   "travel-city": { limit: 30, windowMs: MINUTE, maxCalls: 1 },
   // One operation = one batch of ≤ 100 places, sent 50 at a time.
   "travel-places": { limit: 30, windowMs: MINUTE, maxCalls: 2 },
-  // One operation = one tier of an Investments analysis: a call plus up to
-  // two repairs when the answer breaks the tier's bands. A full run is three
-  // operations, so the window fits four worst-case runs an hour.
-  "invest-analysis": { limit: 12, windowMs: HOUR, maxCalls: 3 },
+  // The four stages of an Investments analysis. A run is one brief, up to five
+  // research batches and, per tier, one explanation and one check of it: about
+  // 25 calls. The windows fit four such runs an hour.
+  // Brief and research: the same question asked three times.
+  "invest-brief": { limit: 4, windowMs: HOUR, maxCalls: 3 },
+  "invest-research": { limit: 20, windowMs: HOUR, maxCalls: 3 },
+  // An explanation plus one repair for code's checks and one for the critic's.
+  "invest-explain": { limit: 12, windowMs: HOUR, maxCalls: 3 },
+  // A check plus one of the claims that were rewritten.
+  "invest-critic": { limit: 12, windowMs: HOUR, maxCalls: 2 },
   // One operation = one batch of up to ten holdings in an Investments review:
   // a call plus one repair for the holdings the first answer missed.
   "invest-review": { limit: 12, windowMs: HOUR, maxCalls: 2 },
@@ -159,6 +170,10 @@ export interface TextCall {
   numCtx?: number;
   /** Sampling seed, for the providers that take one (Ollama, OpenAI, Google). */
   seed?: number;
+  /** Cuts the call short, retries included. */
+  abortSignal?: AbortSignal;
+  /** Told what the call used, also when its answer turns out to be unusable. */
+  onUsage?: (usage: LlmUsage) => void;
 }
 
 /** A file sent beside the prompt: an image or a PDF, held in memory only. */
@@ -205,12 +220,30 @@ const EXTRACTION: ReadonlySet<LlmPurpose> = new Set([
 ]);
 
 /**
+ * How hard a thinking model works on the purposes where judgement is the
+ * point: weighing evidence, and checking someone else's claims. The rest keep
+ * the provider's default.
+ */
+const REASONING: Partial<Record<LlmPurpose, "medium" | "high">> = {
+  "invest-brief": "high",
+  "invest-research": "high",
+  "invest-explain": "medium",
+  "invest-critic": "high",
+};
+
+/**
  * Purposes whose prompt must reach a local model whole. Ollama otherwise
  * cuts an over-long prompt from the front, which drops the system rules
  * first, and shifts the window mid-answer. With `truncate: false` and
  * `shift: false` it answers with an error instead.
  */
-const STRICT_CONTEXT: ReadonlySet<LlmPurpose> = new Set(["invest-analysis", "invest-review"]);
+const STRICT_CONTEXT: ReadonlySet<LlmPurpose> = new Set([
+  "invest-brief",
+  "invest-research",
+  "invest-explain",
+  "invest-critic",
+  "invest-review",
+]);
 
 /** Share of `numCtx` the prompt may fill; the rest is for the answer. */
 export const PROMPT_SHARE = 0.8;
@@ -254,6 +287,11 @@ export function strictContextFetch(base: typeof fetch = fetch): typeof fetch {
  * would come back empty. Only generated tokens are billed.
  */
 export const ANTHROPIC_THINKING_HEADROOM = 2048;
+/**
+ * The same for the purposes in `REASONING`, which think for much longer. Kept
+ * low enough for a whole answer to arrive before an HTTP request times out.
+ */
+export const ANTHROPIC_REASONING_HEADROOM = 12_000;
 
 interface Sampling {
   maxOutputTokens?: number;
@@ -272,8 +310,8 @@ interface Sampling {
  *   `num_ctx` and the seed as options of the same name.
  * - Anthropic: extraction purposes ask for `reasoning: "none"`, which the
  *   provider maps per model (thinking off where the model allows it, else the
- *   lowest effort), and every explicit cap gets thinking headroom. It takes no
- *   seed.
+ *   lowest effort); `REASONING` purposes ask for an effort. Every explicit cap
+ *   gets thinking headroom. It takes no seed.
  * - OpenAI and Google take the seed as the SDK's own setting.
  */
 function providerSettings(info: ProviderInfo, purpose: LlmPurpose, s: Sampling) {
@@ -291,8 +329,11 @@ function providerSettings(info: ProviderInfo, purpose: LlmPurpose, s: Sampling) 
     case "anthropic":
       return {
         ...(EXTRACTION.has(purpose) && { reasoning: "none" as const }),
+        ...(REASONING[purpose] && { reasoning: REASONING[purpose] }),
         ...(s.maxOutputTokens !== undefined && {
-          maxOutputTokens: s.maxOutputTokens + ANTHROPIC_THINKING_HEADROOM,
+          maxOutputTokens:
+            s.maxOutputTokens +
+            (REASONING[purpose] ? ANTHROPIC_REASONING_HEADROOM : ANTHROPIC_THINKING_HEADROOM),
         }),
       };
     case "openai":
@@ -305,8 +346,16 @@ function providerSettings(info: ProviderInfo, purpose: LlmPurpose, s: Sampling) 
 
 /** A text call in the SDK's terms: the gateway-only fields become provider settings. */
 function sdkCall(info: ProviderInfo, purpose: LlmPurpose, call: TextCall) {
-  const { numCtx, seed, ...rest } = call;
+  const { numCtx, seed, onUsage: _, ...rest } = call;
   return { ...rest, ...providerSettings(info, purpose, { ...rest, numCtx, seed }) };
+}
+
+function reportUsage(call: Pick<TextCall, "onUsage">, usage: LanguageModelUsage | undefined) {
+  if (!usage) return;
+  call.onUsage?.({
+    inputTokens: usage.inputTokens ?? 0,
+    outputTokens: usage.outputTokens ?? 0,
+  });
 }
 
 // A non-generic wrapper so the return type is the concrete default overload
@@ -504,7 +553,8 @@ export async function resolveModelForUser(userId: number, purpose: LlmPurpose): 
     async generateText(call) {
       checkFits(call);
       spend();
-      const { text } = await generateText({ model, ...sdkCall(info, purpose, call) });
+      const { text, usage } = await generateText({ model, ...sdkCall(info, purpose, call) });
+      reportUsage(call, usage);
       return text;
     },
     async generateStructured<T>({ schema, files, ...call }: StructuredCall<T>): Promise<T> {
@@ -531,15 +581,17 @@ export async function resolveModelForUser(userId: number, purpose: LlmPurpose): 
             }
           : { prompt };
       try {
-        const { output } = await generateText({
+        const result = await generateText({
           model,
           ...settings,
           ...input,
           output: Output.object({ schema }),
         });
-        return output as T;
+        reportUsage(call, result.usage);
+        return result.output as T;
       } catch (err) {
         if (NoObjectGeneratedError.isInstance(err)) {
+          reportUsage(call, err.usage);
           throw new LlmBadAnswer(err.text ? err.text.slice(0, 4_000) : null);
         }
         if (NoOutputGeneratedError.isInstance(err)) throw new LlmBadAnswer(null);

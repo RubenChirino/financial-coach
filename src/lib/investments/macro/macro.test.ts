@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizePeriod, parseFredJson, parseSdmxCsv } from "./fetch";
-import { macroLines, macroSnapshot } from "./lines";
+import { macroFacts, macroSnapshot } from "./lines";
 
 // Synthetic values in the sources' documented shapes.
 describe("parseSdmxCsv", () => {
@@ -53,7 +53,7 @@ describe("normalizePeriod", () => {
   });
 });
 
-describe("macroSnapshot and macroLines", () => {
+describe("macroSnapshot and macroFacts", () => {
   const series = new Map([
     ["ea_aaa_2y", [{ day: "2026-12-10", value: 2.9 }]],
     [
@@ -84,7 +84,9 @@ describe("macroSnapshot and macroLines", () => {
   });
 
   it("writes one line per topic, leaving out what's missing", () => {
-    const lines = macroLines(macroSnapshot(series, "2026-12-12"));
+    const facts = macroFacts(macroSnapshot(series, "2026-12-12"));
+    const lines = facts.map((f) => f.text);
+    expect(new Set(facts.map((f) => f.key)).size).toBe(facts.length);
     expect(lines).toEqual([
       "euro AAA government yields: 2y 2.90%, 10y 3.20%, 1m -0.20pp (10y−2y +0.30pp)",
       "€STR (euro overnight rate) 2.44%",

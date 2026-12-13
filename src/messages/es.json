@@ -1963,7 +1963,7 @@
         },
         "analysis": {
           "none": "Aún no se ha hecho ningún análisis. Cada nivel muestra una vista previa en directo de su plan basado en reglas.",
-          "ok": "Último análisis: {when}, afinado con {model}.",
+          "ok": "Último análisis: {when}, con {model}.",
           "okRules": "Último análisis: {when}.",
           "skipped": "Último análisis: {when}, sin el modelo de IA. {reason}",
           "failed": "El último análisis ({when}) falló. Los planes que ves son de antes.",
@@ -1982,25 +1982,29 @@
           "run": "Analizar",
           "runAgain": "Volver a analizar",
           "running": "Analizando…",
-          "runningHint": "Puede tardar unos minutos. Puedes salir de la página: el análisis sigue.",
+          "runningHint": "Puede tardar desde unos minutos hasta cerca de una hora, según el modelo de IA. Puedes salir de la página: el análisis sigue.",
           "steps": {
             "market_data": "Actualizando precios y datos de mercado…",
             "news": "Leyendo titulares recientes…",
-            "conservative": "Revisando el plan Conservador…",
-            "moderate": "Revisando el plan Moderado…",
-            "aggressive": "Revisando el plan Agresivo…",
+            "brief": "Leyendo cómo está el mercado…",
+            "research": "Investigando fondos y empresas…",
+            "optimize": "Calculando los planes…",
+            "explain": "Escribiendo las explicaciones…",
+            "critic": "Comprobando cada afirmación…",
             "saving": "Guardando los planes…"
           },
           "modelLocal": "Modelo de IA: {model}, en este ordenador.",
           "modelCloud": "Modelo de IA: {model} de {provider}, en la nube.",
           "dataAll": "Datos de mercado: los {total} instrumentos tienen precios al día.",
           "dataPartial": "Datos de mercado: {fresh} de {total} instrumentos tienen precios al día. Sin precio al día: {stale}.",
+          "usage": "El modelo de IA respondió {calls, plural, one {# petición} other {# peticiones}} ({tokens} tokens).",
+          "usageCost": "El modelo de IA respondió {calls, plural, one {# petición} other {# peticiones}} ({tokens} tokens): unos {cost} a precio de tarifa.",
           "done": "Análisis terminado.",
           "doneSkipped": "Análisis terminado sin el modelo de IA.",
           "doneFailed": "El análisis falló. Se mantienen los planes anteriores.",
           "consent": {
             "title": "¿Usar {provider} para el análisis?",
-            "body": "Para afinar los planes enviaré a {provider} ({model}): las reglas del nivel, tus respuestas del perfil de inversor, totales redondeados (invertido, dinero nuevo, mensual), tus posiciones en porcentajes y datos de mercado y titulares públicos. Nunca se envían nombres de cuentas, notas ni importes exactos.\n\nEste permiso cubre todas las funciones de IA en la nube de la app. Puedes revocarlo en cualquier momento desde Ajustes.",
+            "body": "Para el análisis enviaré a {provider} ({model}): las reglas del nivel y los planes, tus respuestas del perfil de inversor, totales redondeados (invertido, dinero nuevo, mensual, día a día, ahorros, fondo de emergencia y deudas), tus posiciones en porcentajes, tus decisiones recientes sobre sugerencias anteriores y datos de mercado y titulares públicos. Nunca se envían nombres de cuentas, notas ni importes exactos.\n\nUn análisis completo hace unas 25 peticiones, que {provider} cobra en tu cuenta. Al terminar, la app muestra una estimación del coste si conoce el precio del modelo.\n\nEste permiso cubre todas las funciones de IA en la nube de la app. Puedes revocarlo en cualquier momento desde Ajustes.",
             "cancel": "Cancelar",
             "withoutModel": "Analizar sin IA",
             "accept": "Permitir y analizar"
@@ -2013,18 +2017,24 @@
           "origin": {
             "baseline": "Basado en reglas",
             "quant": "Optimizado",
-            "llm": "Afinado con IA"
+            "llm": "Con opinión de la IA",
+            "llmWords": "Optimizado, explicado por la IA"
           },
           "previewNote": "Vista previa en directo del plan basado en reglas. Haz un análisis para guardarlo y que la app recuerde qué recomendó y cómo le fue.",
           "originNote": {
             "baseline": "Elegido con reglas fijas: un fondo de bajo coste para cada parte de la mezcla.",
-            "quant": "La app partió del plan basado en reglas y lo contrastó con datos de riesgo, tendencia y empresas; solo lo cambia donde dan un motivo y dentro de los límites del nivel. No intervino ningún modelo de IA. Sirve para sopesar indicios, no para predecir los mercados.",
-            "llm": "El modelo de IA ajustó el plan que calculó la app, dentro de los límites del nivel; el código comprobó cada peso y cada cifra."
+            "quant": "La app partió del plan basado en reglas y lo contrastó con datos de riesgo, tendencia y empresas; solo lo cambia donde dan un motivo y dentro de los límites del nivel. No intervino ningún modelo de IA. Sirve para sopesar indicios, no para predecir los mercados."
+          },
+          "aiNote": {
+            "views": "El modelo de IA dio su opinión sobre los fondos y las empresas, y la app la contó como un indicio débil más, junto a los datos de riesgo, tendencia y empresas. Solo la app fijó cada peso, dentro de los límites del nivel. Las explicaciones son del modelo; cada frase con una cifra tuvo que citar datos de la app. Sirve para sopesar indicios, no para predecir los mercados.",
+            "words": "La app calculó este plan y fijó cada peso; el modelo de IA solo escribió las explicaciones, y cada frase con una cifra tuvo que citar datos de la app. Sirve para sopesar indicios, no para predecir los mercados.",
+            "weights": "El modelo de IA ajustó el plan que calculó la app, dentro de los límites del nivel; el código comprobó cada peso y cada cifra."
           },
           "continuity": "Qué ha cambiado:",
           "modelNote": {
-            "prompt_too_long": "En el último análisis, los datos de este nivel no cabían en el contexto del modelo de IA, así que se mantuvo el plan que ves. Un modelo más grande o un INVEST_LLM_NUM_CTX mayor ayudaría.",
-            "invalid_answer": "En el último análisis, la respuesta del modelo de IA para este nivel no pasó las comprobaciones ni tras dos correcciones, así que se mantuvo el plan que ves."
+            "prompt_too_long": "En el último análisis, los datos de este nivel no cabían en el contexto del modelo de IA, así que no escribió una explicación. El plan no depende de eso. Un modelo más grande o un INVEST_LLM_NUM_CTX mayor ayudaría.",
+            "invalid_answer": "En el último análisis, la explicación del modelo de IA para este nivel no pasó las comprobaciones, así que se dejó fuera. El plan no depende de eso.",
+            "interrupted": "En el último análisis, el modelo de IA dejó de responder a mitad, así que la explicación de este nivel puede faltar, ser más corta o ser anterior. El plan no depende de eso. Puedes volver a analizar."
           },
           "missing": "No se encontró un fondo adecuado para: {sleeves}. Esa parte se queda en efectivo por ahora.",
           "empty": "Ninguno de los instrumentos que conoce la app se puede recomendar todavía para este nivel, así que todo el plan es efectivo por ahora."
@@ -2279,7 +2289,7 @@
         "notes": {
           "title": "Conviene saber",
           "recomputed": "Las órdenes, los valores y las proyecciones se recalculan con los precios de hoy y tu dinero cada vez que abres esta página. Un análisis solo cambia qué instrumentos y pesos se recomiendan.",
-          "baseline": "Cada plan parte de reglas fijas: fondos UCITS diversificados y de bajo coste. Cuando se usa un modelo de IA, el código comprueba que no se salga de los límites del nivel y que cada cifra mostrada venga de datos reales.",
+          "baseline": "Cada plan parte de reglas fijas: fondos UCITS diversificados y de bajo coste. La app fija cada peso por sí misma, dentro de los límites del nivel, se use o no un modelo de IA.",
           "traspasos": "En España puedes mover dinero entre fondos de inversión sin pagar impuestos hasta que vendas (un traspaso). Los ETF no se benefician: vender uno para comprar otro es una venta que tributa. Un fondo indexado que replique el mismo índice es una alternativa si eso te importa.",
           "accumulating": "Las clases de acumulación reinvierten los dividendos, así que no tributan hasta que vendes."
         },

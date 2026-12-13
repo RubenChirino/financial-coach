@@ -8,7 +8,7 @@ const rec = (
   sleeve: CurrentRec["sleeve"],
   weightBps: number,
   origin: CurrentRec["origin"] = "llm",
-): CurrentRec => ({ listingId, sleeve, weightBps, origin });
+): CurrentRec => ({ listingId, sleeve, weightBps, origin, rationale: "Because." });
 
 const holding = (listingId: number, sleeve: PlanHolding["sleeve"], weightBps: number) => ({
   listingId,
@@ -45,6 +45,22 @@ const CURRENT = [
 const NONE = new Set<number>();
 
 describe("decideStability", () => {
+  it("lets a model's plan with reasons replace the same one saved without any", () => {
+    const same = plan("llm", [
+      [1, "core_equity", 6_000],
+      [2, "fixed_income", 3_000],
+      [3, "real_assets", 700],
+    ]);
+    const explained = {
+      ...same,
+      holdings: same.holdings.map((h) => ({ ...h, reason: "It spreads the risk." })),
+    };
+    const wordless = CURRENT.map((r) => ({ ...r, rationale: null }));
+    expect(decideStability(wordless, explained, NONE)).toMatchObject({ reason: "model_review" });
+    expect(decideStability(wordless, same, NONE).action).toBe("keep");
+    expect(decideStability(CURRENT, explained, NONE).action).toBe("keep");
+  });
+
   it("writes the first plan for a tier", () => {
     expect(decideStability([], plan("baseline", [[1, "core_equity", 6_000]]), NONE)).toEqual({
       action: "replace",

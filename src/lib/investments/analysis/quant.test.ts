@@ -125,6 +125,26 @@ describe("buildQuant", () => {
     expect(symbols(plan).some((s) => s.startsWith("STK"))).toBe(false);
   });
 
+  it("takes the model's ratings as small views that never break a band", () => {
+    const stock = list.find((s) => s.symbol === "STK1.AS") as CandidateSource;
+    const rated = (view: number, confidence = 1) =>
+      quant("aggressive", { ratings: new Map([[stock.listingId, { view, confidence }]]) });
+    const viewOf = (r: ReturnType<typeof rated>) =>
+      r?.model.views.find((v) => v.source === "ai" && v.listingId === stock.listingId);
+    const own = (r: ReturnType<typeof rated>) =>
+      r?.plan?.holdings.find((h) => h.symbol === "STK1.AS")?.weightBps ?? 0;
+    const [liked, disliked] = [rated(2), rated(-2)];
+    expect(viewOf(liked)?.excess).toBeGreaterThan(0);
+    expect(viewOf(liked)?.excess).toBeLessThanOrEqual(0.02);
+    expect(viewOf(liked)?.confidence).toBeLessThanOrEqual(0.4);
+    expect(own(liked)).toBeGreaterThanOrEqual(own(disliked));
+    for (const r of [liked, disliked]) {
+      expect(bandBreaks(TIER_SPECS.aggressive, planWeights(r!.plan!))).toEqual([]);
+    }
+    expect(viewOf(rated(0))).toBeUndefined();
+    expect(viewOf(rated(1, 0))).toBeUndefined();
+  });
+
   it("doesn't bring back what the investor dismissed, nor buy on a stale price", () => {
     expect(symbols(quant("aggressive", { dismissed: new Set(["STK0.AS"]) })!.plan!)).not.toContain(
       "STK0.AS",
