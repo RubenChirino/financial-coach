@@ -2,7 +2,11 @@
 
 import { AlertTriangle, Check, KeyRound, Loader2, Trash2 } from "lucide-react";
 import { useEffect, useState, useTransition } from "react";
-import { changePinAction, deleteAllDataAction } from "@/lib/auth/security-actions";
+import {
+  changePinAction,
+  deleteAllDataAction,
+  deleteMyProfileAction,
+} from "@/lib/auth/security-actions";
 
 interface SecurityLabels {
   changePinTitle: string;
@@ -20,6 +24,10 @@ interface SecurityLabels {
   deleteAllCancel: string;
   deleteAllSubmit: string;
   deleteAllWarning: string;
+  deleteSelfTitle: string;
+  deleteSelfDescription: string;
+  deleteSelfWarning: string;
+  deleteSelfSubmit: string;
   error: {
     invalidPin: string;
     invalidNewPin: string;
@@ -27,20 +35,36 @@ interface SecurityLabels {
     samePin: string;
     wrongPin: string;
     notAuthenticated: string;
+    lockedOut: string;
+    ownerOnly: string;
+    transferOwnershipFirst: string;
     generic: string;
   };
 }
 
-export function SecurityCard({ labels }: { labels: SecurityLabels }) {
+/**
+ * `deleteMode`: "wipe" erases the whole install (the owner, or a hosted
+ * account); "self" deletes only this person's profile (a member).
+ */
+export function SecurityCard({
+  personId,
+  labels,
+  deleteMode = "wipe",
+}: {
+  /** Whose PIN and data these forms are about; the actions refuse anyone else's session. */
+  personId: number;
+  labels: SecurityLabels;
+  deleteMode?: "wipe" | "self";
+}) {
   return (
     <div className="space-y-6">
-      <ChangePinForm labels={labels} />
-      <DangerZone labels={labels} />
+      <ChangePinForm personId={personId} labels={labels} />
+      <DangerZone personId={personId} labels={labels} mode={deleteMode} />
     </div>
   );
 }
 
-function ChangePinForm({ labels }: { labels: SecurityLabels }) {
+function ChangePinForm({ personId, labels }: { personId: number; labels: SecurityLabels }) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [showSaved, setShowSaved] = useState(false);
@@ -62,6 +86,7 @@ function ChangePinForm({ labels }: { labels: SecurityLabels }) {
     setError(null);
     const form = e.currentTarget;
     const fd = new FormData(form);
+    fd.set("profileId", String(personId));
     startTransition(async () => {
       const result = await changePinAction(fd);
       if (result.ok) {
@@ -150,7 +175,22 @@ function PinField({
   );
 }
 
-function DangerZone({ labels }: { labels: SecurityLabels }) {
+function DangerZone({
+  personId,
+  labels,
+  mode,
+}: {
+  personId: number;
+  labels: SecurityLabels;
+  mode: "wipe" | "self";
+}) {
+  const self = mode === "self";
+  const text = {
+    title: self ? labels.deleteSelfTitle : labels.deleteAllTitle,
+    description: self ? labels.deleteSelfDescription : labels.deleteAllDescription,
+    warning: self ? labels.deleteSelfWarning : labels.deleteAllWarning,
+    submit: self ? labels.deleteSelfSubmit : labels.deleteAllSubmit,
+  };
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -165,8 +205,9 @@ function DangerZone({ labels }: { labels: SecurityLabels }) {
     e.preventDefault();
     setError(null);
     const fd = new FormData(e.currentTarget);
+    fd.set("profileId", String(personId));
     startTransition(async () => {
-      const result = await deleteAllDataAction(fd);
+      const result = self ? await deleteMyProfileAction(fd) : await deleteAllDataAction(fd);
       // Successful delete redirects; we only get here on error.
       if (result && !result.ok) setError(mapError(result.error));
     });
@@ -198,7 +239,7 @@ function DangerZone({ labels }: { labels: SecurityLabels }) {
             className="text-caption"
             style={{ color: "color-mix(in srgb, var(--loss) 80%, var(--ink-2))" }}
           >
-            {labels.deleteAllDescription}
+            {text.description}
           </div>
         </div>
       </div>
@@ -214,7 +255,7 @@ function DangerZone({ labels }: { labels: SecurityLabels }) {
             color: "var(--loss)",
           }}
         >
-          {labels.deleteAllTitle}
+          {text.title}
         </button>
       ) : (
         <form onSubmit={onSubmit} className="mt-4 space-y-3">
@@ -223,7 +264,7 @@ function DangerZone({ labels }: { labels: SecurityLabels }) {
             style={{ color: "var(--loss)" }}
           >
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>{labels.deleteAllWarning}</span>
+            <span>{text.warning}</span>
           </p>
           <div className="max-w-[200px]">
             <PinField name="pin" label={labels.deleteAllPinLabel} autoComplete="off" />
@@ -235,7 +276,7 @@ function DangerZone({ labels }: { labels: SecurityLabels }) {
               className="inline-flex items-center gap-1.5 rounded-control bg-loss px-4 py-2 text-subhead font-semibold text-brand-ink hover:bg-loss/90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-              {labels.deleteAllSubmit}
+              {text.submit}
             </button>
             <button
               type="button"

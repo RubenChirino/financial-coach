@@ -66,8 +66,10 @@ function form(fields: Record<string, string>): FormData {
 }
 
 const unlock = (pin: string) => unlockWithPinAction(form({ pin }));
-const changePin = (currentPin: string, newPin: string) =>
-  changePinAction(form({ currentPin, newPin, confirmPin: newPin }));
+const changePin = async (currentPin: string, newPin: string) => {
+  const profileId = String((await getCurrentSession())?.userId ?? "");
+  return changePinAction(form({ profileId, currentPin, newPin, confirmPin: newPin }));
+};
 
 async function sessionKey(): Promise<Buffer> {
   const s = await getCurrentSession();
@@ -175,13 +177,13 @@ describe("PIN mode", () => {
     expect((await sessionKey()).equals(u.legacyKey)).toBe(true);
 
     jar.clear();
-    expect(await unlock("1234")).toEqual({ ok: true });
+    expect(await unlock("1234")).toMatchObject({ ok: true });
     expect(decrypt(u.ciphertext, await sessionKey())).toBe("bank-token");
     const wrapped = await storedWrappedDek(u.id);
     expect(wrapped).toMatch(/^v1:/);
 
     jar.clear();
-    expect(await unlock("1234")).toEqual({ ok: true });
+    expect(await unlock("1234")).toMatchObject({ ok: true });
     expect(decrypt(u.ciphertext, await sessionKey())).toBe("bank-token");
     expect(await storedWrappedDek(u.id)).toBe(wrapped);
   });
@@ -207,13 +209,13 @@ describe("PIN mode", () => {
 
     jar.clear();
     expect(await unlock("1234")).toEqual({ ok: false, error: "wrongPin" });
-    expect(await unlock("5678")).toEqual({ ok: true });
+    expect(await unlock("5678")).toMatchObject({ ok: true });
     expect(decrypt(u.ciphertext, await sessionKey())).toBe("bank-token");
 
     // And again, now that the key is wrapped.
     expect(await changePin("5678", "2468")).toEqual({ ok: true });
     jar.clear();
-    expect(await unlock("2468")).toEqual({ ok: true });
+    expect(await unlock("2468")).toMatchObject({ ok: true });
     expect(decrypt(u.ciphertext, await sessionKey())).toBe("bank-token");
   });
 
@@ -238,7 +240,7 @@ describe("PIN mode", () => {
 
   it("fails closed when the stored key has been tampered with", async () => {
     const u = await legacyPinUser(1, "1234");
-    expect(await unlock("1234")).toEqual({ ok: true });
+    expect(await unlock("1234")).toMatchObject({ ok: true });
     const wrapped = (await storedWrappedDek(u.id)) ?? "";
     const raw = Buffer.from(wrapped.slice(3), "base64");
     raw[20] = (raw[20] ?? 0) ^ 1;
@@ -343,11 +345,11 @@ describe("peppered PIN verifier", () => {
     expect(await unlock("9999")).toEqual({ ok: false, error: "wrongPin" });
     expect(await storedPinHash(u.id)).toBe(legacy);
 
-    expect(await unlock("1234")).toEqual({ ok: true });
+    expect(await unlock("1234")).toMatchObject({ ok: true });
     const upgraded = await storedPinHash(u.id);
     expect(upgraded).toMatch(/^v2:/);
     jar.clear();
-    expect(await unlock("1234")).toEqual({ ok: true });
+    expect(await unlock("1234")).toMatchObject({ ok: true });
     expect(await storedPinHash(u.id)).toBe(upgraded);
   });
 
@@ -410,7 +412,7 @@ describe("lazy re-encryption of legacy column values", () => {
     await fixture.db
       .insert(providerCredentials)
       .values({ userId: u.id, provider: "truelayer", encryptedKey: encrypt("tl", u.legacyKey) });
-    expect(await unlock("1234")).toEqual({ ok: true });
+    expect(await unlock("1234")).toMatchObject({ ok: true });
     const value = await storedCredential(u.id);
     expect(value).toMatch(/^v2:/);
     expect(decryptField(value, await sessionKey(), FIELD.providerCredentials)).toBe("tl");
@@ -447,7 +449,7 @@ describe("APP_SECRET rotation", () => {
     jar.clear();
 
     rotate();
-    expect(await unlock("1234")).toEqual({ ok: true });
+    expect(await unlock("1234")).toMatchObject({ ok: true });
     expect((await sessionKey()).equals(key)).toBe(true);
 
     const [after] = await fixture.db.select().from(users);
@@ -466,7 +468,7 @@ describe("APP_SECRET rotation", () => {
     // Once everything moved, the previous secret can go.
     rotate(null);
     jar.clear();
-    expect(await unlock("1234")).toEqual({ ok: true });
+    expect(await unlock("1234")).toMatchObject({ ok: true });
     expect((await sessionKey()).equals(key)).toBe(true);
   });
 

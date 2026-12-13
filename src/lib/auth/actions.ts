@@ -127,6 +127,8 @@ const pinUnlockBucket = (userId: number) => `pin-unlock:${userId}`;
 export interface UnlockResult extends ActionResult {
   /** The PIN was chosen by the owner: choose your own before going on. */
   mustChangePin?: boolean;
+  /** Who was let in, for the browser's other tabs. */
+  personId?: number;
 }
 
 /** Which person is unlocking: the form's `profileId`, or the only person there is. */
@@ -204,7 +206,7 @@ export async function unlockWithPinAction(formData: FormData): Promise<UnlockRes
   // Each person reads the app in their own language.
   if (isLocale(user.language)) await setLocale(user.language);
 
-  return user.mustChangePin ? { ok: true, mustChangePin: true } : { ok: true };
+  return { ok: true, personId: user.id, ...(user.mustChangePin ? { mustChangePin: true } : {}) };
 }
 
 async function setProfileCookie(userId: number): Promise<void> {
@@ -245,6 +247,20 @@ export async function lockAction(): Promise<void> {
   await destroySession(token);
   await clearSessionCookie();
   redirect("/lock");
+}
+
+/**
+ * "Switch person" (local mode): end this session and forget nothing else.
+ * Unlike `lockAction` it doesn't redirect: the client then loads the lock
+ * screen afresh, so no client state of this person outlives the switch.
+ */
+export async function switchPersonAction(): Promise<void> {
+  if (env().AUTH_MODE === "oauth") return;
+  const store = await cookies();
+  await destroySession(store.get(SESSION_COOKIE)?.value);
+  await clearSessionCookie();
+  // Open the picker on the list, not on this person's PIN pad.
+  store.delete(PROFILE_COOKIE);
 }
 
 /**

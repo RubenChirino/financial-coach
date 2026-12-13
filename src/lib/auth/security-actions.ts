@@ -30,6 +30,16 @@ export interface SecurityActionResult {
 }
 
 /**
+ * Whether the form was rendered for this person (`profileId`). All tabs share
+ * one session cookie, so a form left open in another tab would otherwise act
+ * on whoever signed in since; the PIN alone doesn't stop it, two people may
+ * have the same one.
+ */
+function madeFor(formData: FormData, userId: number): boolean {
+  return formData.get("profileId") === String(userId);
+}
+
+/**
  * Change the PIN without touching any ciphertext (envelope encryption, see
  * `./keys.ts`): the data key stays the same and is only re-wrapped under the
  * new PIN's KEK, so bank links and every encrypted column stay readable.
@@ -50,6 +60,7 @@ export async function changePinAction(formData: FormData): Promise<SecurityActio
   if (env().AUTH_MODE === "oauth" || session.isGuest) {
     return { ok: false, error: "notAvailable" };
   }
+  if (!madeFor(formData, session.userId)) return { ok: false, error: "notAuthenticated" };
 
   const currentPin = String(formData.get("currentPin") ?? "");
   const newPin = String(formData.get("newPin") ?? "");
@@ -139,12 +150,16 @@ async function storeNewPin(
  * resetting it): they choose their own. The session they just opened with
  * that PIN proves it, and its data key is re-wrapped under the new PIN, so
  * the owner's PIN for them stops working. Only while `must_change_pin` is set,
- * when that session opens nothing but this (`getUnlockedSession`).
+ * when that session opens nothing but this (`getUnlockedSession`). The form
+ * names whose PIN it is (`profileId`): one left open in another tab must not
+ * set the PIN of whoever signed in since.
  */
 export async function chooseOwnPinAction(formData: FormData): Promise<SecurityActionResult> {
   if (env().AUTH_MODE === "oauth") return { ok: false, error: "notAvailable" };
   const session = await getUnlockedSession();
-  if (!session) return { ok: false, error: "notAuthenticated" };
+  if (!session || !madeFor(formData, session.userId)) {
+    return { ok: false, error: "notAuthenticated" };
+  }
 
   const newPin = String(formData.get("newPin") ?? "");
   if (!PinDigits.safeParse(newPin).success) return { ok: false, error: "invalidNewPin" };
@@ -190,6 +205,7 @@ export async function deleteAllDataAction(formData: FormData): Promise<SecurityA
   if (env().AUTH_MODE === "oauth" || session.isGuest) {
     return { ok: false, error: "notAvailable" };
   }
+  if (!madeFor(formData, session.userId)) return { ok: false, error: "notAuthenticated" };
   if (!(await isOwner(session.userId))) return { ok: false, error: "ownerOnly" };
 
   const pinError = await confirmOwnPin(session.userId, String(formData.get("pin") ?? ""));
@@ -214,6 +230,7 @@ export async function deleteMyProfileAction(formData: FormData): Promise<Securit
   if (env().AUTH_MODE === "oauth" || session.isGuest) {
     return { ok: false, error: "notAvailable" };
   }
+  if (!madeFor(formData, session.userId)) return { ok: false, error: "notAuthenticated" };
 
   const pinError = await confirmOwnPin(session.userId, String(formData.get("pin") ?? ""));
   if (pinError) return { ok: false, error: pinError };

@@ -62,4 +62,17 @@ describe("staticCommands", () => {
       expect.arrayContaining(["settings:llm", "settings:digest"]),
     );
   });
+
+  it("offers People only on a local install and Backup only to its owner", () => {
+    const ids = (extra: { people?: boolean; backup?: boolean }) =>
+      staticCommands(HUBS, labels, {
+        hasTour: false,
+        hasData: true,
+        settingsCards: { ...cards, ...extra },
+      }).map((c) => c.id);
+    expect(ids({})).not.toContain("settings:people");
+    expect(ids({})).toContain("settings:backup");
+    expect(ids({ people: true, backup: false })).toContain("settings:people");
+    expect(ids({ people: true, backup: false })).not.toContain("settings:backup");
+  });
 });

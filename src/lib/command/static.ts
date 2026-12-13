@@ -47,20 +47,34 @@ export const SECTION_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** Settings cards ⌘K can open, by the id of their anchor. */
-export const SETTINGS_ANCHORS = ["llm", "security", "backup", "rules", "digest"] as const;
+export const SETTINGS_ANCHORS = ["people", "llm", "security", "backup", "rules", "digest"] as const;
 export type SettingsAnchor = (typeof SETTINGS_ANCHORS)[number];
 
 /**
  * Settings cards that only some accounts have, with the page's own
  * conditions: the model card is hidden in OAuth mode, the digest needs an
- * email address.
+ * email address, People is for local installs and the backup for their owner.
  */
 export interface SettingsCards {
   llm: boolean;
   digest: boolean;
+  /** Shown only when true. */
+  people?: boolean;
+  /** Shown unless false. */
+  backup?: boolean;
 }
 
 const SETTINGS_SYNONYMS: Record<SettingsAnchor, readonly string[]> = {
+  people: [
+    "personas",
+    "people",
+    "perfiles",
+    "profiles",
+    "cuentas",
+    "accounts",
+    "usuarios",
+    "users",
+  ],
   llm: ["modelo", "model", "ollama", "ia", "ai", "llm", "proveedor", "provider"],
   security: ["seguridad", "security", "pin", "contraseña", "password", "bloqueo"],
   backup: ["copia", "backup", "exportar", "export", "restaurar", "restore"],
@@ -137,8 +151,14 @@ export function staticCommands(
     },
   ];
 
-  const shown = (a: SettingsAnchor) =>
-    a === "llm" ? opts.settingsCards.llm : a === "digest" ? opts.settingsCards.digest : true;
+  const cards = opts.settingsCards;
+  const shown = (a: SettingsAnchor) => {
+    if (a === "llm") return cards.llm;
+    if (a === "digest") return cards.digest;
+    if (a === "people") return cards.people === true;
+    if (a === "backup") return cards.backup !== false;
+    return true;
+  };
   const settings: StaticCommand[] = SETTINGS_ANCHORS.filter(shown).map((a) => ({
     id: `settings:${a}`,
     group: "settings",

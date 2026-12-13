@@ -7,6 +7,7 @@ import { type UserRole, users } from "@/db/schema";
 import { generateDataKey, generateSalt, wrapDataKey } from "@/lib/crypto";
 import type { Locale } from "@/lib/i18n/config";
 import { pinKeySource } from "./keys";
+import { normalizePersonName, PERSON_NAME_MAX } from "./person-name";
 import { pinVerifier } from "./pin";
 
 /**
@@ -23,12 +24,12 @@ export const MAX_PEOPLE = 8;
 
 export const PersonNameSchema = z
   .string()
-  .transform((s) => s.normalize("NFC").trim().replace(/\s+/g, " "))
+  .transform(normalizePersonName)
   .pipe(
     z
       .string()
       .min(1, "nameRequired")
-      .max(40, "nameTooLong")
+      .max(PERSON_NAME_MAX, "nameTooLong")
       // No control or format characters: the name is shown on the lock screen.
       .regex(/^[^\p{Cc}\p{Cf}]+$/u, "nameInvalid"),
   );
@@ -98,10 +99,12 @@ export async function isOwner(userId: number): Promise<boolean> {
  * What makes two names the same person's: case and Unicode form are ignored,
  * accents are not. Stored in `users.name_key`, whose unique index settles a
  * race; SQLite's own `lower()` folds ASCII only, so it would tell "María" and
- * "MARÍA" apart. Upper before lower case, so "ß" and "SS" match too.
+ * "MARÍA" apart. JavaScript has no full case folding, so lower, upper and
+ * lower again: the round trip through upper case turns "ß" and "ẞ" alike into
+ * "ss", and the first lower case gives "ẞ" its "ß" (`toUpperCase` keeps "ẞ").
  */
 export function personNameKey(name: string): string {
-  return name.normalize("NFKC").toUpperCase().toLowerCase().normalize("NFC");
+  return name.normalize("NFKC").toLowerCase().toUpperCase().toLowerCase().normalize("NFC");
 }
 
 /**
@@ -151,8 +154,9 @@ const ID_ATTEMPTS = 5;
  * One INSERT … SELECT … WHERE writes the row, its wrapped key and the check
  * together: there is never a person without a key, a ninth person, or a member
  * added to an install whose owner just wiped it. The wrapped key is bound to
- * the user's id, so the id is picked first; if another insert takes it, the
- * next one is tried.
+ * the user's id, so the id is picked first; if someone else got it meanwhile,
+ * the next one is tried, even when they were already removed: a request of
+ * theirs may still be writing under that id.
  */
 export async function provisionPinUser(
   person: NewPerson,
@@ -180,9 +184,12 @@ export async function provisionPinUser(
           ${userId}, ${person.name}, ${nameKey}, ${person.role}, ${person.mustChangePin ? 1 : 0},
           ${pinHash}, ${pinSalt}, ${encryptionSalt}, ${wrapDataKey(encryptionKey, kek, userId)},
           ${person.language}, ${person.currency ?? "EUR"}, 'ollama', 'qwen2.5:14b-instruct-q4_K_M'
-        where ${allowed}
+        where ${allowed} and ${userId} > ${lastUserId}
         returning "id"`);
-      return inserted.length > 0 ? { userId, encryptionKey } : null;
+      if (inserted.length > 0) return { userId, encryptionKey };
+      // Refused for good, or only because the id was used and freed meanwhile?
+      if (attempt < ID_ATTEMPTS && (await nextUserId()) !== userId) continue;
+      return null;
     } catch (err) {
       if (attempt < ID_ATTEMPTS && isUniqueViolation(err, "users.id")) continue;
       throw err;
@@ -190,13 +197,15 @@ export async function provisionPinUser(
   }
 }
 
-/** The id AUTOINCREMENT would give next: above every id ever used, removed people's too. */
+/** The highest id ever used, removed people's too. */
+const lastUserId = sql`max(
+  coalesce((select "seq" from "sqlite_sequence" where "name" = 'users'), 0),
+  coalesce((select max("id") from "users"), 0)
+)`;
+
+/** The id AUTOINCREMENT would give next. */
 async function nextUserId(): Promise<number> {
-  const [row] = await db.all<{ id: number }>(sql`
-    select 1 + max(
-      coalesce((select "seq" from "sqlite_sequence" where "name" = 'users'), 0),
-      coalesce((select max("id") from "users"), 0)
-    ) as "id"`);
+  const [row] = await db.all<{ id: number }>(sql`select 1 + ${lastUserId} as "id"`);
   if (!row) throw new Error("nextUserId");
   return row.id;
 }

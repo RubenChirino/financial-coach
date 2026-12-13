@@ -32,6 +32,17 @@ export default async function OnboardingPage() {
       english: tOnb("language.english"),
     },
     languageCaption: tOnb("languageCaption"),
+    name: {
+      title: tOnb("name.title"),
+      subtitle: tOnb("name.subtitle"),
+      label: tOnb("name.label"),
+      placeholder: tOnb("name.placeholder"),
+      errors: {
+        nameRequired: tOnb("name.errors.nameRequired"),
+        nameTooLong: tOnb("name.errors.nameTooLong"),
+        nameInvalid: tOnb("name.errors.nameInvalid"),
+      },
+    },
     pin: {
       setTitle: tOnb("pin.setTitle"),
       setSubtitle: tOnb("pin.setSubtitle"),

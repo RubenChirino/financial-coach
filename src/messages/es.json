@@ -132,14 +132,18 @@
         "security": "Seguridad",
         "backup": "Copia de seguridad",
         "rules": "Reglas de categorización",
-        "digest": "Resumen semanal"
+        "digest": "Resumen semanal",
+        "people": "Personas"
       },
       "links": {
         "bank": "Conectar un banco",
         "coach": "Preguntar al coach",
         "import": "Importar un archivo"
       }
-    }
+    },
+    "ownerSub": "Titular · Local · cifrada",
+    "memberSub": "Local · cifrada",
+    "switchPerson": "Cambiar de persona"
   },
   "common": {
     "back": "Atrás",
@@ -206,6 +210,17 @@
       "title": "Todo listo",
       "subtitle": "Ya puedes conectar tu banco o explorar con datos de prueba.",
       "goDashboard": "Ir al resumen"
+    },
+    "name": {
+      "title": "¿Cómo te llamas?",
+      "subtitle": "Así aparecerás si más adelante añades a otras personas a esta app.",
+      "label": "Tu nombre",
+      "placeholder": "Por ejemplo, Alex",
+      "errors": {
+        "nameRequired": "Escribe un nombre.",
+        "nameTooLong": "Usa 40 caracteres como máximo.",
+        "nameInvalid": "Ese nombre tiene caracteres que no se pueden usar."
+      }
     }
   },
   "lock": {
@@ -225,7 +240,23 @@
     "withGitHub": "Continuar con GitHub",
     "withGuest": "Entrar como invitado",
     "guestHint": "Explora la app en modo solo lectura — no se guarda nada.",
-    "oauthLegal": "Al continuar aceptas que tus datos de transacciones se guarden en el servidor, cifrados en reposo. El inicio de sesión lo gestiona el proveedor elegido — nunca vemos tu contraseña."
+    "oauthLegal": "Al continuar aceptas que tus datos de transacciones se guarden en el servidor, cifrados en reposo. El inicio de sesión lo gestiona el proveedor elegido — nunca vemos tu contraseña.",
+    "pickTitle": "¿Quién usa la app?",
+    "pickSubtitle": "Elige tu nombre y escribe tu PIN.",
+    "helloName": "Hola, {name}",
+    "notYou": "¿No eres tú? Elige a otra persona",
+    "unnamed": "Sin nombre",
+    "choosePin": {
+      "title": "Elige tu propio PIN",
+      "subtitle": "Otra persona puso tu PIN. Elige uno nuevo de 4 dígitos que solo sepas tú.",
+      "subtitleNamed": "{name}, otra persona puso tu PIN. Elige uno nuevo de 4 dígitos que solo sepas tú.",
+      "confirmTitle": "Confirma tu PIN",
+      "confirmSubtitle": "Escribe el mismo PIN otra vez.",
+      "mismatch": "Los PIN no coinciden. Empieza de nuevo.",
+      "samePin": "Elige un PIN distinto del que te dieron.",
+      "failed": "No se pudo guardar tu PIN. Inténtalo de nuevo.",
+      "back": "Empezar de nuevo"
+    }
   },
   "dashboard": {
     "title": "Resumen",
@@ -1079,7 +1110,7 @@
     "backupDownload": "Descargar copia",
     "backupDownloadHint": "Descarga la base de datos completa como un archivo cifrado .fcbk. Para restaurarlo hace falta el APP_SECRET de esta instalación, así que guarda también una copia de ese secreto en un sitio seguro.",
     "backupRestore": "Restaurar desde archivo",
-    "backupRestoreHint": "Sube una copia anterior .fcbk (o .db antigua). Se prepara junto a la base de datos en uso — detén el servidor, sustituye el archivo, ejecuta pnpm db:migrate y reinicia.",
+    "backupRestoreHint": "Sube una copia anterior .fcbk (o .db antigua). Se prepara junto a la base de datos en uso. Después detén el servidor y ejecuta pnpm db:migrate --print-target: no escribe nada y muestra la base de datos que actualizará la migración (si es un archivo, su ruta completa, que con una DATABASE_URL relativa depende de la carpeta desde la que lo ejecutes). Si no es la que usa tu servidor, corrígelo y repítelo hasta que lo sea: una DATABASE_URL exportada en tu terminal manda sobre cualquier archivo de entorno, así que quítala o apúntala a esa base de datos; si DATABASE_URL está en .env.local, pon DOTENV_CONFIG_PATH=.env.local delante de ambos comandos (en PowerShell, ejecuta antes $env:DOTENV_CONFIG_PATH = \".env.local\" una vez). Solo entonces mueve el archivo preparado sobre esa base de datos (o cópialo y borra data/financial-coach.db.restore: una copia que quede ahí conserva los datos de todos, incluso de quien se elimine después), ejecuta pnpm db:migrate del mismo modo y reinicia.",
     "backupRestoreStaged": "Copia preparada.",
     "backupRestoreFailed": "No se pudo restaurar.",
     "backupPickFile": "Seleccionar archivo",
@@ -1088,7 +1119,64 @@
     "notificationsEnable": "Activar refresco en segundo plano",
     "notificationsEnabled": "Refresco en segundo plano activado",
     "notificationsDisable": "Desactivar",
-    "languageHint": "{language} · cámbialo desde tu perfil: el avatar de arriba."
+    "languageHint": "{language} · cámbialo desde tu perfil: el avatar de arriba.",
+    "peopleTitle": "Personas",
+    "peopleDescriptionOwner": "Quienes usan esta app en este dispositivo. Cada persona tiene su propio PIN y solo ve su dinero.",
+    "peopleDescriptionMember": "Cada persona tiene su propio PIN y solo ve su dinero.",
+    "deleteAllEveryoneDescription": "Borra a todas las personas de este dispositivo, con sus movimientos, conexiones bancarias, objetivos y avisos. No se puede deshacer.",
+    "deleteAllEveryoneWarning": "Esto elimina a todo el mundo, no solo a ti, y vuelve a la pantalla de configuración. No hay copia ni recuperación.",
+    "deleteSelfTitle": "Eliminar mi perfil",
+    "deleteSelfDescription": "Borra tus movimientos, conexiones bancarias, objetivos y avisos de este dispositivo. Los datos de las demás personas se quedan. No se puede deshacer.",
+    "deleteSelfWarning": "Se eliminan tu perfil y todo lo que contiene, y vuelves a la pantalla de bloqueo. No hay recuperación.",
+    "deleteSelfSubmit": "Eliminar mi perfil",
+    "errorLockedOut": "Demasiados intentos. Espera un momento y vuelve a probar.",
+    "errorOwnerOnly": "Solo la persona titular puede hacer esto.",
+    "errorTransferOwnershipFirst": "Otras personas usan esta app. Haz titular a una de ellas antes de eliminar tu perfil.",
+    "people": {
+      "you": "(tú)",
+      "owner": "Titular",
+      "member": "Miembro",
+      "pinPending": "Aún no ha elegido su PIN",
+      "unnamed": "Sin nombre",
+      "managedBy": "{name} gestiona quién usa esta app.",
+      "add": "Añadir una persona",
+      "full": "En esta app caben {max} personas.",
+      "addTitle": "Añadir una persona",
+      "addHint": "Elige un nombre y un PIN para esa persona. La primera vez que desbloquee, elegirá su propio PIN. Empieza con un perfil vacío: nadie ve el dinero de nadie más.",
+      "nameLabel": "Nombre",
+      "languageLabel": "Idioma",
+      "pinLabel": "PIN para su primer desbloqueo",
+      "confirmPinLabel": "Confirma el PIN",
+      "addSubmit": "Añadir persona",
+      "rename": "Cambiar nombre",
+      "renameLabel": "Cambiar el nombre de {name}",
+      "remove": "Eliminar",
+      "removeLabel": "Eliminar a {name}",
+      "removeWarning": "Esto elimina a {name} y todo lo suyo: movimientos, conexiones bancarias, objetivos, chats e inversiones. No se puede deshacer.",
+      "yourPin": "Tu PIN, para confirmar",
+      "removeConfirm": "Eliminar a {name}",
+      "save": "Guardar",
+      "cancel": "Cancelar",
+      "errors": {
+        "generic": "Algo ha fallado. Inténtalo de nuevo.",
+        "notAvailable": "Esto no está disponible aquí.",
+        "notAuthenticated": "Tu sesión ha caducado. Desbloquea la app de nuevo.",
+        "ownerOnly": "Solo la persona titular puede hacer esto.",
+        "nameRequired": "Escribe un nombre.",
+        "nameTooLong": "Usa 40 caracteres como máximo.",
+        "nameInvalid": "Ese nombre tiene caracteres que no se pueden usar.",
+        "nameTaken": "Ya hay alguien con ese nombre.",
+        "invalidLanguage": "Elige un idioma.",
+        "invalidPin": "El PIN debe tener 4 dígitos.",
+        "mismatch": "Los dos PIN no coinciden.",
+        "tooManyPeople": "No caben más personas en esta app.",
+        "notFound": "Esa persona ya no está.",
+        "cannotRemoveSelf": "No puedes eliminarte a ti.",
+        "wrongPin": "Tu PIN no es correcto.",
+        "lockedOut": "Demasiados intentos. Espera un momento y vuelve a probar.",
+        "pinNotConfigured": "Tu cuenta no tiene PIN."
+      }
+    }
   },
   "bank": {
     "title": "Banco",

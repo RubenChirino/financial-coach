@@ -142,10 +142,16 @@ export async function renamePersonAction(formData: FormData): Promise<PeopleActi
   return rename(id, String(formData.get("name") ?? ""));
 }
 
-/** Any person renames themselves. */
+/**
+ * Any person renames themselves. The form names whose it is (`id`): one left
+ * open in another tab must not rename whoever signed in since.
+ */
 export async function renameMyselfAction(formData: FormData): Promise<PeopleActionResult> {
   const guard = await localSession();
   if ("error" in guard) return { ok: false, error: guard.error };
+  if (parseId(formData.get("id")) !== guard.session.userId) {
+    return { ok: false, error: "notAuthenticated" };
+  }
   return rename(guard.session.userId, String(formData.get("name") ?? ""));
 }
 
