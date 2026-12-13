@@ -89,7 +89,7 @@ const ENSEMBLE_BUDGET_USD = 1.75;
 /**
  * How long a cloud model gets for one answer, retries included. A call that
  * stalls counts as a failed one, so it can't hold back the plan. A local
- * model is as fast as the machine it runs on and has no deadline here.
+ * model is as fast as the machine it runs on: only the run's deadline stops it.
  */
 const CLOUD_DEADLINE_MS = 5 * 60_000;
 const MAX_TEXT = 400;
@@ -152,12 +152,28 @@ export interface StageContext {
   /** The model the run started with. Every handle `resolve` gives is of this one. */
   model: ProviderInfo;
   resolve(purpose: LlmPurpose): Promise<LlmHandle>;
+  /**
+   * Asked before every call, since a handle outlives the user's choice: throws
+   * when they picked another model or took back their consent, or when the run
+   * has no time left for the model.
+   */
+  confirm(): Promise<void>;
+  /** Cuts short the call under way when the run has no time left for the model. */
+  deadline: AbortSignal;
   meter: Meter;
   /** Context window to ask a local model for. */
   numCtx: number;
 }
 
-function ask<T>(
+/** The run has to save its plan now: what the model hasn't said by then is left out. */
+export class OutOfTime extends Error {
+  constructor() {
+    super("the run has no time left for the model");
+    this.name = "OutOfTime";
+  }
+}
+
+async function ask<T>(
   ctx: StageContext,
   llm: LlmHandle,
   stage: Stage,
@@ -165,20 +181,26 @@ function ask<T>(
   schema: z.ZodType<T>,
   sample = 0,
 ): Promise<T> {
-  return llm.generateStructured({
-    instructions: built.instructions,
-    prompt: built.prompt,
-    schema,
-    seed: SEED + sample,
-    numCtx: ctx.numCtx,
-    maxOutputTokens: MAX_OUTPUT[stage],
-    maxRetries: 2,
-    // Cloud models keep their own setting: some take none, and samples should differ.
-    ...(llm.info.isLocal
-      ? { temperature: LOCAL_TEMPERATURE }
-      : { abortSignal: AbortSignal.timeout(CLOUD_DEADLINE_MS) }),
-    onUsage: ctx.meter.record(stage, llm.info),
-  });
+  await ctx.confirm();
+  try {
+    return await llm.generateStructured({
+      instructions: built.instructions,
+      prompt: built.prompt,
+      schema,
+      seed: SEED + sample,
+      numCtx: ctx.numCtx,
+      maxOutputTokens: MAX_OUTPUT[stage],
+      maxRetries: 2,
+      // Cloud models keep their own setting: some take none, and samples should differ.
+      ...(llm.info.isLocal
+        ? { temperature: LOCAL_TEMPERATURE, abortSignal: ctx.deadline }
+        : { abortSignal: AbortSignal.any([ctx.deadline, AbortSignal.timeout(CLOUD_DEADLINE_MS)]) }),
+      onUsage: ctx.meter.record(stage, llm.info),
+    });
+  } catch (err) {
+    if (ctx.deadline.aborted) throw new OutOfTime();
+    throw err;
+  }
 }
 
 /** The same question several times, at once. Unusable answers are left out; an outage throws. */

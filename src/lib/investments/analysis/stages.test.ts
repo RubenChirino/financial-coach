@@ -12,7 +12,9 @@ const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 
 const { LlmBadAnswer, LlmPromptTooLong } = await import("@/lib/llm/gateway");
-const { critique, explain, runBrief, runResearch, usageMeter } = await import("./stages");
+const { critique, explain, OutOfTime, runBrief, runResearch, usageMeter } = await import(
+  "./stages"
+);
 
 type Answer = unknown | Error;
 
@@ -44,6 +46,8 @@ function model(answers: Answer[], used = { inputTokens: 1_000, outputTokens: 1_0
     meter: usageMeter(),
     numCtx: 16_384,
     resolve: async () => handle,
+    confirm: async () => {},
+    deadline: new AbortController().signal,
   };
   return { ctx, handle, prompts, signals };
 }
@@ -93,6 +97,23 @@ describe("runResearch", () => {
     const out = await runResearch(ctx, [item], registry);
     expect(out.get("ASML.AS")).toMatchObject({ samples: 2 });
     expect(signals.every((s) => s instanceof AbortSignal)).toBe(true);
+  });
+
+  it("stops the model, local ones too, when the run is out of time", async () => {
+    const run = new AbortController();
+    const { ctx, handle, signals } = model([]);
+    const local: LlmHandle = {
+      ...handle,
+      info: { provider: "ollama", model: "test-model", isLocal: true },
+      generateStructured: async (call) => {
+        signals.push(call.abortSignal);
+        run.abort();
+        throw call.abortSignal?.reason;
+      },
+    };
+    const late = { ...ctx, resolve: async () => local, deadline: run.signal };
+    await expect(runResearch(late, [item], registry)).rejects.toBeInstanceOf(OutOfTime);
+    expect(signals.every((s) => s?.aborted)).toBe(true);
   });
 
   it("only lets an instrument rest on its own facts and headlines", async () => {
@@ -275,6 +296,28 @@ describe("explain", () => {
     expect(text(e.explanation, "AAA.AS")).toBe("It spreads risk.");
     expect(e.outage).toBeInstanceOf(Error);
     expect(e.rewrite).toBeNull();
+  });
+
+  it("sends no repair or rewrite once the model may not be used", async () => {
+    const whole = answer({ "AAA.AS": "Good.", "BBB.AS": "Good." }, [says("A calm mix.")]);
+    const gone = new Error("another model");
+    let allowed = 1;
+    const only = (ctx: StageContext): StageContext => ({
+      ...ctx,
+      confirm: async () => {
+        allowed -= 1;
+        if (allowed < 0) throw gone;
+      },
+    });
+    const first = model([whole, whole]);
+    const e = await explain(only(first.ctx), request);
+    await expect(e.rewrite?.([])).rejects.toBe(gone);
+    expect(first.prompts).toHaveLength(1);
+
+    allowed = 1;
+    const partial = model([answer({ "AAA.AS": "Good." }, []), whole]);
+    expect((await explain(only(partial.ctx), request)).outage).toBe(gone);
+    expect(partial.prompts).toHaveLength(1);
   });
 
   it("doesn't let the shorter prompt's answer cite a headline it left out", async () => {

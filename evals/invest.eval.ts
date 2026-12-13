@@ -227,6 +227,9 @@ const ctx: StageContext = {
   model: resolveProvider(),
   meter,
   numCtx: env().INVEST_LLM_NUM_CTX,
+  // Nobody changes the model here, and an eval may take as long as it needs.
+  confirm: async () => {},
+  deadline: new AbortController().signal,
   resolve: async (purpose) => recording(await resolveModelForUser(userId, purpose)),
 };
 
