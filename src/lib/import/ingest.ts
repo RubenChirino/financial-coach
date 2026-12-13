@@ -5,7 +5,11 @@ import { and, asc, eq, isNull, or, type SQL, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, importBatches, requisitions, transactions } from "@/db/schema";
 import { accountNumberDigest, normalizeAccountNumber } from "@/lib/accounts/link";
-import { IMPORTED_INSTITUTION_GCID, IMPORTED_REFERENCE } from "@/lib/accounts/local-institutions";
+import {
+  DETACHED_REF,
+  IMPORTED_INSTITUTION_GCID,
+  IMPORTED_REFERENCE,
+} from "@/lib/accounts/local-institutions";
 import { decryptField, encryptField, FIELD } from "@/lib/crypto";
 import { formatIban, maskAccountNumber } from "@/lib/format/iban";
 import { upsertInstitution } from "@/lib/ingest/institutions";
@@ -124,7 +128,12 @@ export async function ensureImportedAccount(opts: {
     if (adopted !== null) {
       await db
         .update(accounts)
-        .set({ name: accountName, ibanHash })
+        .set({
+          name: accountName,
+          ibanHash,
+          // The number again: after a PIN reset the stored one was `DETACHED_REF`.
+          providerAccountId: encryptField(opts.iban, opts.encryptionKey, FIELD.accountRef),
+        })
         .where(and(inImported, eq(accounts.id, adopted)));
       existingAcc = [{ id: adopted }];
     }
@@ -255,6 +264,12 @@ export async function ensureManualAccount(opts: {
  * data key). A masked name is not an identity (two IBANs can share
  * "ES13 •••• 1234"), so a candidate is adopted only when its encrypted
  * account number decrypts to this IBAN. Returns its id, or null.
+ *
+ * One exception: an account whose number a PIN reset took
+ * (`DETACHED_REF`). The masked name is all that is left of it, so it is
+ * adopted when it is the only such account under this mask; otherwise the
+ * statement opens a new account, since a wrong merge would be worse than a
+ * second one.
  */
 async function adoptLegacyAccount(opts: {
   where: SQL | undefined;
@@ -275,6 +290,7 @@ async function adoptLegacyAccount(opts: {
         ),
       ),
     );
+  const detached: number[] = [];
   for (const c of candidates) {
     let stored: string;
     try {
@@ -282,9 +298,10 @@ async function adoptLegacyAccount(opts: {
     } catch {
       continue; // Not readable with this key: not provably this account.
     }
-    if (normalizeAccountNumber(stored) === wanted) return c.id;
+    if (stored === DETACHED_REF) detached.push(c.id);
+    else if (normalizeAccountNumber(stored) === wanted) return c.id;
   }
-  return null;
+  return detached.length === 1 ? (detached[0] ?? null) : null;
 }
 
 /**

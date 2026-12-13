@@ -39,7 +39,11 @@ export default async function LockPage({
       return (
         <AuthFrame name={tApp("name")} tagline={tLock("welcomeBack")}>
           <PeoplePicker
-            people={people.map((p) => ({ id: p.id, name: p.name ?? tLock("unnamed") }))}
+            people={people.map((p) => ({
+              id: p.id,
+              name: p.name ?? tLock("unnamed"),
+              isOwner: p.role === "owner",
+            }))}
             initialId={Number.isSafeInteger(last) ? last : null}
             redirectTo={safeFrom}
           />

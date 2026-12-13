@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { createClient } from "@libsql/client";
 import { expect, type Page, test } from "@playwright/test";
+import { LOCALE_COOKIE } from "../../src/lib/i18n/config";
 import en from "../../src/messages/en.json";
 import { PAGES } from "./pages";
 
@@ -40,7 +41,7 @@ test.beforeAll(async () => {
   db.close();
 });
 
-async function photograph(page: Page, path: string, name: string) {
+async function photograph(page: Page, path: string, name: string, signedIn = true) {
   const info = test.info();
   await page.clock.setFixedTime(NOW);
   const status = (await page.goto(path))?.status() ?? 0;
@@ -52,7 +53,11 @@ async function photograph(page: Page, path: string, name: string) {
   }
   expect(status, `${path} answered ${status}`).toBe(200);
   // Signed out (the lock screen) is a broken run, not a page to compare.
-  expect(new URL(page.url()).pathname, "the session was lost").not.toMatch(/^\/(lock|onboarding)/);
+  if (signedIn) {
+    expect(new URL(page.url()).pathname, "the session was lost").not.toMatch(
+      /^\/(lock|onboarding)/,
+    );
+  }
   await expect(page.locator("main").first()).toBeVisible();
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready);
@@ -93,5 +98,17 @@ for (const viewport of VIEWPORTS) {
     for (const { name, path } of PAGES) {
       test(name, ({ page }) => photograph(page, path, `${name}-${viewport.name}`));
     }
+  });
+
+  // Signed out, in a browser nobody unlocked in: the picker of people.
+  test.describe(`${viewport.name} signed out`, () => {
+    test.use({
+      viewport: { width: viewport.width, height: viewport.height },
+      storageState: { cookies: [], origins: [] },
+    });
+    test("lock", async ({ page, context, baseURL }) => {
+      await context.addCookies([{ name: LOCALE_COOKIE, value: "en", url: baseURL }]);
+      await photograph(page, "/lock", `lock-${viewport.name}`, false);
+    });
   });
 }

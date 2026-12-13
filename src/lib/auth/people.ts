@@ -209,3 +209,35 @@ async function nextUserId(): Promise<number> {
   if (!row) throw new Error("nextUserId");
   return row.id;
 }
+
+/**
+ * Make `toId` the owner and `fromId` a member, in one batch. Only from the
+ * owner, and only to a member who has chosen their own PIN: one whose PIN
+ * the owner still knows would hand ownership to whoever knows it. Returns
+ * false, changing nothing, when either side no longer holds.
+ */
+export async function transferOwnership(fromId: number, toId: number): Promise<boolean> {
+  const eligible = sql`exists (select 1 from ${users} where ${users.id} = ${toId} and ${users.role} = 'member' and ${users.mustChangePin} = 0 and ${isPerson})`;
+  const at = new Date();
+  const [, promoted] = await db.batch([
+    db
+      .update(users)
+      .set({ role: "member", updatedAt: at })
+      .where(and(eq(users.id, fromId), eq(users.role, "owner"), isPerson, eligible)),
+    // After the step above there is no owner, exactly when it applied.
+    db
+      .update(users)
+      .set({ role: "owner", updatedAt: at })
+      .where(
+        and(
+          eq(users.id, toId),
+          eq(users.role, "member"),
+          eq(users.mustChangePin, false),
+          isPerson,
+          sql`not exists (select 1 from ${users} where ${users.role} = 'owner')`,
+        ),
+      )
+      .returning({ id: users.id }),
+  ]);
+  return promoted.length > 0;
+}
