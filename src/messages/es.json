@@ -2414,7 +2414,8 @@
           "other": "Otro país (sin estimación fiscal)"
         },
         "background": "En segundo plano",
-        "autoAnalysis": "Hacer un análisis nuevo cada semana",
+        "autoAnalysis": "Hacer un análisis nuevo cada noche",
+        "autoAnalysisHint": "A las 23:30 (hora de Madrid), tras el cierre de la bolsa de EE. UU., mientras la app esté en marcha. Con un modelo en la nube se paga cada análisis, normalmente entre 1 y 3 $.",
         "autoReview": "Dejar que el modelo revise las posiciones con señales de salida (las alertas por reglas se generan siempre)",
         "cma": "Hipótesis de las proyecciones (anuales)",
         "cmaHint": "Rentabilidad esperada y volatilidad a largo plazo de cada parte de la cartera. Se usan en las proyecciones, y la rentabilidad esperada también le dice al optimizador cuánto riesgo compensa asumir. Si la dejas vacía, sigue los tipos de interés actuales cuando la app los tiene y, si no, valores prudentes.",

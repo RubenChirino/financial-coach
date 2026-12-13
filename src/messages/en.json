@@ -2414,7 +2414,8 @@
           "other": "Somewhere else (no tax estimate)"
         },
         "background": "In the background",
-        "autoAnalysis": "Run a new analysis every week",
+        "autoAnalysis": "Run a new analysis every night",
+        "autoAnalysisHint": "At 23:30 Madrid time, after the US market closes, while the app is running. With a cloud model every run is billed, usually about $1–3.",
         "autoReview": "Let the model review holdings with exit signals (rules-based alerts always run)",
         "cma": "Projection assumptions (per year)",
         "cmaHint": "Long-run expected return and volatility per part of the portfolio. They drive projections, and the expected returns also tell the optimizer how much risk is worth taking. Empty returns follow current interest rates when the app has them, and cautious defaults otherwise.",
