@@ -201,11 +201,13 @@ describe("PIN mode", () => {
     jar.set(SESSION_COOKIE, await createSession(u.id, u.legacyKey));
     const otherDevice = await createSession(u.id, u.legacyKey);
 
+    const mine = jar.get(SESSION_COOKIE);
     expect(await changePin("1234", "5678")).toEqual({ ok: true });
     expect(decrypt(u.ciphertext, await sessionKey())).toBe("bank-token");
-    // The user's other sessions are revoked.
+    // The user's other sessions are revoked; this one stays, cookie and all.
     expect(await getSessionByToken(otherDevice)).toBeNull();
     expect(await fixture.db.select().from(sessions)).toHaveLength(1);
+    expect(jar.get(SESSION_COOKIE)).toBe(mine);
 
     jar.clear();
     expect(await unlock("1234")).toEqual({ ok: false, error: "wrongPin" });
@@ -221,21 +223,20 @@ describe("PIN mode", () => {
 
   it("applies none of a PIN change whose guard no longer holds", async () => {
     const u = await legacyPinUser(1, "1234");
+    const mine = await createSession(u.id, u.legacyKey);
     const existing = await createSession(u.id, u.legacyKey);
-    const { replaceSessionsIfPinHash } = await import("./session");
-    const next = replaceSessionsIfPinHash(u.id, u.legacyKey, "new-hash");
+    const { revokeOtherSessionsIfPinHash } = await import("./session");
     const [changed] = await fixture.db.batch([
       fixture.db
         .update(users)
         .set({ pinHash: "new-hash" })
         .where(eq(users.pinHash, "a-hash-from-a-concurrent-change"))
         .returning({ id: users.id }),
-      next.revoke,
-      next.insert,
+      revokeOtherSessionsIfPinHash(u.id, mine, "new-hash"),
     ]);
     expect(changed).toHaveLength(0);
     expect(await getSessionByToken(existing)).not.toBeNull();
-    expect(await getSessionByToken(next.token)).toBeNull();
+    expect(await getSessionByToken(mine)).not.toBeNull();
   });
 
   it("fails closed when the stored key has been tampered with", async () => {

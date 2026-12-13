@@ -8,9 +8,13 @@ import { PinDots } from "@/components/pin/pin-dots";
 import { PinPad } from "@/components/pin/pin-pad";
 import { useDelayedCall } from "@/components/pin/use-delayed-call";
 import { Button } from "@/components/ui/button";
+import { guardPersonRequests } from "@/lib/auth/person-guard";
 import { chooseOwnPinAction } from "@/lib/auth/security-actions";
 
 const PIN_LENGTH = 4;
+
+// Before hydration: this page's requests name the person it is for.
+guardPersonRequests();
 
 /** Two PIN pads: the new PIN, then the same again. */
 export function ChoosePinForm({
@@ -89,7 +93,8 @@ export function ChoosePinForm({
 
   const pin = step === "set" ? pin1 : pin2;
   return (
-    <div className="space-y-4">
+    // Whom this page is for (see `@/lib/auth/person-guard`).
+    <div className="space-y-4" data-fc-person={personId}>
       <header className="space-y-1">
         <h1 className="text-title font-semibold leading-tight tracking-tight">
           {step === "set" ? t("title") : t("confirmTitle")}

@@ -1693,6 +1693,7 @@
         "recommendation_not_found": "That recommendation doesn't exist any more.",
         "recommendation_not_active": "That recommendation is no longer active.",
         "cloudConsentRequired": "The cloud AI model needs your permission first.",
+        "providerChanged": "Your AI model changed since this page loaded. Check it and try again.",
         "alert_not_found": "That alert no longer exists, or it's about another instrument.",
         "alert_not_open": "That alert isn't open anymore.",
         "proposal_not_found": "That proposal isn't waiting for a decision any more.",
@@ -1817,9 +1818,7 @@
         "invoice": {
           "consent": {
             "title": "Use {provider} to read the invoice?",
-            "titleGeneric": "Use your cloud AI model to read the invoice?",
             "body": "To fill the form I'll send {provider} ({model}) the invoice: a PDF's text with account and card numbers, emails, ID numbers, phone numbers and addresses masked, or the image or scanned PDF as it is. It's only read to fill this form and isn't stored.\n\nThis permission covers every cloud AI feature in the app.",
-            "bodyGeneric": "To fill the form I'll send your cloud AI model the invoice: a PDF's text with account and card numbers, emails, ID numbers, phone numbers and addresses masked, or the image or scanned PDF as it is. It's only read to fill this form and isn't stored.\n\nThis permission covers every cloud AI feature in the app.",
             "cancel": "Not now",
             "accept": "Allow and read"
           },

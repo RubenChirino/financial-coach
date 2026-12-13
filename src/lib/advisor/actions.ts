@@ -22,20 +22,35 @@ export async function deleteConversationAction(conversationId: number): Promise<
   return { ok: true };
 }
 
+/** The provider and model a consent dialog named. */
+export interface ShownModel {
+  provider: string;
+  model: string;
+}
+
 /**
  * Record the user's one-time consent to send (redacted) financial summaries to
  * a cloud LLM provider. Stored as a timestamp; the chat route gates on this
  * being non-null when `LLM_PROVIDER` is anything other than `ollama`.
  *
+ * `shown` is the provider and model the dialog named. The grant applies only
+ * while that is still this person's model: a dialog left open while they
+ * chose another one in Settings (or while someone else signed in, which the
+ * session lookup already refuses) must not consent to a provider nobody saw.
+ *
  * Idempotent: re-calling does not move the timestamp forward.
  */
-export async function grantCloudLlmConsentAction(): Promise<ActionResult> {
+export async function grantCloudLlmConsentAction(shown: ShownModel): Promise<ActionResult> {
   const session = await getCurrentSession();
   if (!session) return { ok: false, error: "unauthenticated" };
   if (session.isGuest) return { ok: false, error: "guestReadOnly" };
 
   const existing = await db.query.users.findFirst({ where: eq(users.id, session.userId) });
   if (!existing) return { ok: false, error: "userNotFound" };
+  const current = resolveProvider({ provider: existing.llmProvider, model: existing.llmModel });
+  if (current.provider !== shown?.provider || current.model !== shown?.model) {
+    return { ok: false, error: "providerChanged" };
+  }
   if (existing.cloudLlmConsentAt) {
     return { ok: true };
   }

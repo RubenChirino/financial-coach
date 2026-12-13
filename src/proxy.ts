@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { SESSION_COOKIE } from "@/lib/auth/constants";
+import { PERSON_HEADER, SESSION_COOKIE } from "@/lib/auth/constants";
 
 const PUBLIC_PATHS = ["/onboarding", "/lock"];
 const ASSET_PREFIXES = [
@@ -143,7 +143,33 @@ export function proxy(req: NextRequest) {
     return withCsp(NextResponse.redirect(url), buildCsp(newNonce()));
   }
 
+  // A write from a page that doesn't say whom it was rendered for: start over
+  // at the lock screen, which sends whoever is signed in on to the app.
+  if (!isPublic && writesWithoutPerson(req)) {
+    const url = req.nextUrl.clone();
+    url.pathname = "/lock";
+    url.search = "";
+    return withCsp(NextResponse.redirect(url, 303), buildCsp(newNonce()));
+  }
+
   return passThrough(req);
+}
+
+const READS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * A local install can hold several people, and all tabs share one session
+ * cookie. Each page's requests name the person it was rendered for
+ * (`PERSON_HEADER`, sent by `@/lib/auth/person-guard`), and the session lookup
+ * refuses one that names someone else. This makes the header mandatory for
+ * every write, server actions and API routes alike, so none can skip that
+ * check: a form posted before the page hydrated, say. Pages about no one
+ * (`/lock`, `/onboarding`) are public and never get here.
+ */
+function writesWithoutPerson(req: NextRequest): boolean {
+  if (process.env.AUTH_MODE === "oauth" || READS.has(req.method)) return false;
+  if (!req.cookies.get(SESSION_COOKIE)?.value) return false;
+  return !req.headers.get(PERSON_HEADER);
 }
 
 const newNonce = () => crypto.randomUUID().replace(/-/g, "");

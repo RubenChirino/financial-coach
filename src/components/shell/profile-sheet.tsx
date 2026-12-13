@@ -336,9 +336,12 @@ function SwitchPersonRow() {
       disabled={pending}
       onClick={() =>
         startTransition(async () => {
+          // Settles only while this tab still belongs to this person: after
+          // someone else signed in elsewhere it is already reloading (see
+          // `@/lib/auth/person-guard`), so it tells no tab to sign out.
           await switchPersonAction();
           announcePerson(null);
-          window.location.assign("/lock");
+          window.location.assign("/lock?pick=1");
         })
       }
       className={`${row} ${pressable}`}

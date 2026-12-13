@@ -81,7 +81,7 @@ export function InvoiceUpload({
   const [dragging, setDragging] = useState(false);
   const [isPending, startTransition] = useTransition();
   /** Set while asking to use the cloud model: the file waits to be read after. */
-  const [consent, setConsent] = useState<{ file: File; llm: ProviderState | null } | null>(null);
+  const [consent, setConsent] = useState<{ file: File; llm: ProviderState } | null>(null);
   const [granting, setGranting] = useState(false);
 
   function read(file: File | undefined) {
@@ -99,9 +99,11 @@ export function InvoiceUpload({
       const res = await readInvoiceAction(form);
       if (!res.ok) {
         if (res.error === "cloudConsentRequired") {
-          // Ask here, like the analysis does, instead of a dead-end error.
+          // Ask here, like the analysis does, instead of a dead-end error. The
+          // dialog names the model, and the grant is for that one only.
           const llm = await getAdvisorProviderStateAction().catch(() => null);
-          setConsent({ file, llm });
+          if (llm) setConsent({ file, llm });
+          else setError(res.error);
           return;
         }
         setError(res.error);
@@ -115,7 +117,8 @@ export function InvoiceUpload({
     if (!consent) return;
     setGranting(true);
     try {
-      const res = await grantCloudLlmConsentAction();
+      const { provider, model } = consent.llm;
+      const res = await grantCloudLlmConsentAction({ provider, model });
       if (!res.ok) {
         setConsent(null);
         setError(res.error ?? "unknown");
@@ -194,14 +197,12 @@ export function InvoiceUpload({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {consent?.llm
-                ? t("consent.title", { provider: consent.llm.provider })
-                : t("consent.titleGeneric")}
+              {consent ? t("consent.title", { provider: consent.llm.provider }) : null}
             </DialogTitle>
             <DialogDescription className="whitespace-pre-line">
-              {consent?.llm
+              {consent
                 ? t("consent.body", { provider: consent.llm.provider, model: consent.llm.model })
-                : t("consent.bodyGeneric")}
+                : null}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
