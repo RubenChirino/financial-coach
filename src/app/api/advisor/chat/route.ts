@@ -12,6 +12,7 @@ import {
   userOwnsConversation,
 } from "@/lib/advisor/conversations";
 import { buildSystemPrompt, chatHistory } from "@/lib/advisor/prompt";
+import { isRemovedPerson } from "@/lib/auth/removed";
 import { getCurrentSession } from "@/lib/auth/session";
 import {
   CloudConsentRequired,
@@ -144,15 +145,33 @@ export async function POST(req: NextRequest): Promise<Response> {
   // any LLM work, in one batch, so a crash or a cancelled stream loses nothing.
   // The financial snapshot does not depend on it, so both run at once.
   const language = user.language === "en" ? "en" : "es";
-  const [{ conversationId, persisted }, ctx] = await Promise.all([
-    (async () => {
-      const id = await startTurn(session.userId, body.conversationId ?? null, lastUserText);
-      // History from the DB is the source of truth (the client may be out of
-      // sync after a refresh).
-      return { conversationId: id, persisted: await getConversationMessages(session.userId, id) };
-    })(),
-    buildAdvisorContext({ monthsBack: 3, userId: session.userId }),
-  ]);
+  const begin = () =>
+    Promise.all([
+      (async () => {
+        const id = await startTurn(session.userId, body.conversationId ?? null, lastUserText);
+        // History from the DB is the source of truth (the client may be out of
+        // sync after a refresh).
+        return { conversationId: id, persisted: await getConversationMessages(session.userId, id) };
+      })(),
+      buildAdvisorContext({ monthsBack: 3, userId: session.userId }),
+    ]);
+  let turn: Awaited<ReturnType<typeof begin>>;
+  try {
+    turn = await begin();
+  } catch (err) {
+    // The person was removed, or the conversation deleted (with its person, or
+    // in another tab), after the checks above: nothing was saved, so nothing
+    // is sent to the model.
+    if (isRemovedPerson(err)) return new Response("unauthenticated", { status: 401 });
+    if (
+      body.conversationId != null &&
+      !(await userOwnsConversation(session.userId, body.conversationId))
+    ) {
+      return new Response("not found", { status: 404 });
+    }
+    throw err;
+  }
+  const [{ conversationId, persisted }, ctx] = turn;
 
   const { info } = llm;
   const charts = supportsTools(info);

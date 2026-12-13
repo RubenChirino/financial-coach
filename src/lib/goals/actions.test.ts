@@ -159,3 +159,18 @@ describe("progress from a category's budget", () => {
     expect((await read(g!.id))?.savedCents).toBe(7_500);
   });
 });
+
+describe("createGoalAction for a person removed meanwhile", () => {
+  it("answers as signed out and stores nothing", async () => {
+    await fixture.db.delete(users).where(eq(users.id, 1));
+    const res = await createGoalAction({
+      title: "Late",
+      emoji: "🎯",
+      targetCents: 10_000,
+      savedCents: 0,
+      currency: "EUR",
+    });
+    expect(res).toEqual({ ok: false, error: "unauthenticated" });
+    expect(await fixture.db.select().from(goals)).toEqual([]);
+  });
+});

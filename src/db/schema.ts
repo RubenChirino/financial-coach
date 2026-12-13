@@ -227,7 +227,9 @@ export const requisitions = sqliteTable(
     // Owner of this bank connection. Every read/write is scoped by it so users
     // never see each other's data. Added in migration 0013; legacy rows carry
     // 0 (no real user) until the ownership backfill assigns them, so an
-    // un-backfilled row is invisible to everyone (fail-safe).
+    // un-backfilled row is invisible to everyone (fail-safe). The database has
+    // triggers (migration 0043), not this foreign key, on the tables of 0013:
+    // see `UNCASCADED_PERSON_TABLES`.
     userId: integer("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),

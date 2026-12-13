@@ -118,4 +118,17 @@ describe.each(cases)("$name sync of every account", ({ provider, user, run }) =>
     expect(await run()).toEqual({ ok: true, data: RESULT });
     expect(syncs[provider]).toHaveBeenCalledOnce();
   });
+
+  it("answers as signed out when the person was removed meanwhile, and names any other failure", async () => {
+    session.userId = user;
+    keys[provider].mockResolvedValue({ secretId: "id", secretKey: "key" });
+    syncs[provider].mockRejectedValueOnce(
+      new Error("Failed query", {
+        cause: new Error("SQLITE_CONSTRAINT: no such user: transactions.user_id"),
+      }),
+    );
+    expect(await run()).toEqual({ ok: false, error: "unauthenticated" });
+    syncs[provider].mockRejectedValueOnce(new Error("bank is down"));
+    expect(await run()).toEqual({ ok: false, error: "bank is down" });
+  });
 });

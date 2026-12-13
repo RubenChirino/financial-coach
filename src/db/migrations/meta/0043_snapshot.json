@@ -1,8 +1,8 @@
 {
+  "id": "fe2edf3e-f984-4145-bd07-0b1b04aba170",
+  "prevId": "b8696b37-a0a6-49e4-aa86-5564acf588a9",
   "version": "6",
   "dialect": "sqlite",
-  "id": "a1e27105-db85-4752-9b9a-945accd3c21d",
-  "prevId": "b8696b37-a0a6-49e4-aa86-5564acf588a9",
   "tables": {
     "account_link_choices": {
       "name": "account_link_choices",
@@ -57,28 +57,28 @@
         "account_link_choices_user_id_users_id_fk": {
           "name": "account_link_choices_user_id_users_id_fk",
           "tableFrom": "account_link_choices",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "account_link_choices_requisition_id_requisitions_id_fk": {
           "name": "account_link_choices_requisition_id_requisitions_id_fk",
           "tableFrom": "account_link_choices",
-          "tableTo": "requisitions",
           "columnsFrom": [
             "requisition_id"
           ],
+          "tableTo": "requisitions",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -247,28 +247,28 @@
         "accounts_user_id_users_id_fk": {
           "name": "accounts_user_id_users_id_fk",
           "tableFrom": "accounts",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "accounts_requisition_id_requisitions_id_fk": {
           "name": "accounts_requisition_id_requisitions_id_fk",
           "tableFrom": "accounts",
-          "tableTo": "requisitions",
           "columnsFrom": [
             "requisition_id"
           ],
+          "tableTo": "requisitions",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -339,15 +339,15 @@
         "advisor_conversations_user_id_users_id_fk": {
           "name": "advisor_conversations_user_id_users_id_fk",
           "tableFrom": "advisor_conversations",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -422,15 +422,15 @@
         "advisor_messages_conversation_id_advisor_conversations_id_fk": {
           "name": "advisor_messages_conversation_id_advisor_conversations_id_fk",
           "tableFrom": "advisor_messages",
-          "tableTo": "advisor_conversations",
           "columnsFrom": [
             "conversation_id"
           ],
+          "tableTo": "advisor_conversations",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -568,28 +568,28 @@
         "balance_history_user_id_users_id_fk": {
           "name": "balance_history_user_id_users_id_fk",
           "tableFrom": "balance_history",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "balance_history_account_id_accounts_id_fk": {
           "name": "balance_history_account_id_accounts_id_fk",
           "tableFrom": "balance_history",
-          "tableTo": "accounts",
           "columnsFrom": [
             "account_id"
           ],
+          "tableTo": "accounts",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -666,28 +666,28 @@
         "budgets_user_id_users_id_fk": {
           "name": "budgets_user_id_users_id_fk",
           "tableFrom": "budgets",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "budgets_category_id_categories_id_fk": {
           "name": "budgets_category_id_categories_id_fk",
           "tableFrom": "budgets",
-          "tableTo": "categories",
           "columnsFrom": [
             "category_id"
           ],
+          "tableTo": "categories",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -875,28 +875,28 @@
         "category_rules_user_id_users_id_fk": {
           "name": "category_rules_user_id_users_id_fk",
           "tableFrom": "category_rules",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "category_rules_category_id_categories_id_fk": {
           "name": "category_rules_category_id_categories_id_fk",
           "tableFrom": "category_rules",
-          "tableTo": "categories",
           "columnsFrom": [
             "category_id"
           ],
+          "tableTo": "categories",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1085,28 +1085,28 @@
         "goals_user_id_users_id_fk": {
           "name": "goals_user_id_users_id_fk",
           "tableFrom": "goals",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "goals_category_id_categories_id_fk": {
           "name": "goals_category_id_categories_id_fk",
           "tableFrom": "goals",
-          "tableTo": "categories",
           "columnsFrom": [
             "category_id"
           ],
+          "tableTo": "categories",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -1192,15 +1192,15 @@
         "import_batches_user_id_users_id_fk": {
           "name": "import_batches_user_id_users_id_fk",
           "tableFrom": "import_batches",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1283,15 +1283,15 @@
         "import_mappings_user_id_users_id_fk": {
           "name": "import_mappings_user_id_users_id_fk",
           "tableFrom": "import_mappings",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1345,15 +1345,15 @@
         "insight_dismissals_user_id_users_id_fk": {
           "name": "insight_dismissals_user_id_users_id_fk",
           "tableFrom": "insight_dismissals",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1471,15 +1471,15 @@
         "insights_user_id_users_id_fk": {
           "name": "insights_user_id_users_id_fk",
           "tableFrom": "insights",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1718,41 +1718,41 @@
         "invest_alerts_user_id_users_id_fk": {
           "name": "invest_alerts_user_id_users_id_fk",
           "tableFrom": "invest_alerts",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "invest_alerts_security_id_invest_securities_id_fk": {
           "name": "invest_alerts_security_id_invest_securities_id_fk",
           "tableFrom": "invest_alerts",
-          "tableTo": "invest_securities",
           "columnsFrom": [
             "security_id"
           ],
+          "tableTo": "invest_securities",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "invest_alerts_analysis_id_invest_analyses_id_fk": {
           "name": "invest_alerts_analysis_id_invest_analyses_id_fk",
           "tableFrom": "invest_alerts",
-          "tableTo": "invest_analyses",
           "columnsFrom": [
             "analysis_id"
           ],
+          "tableTo": "invest_analyses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -1876,13 +1876,6 @@
           "autoincrement": false,
           "default": 0
         },
-        "usage_json": {
-          "name": "usage_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "started_at": {
           "name": "started_at",
           "type": "integer",
@@ -1913,15 +1906,15 @@
         "invest_analyses_user_id_users_id_fk": {
           "name": "invest_analyses_user_id_users_id_fk",
           "tableFrom": "invest_analyses",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2021,15 +2014,15 @@
         "invest_brokers_user_id_users_id_fk": {
           "name": "invest_brokers_user_id_users_id_fk",
           "tableFrom": "invest_brokers",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2134,15 +2127,15 @@
         "invest_corporate_actions_listing_id_invest_listings_id_fk": {
           "name": "invest_corporate_actions_listing_id_invest_listings_id_fk",
           "tableFrom": "invest_corporate_actions",
-          "tableTo": "invest_listings",
           "columnsFrom": [
             "listing_id"
           ],
+          "tableTo": "invest_listings",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2210,15 +2203,15 @@
         "invest_fundamentals_security_id_invest_securities_id_fk": {
           "name": "invest_fundamentals_security_id_invest_securities_id_fk",
           "tableFrom": "invest_fundamentals",
-          "tableTo": "invest_securities",
           "columnsFrom": [
             "security_id"
           ],
+          "tableTo": "invest_securities",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2399,15 +2392,15 @@
         "invest_jobs_user_id_users_id_fk": {
           "name": "invest_jobs_user_id_users_id_fk",
           "tableFrom": "invest_jobs",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2512,80 +2505,80 @@
         "invest_journal_user_id_users_id_fk": {
           "name": "invest_journal_user_id_users_id_fk",
           "tableFrom": "invest_journal",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "invest_journal_analysis_id_invest_analyses_id_fk": {
           "name": "invest_journal_analysis_id_invest_analyses_id_fk",
           "tableFrom": "invest_journal",
-          "tableTo": "invest_analyses",
           "columnsFrom": [
             "analysis_id"
           ],
+          "tableTo": "invest_analyses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "invest_journal_recommendation_id_invest_recommendations_id_fk": {
           "name": "invest_journal_recommendation_id_invest_recommendations_id_fk",
           "tableFrom": "invest_journal",
-          "tableTo": "invest_recommendations",
           "columnsFrom": [
             "recommendation_id"
           ],
+          "tableTo": "invest_recommendations",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "invest_journal_alert_id_invest_alerts_id_fk": {
           "name": "invest_journal_alert_id_invest_alerts_id_fk",
           "tableFrom": "invest_journal",
-          "tableTo": "invest_alerts",
           "columnsFrom": [
             "alert_id"
           ],
+          "tableTo": "invest_alerts",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "invest_journal_transaction_id_invest_transactions_id_fk": {
           "name": "invest_journal_transaction_id_invest_transactions_id_fk",
           "tableFrom": "invest_journal",
-          "tableTo": "invest_transactions",
           "columnsFrom": [
             "transaction_id"
           ],
+          "tableTo": "invest_transactions",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "invest_journal_security_id_invest_securities_id_fk": {
           "name": "invest_journal_security_id_invest_securities_id_fk",
           "tableFrom": "invest_journal",
-          "tableTo": "invest_securities",
           "columnsFrom": [
             "security_id"
           ],
+          "tableTo": "invest_securities",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -2768,15 +2761,15 @@
         "invest_listings_security_id_invest_securities_id_fk": {
           "name": "invest_listings_security_id_invest_securities_id_fk",
           "tableFrom": "invest_listings",
-          "tableTo": "invest_securities",
           "columnsFrom": [
             "security_id"
           ],
+          "tableTo": "invest_securities",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2934,15 +2927,15 @@
         "invest_news_security_id_invest_securities_id_fk": {
           "name": "invest_news_security_id_invest_securities_id_fk",
           "tableFrom": "invest_news",
-          "tableTo": "invest_securities",
           "columnsFrom": [
             "security_id"
           ],
+          "tableTo": "invest_securities",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -3047,15 +3040,15 @@
         "invest_price_bars_listing_id_invest_listings_id_fk": {
           "name": "invest_price_bars_listing_id_invest_listings_id_fk",
           "tableFrom": "invest_price_bars",
-          "tableTo": "invest_listings",
           "columnsFrom": [
             "listing_id"
           ],
+          "tableTo": "invest_listings",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -3245,54 +3238,54 @@
         "invest_recommendations_user_id_users_id_fk": {
           "name": "invest_recommendations_user_id_users_id_fk",
           "tableFrom": "invest_recommendations",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "invest_recommendations_analysis_id_invest_analyses_id_fk": {
           "name": "invest_recommendations_analysis_id_invest_analyses_id_fk",
           "tableFrom": "invest_recommendations",
-          "tableTo": "invest_analyses",
           "columnsFrom": [
             "analysis_id"
           ],
+          "tableTo": "invest_analyses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "invest_recommendations_listing_id_invest_listings_id_fk": {
           "name": "invest_recommendations_listing_id_invest_listings_id_fk",
           "tableFrom": "invest_recommendations",
-          "tableTo": "invest_listings",
           "columnsFrom": [
             "listing_id"
           ],
+          "tableTo": "invest_listings",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "invest_recommendations_replaces_listing_id_invest_listings_id_fk": {
           "name": "invest_recommendations_replaces_listing_id_invest_listings_id_fk",
           "tableFrom": "invest_recommendations",
-          "tableTo": "invest_listings",
           "columnsFrom": [
             "replaces_listing_id"
           ],
+          "tableTo": "invest_listings",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3616,15 +3609,15 @@
         "invest_settings_user_id_users_id_fk": {
           "name": "invest_settings_user_id_users_id_fk",
           "tableFrom": "invest_settings",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -3860,80 +3853,80 @@
         "invest_transactions_user_id_users_id_fk": {
           "name": "invest_transactions_user_id_users_id_fk",
           "tableFrom": "invest_transactions",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "invest_transactions_listing_id_invest_listings_id_fk": {
           "name": "invest_transactions_listing_id_invest_listings_id_fk",
           "tableFrom": "invest_transactions",
-          "tableTo": "invest_listings",
           "columnsFrom": [
             "listing_id"
           ],
+          "tableTo": "invest_listings",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "invest_transactions_broker_id_invest_brokers_id_fk": {
           "name": "invest_transactions_broker_id_invest_brokers_id_fk",
           "tableFrom": "invest_transactions",
-          "tableTo": "invest_brokers",
           "columnsFrom": [
             "broker_id"
           ],
+          "tableTo": "invest_brokers",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "invest_transactions_recommendation_id_invest_recommendations_id_fk": {
           "name": "invest_transactions_recommendation_id_invest_recommendations_id_fk",
           "tableFrom": "invest_transactions",
-          "tableTo": "invest_recommendations",
           "columnsFrom": [
             "recommendation_id"
           ],
+          "tableTo": "invest_recommendations",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "invest_transactions_alert_id_invest_alerts_id_fk": {
           "name": "invest_transactions_alert_id_invest_alerts_id_fk",
           "tableFrom": "invest_transactions",
-          "tableTo": "invest_alerts",
           "columnsFrom": [
             "alert_id"
           ],
+          "tableTo": "invest_alerts",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "invest_transactions_linked_transaction_id_invest_transactions_id_fk": {
           "name": "invest_transactions_linked_transaction_id_invest_transactions_id_fk",
           "tableFrom": "invest_transactions",
-          "tableTo": "invest_transactions",
           "columnsFrom": [
             "linked_transaction_id"
           ],
+          "tableTo": "invest_transactions",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -4036,15 +4029,15 @@
         "investor_profiles_user_id_users_id_fk": {
           "name": "investor_profiles_user_id_users_id_fk",
           "tableFrom": "investor_profiles",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -4113,15 +4106,15 @@
         "provider_credentials_user_id_users_id_fk": {
           "name": "provider_credentials_user_id_users_id_fk",
           "tableFrom": "provider_credentials",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -4232,28 +4225,28 @@
         "recurring_subscriptions_user_id_users_id_fk": {
           "name": "recurring_subscriptions_user_id_users_id_fk",
           "tableFrom": "recurring_subscriptions",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "recurring_subscriptions_category_id_categories_id_fk": {
           "name": "recurring_subscriptions_category_id_categories_id_fk",
           "tableFrom": "recurring_subscriptions",
-          "tableTo": "categories",
           "columnsFrom": [
             "category_id"
           ],
+          "tableTo": "categories",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -4357,28 +4350,28 @@
         "requisitions_user_id_users_id_fk": {
           "name": "requisitions_user_id_users_id_fk",
           "tableFrom": "requisitions",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "requisitions_institution_id_institutions_id_fk": {
           "name": "requisitions_institution_id_institutions_id_fk",
           "tableFrom": "requisitions",
-          "tableTo": "institutions",
           "columnsFrom": [
             "institution_id"
           ],
+          "tableTo": "institutions",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -4453,15 +4446,15 @@
         "sessions_user_id_users_id_fk": {
           "name": "sessions_user_id_users_id_fk",
           "tableFrom": "sessions",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -4691,54 +4684,54 @@
         "transactions_user_id_users_id_fk": {
           "name": "transactions_user_id_users_id_fk",
           "tableFrom": "transactions",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "transactions_account_id_accounts_id_fk": {
           "name": "transactions_account_id_accounts_id_fk",
           "tableFrom": "transactions",
-          "tableTo": "accounts",
           "columnsFrom": [
             "account_id"
           ],
+          "tableTo": "accounts",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "transactions_import_batch_id_import_batches_id_fk": {
           "name": "transactions_import_batch_id_import_batches_id_fk",
           "tableFrom": "transactions",
-          "tableTo": "import_batches",
           "columnsFrom": [
             "import_batch_id"
           ],
+          "tableTo": "import_batches",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "transactions_category_id_categories_id_fk": {
           "name": "transactions_category_id_categories_id_fk",
           "tableFrom": "transactions",
-          "tableTo": "categories",
           "columnsFrom": [
             "category_id"
           ],
+          "tableTo": "categories",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -4814,15 +4807,15 @@
         "travel_city_labels_user_id_users_id_fk": {
           "name": "travel_city_labels_user_id_users_id_fk",
           "tableFrom": "travel_city_labels",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -5031,8 +5024,8 @@
           "columns": [
             "role"
           ],
-          "isUnique": true,
-          "where": "\"users\".\"role\" = 'owner'"
+          "where": "\"users\".\"role\" = 'owner'",
+          "isUnique": true
         },
         "users_person_name_idx": {
           "name": "users_person_name_idx",
@@ -5051,9 +5044,9 @@
   "views": {},
   "enums": {},
   "_meta": {
+    "columns": {},
     "schemas": {},
-    "tables": {},
-    "columns": {}
+    "tables": {}
   },
   "internal": {
     "indexes": {}

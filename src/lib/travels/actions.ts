@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db/client";
 import { users } from "@/db/schema";
+import { unlessRemoved } from "@/lib/auth/removed";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getUser, updateUserHomeLocation } from "@/lib/auth/user";
 import { type LlmHandle, llmRefusalCode, resolveModelForUser } from "@/lib/llm/gateway";
@@ -35,9 +36,11 @@ export async function setCityAction(tripKey: string, city: string): Promise<City
     return { ok: false, error: "invalidCity" };
   }
 
-  await upsertCity(session.userId, tripKey, trimmed, "user");
-  revalidatePath("/travels");
-  return { ok: true, city: trimmed };
+  return unlessRemoved(async () => {
+    await upsertCity(session.userId, tripKey, trimmed, "user");
+    revalidatePath("/travels");
+    return { ok: true, city: trimmed };
+  });
 }
 
 /**
@@ -83,9 +86,11 @@ export async function guessCityAction(tripKey: string): Promise<CityActionResult
     merchantNames: trip.merchantNames,
   });
 
-  if (city) await upsertCity(session.userId, tripKey, city, "ai");
-  revalidatePath("/travels");
-  return { ok: true, city };
+  return unlessRemoved(async () => {
+    if (city) await upsertCity(session.userId, tripKey, city, "ai");
+    revalidatePath("/travels");
+    return { ok: true, city };
+  });
 }
 
 export interface TravelCountResult {

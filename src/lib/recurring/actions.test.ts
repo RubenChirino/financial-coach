@@ -27,4 +27,15 @@ describe("runRecurringDetectionAction", () => {
     expect((await runRecurringDetectionAction({ rebuild: many })).ok).toBe(true);
     expect(detect).toHaveBeenLastCalledWith({ userId: 1, rebuild: "kept" });
   });
+
+  it("answers as signed out when the person was removed meanwhile, and throws anything else", async () => {
+    detect.mockRejectedValueOnce(
+      new Error("Failed query", {
+        cause: new Error("SQLITE_CONSTRAINT: no such user: recurring_subscriptions.user_id"),
+      }),
+    );
+    expect(await runRecurringDetectionAction()).toEqual({ ok: false, error: "unauthenticated" });
+    detect.mockRejectedValueOnce(new Error("disk full"));
+    await expect(runRecurringDetectionAction()).rejects.toThrow("disk full");
+  });
 });
