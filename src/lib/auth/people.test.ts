@@ -553,7 +553,7 @@ describe("a form left open after someone else signed in", () => {
 describe("switching person", () => {
   const token = () => jar.get(SESSION_COOKIE);
 
-  it("ends this session only, and forgets who was here", async () => {
+  it("ends this session only", async () => {
     const owner = await setupOwner();
     const mine = token();
     const key = (await getCurrentSession())?.encryptionKey as Buffer;
@@ -562,9 +562,11 @@ describe("switching person", () => {
     await switchPersonAction();
 
     expect(await getSessionByToken(mine)).toBeNull();
+    expect(await getCurrentSession()).toBeNull();
     expect((await getSessionByToken(otherDevice))?.userId).toBe(owner);
-    expect(jar.has(SESSION_COOKIE)).toBe(false);
-    expect(jar.has(PROFILE_COOKIE)).toBe(false);
+    // No cookie changes (see `setSessionCookie`); the lock screen opens on the
+    // list of people because the client asks for it (`?pick=1`).
+    expect(token()).toBe(mine);
   });
 
   it("does nothing in OAuth mode", async () => {
@@ -769,7 +771,7 @@ describe("deleting your own profile", () => {
     ).rejects.toThrow("REDIRECT:/lock");
     expect(await rowsOf(maria)).toEqual({});
     expect(await rowsOf(owner)).toEqual(ownerBefore);
-    expect(jar.has(SESSION_COOKIE)).toBe(false);
+    expect(await getCurrentSession()).toBeNull();
   });
 
   it("makes an owner with other people hand over ownership first", async () => {

@@ -51,9 +51,11 @@ import {
 import type { ChatChartPayload, ChatPart } from "@/lib/advisor/chart-spec";
 import type { ConversationSummary } from "@/lib/advisor/conversations";
 import type { ChatContextSnapshot } from "@/lib/advisor/digest";
+import { renderedPerson } from "@/lib/auth/person-guard";
 import { intlLocaleFor } from "@/lib/i18n/intl";
 import { cn } from "@/lib/utils";
 import { adoptConversation, initialChatSlot, nextChatSlot, resetChatSlot } from "./chat-slot";
+import { clearSentDraft, draftKey, draftStorage, readDraft, saveDraft } from "./draft";
 
 type Segment =
   | { type: "text"; key: string; text: string }
@@ -206,6 +208,15 @@ function AdvisorChatView(props: ViewProps) {
   // rebuilding the transport (and tearing down the stream) on every change.
   const conversationIdRef = useRef(conversationId);
   conversationIdRef.current = conversationId;
+  // The unsent question, kept for this person until the server has it (see
+  // `./draft.ts`). The person is read from the page after hydration.
+  const [person, setPerson] = useState<string | null>(null);
+  useEffect(() => setPerson(renderedPerson()), []);
+  const currentDraftKey = draftKey(person, conversationId);
+  const draftKeyRef = useRef(currentDraftKey);
+  draftKeyRef.current = currentDraftKey;
+  /** The question on its way to the server, to forget once it arrived. */
+  const sentRef = useRef<string | null>(null);
   const onCreatedRef = useRef(props.onConversationCreated);
   onCreatedRef.current = props.onConversationCreated;
   // Fixed per mount (it is this view's key), so the transport isn't rebuilt.
@@ -219,6 +230,7 @@ function AdvisorChatView(props: ViewProps) {
         fetch: async (input, init) => {
           const response = await fetch(input as RequestInfo, init);
           lastErrorCodeRef.current = null;
+          if (response.ok) forgetSentDraft(sentRef, draftKeyRef.current);
           if (response.status === 403) {
             // 403 also covers guests and CSRF rejections; only a missing
             // consent should open the dialog.
@@ -294,6 +306,27 @@ function AdvisorChatView(props: ViewProps) {
   // `input` / `handleInputChange` / `handleSubmit` were dropped from the hook
   // in v5 — the composer owns its own state now.
   const [input, setInput] = useState("");
+  const inputRef = useRef(input);
+  inputRef.current = input;
+  function editInput(text: string) {
+    setInput(text);
+    saveDraft(draftStorage(), draftKeyRef.current, text);
+  }
+  // Bring back this person's unsent question for this conversation. When the
+  // conversation this mount started gets its id, the draft moves with it.
+  const lastDraftKey = useRef<string | null>(null);
+  useEffect(() => {
+    const storage = draftStorage();
+    const previous = lastDraftKey.current;
+    lastDraftKey.current = currentDraftKey;
+    if (previous !== null && previous !== currentDraftKey) {
+      saveDraft(storage, previous, "");
+      saveDraft(storage, currentDraftKey, inputRef.current);
+      return;
+    }
+    const saved = readDraft(storage, currentDraftKey);
+    if (saved) setInput((typed) => typed || saved);
+  }, [currentDraftKey]);
   const isStreaming = chat.status === "submitted" || chat.status === "streaming";
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run on new message.
@@ -316,10 +349,12 @@ function AdvisorChatView(props: ViewProps) {
       return;
     }
     if (consentNeeded) {
+      // Kept as the draft too, in case this tab reloads before an answer.
       pendingRef.current = { kind: "text", text };
       setShowConsent(true);
       return;
     }
+    sentRef.current = text;
     chat.sendMessage({ text });
   }
 
@@ -336,7 +371,9 @@ function AdvisorChatView(props: ViewProps) {
     setGranting(true);
     let res: Awaited<ReturnType<typeof grantCloudLlmConsentAction>>;
     try {
-      res = await grantCloudLlmConsentAction();
+      // The grant is for the model this dialog names, and only that one.
+      const { provider, model } = props.providerState;
+      res = await grantCloudLlmConsentAction({ provider, model });
     } catch {
       res = { ok: false, error: "network" };
     } finally {
@@ -350,11 +387,16 @@ function AdvisorChatView(props: ViewProps) {
       setErrorMsg(
         res.error === "guestReadOnly" ? props.labels.errorGuest : props.labels.errorRequest,
       );
+      // Another model by now: the next send asks about that one.
+      if (res.error === "providerChanged") router.refresh();
       return;
     }
     setConsentGranted(true);
     setErrorMsg(null);
-    if (pending?.kind === "text") chat.sendMessage({ text: pending.text });
+    if (pending?.kind === "text") {
+      sentRef.current = pending.text;
+      chat.sendMessage({ text: pending.text });
+    }
     // The bounced user turn is still the last message; resend it as-is.
     else if (pending?.kind === "resend") chat.regenerate();
     router.refresh();
@@ -516,7 +558,7 @@ function AdvisorChatView(props: ViewProps) {
         <form onSubmit={handleSubmit} className="flex items-end gap-2 border-t border-stroke p-3">
           <textarea
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => editInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
@@ -714,4 +756,11 @@ function ChatSidebar({
       </p>
     </div>
   );
+}
+
+/** The server stored the question with the conversation: it is no longer a draft. */
+function forgetSentDraft(sent: { current: string | null }, key: string | null) {
+  if (sent.current === null) return;
+  clearSentDraft(draftStorage(), key, sent.current);
+  sent.current = null;
 }

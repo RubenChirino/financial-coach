@@ -82,10 +82,18 @@ export async function AppShell({ children }: { children: ReactNode }) {
         image: isGuest ? null : (account?.image ?? null),
         isGuest,
         canSwitch: peopleCount > 1,
-        personId: isLocalPerson ? account?.id : undefined,
+        // Every local page names its person (see `@/lib/auth/person-guard`):
+        // the proxy refuses a write from one that doesn't.
+        personId: localPerson(session),
       }}
     >
       {children}
     </TidesShell>
   );
+}
+
+/** The signed-in person on a local install; none in OAuth mode or for a guest. */
+function localPerson(session: { userId: number; isGuest?: boolean } | null): number | undefined {
+  if (env().AUTH_MODE === "oauth" || !session || session.isGuest) return undefined;
+  return session.userId;
 }

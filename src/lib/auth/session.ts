@@ -1,8 +1,8 @@
 import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, lt, type SQL, sql } from "drizzle-orm";
-import { cookies } from "next/headers";
+import { and, eq, lt, ne, type SQL, sql } from "drizzle-orm";
+import { cookies, headers } from "next/headers";
 import { cache } from "react";
 import { db } from "@/db/client";
 import { sessions, users } from "@/db/schema";
@@ -15,7 +15,7 @@ import {
   generateSalt,
 } from "@/lib/crypto";
 import { env } from "@/lib/env";
-import { INACTIVITY_MS, SESSION_COOKIE } from "./constants";
+import { INACTIVITY_MS, PERSON_COOKIE, PERSON_HEADER, SESSION_COOKIE } from "./constants";
 import { oauthKeySource, resolveDataKey } from "./keys";
 import { upgradeLegacyCiphertextsOnce } from "./reencrypt";
 
@@ -184,19 +184,25 @@ export async function createSessionIfPinHash(
 }
 
 /**
- * Two statements that replace every session of `userId` with one new
- * session, each taking effect only while `users.pin_hash = pinHash`. Batched
- * after the guarded update that sets that hash, they apply exactly when the
- * update did, so a PIN change that lost a race changes nothing at all.
+ * Ends every other session of `userId`, keeping `keepToken`'s, and only while
+ * `users.pin_hash = pinHash`. Batched after the guarded update that sets that
+ * hash, it applies exactly when the update did, so a PIN change that lost a
+ * race changes nothing at all.
+ *
+ * The session that made the change stays as it is, cookie included: its data
+ * key is still the person's, and a response that set a new cookie could land
+ * after someone else signed in from another tab and replace their session.
  */
-export function replaceSessionsIfPinHash(userId: number, encryptionKey: Buffer, pinHash: string) {
-  const { token, values } = newSession(userId, encryptionKey);
-  const current = pinIsCurrent(userId, pinHash);
-  return {
-    token,
-    revoke: db.delete(sessions).where(and(eq(sessions.userId, userId), current)),
-    insert: insertSessionIf(values, current),
-  };
+export function revokeOtherSessionsIfPinHash(userId: number, keepToken: string, pinHash: string) {
+  return db
+    .delete(sessions)
+    .where(
+      and(
+        eq(sessions.userId, userId),
+        ne(sessions.tokenHash, hashToken(keepToken)),
+        pinIsCurrent(userId, pinHash),
+      ),
+    );
 }
 
 /** `last_activity_at` is rewritten only when older than this. */
@@ -258,15 +264,25 @@ export async function destroyAllSessions(): Promise<void> {
   await db.delete(sessions);
 }
 
-export async function setSessionCookie(token: string): Promise<void> {
+/**
+ * Sign this browser in as `userId`. The session cookie is the credential; the
+ * person cookie only tells the page's scripts who that is (`PERSON_COOKIE`).
+ *
+ * Nothing on a local install clears these cookies: ending a session deletes
+ * its row, which leaves the cookie pointing at nothing. A response that
+ * cleared them could arrive after someone else signed in from another tab
+ * and sign them out too.
+ */
+export async function setSessionCookie(token: string, userId: number): Promise<void> {
   const store = await cookies();
-  store.set(SESSION_COOKIE, token, {
-    httpOnly: true,
+  const options = {
     sameSite: "strict",
     secure: process.env.NODE_ENV === "production",
     maxAge: 60 * 60 * 24,
     path: "/",
-  });
+  } as const;
+  store.set(SESSION_COOKIE, token, { ...options, httpOnly: true });
+  store.set(PERSON_COOKIE, String(userId), { ...options, httpOnly: false });
 }
 
 export async function clearSessionCookie(): Promise<void> {
@@ -335,8 +351,24 @@ async function purgeStaleGuests(): Promise<void> {
 export const getUnlockedSession = cache(async (): Promise<SessionData | null> => {
   if (env().AUTH_MODE === "oauth") return null;
   const store = await cookies();
-  return getSessionByToken(store.get(SESSION_COOKIE)?.value);
+  const session = await getSessionByToken(store.get(SESSION_COOKIE)?.value);
+  if (!session || !(await renderedFor(session.userId))) return null;
+  return session;
 });
+
+/**
+ * Whether this request comes from a page rendered for `userId`. All tabs share
+ * one session cookie: after someone else signs in, a tab still showing the
+ * previous person sends their session. Its requests name the person it was
+ * rendered for (`PERSON_HEADER`, see `./person-guard.ts`), and such a request
+ * has no session at all, so nothing it asks lands on the wrong person. A
+ * request without the header (a navigation, a server render) has no page to
+ * check; the proxy refuses a write without it.
+ */
+async function renderedFor(userId: number): Promise<boolean> {
+  const claimed = (await headers()).get(PERSON_HEADER);
+  return claimed === null || claimed === String(userId);
+}
 
 /**
  * The session for the current request, resolved once per server render:

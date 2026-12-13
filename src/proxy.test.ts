@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
-import { SESSION_COOKIE } from "@/lib/auth/constants";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { PERSON_HEADER, SESSION_COOKIE } from "@/lib/auth/constants";
 import { proxy } from "./proxy";
 
 const nonceIn = (csp: string | null) => csp?.match(/'nonce-([^']+)'/)?.[1];
@@ -52,5 +52,42 @@ describe("proxy auth gate", () => {
     expect(proxy(new NextRequest("http://localhost/goals")).headers.get("location")).toContain(
       "/lock?from=%2Fgoals",
     );
+  });
+});
+
+describe("proxy person check", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const post = (path: string, headers: Record<string, string> = {}) =>
+    proxy(
+      new NextRequest(`http://localhost${path}`, {
+        method: "POST",
+        headers: { cookie: `${SESSION_COOKIE}=x`, ...headers },
+      }),
+    );
+
+  it("sends a write that doesn't name its page's person to the lock screen", () => {
+    for (const path of ["/settings", "/api/advisor/chat", "/api/backup/restore"]) {
+      const res = post(path, { "next-action": "abc" });
+      expect(res.status, path).toBe(303);
+      expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/lock");
+      expect(res.headers.get("content-security-policy")).toContain("script-src");
+    }
+  });
+
+  it("lets through a write that does, and every read", () => {
+    expect(post("/settings", { [PERSON_HEADER]: "3" }).headers.get("location")).toBeNull();
+    const read = new NextRequest("http://localhost/settings", {
+      headers: { cookie: `${SESSION_COOKIE}=x` },
+    });
+    expect(proxy(read).headers.get("location")).toBeNull();
+  });
+
+  it("leaves alone the pages about no one, and OAuth mode", () => {
+    expect(post("/lock").headers.get("location")).toBeNull();
+    expect(post("/lock/choose-pin").headers.get("location")).toBeNull();
+    expect(post("/onboarding").headers.get("location")).toBeNull();
+    vi.stubEnv("AUTH_MODE", "oauth");
+    expect(post("/settings").headers.get("location")).toBeNull();
   });
 });

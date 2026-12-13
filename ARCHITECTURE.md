@@ -646,6 +646,23 @@ Persisted in the `sessions` table ([`src/lib/auth/session.ts`](src/lib/auth/sess
   the associated data, so a wrapped key can't be moved to another session row.
   Rotate `APP_SECRET` and all sessions die (fail-safe).
 - 15-minute inactivity timeout; stale rows are deleted on access.
+- **One person per page, many people per browser.** A local install can hold
+  several people, and every tab shares the one session cookie. So a page acts
+  only for the person it was rendered for: the shell marks them
+  (`data-fc-person`), every same-origin request of the page names them in an
+  `x-fc-person` header ([`src/lib/auth/person-guard.ts`](src/lib/auth/person-guard.ts)
+  wraps `window.fetch`, which server actions, router fetches and API calls all
+  use), and the session lookup treats a request naming someone else as having
+  no session (`getUnlockedSession`). The proxy refuses a write that names no
+  one. A readable `fc_person` cookie says who is signed in now; a tab rendered
+  for someone else reloads to `/lock` instead of sending a request, and on
+  load, on show, and when another tab announces a switch.
+- **Responses never clear or replace the session cookie** on a local install:
+  lock, "switch person" and deleting a profile delete the session row and
+  leave the cookie pointing at nothing, and a PIN change keeps the session it
+  was made from. Any of those responses may arrive after someone else signed
+  in from another tab, and must not sign them out or replace their session.
+  Only a sign-in sets the cookie.
 
 > **Decision — DB-backed sessions vs. the original in-memory `Map`.** Early on,
 > sessions lived in a process-local `Map`. It worked in production (one stable
