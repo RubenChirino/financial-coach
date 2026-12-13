@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
@@ -67,6 +68,15 @@ describe("loadMemory", () => {
     ]);
 
     const events = await loadMemory(me!.id, NOW);
+    // Entered 95 days ago, and later corrected to a buy of four days ago.
+    await fixture.db
+      .update(schema.investJournal)
+      .set({ createdAt: new Date(NOW - 95 * DAY) })
+      .where(eq(schema.investJournal.transactionId, buy!.id));
+    expect((await loadDecisions(me!.id, 90, NOW)).map((e) => [e.kind, e.at])).toContainEqual([
+      "bought",
+      NOW - 4 * DAY,
+    ]);
     expect(events.map((e) => [e.kind, e.symbol, e.at])).toEqual([
       ["bought", "TWLD.XETRA", NOW - 4 * DAY],
       ["sold", "TWLD.XETRA", NOW - 10 * DAY],

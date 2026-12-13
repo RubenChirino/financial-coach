@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, gte, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, or } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   investJournal,
@@ -61,6 +61,7 @@ async function readEvents(
   read: { types: readonly (typeof READ_TYPES)[number][]; days: number; limit: number | null },
   now: number,
 ): Promise<MemoryEvent[]> {
+  const since = new Date(now - read.days * 86_400_000);
   const query = db
     .select({
       id: investJournal.id,
@@ -86,7 +87,8 @@ async function readEvents(
       and(
         eq(investJournal.userId, userId),
         inArray(investJournal.type, [...read.types]),
-        gte(investJournal.createdAt, new Date(now - read.days * 86_400_000)),
+        // A trade counts from the day it happened, which an edit can move past its entry.
+        or(gte(investJournal.createdAt, since), gte(investTransactions.executedAt, since)),
       ),
     )
     .orderBy(desc(investJournal.createdAt), desc(investJournal.id));
