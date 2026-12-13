@@ -8,11 +8,13 @@ import { type CurrentRecRow, currentPlanRows } from "./analysis/current";
 import { FACTORS, type Factor } from "./analysis/factors";
 import { baselineItems } from "./analysis/freshness";
 import { type AnalysisInputs, loadAnalysisInputs, type UniverseListing } from "./analysis/inputs";
+import { clamp, MAX_VIEW } from "./analysis/opinions";
 import { netOrders, ordersFor, planLines } from "./analysis/plans";
 import type { QuantLine } from "./analysis/quant";
 import { type AnalysisStep, analysisStep, STALE_RUN_MS } from "./analysis/run";
 import { currentWeights } from "./analysis/stability";
 import { isStatKey, type StatValue } from "./analysis/stat-keys";
+import { isRecord, parseJson } from "./analysis/stored-json";
 import { baselinePlan, type PlanHolding, type ResolvedSource } from "./analysis/validate";
 import {
   type Baseline,
@@ -258,18 +260,6 @@ const MODEL_NOTES: Readonly<Record<string, ModelNote>> = {
   rateLimited: "interrupted",
 };
 
-function parseJson(text: string | null | undefined): unknown {
-  if (!text) return null;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
-
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-
 const textOrNull = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 
 const FACTOR_SET: ReadonlySet<string> = new Set(FACTORS);
@@ -283,8 +273,27 @@ function parseQuantLine(raw: unknown): QuantLine | null {
     factors: (Array.isArray(raw.factors) ? raw.factors : []).filter(
       (f): f is Factor => typeof f === "string" && FACTOR_SET.has(f),
     ),
+    z: isRecord(raw.z) ? parseScores(raw.z) : {},
+    ai: parseRating(raw.ai),
     riskShare: numberOrNull(raw.riskShare),
   };
+}
+
+function parseScores(raw: Record<string, unknown>): QuantLine["z"] {
+  return Object.fromEntries(
+    FACTORS.flatMap((f) => {
+      const z = numberOrNull(raw[f]);
+      return z === null ? [] : [[f, z]];
+    }),
+  );
+}
+
+function parseRating(raw: unknown): QuantLine["ai"] {
+  if (!isRecord(raw)) return null;
+  const view = numberOrNull(raw.view);
+  const confidence = numberOrNull(raw.confidence);
+  if (view === null || confidence === null) return null;
+  return { view: clamp(view, -MAX_VIEW, MAX_VIEW), confidence: clamp(confidence, 0, 1) };
 }
 
 /** `key_stats_json`: the frozen stat values, the baseline's pick reasons and the optimizer's view. */

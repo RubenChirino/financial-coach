@@ -127,7 +127,9 @@ export interface Views {
   brief: MarketBrief | null;
   /** By symbol. */
   research: Map<string, StoredOpinion>;
-  /** By listing: what the optimizer is given. */
+  /** By listing: every opinion, a neutral one included. */
+  opinions: Map<number, Rating>;
+  /** By listing: the ones that say something, which the optimizer is given. */
   ratings: Map<number, Rating>;
   /** Opinions reused from an earlier run today. */
   reused: number;
@@ -195,10 +197,12 @@ export async function gatherViews(ctx: StageContext, input: ViewsInput): Promise
   for (const [symbol, c] of asked) {
     research.set(symbol, { ...c, hash: hashes.get(symbol) as string });
   }
-  return { brief, research, ratings: ratingsOf(rated, brief, research), reused };
+  const opinions = opinionsOf(rated, brief, research);
+  const ratings = new Map([...opinions].filter(([, r]) => r.view !== 0 && r.confidence > 0));
+  return { brief, research, opinions, ratings, reused };
 }
 
-function ratingsOf(
+function opinionsOf(
   rated: readonly Candidate[],
   brief: MarketBrief | null,
   research: ReadonlyMap<string, Consensus>,
@@ -207,7 +211,7 @@ function ratingsOf(
   for (const c of rated) {
     const exposure = c.kind === "stock" ? undefined : brief?.exposures.get(c.exposureKey ?? "");
     const rating = blend(research.get(c.symbol) ?? null, exposure ?? null);
-    if (rating && rating.view !== 0 && rating.confidence > 0) out.set(c.listingId, rating);
+    if (rating) out.set(c.listingId, { view: rating.view, confidence: rating.confidence });
   }
   return out;
 }

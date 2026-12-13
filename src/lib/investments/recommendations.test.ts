@@ -10,7 +10,16 @@ describe("parseKeyStats", () => {
       score: 0.8,
       factors: ["momentum"],
       riskShare: 0.12,
+      z: {},
+      ai: null,
     });
+  });
+
+  it("reads each factor's score and the AI's view, within their range", () => {
+    expect(
+      quant({ z: { momentum: 1.2, trend: "0", magic: 3 }, ai: { view: 9, confidence: 0.6 } }),
+    ).toMatchObject({ z: { momentum: 1.2 }, ai: { view: 2, confidence: 0.6 } });
+    expect(quant({ z: [1], ai: { view: 1 } })).toMatchObject({ z: {}, ai: null });
   });
 
   it("has none for older rows and odd values", () => {

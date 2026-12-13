@@ -8,6 +8,9 @@ import {
   investRecommendations,
   investTransactions,
 } from "@/db/schema";
+import type { SeriesPoint } from "./adjust";
+import { type Calibration, parseCalibration } from "./analysis/calibration";
+import { isRecord, jsonPart, parseJson } from "./analysis/stored-json";
 import { localDay } from "./exchanges";
 import { loadHomeSeries } from "./series";
 import { homeCurrencyOf } from "./settings";
@@ -43,6 +46,19 @@ export interface TrackLine {
   returnSince: number | null;
 }
 
+/** What each step of the analysis added over the same days, in return points and before costs. */
+export interface Attribution {
+  /** Day of the first run that recorded every step. */
+  startDay: string;
+  baseline: number;
+  /** The optimizer's plan against the rules-based one. */
+  optimizer: number;
+  /** The plan with the AI's opinions in it against the one without. */
+  ai: number;
+  /** The plan shown, which changes only when a change pays, against each run's own. */
+  patience: number;
+}
+
 export interface TierTrack {
   tier: Tier;
   /** Plans made for the tier (new or changed), oldest first. */
@@ -53,6 +69,8 @@ export interface TierTrack {
   excess: number | null;
   /** Your holdings against this tier's baseline over the same days. */
   holdingsExcess: number | null;
+  /** Null until a run that recorded its steps has a trading day after it. */
+  attribution: Attribution | null;
   lines: TrackLine[];
 }
 
@@ -60,6 +78,8 @@ export interface TrackRecordView {
   home: string;
   holdings: TrackSeries | null;
   tiers: TierTrack[];
+  /** What the AI's past opinions were worth, as of the last run. */
+  calibration: Calibration | null;
 }
 
 const MAX_LINES = 12;
@@ -110,11 +130,78 @@ function baselinePeriods(
   return out;
 }
 
+type Step = "code" | "final";
+
+/** One step's plans as stored with each run; only runs that recorded them. */
+function stepPeriods(
+  rows: readonly { startedAt: Date | null; plans: Record<Tier, string | null> }[],
+  tier: Tier,
+  step: Step,
+): PlanPeriod[] {
+  return rows.flatMap((r): PlanPeriod[] => {
+    const plans = parseJson(r.plans[tier]);
+    const lines = isRecord(plans) ? plans[step] : null;
+    if (!r.startedAt || !Array.isArray(lines)) return [];
+    const weights = new Map<number, number>();
+    for (const line of lines) {
+      const [id, bps] = Array.isArray(line) ? line : [];
+      if (Number.isInteger(id) && typeof bps === "number" && bps > 0) weights.set(id, bps);
+    }
+    return weights.size > 0 ? [{ fromDay: DAY(r.startedAt.getTime()), weights }] : [];
+  });
+}
+
+interface StepShadows {
+  baseline: readonly PlanPeriod[];
+  code: readonly PlanPeriod[];
+  final: readonly PlanPeriod[];
+  shown: ShadowResult | null;
+}
+
+/** The four plans over the same days, each step against the one before it. */
+function attribute(
+  steps: StepShadows,
+  total: ReadonlyMap<number, readonly SeriesPoint[]>,
+  today: string,
+): Attribution | null {
+  const fromDay = steps.final[0]?.fromDay;
+  if (fromDay === undefined) return null;
+  const since = (periods: readonly PlanPeriod[]) =>
+    shadowPortfolio(
+      periods.filter((p) => p.fromDay >= fromDay),
+      total,
+      today,
+    )?.twr;
+  const baseline = since(steps.baseline);
+  const code = since(steps.code);
+  const final = since(steps.final);
+  const shown = steps.shown && windowReturn(steps.shown, fromDay);
+  if (baseline === undefined || code === undefined || final === undefined || shown === null) {
+    return null;
+  }
+  return {
+    startDay: fromDay,
+    baseline,
+    optimizer: code - baseline,
+    ai: final - code,
+    patience: shown - final,
+  };
+}
+
 export async function getTrackRecord(userId: number, now = Date.now()): Promise<TrackRecordView> {
   const home = await homeCurrencyOf(userId);
   const today = DAY(now);
   const analyses = await db
-    .select({ startedAt: investAnalyses.startedAt, baselineJson: investAnalyses.baselineJson })
+    .select({
+      startedAt: investAnalyses.startedAt,
+      baselineJson: investAnalyses.baselineJson,
+      plans: {
+        conservative: jsonPart(investAnalyses.outputJson, "$.conservative.plans"),
+        moderate: jsonPart(investAnalyses.outputJson, "$.moderate.plans"),
+        aggressive: jsonPart(investAnalyses.outputJson, "$.aggressive.plans"),
+      },
+      calibration: jsonPart(investAnalyses.inputsJson, "$.calibration"),
+    })
     .from(investAnalyses)
     .where(
       and(
@@ -163,11 +250,17 @@ export async function getTrackRecord(userId: number, now = Date.now()): Promise<
   for (const r of recs) currencies.set(r.listingId, r.quoteCurrency);
   for (const t of txns) if (t.listingId !== null) currencies.set(t.listingId, t.quoteCurrency);
   const baselines = new Map<Tier, PlanPeriod[]>();
+  const steps = new Map<Tier, Record<Step, PlanPeriod[]>>();
   const unknown = new Set<number>();
   for (const tier of TIERS) {
     const periods = baselinePeriods(analyses, tier);
     baselines.set(tier, periods);
-    for (const p of periods)
+    const own = {
+      code: stepPeriods(analyses, tier, "code"),
+      final: stepPeriods(analyses, tier, "final"),
+    };
+    steps.set(tier, own);
+    for (const p of [...periods, ...own.code, ...own.final])
       for (const id of p.weights.keys()) if (!currencies.has(id)) unknown.add(id);
   }
   const firstDay = [
@@ -176,7 +269,8 @@ export async function getTrackRecord(userId: number, now = Date.now()): Promise<
   ]
     .filter((d): d is string => d !== null)
     .sort()[0];
-  if (!firstDay) return { home, holdings: null, tiers: [] };
+  const calibration = parseCalibration(parseJson(analyses.at(-1)?.calibration));
+  if (!firstDay) return { home, holdings: null, tiers: [], calibration };
   if (unknown.size > 0) {
     const rows = await db
       .select({ id: investListings.id, currency: investListings.quoteCurrency })
@@ -255,8 +349,18 @@ export async function getTrackRecord(userId: number, now = Date.now()): Promise<
       baseline: toSeries(baseline),
       excess: recommended && baselineSameDays !== null ? recommended.twr - baselineSameDays : null,
       holdingsExcess: holdings && holdingsBase !== null ? holdings.twr - holdingsBase : null,
+      attribution: attribute(
+        {
+          baseline: baselines.get(tier) ?? [],
+          code: steps.get(tier)?.code ?? [],
+          final: steps.get(tier)?.final ?? [],
+          shown: recommended,
+        },
+        total,
+        today,
+      ),
       lines,
     });
   }
-  return { home, holdings: toSeries(holdings), tiers };
+  return { home, holdings: toSeries(holdings), tiers, calibration };
 }

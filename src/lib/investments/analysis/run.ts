@@ -13,6 +13,7 @@ import {
   resolveModelForUser,
 } from "@/lib/llm/gateway";
 import type { ProviderInfo } from "@/lib/llm/provider";
+import type { SeriesPoint } from "../adjust";
 import {
   type Baseline,
   type BaselineOptions,
@@ -59,6 +60,8 @@ import {
   publicEvidence,
   type Views,
 } from "./advise";
+import type { Calibration } from "./calibration";
+import { loadCalibration } from "./calibration-data";
 import {
   type Candidate,
   type CandidateSource,
@@ -112,7 +115,7 @@ import {
   usageMeter,
 } from "./stages";
 import { refreshUniverse } from "./universe-refresh";
-import { baselinePlan, CASH_SYMBOL } from "./validate";
+import { baselinePlan, CASH_SYMBOL, type TierPlan } from "./validate";
 
 /**
  * One Investments analysis, run in the background after the request that
@@ -266,6 +269,8 @@ interface Market {
   data: DataReport;
   /** Week-by-week home-currency total return levels: what the risk model reads. */
   weekly: Map<number, WeeklyLevels>;
+  /** Day-by-day home-currency total returns: what past opinions are checked against. */
+  totals: Map<number, readonly SeriesPoint[]>;
 }
 
 function errorText(err: unknown): string {
@@ -421,6 +426,7 @@ async function buildMarket(inputs: AnalysisInputs, refresh: DataRefresh): Promis
     complete: refresh.complete,
     data: { ...data, callsUsed: refresh.callsUsed, callsLeft: refresh.callsLeft },
     weekly: new Map([...series].map(([id, s]) => [id, weeklyLevels(s.total)])),
+    totals: new Map([...series].map(([id, s]) => [id, s.total])),
   };
 }
 
@@ -502,6 +508,8 @@ export type LlmStop =
 export type TierError = "prompt_too_long" | "invalid_answer" | LlmStop;
 
 interface TierOutcome extends Draft {
+  /** The plan code made before the model was asked: what its part is measured against. */
+  codePlan: TierPlan;
   /** Ratings of the model the optimizer weighed for this plan; 0 without any. */
   rated: number;
   explained: Explained | null;
@@ -556,6 +564,8 @@ interface RunContext {
   memory: MemoryEvent[];
   /** Every dismissal and purchase that can still rule an instrument out. */
   decisions: MemoryEvent[];
+  /** What the model's past opinions were worth. */
+  calibration: Calibration;
 }
 
 interface LlmUse {
@@ -646,6 +656,7 @@ function quantFor(
     allowSells: inputs.allowSells,
     dismissed: dismissedSymbols(ctx.decisions, tier, ctx.now),
     ratings,
+    calibration: ctx.calibration.factor,
   });
 }
 
@@ -671,6 +682,7 @@ function draftTier(ctx: RunContext, tier: Tier): Draft {
 function optimizeTier(ctx: RunContext, draft: Draft, views: Views | null): TierOutcome {
   const outcome: TierOutcome = {
     ...draft,
+    codePlan: draft.plan,
     rated: 0,
     explained: null,
     critique: null,
@@ -832,7 +844,12 @@ function outcomeRisk(ctx: RunContext, o: TierOutcome): MixRisk | null {
   return o.quant ? planRisk(o.plan, o.quant.model, ctx.market.weekly) : null;
 }
 
-function recommendationRows(ctx: RunContext, o: TierOutcome, at: Date): NewRecommendation[] {
+function recommendationRows(
+  ctx: RunContext,
+  o: TierOutcome,
+  views: Views | null,
+  at: Date,
+): NewRecommendation[] {
   const { inputs, market } = ctx;
   const lines = planLines(o.plan.holdings, (id) => market.byId.get(id)?.unitPriceCents ?? null);
   const orders = netOrders(
@@ -853,6 +870,7 @@ function recommendationRows(ctx: RunContext, o: TierOutcome, at: Date): NewRecom
     outcomeRisk(ctx, o),
     (id) => market.byId.get(id),
     new Set(pickReasons.keys()),
+    views?.opinions,
   );
   return o.plan.holdings.map((h): NewRecommendation => {
     const listing = market.byId.get(h.listingId);
@@ -937,6 +955,9 @@ function valueOfSwitch(ctx: RunContext, o: TierOutcome, rows: readonly CurrentRe
     return { buyRate: feeRate, sellRate: ctx.inputs.allowSells ? feeRate + taxRate : 0 };
   });
 }
+
+/** A plan's weights by listing, for the track record of each step that made it. */
+const storedPlan = (plan: TierPlan) => plan.holdings.map((h) => [h.listingId, h.weightBps]);
 
 const round4 = (v: number) => Math.round(v * 10_000) / 10_000;
 
@@ -1028,7 +1049,7 @@ async function persist(
           ),
       );
     }
-    newRows.push(...recommendationRows(ctx, o, at));
+    newRows.push(...recommendationRows(ctx, o, views, at));
   }
   if (newRows.length > 0) statements.push(db.insert(investRecommendations).values(newRows));
 
@@ -1042,6 +1063,7 @@ async function persist(
     tier: ctx.inputs.tierChoice.tier,
     regime: ctx.market.facts.map((f) => f.text),
     data: ctx.market.data,
+    calibration: ctx.calibration,
     cma: {
       source: ctx.inputs.cma.source,
       asOf: ctx.inputs.cma.asOf,
@@ -1103,6 +1125,7 @@ async function persist(
             summary: o.plan.summary,
             continuity: o.plan.continuity,
             rated: o.rated,
+            plans: { code: storedPlan(o.codePlan), final: storedPlan(o.plan) },
             claims: storedClaims(o),
             answer: storedAnswer(o.explained?.answer),
           })),
@@ -1201,6 +1224,11 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
     current: await currentPlanRows(userId),
     memory: await loadMemory(userId, now),
     decisions: await loadDecisions(userId, DISMISSED_DAYS, now),
+    calibration: await loadCalibration(
+      userId,
+      { universe: inputs.universe, series: market.totals, today: inputs.today },
+      now,
+    ),
   };
   const drafts = TIERS.map((tier) => draftTier(ctx, tier));
   const news: NewsDesk = llm.stop

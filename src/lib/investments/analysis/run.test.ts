@@ -612,6 +612,13 @@ describe("analysis run", () => {
     const output = JSON.parse(row.outputJson!);
     expect(output.brief).toMatchObject({ regime: "supportive", samples: 3 });
     expect(output.research["ASML.AS"]).toMatchObject({ view: 1, samples: 3 });
+    // Each step's plan is on record, so its part in the result can be measured.
+    const { code, final } = output.aggressive.plans;
+    expect(code.map((l: number[]) => l[0])).toContain(listingIds.get("WRLD.XETRA"));
+    const shown = (await recs(user)).filter((r) => r.tier === "aggressive");
+    expect(final).toEqual(shown.map((r) => [listingIds.get(r.symbol), r.weightBps]));
+    // No opinion is old enough to be checked: the AI keeps its starting weight.
+    expect(JSON.parse(row.inputsJson!).calibration).toMatchObject({ factor: 1, measured: false });
     expect(JSON.parse(row.validationJson!).moderate.critic).toMatchObject({ rejected: 0 });
     const usage = JSON.parse(row.usageJson!);
     expect(usage).toMatchObject({ calls: 12, stages: { research: { calls: 3 } } });

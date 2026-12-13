@@ -6,7 +6,7 @@ import { bandBreaks, TIER_SPECS, type TierSpec } from "../tiers";
 import { BPS, type Sleeve, type Tier } from "../types";
 import type { Candidate, CandidateSource } from "./candidates";
 import type { CostOf } from "./costs";
-import { type Factor, leadingFactors } from "./factors";
+import { FACTORS, type Factor, type FactorScores, leadingFactors } from "./factors";
 import { type Matrix, quadratic } from "./linalg";
 import { clamp, type Rating } from "./opinions";
 import {
@@ -57,8 +57,8 @@ const MAX_FACTOR_EXCESS = 0.04;
 const FACTOR_CONFIDENCE = 0.5;
 const CARRY_CONFIDENCE = 0.25;
 /**
- * How much of a factor score's worth a point of the model's view gets. Half,
- * until its past views can be checked against what happened.
+ * How much of a factor score's worth a point of the model's view gets at
+ * most. Its record decides what it keeps of it (`calibration.ts`).
  */
 export const AI_CALIBRATION = 0.5;
 const MAX_AI_EXCESS = 0.02;
@@ -78,6 +78,10 @@ export interface QuantLine {
   score: number | null;
   /** The factors behind it, strongest first. */
   factors: Factor[];
+  /** Each factor's own score, in standard deviations from its peers; only those that count. */
+  z: Partial<Record<Factor, number>>;
+  /** What the model made of it, whatever the optimizer did with that; null when it wasn't asked. */
+  ai: Rating | null;
   /** Share of the plan's risk it brings (0.1 = 10%). */
   riskShare: number | null;
 }
@@ -108,6 +112,8 @@ export interface QuantInput {
   dismissed: ReadonlySet<string>;
   /** The model's ratings by listing; unset when no model took part. */
   ratings?: ReadonlyMap<number, Rating>;
+  /** 0–1: what those ratings keep of their weight, from their record (1 until it is known). */
+  calibration?: number;
 }
 
 export interface QuantResult {
@@ -202,16 +208,20 @@ function factorView(p: Pair): View | null {
   };
 }
 
-function aiView(p: Pair, rating: Rating | undefined): View | null {
-  if (!rating || rating.view === 0 || !(rating.confidence > 0)) return null;
-  const raw = AI_CALIBRATION * INFORMATION_COEFFICIENT * p.residual * rating.view;
+/**
+ * A poor record lowers both what the view promises and how sure it is. Lowering
+ * only the first would leave a firm "no difference" that argues against the factors.
+ */
+function aiView(p: Pair, rating: Rating | undefined, calibration = 1): View | null {
+  if (!rating || rating.view === 0 || !(rating.confidence > 0) || !(calibration > 0)) return null;
+  const raw = AI_CALIBRATION * calibration * INFORMATION_COEFFICIENT * p.residual * rating.view;
   return {
     source: "ai",
     listingId: p.candidate.listingId,
     versus: p.anchor.listingId,
     beta: p.beta,
     excess: clamp(raw, -MAX_AI_EXCESS, MAX_AI_EXCESS),
-    confidence: AI_CONFIDENCE * Math.min(1, rating.confidence),
+    confidence: AI_CONFIDENCE * calibration * Math.min(1, rating.confidence),
   };
 }
 
@@ -260,7 +270,7 @@ function viewsFor(
     const own = [
       factorView(pair),
       carryView(pair, input.macro, cash),
-      aiView(pair, input.ratings?.get(candidate.listingId)),
+      aiView(pair, input.ratings?.get(candidate.listingId), input.calibration),
     ];
     for (const v of own) if (v) views.push(v);
   }
@@ -350,12 +360,24 @@ export function planRisk(
   );
 }
 
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+function shownScores(scores: FactorScores): QuantLine["z"] {
+  return Object.fromEntries(
+    FACTORS.flatMap((f) => {
+      const z = scores.z[f];
+      return z === null ? [] : [[f, round2(z)]];
+    }),
+  );
+}
+
 /** What the card and the stored row say about each line of a plan. */
 export function quantLines(
   plan: Pick<TierPlan, "holdings">,
   risk: MixRisk | null,
   sourceOf: (listingId: number) => Pick<CandidateSource, "factors"> | undefined,
   baselineIds: ReadonlySet<number>,
+  opinions: ReadonlyMap<number, Rating> = new Map(),
 ): Map<number, QuantLine> {
   const shares = new Map(risk?.lines.map((l) => [l.listingId, l.riskShare]));
   return new Map(
@@ -367,6 +389,8 @@ export function quantLines(
         {
           score: usable?.composite ?? null,
           factors: usable ? leadingFactors(usable) : [],
+          z: usable ? shownScores(usable) : {},
+          ai: baselineIds.has(h.listingId) ? null : (opinions.get(h.listingId) ?? null),
           riskShare: shares.get(h.listingId) ?? null,
         },
       ];
