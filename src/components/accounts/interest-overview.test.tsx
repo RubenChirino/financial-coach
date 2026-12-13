@@ -12,7 +12,12 @@ const { InterestOverview } = await import("./interest-overview");
 
 const TODAY = "2026-12-12";
 
-function render(periods: RatePeriod[], catalogKey: string | null, readOnly = false) {
+function render(
+  periods: RatePeriod[],
+  catalogKey: string | null,
+  readOnly = false,
+  knownFrom = "2026-10-01",
+) {
   const view = buildInterestView({
     currency: "USD",
     points: daysBetween("2026-10-01", TODAY).map((date) => ({
@@ -22,6 +27,7 @@ function render(periods: RatePeriod[], catalogKey: string | null, readOnly = fal
     })),
     periods,
     balanceCents: 2_600_000,
+    knownFrom,
     today: TODAY,
   })!;
   const rate = periods.at(-1)?.rateBps ?? null;
@@ -62,6 +68,13 @@ describe("InterestOverview", () => {
     const out = render([{ from: "2026-10-01", rateBps: 400 }], "wise-usd", true);
     expect(out).toContain("Entered by you (Wise)");
     expect(out).not.toContain(en.bank.interest.change);
+  });
+
+  it("says from when the balance is known if the rate is older", () => {
+    const periods = [{ from: "2026-10-01", rateBps: 366 }];
+    const known = "known before 1 December 2026";
+    expect(render(periods, null, false, "2026-12-01")).toContain(known);
+    expect(render(periods, null)).not.toContain("known before");
   });
 
   it("keeps a cleared rate's history and expects nothing more", () => {

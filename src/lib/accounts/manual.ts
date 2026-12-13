@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db/client";
 import {
@@ -16,7 +16,7 @@ import { getCurrentSession } from "@/lib/auth/session";
 import { encryptField, FIELD } from "@/lib/crypto";
 import { isAccountCurrency } from "@/lib/currency/codes";
 import { catalogEntry } from "@/lib/interest/catalog";
-import { MAX_INTEREST_BPS, setInterestRate } from "@/lib/interest/rates";
+import { interestRateWrites, MAX_INTEREST_BPS, setInterestRate } from "@/lib/interest/rates";
 import { ensureFxRates, homeCurrencyOf } from "./balances";
 import { snapshotBalances } from "./history";
 import { MANUAL_INSTITUTION_GCID } from "./local-institutions";
@@ -214,29 +214,37 @@ export async function createManualAccountAction(
 
   return unlessRemoved(async () => {
     const requisitionId = await ensureManualRequisition(session.userId, session.encryptionKey);
-    const inserted = await db
-      .insert(accounts)
-      .values({
-        userId: session.userId,
-        requisitionId,
-        providerAccountId: encryptField(
-          `manual-${randomUUID()}`,
-          session.encryptionKey,
-          FIELD.accountRef,
-        ),
-        name: input.name.trim().slice(0, 80),
-        kind: input.kind,
-        isManual: true,
-        balanceCents: normalizeBalance(input.kind, input.balanceCents),
-        currency: input.currency.trim().toUpperCase(),
-        ...extraColumns(input),
-      })
-      .returning({ id: accounts.id });
+    // Unique to this account, so the rate can find it inside the same batch.
+    const providerAccountId = encryptField(
+      `manual-${randomUUID()}`,
+      session.encryptionKey,
+      FIELD.accountRef,
+    );
+    const interest = interestOf(input);
+    // One batch: a failed rate leaves no account behind for a retry to duplicate.
+    const [inserted] = await db.batch([
+      db
+        .insert(accounts)
+        .values({
+          userId: session.userId,
+          requisitionId,
+          providerAccountId,
+          name: input.name.trim().slice(0, 80),
+          kind: input.kind,
+          isManual: true,
+          balanceCents: normalizeBalance(input.kind, input.balanceCents),
+          currency: input.currency.trim().toUpperCase(),
+          ...extraColumns(input),
+        })
+        .returning({ id: accounts.id }),
+      ...interestRateWrites(
+        session.userId,
+        eq(accounts.providerAccountId, providerAccountId),
+        interest.rateBps,
+        interest.key,
+      ),
+    ]);
     const accountId = inserted[0]?.id;
-    if (accountId !== undefined) {
-      const interest = interestOf(input);
-      await setInterestRate(session.userId, accountId, interest.rateBps, interest.key);
-    }
 
     await syncRatesFor(session.userId, input.currency);
     await snapshotBalances(session.userId).catch(() => 0);
@@ -256,26 +264,24 @@ export async function updateManualAccountAction(
   const invalid = validate(input);
   if (invalid) return { ok: false, error: invalid };
 
-  const updated = await db
-    .update(accounts)
-    .set({
-      name: input.name.trim().slice(0, 80),
-      kind: input.kind,
-      balanceCents: normalizeBalance(input.kind, input.balanceCents),
-      currency: input.currency.trim().toUpperCase(),
-      ...extraColumns(input),
-    })
-    .where(
-      and(
-        eq(accounts.id, accountId),
-        eq(accounts.userId, session.userId),
-        eq(accounts.isManual, true),
-      ),
-    )
-    .returning({ id: accounts.id });
-  if (updated.length === 0) return { ok: false, error: "invalidAccount" };
   const interest = interestOf(input);
-  await setInterestRate(session.userId, accountId, interest.rateBps, interest.key);
+  const isManualAccount = sql`${accounts.id} = ${accountId} and ${accounts.isManual} = 1`;
+  // One batch: the kind and the rate that goes with it change together or not at all.
+  const [updated] = await db.batch([
+    db
+      .update(accounts)
+      .set({
+        name: input.name.trim().slice(0, 80),
+        kind: input.kind,
+        balanceCents: normalizeBalance(input.kind, input.balanceCents),
+        currency: input.currency.trim().toUpperCase(),
+        ...extraColumns(input),
+      })
+      .where(and(isManualAccount, eq(accounts.userId, session.userId)))
+      .returning({ id: accounts.id }),
+    ...interestRateWrites(session.userId, isManualAccount, interest.rateBps, interest.key),
+  ]);
+  if (updated.length === 0) return { ok: false, error: "invalidAccount" };
 
   await syncRatesFor(session.userId, input.currency);
   await snapshotBalances(session.userId).catch(() => 0);
@@ -356,6 +362,8 @@ export async function setAccountInterestAction(
   }
   const ok = await setInterestRate(session.userId, accountId, rateBps, entry?.key ?? null);
   if (!ok) return { ok: false, error: "invalidAccount" };
+  // Earnings are counted from the first day with a recorded balance: record today's.
+  await snapshotBalances(session.userId).catch(() => 0);
   revalidatePath("/");
   revalidatePath("/banks");
   return { ok: true, accountId };

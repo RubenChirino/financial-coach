@@ -5,6 +5,7 @@ const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 
 const { accounts, institutions, requisitions, balanceHistory, users } = await import("@/db/schema");
+const { eq } = await import("drizzle-orm");
 const { snapshotBalances } = await import("./history");
 
 const USER = 1;
@@ -72,5 +73,18 @@ describe("snapshotBalances", () => {
 
     const rows = await fixture.db.select().from(balanceHistory);
     expect(rows.map((r) => r.balanceCents).sort((a, b) => a - b)).toEqual([-800_000, 50_000]);
+  });
+
+  it("snapshots again an account whose currency was edited the same day", async () => {
+    await snapshotBalances(USER);
+    const [edited] = await fixture.db.select({ id: accounts.id }).from(accounts).limit(1);
+    await fixture.db.update(accounts).set({ currency: "USD" }).where(eq(accounts.id, edited!.id));
+    expect(await snapshotBalances(USER)).toBe(1);
+    expect(await snapshotBalances(USER)).toBe(0);
+    const rows = await fixture.db
+      .select({ currency: balanceHistory.currency })
+      .from(balanceHistory)
+      .where(eq(balanceHistory.accountId, edited!.id));
+    expect(rows.map((r) => r.currency).sort()).toEqual(["EUR", "USD"]);
   });
 });

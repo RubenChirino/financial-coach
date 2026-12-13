@@ -485,13 +485,26 @@ describe("buildAdvisorContext", () => {
     });
     const ctx = await buildAdvisorContext({ userId });
     expect(ctx.interest).toMatchObject({
-      accounts: [{ purpose: "savings", balance: 12_000, ratePct: 3 }],
+      accounts: [{ purpose: "savings", balance: 12_000, currency: "EUR", ratePct: 3 }],
       page: "/banks",
     });
     // About 3% of 12,000 over a year, compounding.
     expect(ctx.interest?.expectedNext12Months).toBeGreaterThan(340);
     expect(ctx.interest?.expectedNext12Months).toBeLessThan(370);
     expect(JSON.stringify(ctx.interest)).not.toContain("Alex");
+  });
+
+  it("builds the snapshot without the interest when it can't be read", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await fixture.client.execute("ALTER TABLE account_interest_rates RENAME TO rates_away");
+    try {
+      const ctx = await buildAdvisorContext({ userId });
+      expect(ctx.interest).toBeNull();
+      expect(ctx.accounts.totalBalance).toBe(3_579);
+      expect(warn).toHaveBeenCalledWith("[advisor] interest estimate skipped:", expect.any(String));
+    } finally {
+      await fixture.client.execute("ALTER TABLE rates_away RENAME TO account_interest_rates");
+    }
   });
 
   it("redacts PII in merchant names — IBAN never reaches the LLM payload", async () => {

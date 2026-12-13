@@ -42,7 +42,7 @@ const ctx: AdvisorContext = {
     expectedThisMonth: 42,
     expectedNext12Months: 510,
     earnedSoFar: 12,
-    accounts: [{ purpose: "savings", balance: 14000, ratePct: 3.66 }],
+    accounts: [{ purpose: "savings", balance: 14000, currency: "USD", ratePct: 3.66 }],
     page: "/banks",
   },
   months: [
@@ -118,6 +118,7 @@ describe("buildSystemPrompt", () => {
       const rules = p.split("USER_FINANCIAL_SNAPSHOT (JSON")[0]!;
       const rule = rules.split("\n").find((l) => l.includes('"interest"'));
       expect(rule).toContain('"accountsLeftOut"');
+      expect(rule).toContain('"currency"');
       expect(rule).toContain("/banks");
     }
   });

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accountInterestRates, accounts } from "@/db/schema";
 import { utcDay } from "@/lib/accounts/series";
@@ -63,19 +63,70 @@ export async function currentRates(userId: number): Promise<Map<number, CurrentR
   return out;
 }
 
+/** The accounts that have, or had, a rate: the ones with an overview to show. */
+export async function accountsWithRateHistory(userId: number): Promise<Set<number>> {
+  const rows = await db
+    .selectDistinct({ accountId: accountInterestRates.accountId })
+    .from(accountInterestRates)
+    .where(and(eq(accountInterestRates.userId, userId), isNotNull(accountInterestRates.rateBps)));
+  return new Set(rows.map((r) => r.accountId));
+}
+
 function startOfTodayUTC(now = new Date()): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 }
 
 /**
- * Sets the rate an account earns from today on; null clears it. Returns false
- * when the account isn't the user's, or a rate is set on one that isn't a
- * bank or cash account (clearing works on any, so changing a manual account
- * to another kind can stop its interest).
+ * The statements that set the rate of the user's account matching `account`
+ * from today on (null clears it), to run in that order in one batch; a caller
+ * that also writes the account puts its own statement before them.
  *
- * Unchanged values write nothing. A second change on the same day replaces
- * that day's row; clearing a rate set earlier the same day, with nothing
- * before it, removes it, so no empty history is left.
+ * They check the account as it is when they run, not as it was read before: a
+ * rate is only set on a bank or cash account, so one edited into another kind
+ * meanwhile gets none. Unchanged values write nothing. A second change on the
+ * same day replaces that day's row; clearing a rate set earlier the same day,
+ * with nothing before it, removes it, so no empty history is left.
+ */
+export function interestRateWrites(
+  userId: number,
+  account: SQL,
+  rateBps: number | null,
+  catalogKey: string | null,
+  now = new Date(),
+) {
+  const key = rateBps === null ? null : catalogKey;
+  const today = startOfTodayUTC(now).getTime();
+  const isTheirs = sql`${accounts.userId} = ${userId} and ${account}`;
+  const forget = db.run(sql`delete from "account_interest_rates"
+    where ${rateBps} is null and "effective_from" = ${today}
+      and "account_id" in (select ${accounts.id} from ${accounts} where ${isTheirs})
+      and not exists (select 1 from "account_interest_rates" o
+        where o."account_id" = "account_interest_rates"."account_id"
+          and o."effective_from" <> ${today})`);
+  const write = db.run(sql`insert into "account_interest_rates"
+      ("user_id", "account_id", "rate_bps", "catalog_key", "effective_from")
+    select ${accounts.userId}, ${accounts.id}, ${rateBps}, ${key}, ${today}
+    from ${accounts}
+    where ${isTheirs}
+      and ${
+        rateBps === null
+          ? sql`exists (select 1 from "account_interest_rates" h where h."account_id" = ${accounts.id})`
+          : inArray(accounts.kind, [...MONEY_KINDS])
+      }
+      and not exists (select 1 from "account_interest_rates" c
+        where c."account_id" = ${accounts.id} and c."rate_bps" is ${rateBps} and c."catalog_key" is ${key}
+          and c."effective_from" = (select max(l."effective_from") from "account_interest_rates" l
+            where l."account_id" = ${accounts.id}))
+    on conflict ("account_id", "effective_from")
+      do update set "rate_bps" = excluded."rate_bps", "catalog_key" = excluded."catalog_key"`);
+  return [forget, write] as const;
+}
+
+/**
+ * Sets the rate an account earns from today on; null clears it (see
+ * `interestRateWrites`). Returns false when the account isn't the user's, or
+ * a rate is set on one that isn't a bank or cash account (clearing works on
+ * any, so changing a manual account to another kind can stop its interest).
  */
 export async function setInterestRate(
   userId: number,
@@ -90,46 +141,20 @@ export async function setInterestRate(
   ) {
     return false;
   }
-  const [account] = await db
-    .select({ kind: accounts.kind })
-    .from(accounts)
-    .where(and(eq(accounts.id, accountId), eq(accounts.userId, userId)))
-    .limit(1);
-  if (!account) return false;
-  if (rateBps !== null && !(MONEY_KINDS as readonly string[]).includes(account.kind)) return false;
-
-  const key = rateBps === null ? null : catalogKey;
-  const history = await db
-    .select({
-      id: accountInterestRates.id,
-      rateBps: accountInterestRates.rateBps,
-      catalogKey: accountInterestRates.catalogKey,
-      effectiveFrom: accountInterestRates.effectiveFrom,
-    })
-    .from(accountInterestRates)
-    .where(eq(accountInterestRates.accountId, accountId))
-    .orderBy(desc(accountInterestRates.effectiveFrom))
-    .limit(2);
-  const latest = history[0];
-  if (!latest && rateBps === null) return true;
-  if (latest && latest.rateBps === rateBps && latest.catalogKey === key) return true;
-
-  const today = startOfTodayUTC(now);
-  if (
-    latest &&
-    rateBps === null &&
-    latest.effectiveFrom.getTime() === today.getTime() &&
-    !history[1]
-  ) {
-    await db.delete(accountInterestRates).where(eq(accountInterestRates.id, latest.id));
-    return true;
-  }
-  await db
-    .insert(accountInterestRates)
-    .values({ userId, accountId, rateBps, catalogKey: key, effectiveFrom: today })
-    .onConflictDoUpdate({
-      target: [accountInterestRates.accountId, accountInterestRates.effectiveFrom],
-      set: { rateBps, catalogKey: key },
-    });
-  return true;
+  const theirs = eq(accounts.id, accountId);
+  const [, , found] = await db.batch([
+    ...interestRateWrites(userId, theirs, rateBps, catalogKey, now),
+    // In the same batch, so it answers for the account the writes saw.
+    db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(
+        and(
+          theirs,
+          eq(accounts.userId, userId),
+          rateBps === null ? undefined : inArray(accounts.kind, [...MONEY_KINDS]),
+        ),
+      ),
+  ]);
+  return found.length > 0;
 }

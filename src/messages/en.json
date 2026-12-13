@@ -1448,6 +1448,7 @@
       "typed": "Entered by you",
       "nextMonths": "Next {count} months",
       "note": "Estimated from this account's balance history and its rate, counted from the day the rate was set. Hatched bars are expected. Interest isn't added to your balance; your bank's statement has the exact amount.",
+      "notePartial": "This account's balance in {currency} isn't known before {date}, so earlier days aren't counted.",
       "noteApproximate": "Some past balances were worked out from transactions, so those months are approximate.",
       "summaryTitle": "Interest",
       "summaryNote": "Estimates from the rates you set and today's balances.",

@@ -36,12 +36,21 @@ const read = async (id: number) => {
 const cash = { name: "Rainy day", kind: "cash", balanceCents: 300_000, currency: "EUR" } as const;
 const debt = { name: "Card", kind: "loan", balanceCents: 120_000, currency: "EUR" } as const;
 
+/** A EUR/USD rate stored today keeps a save in dollars from fetching anything. */
+const storeUsdRate = () =>
+  fixture.db.insert(schema.investFxRates).values({
+    base: "EUR",
+    quote: "USD",
+    day: new Date().toISOString().slice(0, 10),
+    rate: 1.1,
+  });
+
 beforeEach(async () => {
   guest = false;
   await fixture.client.executeMultiple(`
     DELETE FROM balance_history; DELETE FROM account_interest_rates; DELETE FROM accounts;
     DELETE FROM requisitions;
-    DELETE FROM institutions; DELETE FROM users;
+    DELETE FROM institutions; DELETE FROM users; DELETE FROM invest_fx_rates;
   `);
   await fixture.db.insert(schema.users).values({ id: USER, encryptionSalt: "a" });
 });
@@ -103,6 +112,7 @@ describe("interest on manual accounts", () => {
   const rateOf = async (id: number) => (await currentRates(USER)).get(id) ?? null;
 
   it("stores the rate and the bank it came from, and clears them", async () => {
+    await storeUsdRate();
     const { accountId } = await createManualAccountAction({
       ...cash,
       currency: "USD",
@@ -131,6 +141,32 @@ describe("interest on manual accounts", () => {
     const { accountId } = await createManualAccountAction({ ...cash, interestRateBps: 200 });
     await updateManualAccountAction(accountId!, { ...debt, interestRateBps: 200 });
     expect(await rateOf(accountId!)).toBeNull();
+  });
+
+  it("saves the account and its rate together, or neither", async () => {
+    const { accountId } = await createManualAccountAction({ ...cash, interestRateBps: 200 });
+    await fixture.client.execute(`CREATE TRIGGER refuse_rates
+      BEFORE INSERT ON account_interest_rates BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+    try {
+      await expect(createManualAccountAction({ ...cash, interestRateBps: 300 })).rejects.toThrow();
+      await expect(
+        updateManualAccountAction(accountId!, { ...cash, name: "Renamed", interestRateBps: 300 }),
+      ).rejects.toThrow();
+    } finally {
+      await fixture.client.execute("DROP TRIGGER refuse_rates");
+    }
+    const left = await fixture.db.select().from(schema.accounts);
+    expect(left.map((a) => [a.id, a.name, a.kind])).toEqual([[accountId, cash.name, "cash"]]);
+    expect(await rateOf(accountId!)).toEqual({ rateBps: 200, catalogKey: null });
+  });
+
+  it("doesn't touch the rate of an account it refuses to edit", async () => {
+    const { accountId } = await createManualAccountAction({ ...cash, interestRateBps: 200 });
+    await fixture.db.update(schema.accounts).set({ isManual: false });
+    expect(await updateManualAccountAction(accountId!, cash)).toMatchObject({
+      error: "invalidAccount",
+    });
+    expect(await rateOf(accountId!)).toEqual({ rateBps: 200, catalogKey: null });
   });
 
   it("rejects a rate out of range and an unknown bank", async () => {
@@ -238,13 +274,7 @@ describe("setDebtPlanMonthlyAction", () => {
 
 describe("manual accounts in another currency", () => {
   it("stores the account's own currency, upper-cased", async () => {
-    // A rate stored today keeps the save from fetching anything.
-    await fixture.db.insert(schema.investFxRates).values({
-      base: "EUR",
-      quote: "USD",
-      day: new Date().toISOString().slice(0, 10),
-      rate: 1.1,
-    });
+    await storeUsdRate();
     const saved = await createManualAccountAction({ ...cash, currency: "usd" });
     expect(saved.ok).toBe(true);
     expect(await read(saved.accountId!)).toMatchObject({ currency: "USD", balanceCents: 300_000 });

@@ -6,6 +6,7 @@ import { type AccountPurpose, accounts } from "@/db/schema";
 import { getAccountSeries } from "@/lib/accounts/account-series";
 import { converter } from "@/lib/accounts/balances";
 import { utcDay } from "@/lib/accounts/series";
+import { accountIsVisible } from "@/lib/dashboard/summary";
 import { buildInterestView, type InterestView } from "./accrual";
 import { ratePeriodsFor } from "./rates";
 
@@ -16,7 +17,9 @@ const MAX_DAYS = 730;
 /**
  * The interest overview of every account that has, or had, a rate, keyed by
  * account id; or of the ones in `accountIds`. Balances come from the same
- * daily series the account charts use, from the first rate's day on.
+ * daily series the account charts use, from the first rate's day on, leaving
+ * out the days the series can't vouch for (`reliableFrom`): after a currency
+ * change, the days before it only repeat a balance in the new currency.
  */
 export async function getInterestViews(
   userId: number,
@@ -47,6 +50,7 @@ export async function getInterestViews(
       points: s.points,
       periods: list,
       balanceCents: s.points.at(-1)?.balanceCents ?? 0,
+      knownFrom: s.reliableFrom,
       today,
     });
     if (view) out.set(accountId, view);
@@ -77,7 +81,11 @@ export interface InterestSummary {
   accounts: InterestSummaryAccount[];
 }
 
-/** What all accounts earning interest now add up to, in the home currency; null when none do. */
+/**
+ * What all accounts earning interest now add up to, in the home currency; null
+ * when none do. Only the accounts the app lists (`accountIsVisible`), so each
+ * one here can be opened on /banks.
+ */
 export async function getInterestSummary(
   userId: number,
   home: string,
@@ -97,12 +105,14 @@ export async function getInterestSummary(
     .where(
       and(
         eq(accounts.userId, userId),
+        accountIsVisible,
         inArray(
           accounts.id,
           earning.map(([id]) => id),
         ),
       ),
     );
+  if (rows.length === 0) return null;
   const byId = new Map(rows.map((r) => [r.id, r]));
   const convert = await converter(
     earning.map(([, v]) => v.currency),

@@ -31,8 +31,10 @@ export interface InterestView {
   currency: string;
   /** The rate in force now; null when it was cleared (the history stays). */
   rateBps: number | null;
-  /** First day any rate held; earnings are counted from it. */
+  /** First day with both a rate and a known balance; earnings are counted from it. */
   since: string;
+  /** True when a rate held before `since`, on days whose balance isn't known. */
+  partial: boolean;
   /** From the later of `since`'s month and five months ago, to six months ahead. */
   months: InterestBucket[];
   /** From `since`'s year to next year. */
@@ -135,19 +137,23 @@ function sumBy(days: ReadonlyMap<string, number>, keyOf: (day: string) => string
 /**
  * Everything the interest overview shows for one account. `points` run up to
  * and including `today`; `balanceCents` is today's balance; `periods` are the
- * account's rates, oldest first. Null when no rate ever held.
+ * account's rates, oldest first. Points before `knownFrom` are not the
+ * account's real balance (none was recorded, or it was in another currency),
+ * so they earn nothing. Null when no rate ever held.
  */
 export function buildInterestView(input: {
   currency: string;
   points: readonly BalancePoint[];
   periods: readonly RatePeriod[];
   balanceCents: number;
+  knownFrom: string;
   today: string;
 }): InterestView | null {
-  const { points, periods, balanceCents, today } = input;
+  const { points, periods, balanceCents, knownFrom, today } = input;
   const first = periods.find((p) => p.rateBps !== null);
   if (!first) return null;
-  const since = first.from;
+  const partial = knownFrom > first.from;
+  const since = partial ? knownFrom : first.from;
   const rateBps = rateOn(periods, today);
 
   const thisMonth = monthOf(today);
@@ -205,6 +211,7 @@ export function buildInterestView(input: {
     currency: input.currency.toUpperCase(),
     rateBps,
     since,
+    partial,
     months,
     years,
     totalEarnedCents: Math.round([...earned.values()].reduce((a, b) => a + b, 0)),

@@ -15,7 +15,7 @@ import { converter, ensureFxRates, homeCurrencyOf, syncedHomeRates } from "@/lib
 import { knownConsentExpiry } from "@/lib/accounts/consent";
 import { IMPORTED_INSTITUTION_GCID } from "@/lib/accounts/local-institutions";
 import { monthRange } from "@/lib/dates";
-import { currentRates } from "@/lib/interest/rates";
+import { accountsWithRateHistory, currentRates } from "@/lib/interest/rates";
 import { type CurrencySums, targetInHome, totalsInHome } from "@/lib/transactions/totals";
 
 /**
@@ -436,13 +436,15 @@ export interface InstitutionGroup {
     interestRateBps: number | null;
     /** The curated bank entry that rate came from; null when typed. */
     interestCatalogKey: string | null;
+    /** It has, or had, a rate, so there is an interest overview to open. */
+    hasInterestHistory: boolean;
   }[];
 }
 
 /** Return accounts grouped by institution, ordered by total balance descending. */
 export async function listInstitutionGroups(userId: number): Promise<InstitutionGroup[]> {
   const homeP = homeCurrencyOf(userId);
-  const ratesP = currentRates(userId);
+  const ratesP = Promise.all([currentRates(userId), accountsWithRateHistory(userId)]);
   const rows = await db
     .select({
       accountId: accounts.id,
@@ -470,7 +472,7 @@ export async function listInstitutionGroups(userId: number): Promise<Institution
     .where(and(eq(accounts.userId, userId), accountIsVisible))
     .orderBy(desc(accounts.balanceCents));
 
-  const rates = await ratesP;
+  const [rates, withHistory] = await ratesP;
   const map = new Map<number, InstitutionGroup>();
   for (const r of rows) {
     let group = map.get(r.requisitionId);
@@ -508,6 +510,7 @@ export async function listInstitutionGroups(userId: number): Promise<Institution
       debtMinPaymentCents: r.debtMinPaymentCents,
       interestRateBps: rates.get(r.accountId)?.rateBps ?? null,
       interestCatalogKey: rates.get(r.accountId)?.catalogKey ?? null,
+      hasInterestHistory: withHistory.has(r.accountId),
     });
     // Track the most recent sync across all accounts in the group.
     if (r.lastSyncedAt) {

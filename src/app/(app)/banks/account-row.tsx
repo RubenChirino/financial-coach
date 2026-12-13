@@ -156,6 +156,7 @@ export function AccountRow({
                 <InterestItems
                   id={id}
                   hasRate={account.interestRateBps !== null}
+                  hasOverview={account.hasInterestHistory}
                   onSetRate={() => setSettingRate(true)}
                 />
               ) : null}
@@ -191,20 +192,22 @@ export function AccountRow({
   );
 }
 
-/** A money account's interest: its overview, once it has a rate, and setting the rate. */
+/** A money account's interest: its overview, once it has or had a rate, and setting the rate. */
 function InterestItems({
   id,
   hasRate,
+  hasOverview,
   onSetRate,
 }: {
   id: number;
   hasRate: boolean;
+  hasOverview: boolean;
   onSetRate: () => void;
 }) {
   const t = useTranslations("bank.interest");
   return (
     <>
-      {hasRate ? (
+      {hasOverview ? (
         <Link href={`/banks?interest=${id}`} replace scroll={false} className={itemClass}>
           <PiggyBank aria-hidden />
           {t("open")}

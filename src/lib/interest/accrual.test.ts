@@ -81,6 +81,7 @@ describe("buildInterestView", () => {
         points: flat("2026-12-01", "2026-12-12", 100_000),
         periods: [{ from: "2026-12-01", rateBps: null }],
         balanceCents: 100_000,
+        knownFrom: "2025-01-01",
         today: "2026-12-12",
       }),
     ).toBeNull();
@@ -92,6 +93,7 @@ describe("buildInterestView", () => {
       points: flat("2026-10-15", "2026-12-12", 2_600_000),
       periods: [{ from: "2026-10-15", rateBps: 366 }],
       balanceCents: 2_600_000,
+      knownFrom: "2025-01-01",
       today: "2026-12-12",
     })!;
     expect(view.currency).toBe("USD");
@@ -130,6 +132,7 @@ describe("buildInterestView", () => {
       points: flat("2025-11-01", "2026-12-12", 1_000_000),
       periods: [{ from: "2025-11-01", rateBps: 250 }],
       balanceCents: 1_000_000,
+      knownFrom: "2025-01-01",
       today: "2026-12-12",
     })!;
     expect(view.years.map((y) => y.key)).toEqual(["2025", "2026", "2027"]);
@@ -151,6 +154,7 @@ describe("buildInterestView", () => {
         { from: "2026-12-01", rateBps: null },
       ],
       balanceCents: 1_000_000,
+      knownFrom: "2025-01-01",
       today: "2026-12-12",
     })!;
     expect(view.rateBps).toBeNull();
@@ -170,9 +174,27 @@ describe("buildInterestView", () => {
       points,
       periods: [{ from: "2026-12-10", rateBps: 300 }],
       balanceCents: 1_000_000,
+      knownFrom: "2025-01-01",
       today: "2026-12-12",
     })!;
     expect(view.thisMonth.earnedCents).toBe(Math.round(2_500_000 * dailyRate(300)));
     expect(view.approximate).toBe(true);
+  });
+
+  it("counts from the first known balance when the rate is older, and says so", () => {
+    const input = {
+      currency: "USD",
+      points: flat("2026-11-01", "2026-12-12", 1_000_000),
+      periods: [{ from: "2026-11-01", rateBps: 200 }],
+      balanceCents: 1_000_000,
+      today: "2026-12-12",
+    };
+    const view = buildInterestView({ ...input, knownFrom: "2026-12-10" })!;
+    expect(view).toMatchObject({ since: "2026-12-10", partial: true });
+    expect(view.totalEarnedCents).toBe(Math.round(3 * 1_000_000 * dailyRate(200)));
+    // What is expected only depends on today's balance.
+    const whole = buildInterestView({ ...input, knownFrom: "2026-11-01" })!;
+    expect(whole).toMatchObject({ since: "2026-11-01", partial: false });
+    expect(view.next).toEqual(whole.next);
   });
 });

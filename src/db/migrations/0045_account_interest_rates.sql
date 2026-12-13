@@ -1,4 +1,4 @@
-CREATE TABLE `account_interest_rates` (
+CREATE TABLE IF NOT EXISTS `account_interest_rates` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`user_id` integer NOT NULL,
 	`account_id` integer NOT NULL,
@@ -10,5 +10,5 @@ CREATE TABLE `account_interest_rates` (
 	FOREIGN KEY (`account_id`) REFERENCES `accounts`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
-CREATE INDEX `account_interest_rates_user_idx` ON `account_interest_rates` (`user_id`);--> statement-breakpoint
-CREATE UNIQUE INDEX `account_interest_rates_account_day_uniq` ON `account_interest_rates` (`account_id`,`effective_from`);
+CREATE INDEX IF NOT EXISTS `account_interest_rates_user_idx` ON `account_interest_rates` (`user_id`);--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS `account_interest_rates_account_day_uniq` ON `account_interest_rates` (`account_id`,`effective_from`);

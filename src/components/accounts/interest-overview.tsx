@@ -150,6 +150,9 @@ export function InterestOverview({
 
       <p className="m-0 text-caption text-ink-3">
         {t("note")}
+        {view.partial
+          ? ` ${t("notePartial", { currency: view.currency, date: day(view.since) })}`
+          : null}
         {view.approximate ? ` ${t("noteApproximate")}` : null}
       </p>
 

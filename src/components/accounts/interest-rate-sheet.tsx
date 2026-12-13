@@ -59,8 +59,9 @@ export function InterestRateSheet({
     }
     setError(null);
     start(async () => {
-      const res = await setAccountInterestAction(account.id, read);
-      if (!res.ok) {
+      // A request that fails outright is the same to the user: say so, and let them retry.
+      const res = await setAccountInterestAction(account.id, read).catch(() => null);
+      if (!res?.ok) {
         setError("errorGeneric");
         return;
       }
@@ -71,7 +72,7 @@ export function InterestRateSheet({
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetContent onCloseAutoFocus={onClose}>
+      <SheetContent locked={pending} onCloseAutoFocus={onClose}>
         <SheetHeader>
           <SheetTitle>{t("sheetTitle")}</SheetTitle>
           <SheetDescription>{t("sheetHint", { name: account.name })}</SheetDescription>

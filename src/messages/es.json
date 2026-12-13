@@ -1448,6 +1448,7 @@
       "typed": "Indicado por ti",
       "nextMonths": "Próximos {count} meses",
       "note": "Estimado a partir del historial de saldo de esta cuenta y su interés, contando desde el día en que lo añadiste. Las barras rayadas son previsiones. Los intereses no se suman a tu saldo; el extracto de tu banco tiene el importe exacto.",
+      "notePartial": "El saldo de esta cuenta en {currency} no se conoce antes del {date}, así que los días anteriores no cuentan.",
       "noteApproximate": "Algunos saldos pasados se han calculado a partir de los movimientos, así que esos meses son aproximados.",
       "summaryTitle": "Intereses",
       "summaryNote": "Estimaciones con los tipos que has puesto y los saldos de hoy.",
