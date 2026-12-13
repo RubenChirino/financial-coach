@@ -108,51 +108,67 @@ export interface CalibrationInput {
   today: string;
 }
 
+/**
+ * Return per security over a window: its listings move together and would count twice.
+ */
+function windowReturns(
+  { series, peers }: CalibrationInput,
+  fromDay: string,
+  toDay: string,
+): Map<number, { group: string; value: number }> {
+  const out = new Map<number, { group: string; value: number }>();
+  for (const [id, p] of peers) {
+    if (out.has(p.securityId)) continue;
+    const value = returnBetween(series.get(id), fromDay, toDay);
+    if (value !== null) out.set(p.securityId, { group: p.group, value });
+  }
+  return out;
+}
+
+/** Whether a security beat its peers' median; null without enough peers to say. */
+function beatPeers(
+  securityId: number,
+  returns: ReadonlyMap<number, { group: string; value: number }>,
+): boolean | null {
+  const own = returns.get(securityId);
+  if (!own) return null;
+  const others = [...returns].flatMap(([other, r]) =>
+    other !== securityId && r.group === own.group ? [r.value] : [],
+  );
+  return others.length < MIN_PEERS ? null : own.value > median(others);
+}
+
 function measure(months: HorizonMonths, input: CalibrationInput): HorizonRecord {
-  const { series, peers, today } = input;
-  const runs = [...input.runs].sort((a, b) => a.day.localeCompare(b.day));
   /** Per security, the day its last counted window closes. */
   const busyUntil = new Map<number, string>();
-  const record: HorizonRecord = {
-    months,
-    views: 0,
-    hits: 0,
-    fromDay: null,
-    toDay: null,
-    factor: null,
-  };
-  for (const run of runs) {
+  const days: string[] = [];
+  let hits = 0;
+  for (const run of [...input.runs].sort((a, b) => a.day.localeCompare(b.day))) {
     const end = monthsBefore(run.day, -months);
-    if (end > today) break;
-    // One return per security: its listings move together and would count twice.
-    const returns = new Map<number, { group: string; value: number }>();
-    for (const [id, p] of peers) {
-      if (returns.has(p.securityId)) continue;
-      const value = returnBetween(series.get(id), run.day, end);
-      if (value !== null) returns.set(p.securityId, { group: p.group, value });
-    }
-    for (const [id, view] of run.views) {
-      const securityId = peers.get(id)?.securityId;
-      const own = securityId === undefined ? undefined : returns.get(securityId);
-      if (!(view > 0) || securityId === undefined || !own) continue;
-      if (run.day < (busyUntil.get(securityId) ?? "")) continue;
-      const others = [...returns].flatMap(([other, r]) =>
-        other !== securityId && r.group === own.group ? [r.value] : [],
-      );
-      if (others.length < MIN_PEERS) continue;
-      busyUntil.set(securityId, end);
-      record.views += 1;
-      if (own.value > median(others)) record.hits += 1;
-      record.fromDay ??= run.day;
-      record.toDay = run.day;
+    if (end > input.today) break;
+    const returns = windowReturns(input, run.day, end);
+    const liked = new Set(
+      [...run.views].flatMap(([id, view]) =>
+        view > 0 ? (input.peers.get(id)?.securityId ?? []) : [],
+      ),
+    );
+    for (const id of liked) {
+      if (run.day < (busyUntil.get(id) ?? "")) continue;
+      const beat = beatPeers(id, returns);
+      if (beat === null) continue;
+      busyUntil.set(id, end);
+      days.push(run.day);
+      if (beat) hits += 1;
     }
   }
+  const [fromDay, toDay] = [days[0] ?? null, days.at(-1) ?? null];
   const enough =
-    record.views >= MIN_VIEWS &&
-    record.fromDay !== null &&
-    record.toDay !== null &&
-    daysBetween(record.fromDay, record.toDay) >= MIN_SPAN_DAYS;
-  return { ...record, factor: enough ? factorOf(record.hits, record.views) : null };
+    days.length >= MIN_VIEWS &&
+    fromDay !== null &&
+    toDay !== null &&
+    daysBetween(fromDay, toDay) >= MIN_SPAN_DAYS;
+  const factor = enough ? factorOf(hits, days.length) : null;
+  return { months, views: days.length, hits, fromDay, toDay, factor };
 }
 
 /** The weight the model's views have earned: the average of the horizons that can be judged. */
