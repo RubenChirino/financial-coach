@@ -29,6 +29,7 @@ import {
 import type {
   AnalysisData,
   AnalysisSummary,
+  AnalysisUsage,
   RecLine,
   RecommendationsView,
   TierView,
@@ -150,6 +151,40 @@ function DataLine({ data }: { data: AnalysisData }) {
         ? t("dataAll", { total: data.total })
         : t("dataPartial", { fresh: data.fresh, total: data.total, stale: data.stale.join(", ") })}
     </p>
+  );
+}
+
+/** What the last run's model calls used, and roughly cost. Nothing for a local model: it's free. */
+function UsageLine({ usage, intlLocale }: { usage: AnalysisUsage; intlLocale: string }) {
+  const t = useTranslations("investments.ui.recs.analysis");
+  if (usage.costUsd === 0) return null;
+  const tokens = new Intl.NumberFormat(intlLocale, {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(usage.tokens);
+  const { calls } = usage;
+  return (
+    <p className="mt-0.5 text-caption leading-snug text-ink-3">
+      {usage.costUsd === null
+        ? t("usage", { calls, tokens })
+        : t("usageCost", {
+            calls,
+            tokens,
+            cost: new Intl.NumberFormat(intlLocale, { style: "currency", currency: "USD" }).format(
+              usage.costUsd,
+            ),
+          })}
+    </p>
+  );
+}
+
+/** Under the status: how current the data was, and what the model used. */
+function LastRunLines({ last, intlLocale }: { last: AnalysisSummary | null; intlLocale: string }) {
+  return (
+    <>
+      {last?.data ? <DataLine data={last.data} /> : null}
+      {last?.usage ? <UsageLine usage={last.usage} intlLocale={intlLocale} /> : null}
+    </>
   );
 }
 
@@ -291,7 +326,7 @@ function AnalysisBar({
           <p className="mt-0.5 text-caption leading-snug text-ink-3">
             {running ? t("runningHint") : modelLine}
           </p>
-          {!running && last?.data ? <DataLine data={last.data} /> : null}
+          {running ? null : <LastRunLines last={last} intlLocale={intlLocale} />}
         </div>
       </div>
       {canWrite ? (
@@ -512,6 +547,15 @@ function RiskMeter({ level, label }: { level: number; label: string }) {
 // One tier's plan
 // ---------------------------------------------------------------------------
 
+type RecsT = ReturnType<typeof useTranslations<"investments.ui.recs">>;
+
+/** Where the plan comes from, and what the AI model had to do with it. */
+function planNote(t: RecsT, tier: TierView): string {
+  if (tier.source === "preview") return t("plan.previewNote");
+  if (tier.aiRole) return t(`plan.aiNote.${tier.aiRole}`);
+  return t(`plan.originNote.${tier.origin === "quant" ? "quant" : "baseline"}`);
+}
+
 function TierPanel({
   tier,
   home,
@@ -617,13 +661,11 @@ function TierPanel({
               <Badge>{t("plan.saved", { when: fmtDateTime(tier.savedAt, intlLocale, tz) })}</Badge>
             )}
             <Badge tone={tier.origin === "llm" ? "brand" : "neutral"}>
-              {t(`plan.origin.${tier.origin}`)}
+              {t(`plan.origin.${tier.aiRole === "words" ? "llmWords" : tier.origin}`)}
             </Badge>
           </div>
         </div>
-        <p className="mt-1 text-subhead leading-snug text-ink-3">
-          {tier.source === "preview" ? t("plan.previewNote") : t(`plan.originNote.${tier.origin}`)}
-        </p>
+        <p className="mt-1 text-subhead leading-snug text-ink-3">{planNote(t, tier)}</p>
         {tier.summary ? <p className="mt-3 text-subhead leading-relaxed">{tier.summary}</p> : null}
         {tier.continuity ? (
           <p className="mt-2 text-subhead leading-relaxed text-ink-2">

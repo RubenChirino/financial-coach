@@ -1963,7 +1963,7 @@
         },
         "analysis": {
           "none": "No analysis has run yet. Each tier shows a live preview of its rules-based plan.",
-          "ok": "Last analysis {when}, refined by {model}.",
+          "ok": "Last analysis {when}, with {model}.",
           "okRules": "Last analysis {when}.",
           "skipped": "Last analysis {when}, without the AI model. {reason}",
           "failed": "The last analysis ({when}) failed. The plans shown are from before it.",
@@ -1982,25 +1982,29 @@
           "run": "Run analysis",
           "runAgain": "Run again",
           "running": "Analyzing…",
-          "runningHint": "This can take a few minutes. You can leave the page; it keeps going.",
+          "runningHint": "This can take from a few minutes to about an hour, depending on the AI model. You can leave the page; it keeps going.",
           "steps": {
             "market_data": "Updating prices and market data…",
             "news": "Reading recent headlines…",
-            "conservative": "Reviewing the Conservative plan…",
-            "moderate": "Reviewing the Moderate plan…",
-            "aggressive": "Reviewing the Aggressive plan…",
+            "brief": "Reading the state of the market…",
+            "research": "Researching funds and companies…",
+            "optimize": "Calculating the plans…",
+            "explain": "Writing the explanations…",
+            "critic": "Checking every claim…",
             "saving": "Saving the plans…"
           },
           "modelLocal": "AI model: {model}, running on this computer.",
           "modelCloud": "AI model: {model} from {provider}, in the cloud.",
           "dataAll": "Market data: all {total} instruments have current prices.",
           "dataPartial": "Market data: {fresh} of {total} instruments have current prices. Without a current price: {stale}.",
+          "usage": "The AI model answered {calls, plural, one {# request} other {# requests}} ({tokens} tokens).",
+          "usageCost": "The AI model answered {calls, plural, one {# request} other {# requests}} ({tokens} tokens): about {cost} at list prices.",
           "done": "Analysis finished.",
           "doneSkipped": "Analysis finished without the AI model.",
           "doneFailed": "The analysis failed. The previous plans are kept.",
           "consent": {
             "title": "Use {provider} for the analysis?",
-            "body": "To refine the plans I'll send {provider} ({model}): the tier rules, your investor profile answers, rounded totals (invested, new money, monthly), your holdings as percentages, and public market data and headlines. Account names, notes and exact amounts are never sent.\n\nThis permission covers every cloud AI feature in the app. You can revoke it anytime in Settings.",
+            "body": "For the analysis I'll send {provider} ({model}): the tier rules and the plans, your investor profile answers, rounded totals (invested, new money, monthly, day-to-day, savings, emergency fund and debts), your holdings as percentages, your recent decisions on past suggestions, and public market data and headlines. Account names, notes and exact amounts are never sent.\n\nA full analysis makes about 25 requests, which {provider} bills to your account. The app shows an estimate of the cost afterwards when it knows the model's price.\n\nThis permission covers every cloud AI feature in the app. You can revoke it anytime in Settings.",
             "cancel": "Cancel",
             "withoutModel": "Run without AI",
             "accept": "Allow and run"
@@ -2013,18 +2017,24 @@
           "origin": {
             "baseline": "Rules-based",
             "quant": "Optimized",
-            "llm": "AI-refined"
+            "llm": "AI-informed",
+            "llmWords": "Optimized, explained by AI"
           },
           "previewNote": "A live preview of the rules-based plan. Run an analysis to save it, so the app remembers what it recommended and how it went.",
           "originNote": {
             "baseline": "Picked by fixed rules: one low-cost fund for each part of the mix.",
-            "quant": "The app started from the rules-based plan and checked it against risk, trend and company data, changing it only where they gave a reason and within the tier's limits. No AI model took part. This weighs evidence; it doesn't predict markets.",
-            "llm": "The AI model adjusted the plan the app calculated, within the tier's limits; code checked every weight and number."
+            "quant": "The app started from the rules-based plan and checked it against risk, trend and company data, changing it only where they gave a reason and within the tier's limits. No AI model took part. This weighs evidence; it doesn't predict markets."
+          },
+          "aiNote": {
+            "views": "The AI model gave its opinion on the funds and companies, and the app counted it as one weak signal next to risk, trend and company data. The app alone set every weight, within the tier's limits. The explanations are the model's; any sentence with a number had to cite the app's data. This weighs evidence; it doesn't predict markets.",
+            "words": "The app calculated this plan and set every weight; the AI model only wrote the explanations, and any sentence with a number had to cite the app's data. This weighs evidence; it doesn't predict markets.",
+            "weights": "The AI model adjusted the plan the app calculated, within the tier's limits; code checked every weight and number."
           },
           "continuity": "What changed:",
           "modelNote": {
-            "prompt_too_long": "In the last analysis, this tier's data didn't fit in the AI model's context, so the plan shown was kept. A larger model or a higher INVEST_LLM_NUM_CTX would help.",
-            "invalid_answer": "In the last analysis, the AI model's answer for this tier failed the checks even after two corrections, so the plan shown was kept."
+            "prompt_too_long": "In the last analysis, this tier's data didn't fit in the AI model's context, so it wrote no explanation for it. The plan itself doesn't depend on that. A larger model or a higher INVEST_LLM_NUM_CTX would help.",
+            "invalid_answer": "In the last analysis, the AI model's explanation for this tier didn't pass the checks, so it was left out. The plan itself doesn't depend on that.",
+            "interrupted": "In the last analysis, the AI model stopped answering partway through, so this tier's explanation may be missing, older or not fully checked. The plan itself doesn't depend on that. You can run the analysis again."
           },
           "missing": "No suitable fund was found for: {sleeves}. That share is kept as cash for now.",
           "empty": "None of the instruments the app knows can be recommended for this tier yet, so the whole plan is cash for now."
@@ -2278,7 +2288,7 @@
         "notes": {
           "title": "Good to know",
           "recomputed": "Orders, values and projections are recalculated from today's prices and your money every time you open this page. An analysis only changes which instruments and weights are recommended.",
-          "baseline": "Every plan starts from fixed rules: low-cost, diversified UCITS funds. When an AI model is used, code checks that it stays within the tier's limits and that every number shown comes from real data.",
+          "baseline": "Every plan starts from fixed rules: low-cost, diversified UCITS funds. The app sets every weight itself, within the tier's limits, whether or not an AI model is used.",
           "traspasos": "In Spain you can move money between investment funds without paying tax until you sell (a traspaso). ETFs don't qualify: selling one to buy another is a taxable sale. An index fund tracking the same index is an alternative if that matters to you.",
           "accumulating": "Accumulating share classes reinvest dividends, so there's no tax on them until you sell."
         },

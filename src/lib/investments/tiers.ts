@@ -8,7 +8,7 @@ import { BPS, SLEEVES, type Sleeve, type Tier } from "./types";
  * Sleeves are mutually exclusive and a tier's targets sum to 10_000 bps. The
  * satellite (single stocks and thematic ETFs) is carved out of the equity
  * budget: the rules-based baseline leaves it at 0, so core equity takes the
- * whole equity target, and the model refinement may fill it within its band.
+ * whole equity target, and the optimizer may fill it within its band.
  * Bands are absolute: a target ± 5 percentage points, or an explicit range.
  *
  * Equity/rest follows three of MyInvestor's rungs: 39/61, 60/40 and 78/22.

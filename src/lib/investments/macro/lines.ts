@@ -21,6 +21,12 @@ export interface MacroValue {
   high1y: number;
 }
 
+/** A named line of context: the key is how the model cites it. */
+export interface Fact {
+  key: string;
+  text: string;
+}
+
 export type MacroSnapshot = Partial<Record<string, MacroValue>>;
 
 function valueOnOrBefore(points: readonly MacroPoint[], day: string): number | null {
@@ -78,18 +84,18 @@ function spread(v: MacroValue | undefined, label: string): string | null {
   return `${label} ${v.value.toFixed(2)}pp (1y range ${v.low1y.toFixed(2)}–${v.high1y.toFixed(2)})`;
 }
 
-export function macroLines(s: MacroSnapshot): string[] {
-  const lines: (string | null)[] = [
-    curve(s.ea_aaa_2y, s.ea_aaa_10y, "euro AAA government yields"),
-    s.estr ? `€STR (euro overnight rate) ${pct(s.estr.value)}${change(s.estr)}` : null,
-    curve(s.us_2y, s.us_10y, "US Treasury yields"),
-    s.us_breakeven_10y
+export function macroFacts(s: MacroSnapshot): Fact[] {
+  const lines: Record<string, string | null> = {
+    eur_yields: curve(s.ea_aaa_2y, s.ea_aaa_10y, "euro AAA government yields"),
+    estr: s.estr ? `€STR (euro overnight rate) ${pct(s.estr.value)}${change(s.estr)}` : null,
+    us_yields: curve(s.us_2y, s.us_10y, "US Treasury yields"),
+    us_breakeven: s.us_breakeven_10y
       ? `US 10y breakeven inflation ${pct(s.us_breakeven_10y.value)}${
           s.us_10y ? ` (10y real yield ≈ ${pct(s.us_10y.value - s.us_breakeven_10y.value)})` : ""
         }`
       : null,
-    spread(s.us_hy_oas, "US high-yield credit spread"),
-    spread(s.us_ig_oas, "US investment-grade credit spread"),
-  ];
-  return lines.filter((l): l is string => l !== null);
+    us_hy_spread: spread(s.us_hy_oas, "US high-yield credit spread"),
+    us_ig_spread: spread(s.us_ig_oas, "US investment-grade credit spread"),
+  };
+  return Object.entries(lines).flatMap(([key, text]) => (text === null ? [] : [{ key, text }]));
 }

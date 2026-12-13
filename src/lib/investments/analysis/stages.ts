@@ -1,0 +1,536 @@
+import "server-only";
+
+import type { z } from "zod";
+import { LlmBadAnswer, type LlmHandle, LlmPromptTooLong, type LlmPurpose } from "@/lib/llm/gateway";
+import type { ProviderInfo } from "@/lib/llm/provider";
+import { costUsd, type LlmUsage } from "@/lib/llm/usage";
+import { cleanText } from "../text";
+import {
+  type Claim,
+  checkExplanation,
+  type Explanation,
+  filterClaims,
+  isEmpty,
+  listClaims,
+  type PlacedClaim,
+} from "./claims";
+import { type Evidence, type Registry, resolveCites, withoutInlineIds } from "./evidence";
+import {
+  type Consensus,
+  clamp,
+  consensus,
+  MAX_VIEW,
+  median,
+  type Opinion,
+  SAMPLES,
+} from "./opinions";
+import { type BuiltPrompt, repairPrompt } from "./prompt";
+import { BriefAnswer, CriticAnswer, ExplainAnswer, ResearchAnswer } from "./schema";
+import {
+  type BriefInput,
+  briefPrompt,
+  criticPrompt,
+  type ExplainInput,
+  explainPrompt,
+  REGIMES,
+  type Regime,
+  type ResearchItem,
+  researchPrompt,
+} from "./stage-prompts";
+import type { Issue, TierPlan, ValidationNote } from "./validate";
+
+/**
+ * The model's side of an analysis, stage by stage. Nothing here decides a
+ * weight or touches the database.
+ *
+ *  1. `runBrief`: the market, once per run, as the middle of three answers.
+ *  2. `runResearch`: satellites and tilts in batches, each also three times.
+ *  3. `explain`: the words for a tier's plan, with one repair when code finds
+ *     something wrong.
+ *  4. `critique`: an independent call checks those claims; what it rejects is
+ *     rewritten once, checked again, and dropped if it still fails.
+ *
+ * An unusable answer is a missing sample or a dropped claim. A refusal or an
+ * outage throws: the caller stops using the model for the rest of the run.
+ */
+
+export const STAGES = ["brief", "research", "explain", "critic"] as const;
+export type Stage = (typeof STAGES)[number];
+
+const SEED = 7_919;
+const LOCAL_TEMPERATURE = 0.1;
+const MAX_OUTPUT: Readonly<Record<Stage, number>> = {
+  brief: 4_000,
+  research: 4_000,
+  explain: 4_000,
+  critic: 3_000,
+};
+export const BATCH_SIZE = 8;
+export const MAX_BATCHES = 5;
+/**
+ * Once a run has cost this much, the questions still to ask are asked once
+ * instead of three times, so a run on a dear model stays around $3.
+ */
+const ENSEMBLE_BUDGET_USD = 1.75;
+const MAX_TEXT = 400;
+const MAX_DRIVERS = 5;
+const MAX_REPAIR_ECHO = 12_000;
+const FEW_HEADLINES = 6;
+
+// ---------------------------------------------------------------------------
+// Usage
+// ---------------------------------------------------------------------------
+
+export interface StageUsage extends LlmUsage {
+  calls: number;
+}
+
+export interface RunUsage extends StageUsage {
+  /** Null when the model's price isn't known; 0 on a local model. */
+  costUsd: number | null;
+  stages: Partial<Record<Stage, StageUsage>>;
+}
+
+export interface Meter {
+  record(stage: Stage, info: ProviderInfo): (usage: LlmUsage) => void;
+  total(): RunUsage;
+}
+
+export function usageMeter(): Meter {
+  const stages: Partial<Record<Stage, StageUsage>> = {};
+  let cost: number | null = 0;
+  return {
+    record: (stage, info) => (usage) => {
+      const own = stages[stage] ?? { calls: 0, inputTokens: 0, outputTokens: 0 };
+      stages[stage] = {
+        calls: own.calls + 1,
+        inputTokens: own.inputTokens + usage.inputTokens,
+        outputTokens: own.outputTokens + usage.outputTokens,
+      };
+      const usd = costUsd(info, usage);
+      cost = cost === null || usd === null ? null : cost + usd;
+    },
+    total: () => {
+      const all = Object.values(stages);
+      const sum = (f: (s: StageUsage) => number) => all.reduce((s, x) => s + f(x), 0);
+      return {
+        calls: sum((s) => s.calls),
+        inputTokens: sum((s) => s.inputTokens),
+        outputTokens: sum((s) => s.outputTokens),
+        costUsd: cost,
+        stages,
+      };
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Calls
+// ---------------------------------------------------------------------------
+
+export interface StageContext {
+  resolve(purpose: LlmPurpose): Promise<LlmHandle>;
+  meter: Meter;
+  /** Context window to ask a local model for. */
+  numCtx: number;
+}
+
+function ask<T>(
+  ctx: StageContext,
+  llm: LlmHandle,
+  stage: Stage,
+  built: BuiltPrompt,
+  schema: z.ZodType<T>,
+  sample = 0,
+): Promise<T> {
+  return llm.generateStructured({
+    instructions: built.instructions,
+    prompt: built.prompt,
+    schema,
+    seed: SEED + sample,
+    numCtx: ctx.numCtx,
+    maxOutputTokens: MAX_OUTPUT[stage],
+    maxRetries: 2,
+    // Cloud models keep their own setting: some take none, and samples should differ.
+    ...(llm.info.isLocal && { temperature: LOCAL_TEMPERATURE }),
+    onUsage: ctx.meter.record(stage, llm.info),
+  });
+}
+
+/** The same question several times, at once. Unusable answers are left out; an outage throws. */
+async function ensemble<T>(
+  ctx: StageContext,
+  llm: LlmHandle,
+  stage: Stage,
+  built: BuiltPrompt,
+  schema: z.ZodType<T>,
+): Promise<T[]> {
+  const spent = ctx.meter.total().costUsd ?? 0;
+  const samples = spent < ENSEMBLE_BUDGET_USD ? SAMPLES : 1;
+  const settled = await Promise.allSettled(
+    Array.from({ length: samples }, (_, i) => ask(ctx, llm, stage, built, schema, i)),
+  );
+  const answers = settled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
+  if (answers.length > 0) return answers;
+  for (const s of settled) {
+    if (s.status === "rejected" && !(s.reason instanceof LlmBadAnswer)) throw s.reason;
+  }
+  return [];
+}
+
+const tidy = (text: string) => cleanText(withoutInlineIds(text), MAX_TEXT);
+
+interface RawOpinion {
+  view: number;
+  confidence: number;
+  text: string;
+  risks: string;
+  cites: readonly string[];
+}
+
+/** A usable opinion rests on at least one real fact; null otherwise. */
+function opinionOf(raw: RawOpinion, registry: Registry): Opinion | null {
+  if (!Number.isFinite(raw.view) || !Number.isFinite(raw.confidence)) return null;
+  const { found } = resolveCites(raw.cites, registry);
+  if (found.length === 0) return null;
+  return {
+    view: clamp(raw.view, -MAX_VIEW, MAX_VIEW),
+    confidence: clamp(raw.confidence, 0, 1),
+    text: tidy(raw.text),
+    risks: tidy(raw.risks),
+    cites: found.map((e) => e.id),
+  };
+}
+
+/** One opinion per key: the first a sample gives counts, so repeating a row adds nothing. */
+function agree(
+  samples: readonly (readonly (RawOpinion & { key: string })[])[],
+  keys: ReadonlySet<string>,
+  registry: Registry,
+): Map<string, Consensus> {
+  const byKey = new Map<string, Opinion[]>();
+  for (const rows of samples) {
+    const seen = new Set<string>();
+    for (const row of rows) {
+      if (!keys.has(row.key) || seen.has(row.key)) continue;
+      const opinion = opinionOf(row, registry);
+      if (!opinion) continue;
+      seen.add(row.key);
+      byKey.set(row.key, [...(byKey.get(row.key) ?? []), opinion]);
+    }
+  }
+  const out = new Map<string, Consensus>();
+  for (const [key, opinions] of byKey) {
+    const c = consensus(opinions);
+    if (c) out.set(key, c);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Stage 1: the brief
+// ---------------------------------------------------------------------------
+
+export interface MarketBrief {
+  regime: Regime;
+  drivers: { text: string; cites: string[] }[];
+  /** By exposure key. */
+  exposures: Map<string, Consensus>;
+  samples: number;
+}
+
+export async function runBrief(
+  ctx: StageContext,
+  llm: LlmHandle,
+  input: BriefInput,
+  registry: Registry,
+): Promise<MarketBrief | null> {
+  const answers = await ensemble(ctx, llm, "brief", briefPrompt(input), BriefAnswer);
+  const ranks = answers.flatMap((a) => {
+    const i = (REGIMES as readonly string[]).indexOf(a.regime.trim().toLowerCase());
+    return i < 0 ? [] : [i];
+  });
+  if (ranks.length === 0) return null;
+  const regime = REGIMES[Math.ceil(median(ranks))] as Regime;
+  // The statements come whole from one answer that read the market as the middle one did.
+  const speaker = answers.find((a) => a.regime.trim().toLowerCase() === regime) ?? answers[0];
+  const drivers = (speaker?.drivers ?? []).flatMap((d) => {
+    const { found } = resolveCites(d.cites, registry);
+    const text = tidy(d.text);
+    return found.length > 0 && text ? [{ text, cites: found.map((e) => e.id) }] : [];
+  });
+  const keys = new Set(input.exposures.map((e) => e.exposure));
+  const exposures = agree(
+    answers.map((a) =>
+      a.exposures.map((e) => ({ ...e, key: e.exposure.trim(), text: e.reason, risks: "" })),
+    ),
+    keys,
+    registry,
+  );
+  return { regime, drivers: drivers.slice(0, MAX_DRIVERS), exposures, samples: answers.length };
+}
+
+// ---------------------------------------------------------------------------
+// Stage 2: instrument research
+// ---------------------------------------------------------------------------
+
+/** What the model makes of each instrument, by symbol; one it said nothing usable about is absent. */
+export async function runResearch(
+  ctx: StageContext,
+  items: readonly ResearchItem[],
+  registry: Registry,
+): Promise<Map<string, Consensus>> {
+  const out = new Map<string, Consensus>();
+  const asked = items.slice(0, BATCH_SIZE * MAX_BATCHES);
+  for (let i = 0; i < asked.length; i += BATCH_SIZE) {
+    const batch = asked.slice(i, i + BATCH_SIZE);
+    const llm = await ctx.resolve("invest-research");
+    const answers = await ensemble(ctx, llm, "research", researchPrompt(batch), ResearchAnswer);
+    const rated = agree(
+      answers.map((a) =>
+        a.instruments.map((r) => ({ ...r, key: r.symbol.trim().toUpperCase(), text: r.thesis })),
+      ),
+      new Set(batch.map((b) => b.candidate.symbol)),
+      registry,
+    );
+    for (const [symbol, c] of rated) out.set(symbol, c);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Stage 3: the explanation
+// ---------------------------------------------------------------------------
+
+export interface ExplainRequest {
+  input: ExplainInput;
+  plan: TierPlan;
+  registry: Registry;
+}
+
+export interface Explained {
+  /** Null when nothing usable came back. */
+  explanation: Explanation | null;
+  prompt: string;
+  answer: unknown;
+  repairs: number;
+  issues: Issue[];
+  notes: ValidationNote[];
+  error: "prompt_too_long" | "invalid_answer" | null;
+  /** A local model explains and nothing more: its words aren't worth a second opinion from itself. */
+  isLocal: boolean;
+  /** To ask for a rewrite of what the critic rejects. */
+  rewrite: ((issues: readonly Issue[]) => Promise<Explanation | null>) | null;
+}
+
+const NOT_JSON: Issue = {
+  code: "invalid_answer",
+  detail: "The answer was not JSON matching the schema.",
+};
+
+type Round = { answer: unknown; explanation: Explanation | null } & Pick<
+  Explained,
+  "issues" | "notes"
+>;
+
+async function explainOnce(
+  ctx: StageContext,
+  llm: LlmHandle,
+  req: ExplainRequest,
+  built: BuiltPrompt,
+): Promise<Round> {
+  try {
+    const answer = await ask(ctx, llm, "explain", built, ExplainAnswer);
+    const checked = checkExplanation(answer, req.plan, req.registry);
+    return {
+      answer,
+      explanation: isEmpty(checked.explanation) ? null : checked.explanation,
+      issues: checked.issues,
+      notes: checked.notes,
+    };
+  } catch (err) {
+    if (!(err instanceof LlmBadAnswer)) throw err;
+    return { answer: err.text, explanation: null, issues: [NOT_JSON], notes: [] };
+  }
+}
+
+async function explainWith(
+  ctx: StageContext,
+  llm: LlmHandle,
+  req: ExplainRequest,
+): Promise<Explained> {
+  const built = explainPrompt(req.input);
+  const again = async (from: Round, issues: readonly Issue[]): Promise<Round | null> => {
+    const prompt = repairPrompt(built.prompt, from.answer, issues, MAX_REPAIR_ECHO);
+    try {
+      return await explainOnce(ctx, llm, req, { ...built, prompt });
+    } catch (err) {
+      // The answer echoed back can outgrow the window the first prompt fit.
+      if (err instanceof LlmPromptTooLong) return null;
+      throw err;
+    }
+  };
+
+  let round = await explainOnce(ctx, llm, req, built);
+  let repairs = 0;
+  if (round.issues.length > 0) {
+    const second = await again(round, round.issues);
+    if (second) {
+      repairs = 1;
+      // A repair that comes back unusable doesn't cost what the first one got right.
+      if (second.explanation || !round.explanation) round = second;
+    }
+  }
+  const last = round;
+  return {
+    explanation: last.explanation,
+    prompt: built.prompt,
+    answer: last.answer,
+    repairs,
+    issues: last.issues,
+    notes: last.notes,
+    error: last.explanation ? null : "invalid_answer",
+    isLocal: llm.info.isLocal,
+    rewrite: last.explanation
+      ? async (issues) => (await again(last, issues))?.explanation ?? null
+      : null,
+  };
+}
+
+/** The words for a tier's plan; asks once more with fewer headlines when the prompt doesn't fit. */
+export async function explain(ctx: StageContext, req: ExplainRequest): Promise<Explained> {
+  const llm = await ctx.resolve("invest-explain");
+  const { headlines } = req.input;
+  const smaller = {
+    ...req,
+    input: { ...req.input, headlines: headlines.slice(0, FEW_HEADLINES), known: [] },
+  };
+  for (const attempt of [req, smaller]) {
+    try {
+      return await explainWith(ctx, llm, attempt);
+    } catch (err) {
+      if (!(err instanceof LlmPromptTooLong)) throw err;
+    }
+  }
+  return {
+    explanation: null,
+    prompt: "",
+    answer: null,
+    repairs: 0,
+    issues: [],
+    notes: [],
+    error: "prompt_too_long",
+    isLocal: llm.info.isLocal,
+    rewrite: null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Stage 4: the critic
+// ---------------------------------------------------------------------------
+
+export interface Critique {
+  /** The claims that passed. */
+  explanation: Explanation;
+  /** Claims checked, rejected at first, and dropped in the end. */
+  checked: number;
+  rejected: number;
+  dropped: number;
+  /** One rewrite was asked for. */
+  repaired: boolean;
+  issues: Issue[];
+  /** The model stopped answering after the first check: what it had rejected stays out. */
+  outage: unknown;
+}
+
+/** The claims the critic rejects, with why. A claim it says nothing about stands unconfirmed: rejected. */
+async function rejections(
+  ctx: StageContext,
+  llm: LlmHandle,
+  claims: readonly PlacedClaim[],
+  plan: readonly Evidence[],
+): Promise<Map<string, string> | null> {
+  if (claims.length === 0) return new Map();
+  let answer: CriticAnswer;
+  try {
+    answer = await ask(ctx, llm, "critic", criticPrompt(claims, plan), CriticAnswer);
+  } catch (err) {
+    if (err instanceof LlmBadAnswer) return null;
+    throw err;
+  }
+  const verdicts = new Map(answer.checks.map((c) => [c.claim.trim().toUpperCase(), c]));
+  const out = new Map<string, string>();
+  for (const c of claims) {
+    const v = verdicts.get(c.id);
+    if (v?.verdict.trim().toLowerCase() === "supported") continue;
+    out.set(c.id, (v && tidy(v.problem)) || "It could not be confirmed from the facts it cites.");
+  }
+  return out;
+}
+
+const keyOf = (c: Claim, about: string) => `${about}\u0000${c.text}`;
+
+/**
+ * Checks an explanation and keeps what holds. Null when the critic gave no
+ * usable answer: the claims then stand on code's checks alone.
+ */
+export async function critique(
+  ctx: StageContext,
+  explanation: Explanation,
+  rewrite: Explained["rewrite"],
+  plan: readonly Evidence[],
+): Promise<Critique | null> {
+  const llm = await ctx.resolve("invest-critic");
+  const claims = listClaims(explanation);
+  const first = await rejections(ctx, llm, claims, plan);
+  if (!first) return null;
+  const issues = claims.flatMap((c): Issue[] => {
+    const problem = first.get(c.id);
+    return problem === undefined
+      ? []
+      : [{ code: "rejected_claim", detail: `${c.about}: "${c.text}" — ${problem}` }];
+  });
+  const passed = new Set(claims.filter((c) => !first.has(c.id)).map((c) => keyOf(c, c.about)));
+  const surviving = filterClaims(explanation, (c, about) => passed.has(keyOf(c, about)));
+  const kept: Critique = {
+    explanation: surviving,
+    checked: claims.length,
+    rejected: first.size,
+    dropped: first.size,
+    repaired: false,
+    issues,
+    outage: null,
+  };
+  if (first.size === 0 || !rewrite) return kept;
+  try {
+    const rewritten = await rewrite(issues);
+    if (!rewritten) return kept;
+    // Only what is new needs checking; what was rejected word for word stays rejected.
+    const refused = new Set(claims.filter((c) => first.has(c.id)).map((c) => keyOf(c, c.about)));
+    const fresh = listClaims(rewritten).filter((c) => !passed.has(keyOf(c, c.about)));
+    const changed = fresh.filter((c) => !refused.has(keyOf(c, c.about)));
+    const second = await rejections(ctx, llm, changed, plan);
+    for (const c of changed) if (second && !second.has(c.id)) passed.add(keyOf(c, c.about));
+    return {
+      ...kept,
+      explanation: merge(
+        filterClaims(rewritten, (c, about) => passed.has(keyOf(c, about))),
+        surviving,
+      ),
+      dropped: fresh.filter((c) => !passed.has(keyOf(c, c.about))).length,
+      repaired: true,
+    };
+  } catch (err) {
+    return { ...kept, outage: err };
+  }
+}
+
+/** The rewrite, with the first version's surviving claims wherever it left nothing. */
+function merge(a: Explanation, b: Explanation): Explanation {
+  const or = (x: Claim[], y: Claim[]) => (x.length > 0 ? x : y);
+  return {
+    holdings: new Map([...b.holdings, ...a.holdings]),
+    summary: or(a.summary, b.summary),
+    continuity: or(a.continuity, b.continuity),
+  };
+}
