@@ -5,6 +5,7 @@ import { cookies, headers } from "next/headers";
 import { db } from "@/db/client";
 import { accountLinkChoices, accounts, requisitions } from "@/db/schema";
 import { hasLinkedAccounts, NOTHING_LINKED } from "@/lib/accounts/linked";
+import { isRemovedPerson } from "@/lib/auth/removed";
 import { getCurrentSession } from "@/lib/auth/session";
 import { env } from "@/lib/env";
 import { bindLinkState, linkStateMatches, newLinkState } from "@/lib/security/link-state";
@@ -47,6 +48,7 @@ async function requireClient(userId: number, encryptionKey: Buffer): Promise<Tru
 }
 
 function humanizeError(err: unknown): string {
+  if (isRemovedPerson(err)) return "unauthenticated";
   if (err instanceof TrueLayerError) {
     const b = err.body as { error?: string; error_description?: string; message?: string } | null;
     return b?.error_description ?? b?.message ?? b?.error ?? `TrueLayer ${err.status}`;

@@ -4,6 +4,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import type { Goal } from "@/db/schema";
 import { goals } from "@/db/schema";
+import { isRemovedPerson } from "@/lib/auth/removed";
 import { getCurrentSession } from "@/lib/auth/session";
 import { isCurrencyCode } from "@/lib/currency/iso";
 import { recomputeAllGoalsProgress } from "./auto-track";
@@ -86,6 +87,7 @@ export async function createGoalAction(
     if (!id) return { ok: false, error: "insertFailed" };
     return { ok: true, data: { id } };
   } catch (err) {
+    if (isRemovedPerson(err)) return { ok: false, error: "unauthenticated" };
     return { ok: false, error: err instanceof Error ? err.message : "unknown" };
   }
 }

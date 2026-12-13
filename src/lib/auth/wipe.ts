@@ -80,8 +80,10 @@ export async function wipeLocalInstallation(
  * Tables whose `user_id` has no `ON DELETE CASCADE` to `users` in the real
  * database: migration 0013 added those columns with `ALTER TABLE`, which
  * can't add a foreign key in SQLite (and `category_rules` got `NO ACTION`).
- * `deletePerson` empties them for the person explicitly; every other table
- * with a `user_id` cascades. `user-cascade.test.ts` holds the schema to this.
+ * The triggers of migration 0043 stand in for it: deleting a user empties
+ * them for that user, and an insert for a user who doesn't exist is refused
+ * (see `isRemovedPerson`). Every other table with a `user_id` cascades.
+ * `user-cascade.test.ts` holds the schema to this.
  */
 export const UNCASCADED_PERSON_TABLES = [
   "category_rules",
@@ -103,6 +105,10 @@ export const UNCASCADED_PERSON_TABLES = [
  * to with `NO ACTION`; rules before the user, likewise); deleting the user
  * row then cascades through the rest, sessions included. Shared caches stay,
  * as in the install wipe. The caller checks who may do this.
+ *
+ * The trigger on `users` would empty the first ten tables too. They are still
+ * named here because nothing makes an install apply migration 0043 before it
+ * runs this code, and without it their rows would outlive the person.
  */
 export async function deletePerson(userId: number): Promise<void> {
   await db.batch([

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
 const fixture = await createTestDb();
+await fixture.client.execute("INSERT INTO users (id, encryption_salt) VALUES (1, 's')");
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/auth/session", () => ({
