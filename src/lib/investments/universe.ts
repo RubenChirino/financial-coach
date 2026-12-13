@@ -234,6 +234,62 @@ export const SEED_SECURITIES: readonly SeedSecurity[] = [
     listings: [{ symbol: "EUNK.XETRA", quoteCurrency: "EUR", newsQuery: "European stocks" }],
   }),
 
+  // ── Core equity tilts (bounded, `TierSpec.tilts`) ────────────────────────
+  // ISIN, UCITS status, domicile, share class and Xetra line from justETF
+  // (2026-12-12); TER is left unknown until checked against the KID.
+  ucitsEtf({
+    isin: "IE00B8FHGS14",
+    name: "iShares Edge MSCI World Minimum Volatility UCITS ETF USD (Acc)",
+    distribution: "acc",
+    terBps: null,
+    tracks: "MSCI World Minimum Volatility",
+    exposureKey: "eq_world_minvol",
+    sleeve: "core_equity",
+    listings: [
+      { symbol: "IQQ0.XETRA", quoteCurrency: "EUR", newsQuery: "minimum volatility stocks" },
+    ],
+  }),
+  ucitsEtf({
+    isin: "IE00BP3QZ601",
+    name: "iShares Edge MSCI World Quality Factor UCITS ETF USD (Acc)",
+    distribution: "acc",
+    terBps: null,
+    tracks: "MSCI World Sector Neutral Quality",
+    exposureKey: "eq_world_quality",
+    sleeve: "core_equity",
+    listings: [{ symbol: "IS3Q.XETRA", quoteCurrency: "EUR", newsQuery: "quality stocks" }],
+  }),
+  ucitsEtf({
+    isin: "IE00BP3QZB59",
+    name: "iShares Edge MSCI World Value Factor UCITS ETF USD (Acc)",
+    distribution: "acc",
+    terBps: null,
+    tracks: "MSCI World Enhanced Value",
+    exposureKey: "eq_world_value",
+    sleeve: "core_equity",
+    listings: [{ symbol: "IS3S.XETRA", quoteCurrency: "EUR", newsQuery: "value stocks" }],
+  }),
+  ucitsEtf({
+    isin: "IE00BF4RFH31",
+    name: "iShares MSCI World Small Cap UCITS ETF USD (Acc)",
+    distribution: "acc",
+    terBps: null,
+    tracks: "MSCI World Small Cap",
+    exposureKey: "eq_world_small",
+    sleeve: "core_equity",
+    listings: [{ symbol: "IUSN.XETRA", quoteCurrency: "EUR", newsQuery: "small cap stocks" }],
+  }),
+  ucitsEtf({
+    isin: "IE00B4L5YX21",
+    name: "iShares Core MSCI Japan IMI UCITS ETF USD (Acc)",
+    distribution: "acc",
+    terBps: null,
+    tracks: "MSCI Japan IMI",
+    exposureKey: "eq_japan",
+    sleeve: "core_equity",
+    listings: [{ symbol: "EUNN.XETRA", quoteCurrency: "EUR", newsQuery: "Japan stocks" }],
+  }),
+
   // ── Satellite: thematic ETFs ─────────────────────────────────────────────
   ucitsEtf({
     isin: "IE00B53SZB19",
@@ -318,6 +374,20 @@ export const SEED_SECURITIES: readonly SeedSecurity[] = [
     exposureKey: "bond_eur_corp",
     sleeve: "fixed_income",
     listings: [{ symbol: "EUN5.XETRA", quoteCurrency: "EUR", newsQuery: "euro corporate bonds" }],
+  }),
+  ucitsEtf({
+    // From justETF (2026-12-12), like the tilts above; TER left unknown.
+    isin: "LU0290356871",
+    domicile: "LU",
+    name: "Xtrackers Eurozone Government Bond 1-3 UCITS ETF 1C",
+    distribution: "acc",
+    terBps: null,
+    tracks: "iBoxx EUR Eurozone 1-3",
+    exposureKey: "bond_eur_gov_short",
+    sleeve: "fixed_income",
+    listings: [
+      { symbol: "DBXP.XETRA", quoteCurrency: "EUR", newsQuery: "short-term euro government bonds" },
+    ],
   }),
   ucitsEtf({
     isin: "IE00BDBRDM35",

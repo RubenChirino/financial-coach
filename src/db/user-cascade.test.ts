@@ -5,7 +5,7 @@ import { createTestDb } from "@/test/db-fixture";
  * Removing a person (`deletePerson`) has to take every row that is theirs,
  * and nothing may be written for them afterwards. Each table with a `user_id`
  * must either cascade from `users(id)` or be one that the triggers of
- * migration 0042 cover (`UNCASCADED_PERSON_TABLES`), so a new or rebuilt table
+ * migration 0043 cover (`UNCASCADED_PERSON_TABLES`), so a new or rebuilt table
  * can't keep a removed person's data. The check runs on the schema the
  * migrations really build, not on `schema.ts`, which declares foreign keys
  * that `ALTER TABLE` never added.

@@ -66,6 +66,14 @@ describe("selectCandidates", () => {
     expect(symbols(select("moderate", blocked))).not.toContain("TECH.XETRA");
   });
 
+  it("leaves out instruments without a current price unless the user holds them", () => {
+    const stale = (symbol: string, held = false) =>
+      list.map((i) => (i.symbol === symbol ? { ...i, fresh: false, held } : i));
+    expect(symbols(select("moderate", stale("TECH.XETRA")))).not.toContain("TECH.XETRA");
+    expect(symbols(select("moderate", stale("WRL2.XETRA")))).not.toContain("WRL2.XETRA");
+    expect(symbols(select("moderate", stale("TECH.XETRA", true)))).toContain("TECH.XETRA");
+  });
+
   it("stops at the maximum, core sleeves first", () => {
     expect(symbols(select("moderate", list, 3))).toEqual([
       "WRLD.XETRA",

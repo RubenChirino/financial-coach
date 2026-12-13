@@ -23,6 +23,27 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 describe("EodhdProvider", () => {
+  it("reads today's usage from /user and keeps only the counters", async () => {
+    const { p, urls } = provider(() =>
+      json({
+        name: "someone",
+        email: "someone@example.com",
+        apiRequests: 17,
+        apiRequestsDate: "2026-12-12",
+        dailyRateLimit: 20,
+        extraLimit: 0,
+      }),
+    );
+    const usage = await p.usage();
+    expect(usage).toEqual({ used: 17, dailyLimit: 20, extra: 0, day: "2026-12-12" });
+    expect(urls[0]?.pathname).toBe("/api/user");
+  });
+
+  it("answers null usage when /user has no daily limit", async () => {
+    const { p } = provider(() => json({ apiRequests: 3 }));
+    expect(await p.usage()).toBeNull();
+  });
+
   it("parses daily bars, drops malformed rows and ignores adjusted_close", async () => {
     const { p, urls } = provider(() =>
       json([

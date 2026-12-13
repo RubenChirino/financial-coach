@@ -589,7 +589,7 @@ describe("deletePerson", () => {
     expect(orphans[0]?.n).toBe(0);
   });
 
-  it("takes every row of theirs on a database without migration 0042 too", async () => {
+  it("takes every row of theirs on a database without migration 0043 too", async () => {
     await setupOwner();
     const maria = await addPerson("María");
     await seedPerson(maria);

@@ -27,6 +27,7 @@ import {
   type TierPreview,
 } from "@/lib/investments/recommend-actions";
 import type {
+  AnalysisData,
   AnalysisSummary,
   RecLine,
   RecommendationsView,
@@ -138,6 +139,19 @@ function Recommendations({
 // ---------------------------------------------------------------------------
 // Analysis: status, run, consent
 // ---------------------------------------------------------------------------
+
+/** How current the last run's market data was. */
+function DataLine({ data }: { data: AnalysisData }) {
+  const t = useTranslations("investments.ui.recs.analysis");
+  if (data.total <= 0) return null;
+  return (
+    <p className="mt-0.5 text-caption leading-snug text-ink-3">
+      {data.fresh >= data.total
+        ? t("dataAll", { total: data.total })
+        : t("dataPartial", { fresh: data.fresh, total: data.total, stale: data.stale.join(", ") })}
+    </p>
+  );
+}
 
 function AnalysisBar({
   view,
@@ -277,6 +291,7 @@ function AnalysisBar({
           <p className="mt-0.5 text-caption leading-snug text-ink-3">
             {running ? t("runningHint") : modelLine}
           </p>
+          {!running && last?.data ? <DataLine data={last.data} /> : null}
         </div>
       </div>
       {canWrite ? (

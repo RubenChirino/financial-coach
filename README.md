@@ -72,7 +72,7 @@ Designed for Spanish banks first, English fully supported. Works as an installab
 - **Local-first.** SQLite database on your disk. No cloud sync, no telemetry, no analytics.
 - **Encrypted at rest.** Bank tokens, account IDs, and LLM API keys are encrypted with a key derived from your PIN.
 - **Binds to 127.0.0.1.** The dev server is not exposed on your network unless you opt in, and you get a warning if you do.
-- **Market data, not your money.** The Investments tool asks EODHD for prices by ticker symbol and the ECB for exchange rates. Your amounts never leave your machine, but the symbols you track do tell EODHD what you hold. Headlines come from Google News searches on fixed market topics and on the curated stocks the rules put forward (the same for everyone, never your holdings) and from ECB press releases.
+- **Market data, not your money.** The Investments tool asks EODHD for prices by ticker symbol, the ECB for exchange rates, euro yields and €STR, FRED (with your free key) for US rates and credit spreads, and SEC EDGAR (if you set `SEC_USER_AGENT`) for the curated US stocks' fundamentals. Your amounts never leave your machine, but the symbols you track do tell EODHD what you hold. Headlines come from Google News searches on fixed market topics and on the curated stocks the rules put forward (the same for everyone, never your holdings) and from ECB press releases.
 
 ### Hosted mode
 - **Your Turso DB, your data.** The app stores everything in the libSQL instance you provision. No shared multi-tenant backend.

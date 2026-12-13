@@ -83,6 +83,18 @@ const EnvSchema = z.object({
    */
   EODHD_API_KEY: z.string().optional(),
   /**
+   * FRED (fred.stlouisfed.org) API key, free: US yields, breakeven inflation
+   * and credit spreads for the Investments analysis. Sent only to
+   * api.stlouisfed.org; without it those lines are left out.
+   */
+  FRED_API_KEY: z.string().optional(),
+  /**
+   * User-Agent for SEC EDGAR (US company fundamentals). The SEC asks for a
+   * name and a contact email ("Jane Doe jane@example.com"); without it, no
+   * fundamentals are fetched. Sent only to sec.gov.
+   */
+  SEC_USER_AGENT: z.string().max(200).optional(),
+  /**
    * Extra headline feeds for the Investments analysis: comma-separated https
    * RSS URLs, read as general market news. Their hosts are allowed for news
    * requests only.

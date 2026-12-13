@@ -3,11 +3,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createDbAt, migrationStatements } from "@/test/migrations";
 
 /**
- * Migration 0042 removes the rows whose user is gone and adds the triggers
+ * Migration 0043 removes the rows whose user is gone and adds the triggers
  * that keep new ones out. It runs on people's real finances, so these tests
  * compare every row of every table before and after it.
  */
-const TAG = "0042_user_row_guards";
+const TAG = "0043_user_row_guards";
 const ANA = 1;
 const LUIS = 2;
 /** Removed: no `users` row. */
@@ -122,9 +122,9 @@ async function contents(): Promise<Record<string, string[]>> {
   return out;
 }
 
-/** The database before 0042. Leftovers can only be written with foreign keys off. */
+/** The database before 0043. Leftovers can only be written with foreign keys off. */
 async function databaseBefore() {
-  client = await createDbAt("0041_people");
+  client = await createDbAt("0042_macro_fundamentals");
   await client.execute("PRAGMA foreign_keys = OFF");
   for (const id of [ANA, LUIS]) await insert("users", { id, encryption_salt: "s" });
   await insert("institutions", { id: 1, gocardless_id: "i", name: "Bank", country: "ES" });
@@ -154,7 +154,7 @@ async function foreignKeysOn() {
   await client.execute("PRAGMA foreign_keys = ON");
 }
 
-describe("0042_user_row_guards on a populated database", () => {
+describe("0043_user_row_guards on a populated database", () => {
   it("leaves every row alone when all of them have an owner or are unclaimed", async () => {
     await databaseBefore();
     await foreignKeysOn();

@@ -2,7 +2,7 @@ import "server-only";
 
 /**
  * Whether a write failed because its person was removed while the request was
- * under way: the `*_user_exists` triggers (migration 0042) refuse a row whose
+ * under way: the `*_user_exists` triggers (migration 0043) refuse a row whose
  * user doesn't exist. Drizzle wraps the database's error, so the cause counts.
  */
 export function isRemovedPerson(err: unknown): boolean {

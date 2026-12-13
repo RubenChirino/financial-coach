@@ -65,7 +65,7 @@ is visible to **nobody** (fail-closed). Every read and write is scoped by the
 session's `userId`; the client never supplies it.
 
 Those columns have no foreign key in the database (`ALTER TABLE` can't add
-one), so triggers do its work (migration `0042`): an insert for a user who
+one), so triggers do its work (migration `0043`): an insert for a user who
 doesn't exist is refused, and deleting a user deletes their rows. A migration
 that rebuilds one of those tables has to create its trigger again.
 

@@ -3,13 +3,7 @@ import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { db } from "@/db/client";
-import {
-  investAnalyses,
-  investJournal,
-  investListings,
-  investRecommendations,
-  users,
-} from "@/db/schema";
+import { investAnalyses, investJournal, investRecommendations, users } from "@/db/schema";
 import { env } from "@/lib/env";
 import {
   LlmBadAnswer,
@@ -28,7 +22,13 @@ import {
   pickCore,
 } from "../baseline";
 import { marketData } from "../config";
-import { syncFxRates } from "../fx";
+import { addDays } from "../exchanges";
+import { refreshFundamentals } from "../fundamentals/refresh";
+import { loadFundamentals } from "../fundamentals/store";
+import { earningsYield, type FundamentalsView } from "../fundamentals/types";
+import { type MacroSnapshot, macroLines, macroSnapshot } from "../macro/lines";
+import { refreshMacro } from "../macro/refresh";
+import { loadMacro } from "../macro/store";
 import { loadMemory, type MemoryEvent } from "../memory";
 import { memoryPromptLines } from "../memory-digest";
 import {
@@ -41,9 +41,10 @@ import {
   refreshNews,
 } from "../news";
 import { collectProposals, stageProposals } from "../proposals";
+import { budgeted } from "../providers/budget";
 import { redact } from "../providers/http";
 import type { MarketDataProvider } from "../providers/market-data";
-import { hasFeed, isFatal, issueFor, refreshForUser, refreshListing } from "../refresh";
+import { refreshForUser } from "../refresh";
 import { VIX_SYMBOL } from "../review/market";
 import { loadHomeSeries } from "../series";
 import { homeCurrencyOf } from "../settings";
@@ -61,11 +62,13 @@ import {
 } from "./candidates";
 import { type CurrentRecRow, currentPlanRows } from "./current";
 import {
-  type AnalysisInputs,
-  loadAnalysisInputs,
-  loadUniverse,
-  type UniverseListing,
-} from "./inputs";
+  baselineItems,
+  completeness,
+  completenessLine,
+  type DataCompleteness,
+  isFresh,
+} from "./freshness";
+import { type AnalysisInputs, loadAnalysisInputs, type UniverseListing } from "./inputs";
 import { netOrders, ordersFor, planLines } from "./plans";
 import {
   buildPrompt,
@@ -77,6 +80,7 @@ import {
 } from "./prompt";
 import { AnalysisAnswer } from "./schema";
 import { decideStability, type StabilityDecision } from "./stability";
+import { refreshUniverse } from "./universe-refresh";
 import {
   baselinePlan,
   CASH_SYMBOL,
@@ -93,8 +97,10 @@ import {
  * started it (`after()`), so the page never waits for the model.
  *
  *  1. Market data: what the user holds, then every recommendable listing and
- *     the VIX, each skipped while fresh. Without a provider the cache as it
- *     is (manual prices) is used.
+ *     the VIX (stalest first), each skipped while fresh, within the
+ *     day's call budget (`providers/budget.ts`). Without a provider the cache
+ *     as it is (manual prices) is used. Instruments left without a current
+ *     price are kept out of the candidates (`freshness.ts`).
  *  2. Stats per listing, beta against the core equity fund, and a few
  *     market-wide lines (trend, VIX, EUR/USD, breadth).
  *  3. News: the fixed topic feeds, plus company feeds for the curated stocks
@@ -214,7 +220,19 @@ export function startAnalysisRow(
 // ---------------------------------------------------------------------------
 
 /** A universe listing with its stats and beta: what the baseline and candidates read. */
-export type Source = UniverseListing & Pick<CandidateSource, "stats" | "beta">;
+export type Source = UniverseListing &
+  Pick<CandidateSource, "stats" | "beta" | "fresh" | "fundamentals">;
+
+/** How the run's market data refresh went. */
+export interface DataRefresh {
+  /** Every recommendable listing was refreshed (a provider, no fatal error). */
+  complete: boolean;
+  /** Provider calls this run spent and had left; null without a budget. */
+  callsUsed: number | null;
+  callsLeft: number | null;
+}
+
+export type DataReport = DataCompleteness & Omit<DataRefresh, "complete">;
 
 interface Market {
   sources: Source[];
@@ -222,50 +240,39 @@ interface Market {
   regime: string[];
   /** Every recommendable listing was refreshed (a provider, no fatal error). */
   complete: boolean;
+  data: DataReport;
+  /** Latest macro values (rates, inflation, spreads); empty without data. */
+  macro: MacroSnapshot;
 }
-
-const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 function errorText(err: unknown): string {
   return err instanceof Error ? (err.stack ?? err.message) : String(err);
 }
 
-/** Refreshes what the user holds, then the rest of the universe. True when nothing fatal stopped it. */
+/**
+ * Refreshes what the user holds, then the rest of the universe, stalest
+ * first, within the day's call budget. Complete when nothing stopped it.
+ */
 async function refreshMarket(
   userId: number,
-  provider: MarketDataProvider | null,
+  base: MarketDataProvider | null,
+  now: number,
+): Promise<DataRefresh> {
+  if (!base) return { complete: false, callsUsed: null, callsLeft: null };
+  const { provider, budget } = await budgeted(base, now);
+  const complete = await refreshAll(userId, provider, now);
+  return { complete, callsUsed: budget?.used ?? null, callsLeft: budget?.left ?? null };
+}
+
+async function refreshAll(
+  userId: number,
+  provider: MarketDataProvider,
   now: number,
 ): Promise<boolean> {
-  if (!provider) return false;
   const held = await refreshForUser(userId, { provider, now });
   if (held.issues.some((i) => FATAL_CODES.has(i.code))) return false;
   const home = await homeCurrencyOf(userId);
-  const { universe } = await loadUniverse(home, new Set(), dayOf(now));
-  const wanted = universe.filter((u) => u.blocked === null || u.symbol === VIX_SYMBOL);
-  try {
-    await syncFxRates(new Set([home, ...wanted.map((u) => u.quoteCurrency)]));
-  } catch (err) {
-    console.warn("[investments] FX sync failed:", redact(String(err)));
-  }
-  if (wanted.length === 0) return true;
-  const listings = await db
-    .select()
-    .from(investListings)
-    .where(
-      inArray(
-        investListings.id,
-        wanted.map((u) => u.listingId),
-      ),
-    );
-  for (const listing of listings.filter(hasFeed)) {
-    try {
-      await refreshListing(listing, provider, { now });
-    } catch (err) {
-      issueFor(listing.symbol, err);
-      if (isFatal(err)) return false;
-    }
-  }
-  return true;
+  return (await refreshUniverse(provider, { now, home })).complete;
 }
 
 function signedPct(v: number): string {
@@ -318,7 +325,7 @@ function baselineOptions(inputs: AnalysisInputs): BaselineOptions {
   return { home: inputs.home, jurisdiction: inputs.jurisdiction };
 }
 
-async function buildMarket(inputs: AnalysisInputs, complete: boolean): Promise<Market> {
+async function buildMarket(inputs: AnalysisInputs, refresh: DataRefresh): Promise<Market> {
   const { universe, home, today, fx } = inputs;
   const inScope = universe.filter((u) => u.blocked === null || u.held);
   const series = await loadHomeSeries(
@@ -331,7 +338,16 @@ async function buildMarket(inputs: AnalysisInputs, complete: boolean): Promise<M
     const st = seriesStats(s.total, s.price);
     if (st) stats.set(id, st);
   }
-  const bench = pickCore(universe, "core_equity", baselineOptions(inputs))?.item ?? null;
+  const fundamentals = await loadFundamentals(
+    universe.filter((u) => u.vehicle === "stock").map((u) => u.securityId),
+  );
+  const fundamentalsOf = (u: UniverseListing): FundamentalsView | null => {
+    const f = fundamentals.get(u.securityId)?.fundamentals;
+    return f ? { ...f, earningsYield: earningsYield(f, u.price, u.quoteCurrency) } : null;
+  };
+  const macro = macroSnapshot(await loadMacro(addDays(today, -400)), today);
+  const opts = baselineOptions(inputs);
+  const bench = pickCore(baselineItems(universe, today, opts), "core_equity", opts)?.item ?? null;
   const benchTotal = bench ? series.get(bench.listingId)?.total : undefined;
   const sources: Source[] = universe.map((u) => {
     const own = series.get(u.listingId);
@@ -339,8 +355,11 @@ async function buildMarket(inputs: AnalysisInputs, complete: boolean): Promise<M
       ...u,
       stats: stats.get(u.listingId) ?? null,
       beta: own && benchTotal ? betaAndCorrelation(own.total, benchTotal).beta : null,
+      fresh: isFresh(u.priceDay, today),
+      fundamentals: fundamentalsOf(u),
     };
   });
+  const data = completeness(universe, today);
 
   const equities = sources.filter(
     (s) =>
@@ -362,7 +381,17 @@ async function buildMarket(inputs: AnalysisInputs, complete: boolean): Promise<M
       total: equities.length,
     },
   });
-  return { sources, byId: new Map(sources.map((s) => [s.listingId, s])), regime, complete };
+  regime.push(...macroLines(macro));
+  const dataLine = completenessLine(data);
+  if (dataLine) regime.push(dataLine);
+  return {
+    sources,
+    byId: new Map(sources.map((s) => [s.listingId, s])),
+    regime,
+    complete: refresh.complete,
+    data: { ...data, callsUsed: refresh.callsUsed, callsLeft: refresh.callsLeft },
+    macro,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -378,7 +407,7 @@ async function refreshFeeds(
   const feeds = defaultFeeds();
   if (market.complete) {
     const seen = new Set<number>();
-    const stocks = rankSatellites(market.sources.filter((s) => s.vehicle === "stock"))
+    const stocks = rankSatellites(market.sources.filter((s) => s.vehicle === "stock" && s.fresh))
       .filter((s) => s.metadataSource === "seed" && s.newsQuery !== null)
       .filter((s) => !seen.has(s.securityId) && seen.add(s.securityId))
       .slice(0, COMPANY_FEEDS);
@@ -681,7 +710,11 @@ function promptBase(ctx: RunContext, tier: Tier, baseline: Baseline): RefineInpu
 
 async function analyzeTier(ctx: RunContext, tier: Tier, llm: LlmUse): Promise<TierOutcome> {
   const opts = baselineOptions(ctx.inputs);
-  const baseline = buildBaseline(tier, ctx.market.sources, opts);
+  const baseline = buildBaseline(
+    tier,
+    baselineItems(ctx.market.sources, ctx.inputs.today, opts),
+    opts,
+  );
   const outcome: TierOutcome = {
     tier,
     baseline,
@@ -862,6 +895,7 @@ async function persist(
     language: ctx.language,
     tier: ctx.inputs.tierChoice.tier,
     regime: ctx.market.regime,
+    data: ctx.market.data,
     tiers: byTier(outcomes, (o) => ({
       candidates: o.candidates.map((c) => c.symbol),
       headlines: o.headlines.map((h) => ({ id: h.id, url: h.url })),
@@ -952,6 +986,8 @@ export interface RunDeps {
   resolveModel?: (userId: number) => Promise<LlmHandle>;
   modelDigest?: (info: ProviderInfo) => Promise<string | null>;
   newsFetch?: typeof fetch;
+  /** Macro series (ECB, FRED) and filings (SEC EDGAR). */
+  dataFetch?: typeof fetch;
 }
 
 async function languageOf(userId: number): Promise<"en" | "es"> {
@@ -973,10 +1009,22 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
   const { userId, analysisId } = opts;
   steps.set(analysisId, "market_data");
   await ensureUniverse();
-  const provider = deps.provider === undefined ? marketData() : deps.provider;
-  const complete = await refreshMarket(userId, provider, now);
+  const base = deps.provider === undefined ? marketData() : deps.provider;
+  const { provider, budget } = base ? await budgeted(base, now) : { provider: null, budget: null };
+  const refresh = await refreshMarket(userId, provider, now);
+  // Public data that no provider quota limits: each skipped while fresh, never fatal.
+  await refreshMacro(now, { fetchImpl: deps.dataFetch }).catch((err) => {
+    console.warn("[investments] macro refresh failed:", redact(String(err)));
+  });
   const inputs = await loadAnalysisInputs(userId, now);
-  const market = await buildMarket(inputs, complete);
+  await refreshFundamentals(
+    inputs.universe
+      .filter((u) => u.vehicle === "stock" && u.metadataSource === "seed")
+      .map((u) => ({ securityId: u.securityId, symbol: u.symbol })),
+    now,
+    { fetchImpl: deps.dataFetch },
+  );
+  const market = await buildMarket(inputs, refresh);
   const llm: LlmUse = { stop: initialStop(opts, inputs), info: null, used: false };
 
   steps.set(analysisId, "news");
@@ -1003,9 +1051,20 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
   const digest = llm.info
     ? await (deps.modelDigest ?? ((info) => ollamaDigest(info)))(llm.info)
     : null;
-  await persist(ctx, outcomes, llm, digest);
+  // Before the run is stored, so its record counts these calls too. They're at
+  // most three and may spend the reserve: on a small plan the refresh has
+  // usually used up the rest, and no proposal would ever be checked.
   const known = new Set(inputs.universe.map((u) => u.symbol));
-  await stageProposals(userId, collectProposals(outcomes, known), provider, now);
+  const proposals = collectProposals(outcomes, known);
+  if (base && proposals.length > 0) {
+    const check = await budgeted(base, now, { useReserve: true });
+    await stageProposals(userId, proposals, check.provider, now);
+    if (budget) {
+      const callsUsed = budget.used + (check.budget?.used ?? 0);
+      market.data = { ...market.data, callsUsed, callsLeft: budget.left };
+    }
+  }
+  await persist(ctx, outcomes, llm, digest);
 }
 
 /**

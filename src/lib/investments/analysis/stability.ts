@@ -8,7 +8,8 @@ import { planWeights, type TierPlan } from "./validate";
  * Recommendations that change on every run are noise, and noise costs fees
  * and taxes. So the current set is replaced only when there is none yet, one
  * of its instruments can no longer be recommended, a sleeve moves by at least
- * three percentage points, or a model-reviewed plan arrives for a set the
+ * three percentage points, a tilt fund inside a core sleeve moves by as much,
+ * or a model-reviewed plan arrives for a set the
  * rules alone produced. A rules-only plan never replaces a model-reviewed
  * set unless an instrument became invalid: a model that is down for one run
  * must not undo its last review. Otherwise the set is kept and the run is
@@ -24,7 +25,42 @@ export interface CurrentRec {
   origin: "baseline" | "llm";
 }
 
-export type ReplaceReason = "first" | "invalid_instrument" | "sleeve_moved" | "model_review";
+export type ReplaceReason =
+  | "first"
+  | "invalid_instrument"
+  | "sleeve_moved"
+  | "tilt_moved"
+  | "model_review";
+
+const TILTED: readonly Sleeve[] = ["core_equity", "fixed_income"];
+
+/**
+ * Weight per listing held next to each tilted sleeve's anchor (its largest
+ * line). Anchors are left out: a swap between near-identical anchor funds
+ * is not a change of exposure.
+ */
+export function tiltWeights(
+  rows: readonly { listingId: number; sleeve: Sleeve; weightBps: number }[],
+): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const sleeve of TILTED) {
+    const lines = rows
+      .filter((r) => r.sleeve === sleeve)
+      .sort((a, b) => b.weightBps - a.weightBps || a.listingId - b.listingId);
+    for (const r of lines.slice(1)) out.set(r.listingId, (out.get(r.listingId) ?? 0) + r.weightBps);
+  }
+  return out;
+}
+
+function tiltMoveBps(current: readonly CurrentRec[], plan: Pick<TierPlan, "holdings">): number {
+  const before = tiltWeights(current);
+  const after = tiltWeights(plan.holdings);
+  let moved = 0;
+  for (const id of new Set([...before.keys(), ...after.keys()])) {
+    moved = Math.max(moved, Math.abs((after.get(id) ?? 0) - (before.get(id) ?? 0)));
+  }
+  return moved;
+}
 
 export type StabilityDecision =
   | { action: "replace"; reason: ReplaceReason; movedBps: number }
@@ -60,6 +96,10 @@ export function decideStability(
     return { action: "keep", movedBps };
   }
   if (movedBps >= SLEEVE_MOVE_BPS) return { action: "replace", reason: "sleeve_moved", movedBps };
+  const tiltBps = tiltMoveBps(current, plan);
+  if (tiltBps >= SLEEVE_MOVE_BPS) {
+    return { action: "replace", reason: "tilt_moved", movedBps: tiltBps };
+  }
   if (plan.origin === "llm" && current.every((r) => r.origin === "baseline")) {
     return { action: "replace", reason: "model_review", movedBps };
   }

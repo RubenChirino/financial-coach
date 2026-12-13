@@ -38,10 +38,33 @@ export interface TierSpec {
    * whole sleeve.
    */
   caps: { stock: number | null; thematic: number | null };
+  /**
+   * Bounded tilts inside the core sleeves. Core equity keeps one global
+   * anchor fund holding at least `anchorMinShare` of the sleeve, plus up to
+   * `equityFunds` regional or factor funds of at most `equityMaxBps` of the
+   * portfolio each. Fixed income keeps its anchor plus at most `bondFunds`
+   * fund of another duration or exposure, holding at most `bondMaxShare` of
+   * the sleeve. Shares are in bps of the sleeve.
+   */
+  tilts: {
+    equityFunds: number;
+    equityMaxBps: number;
+    anchorMinShare: number;
+    bondFunds: number;
+    bondMaxShare: number;
+  };
 }
 
 /** At most this many satellite holdings: keeps the portfolio readable. */
 export const MAX_SATELLITE_HOLDINGS = 6;
+
+const tilts = (equityMaxBps: number): TierSpec["tilts"] => ({
+  equityFunds: 2,
+  equityMaxBps,
+  anchorMinShare: 7_000,
+  bondFunds: 1,
+  bondMaxShare: 4_000,
+});
 
 const around = (target: number, spread = 500): Band => ({
   target,
@@ -59,6 +82,7 @@ export const TIER_SPECS: Readonly<Record<Tier, TierSpec>> = {
     cash: { target: 500, min: 0, max: 1000 },
     horizonYears: { min: 3, max: 5 },
     caps: { stock: null, thematic: null },
+    tilts: tilts(400),
   },
   moderate: {
     tier: "moderate",
@@ -69,6 +93,7 @@ export const TIER_SPECS: Readonly<Record<Tier, TierSpec>> = {
     cash: { target: 300, min: 0, max: 800 },
     horizonYears: { min: 5, max: 7 },
     caps: { stock: 250, thematic: 500 },
+    tilts: tilts(800),
   },
   aggressive: {
     tier: "aggressive",
@@ -79,6 +104,7 @@ export const TIER_SPECS: Readonly<Record<Tier, TierSpec>> = {
     cash: { target: 200, min: 0, max: 700 },
     horizonYears: { min: 7, max: 15 },
     caps: { stock: 400, thematic: 500 },
+    tilts: tilts(1_200),
   },
 };
 

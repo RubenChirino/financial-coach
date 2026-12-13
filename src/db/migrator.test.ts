@@ -193,7 +193,7 @@ describe("applyMigrations", () => {
     await client.execute("PRAGMA foreign_keys = ON");
 
     expect(await applyMigrations(client, real)).toContain("0039_target_currency");
-    // 0042, also applied here, then removes the goal of the user who is gone.
+    // 0043, also applied here, then removes the goal of the user who is gone.
     for (const [table, gone] of [
       ["budgets", [[3, "EUR"]]],
       ["goals", []],
