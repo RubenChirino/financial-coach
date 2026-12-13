@@ -2191,6 +2191,7 @@
           "volatility": "Volatility",
           "perYear": "{value}/yr",
           "assumptionsLive": "Expected returns come from interest rates on {day}, not from recent performance.",
+          "assumptionsMixed": "Uses the long-run assumptions you set. The expected returns you left empty come from interest rates on {day}, not from recent performance.",
           "assumptionsCustom": "Uses the long-run assumptions you set, not recent performance.",
           "assumptionsDefault": "Uses cautious long-run assumptions for each part of the mix, not recent performance.",
           "footnote": "Weak and strong cases: 1 in 10 outcomes ends below or above them. It's a range of possibilities, not a forecast or a promise.",

@@ -205,6 +205,19 @@ describe("plans made by the optimizer", () => {
       movedBps: 400,
       notWorthIt: { gainBps: 8, costBps: 12 },
     });
+    // A plan of a higher kind pays its way too, unless it barely moves anything.
+    const upgrade = (next: TierPlan) =>
+      decideStability(as("quant"), next, NONE, { gainBps: 8, costBps: 12 });
+    expect(upgrade(moved("llm"))).toMatchObject({ action: "keep", notWorthIt: { costBps: 12 } });
+    expect(
+      decideStability(as("quant"), moved("llm"), NONE, { gainBps: 12, costBps: 8 }),
+    ).toMatchObject({ action: "replace", reason: "sleeve_moved" });
+    const nudged = plan("llm", [
+      [1, "core_equity", 6_100],
+      [2, "fixed_income", 2_900],
+      [3, "real_assets", 700],
+    ]);
+    expect(upgrade(nudged)).toMatchObject({ action: "replace", reason: "model_review" });
     // An instrument that can't be recommended goes whatever it costs.
     expect(
       decideStability(as("quant"), moved("quant"), new Set([3]), { gainBps: 0, costBps: 99 }),

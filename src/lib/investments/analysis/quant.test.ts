@@ -177,25 +177,32 @@ describe("buildQuant", () => {
   });
 });
 
+const NO_COST = () => ({ buyRate: 0, sellRate: 0 });
+
 describe("switchValue", () => {
   it("weighs the utility gained against fees and tax", () => {
     const { plan, model } = quant("aggressive")!;
     const before = buildBaseline("aggressive", list, ES).lines.flatMap((l) =>
       l.pick ? [{ listingId: l.pick.item.listingId, weightBps: l.weightBps }] : [],
     );
-    const free = switchValue(before, plan!.holdings, model, () => ({ feeRate: 0, taxRate: 0 }))!;
+    const free = switchValue(before, plan!.holdings, model, NO_COST)!;
     expect(free.gainBps).toBeGreaterThan(0);
     expect(free.costBps).toBe(0);
     const taxed = switchValue(before, plan!.holdings, model, () => ({
-      feeRate: 0.0025,
-      taxRate: 0.05,
+      buyRate: 0.0025,
+      sellRate: 0.0525,
     }))!;
-    expect(taxed.costBps).toBeGreaterThan(0);
-    expect(switchValue(plan!.holdings, plan!.holdings, model, FREE)).toEqual({
+    const buysOnly = switchValue(before, plan!.holdings, model, () => ({
+      buyRate: 0.0025,
+      sellRate: 0,
+    }))!;
+    expect(buysOnly.costBps).toBeGreaterThan(0);
+    expect(taxed.costBps).toBeGreaterThan(buysOnly.costBps);
+    expect(switchValue(plan!.holdings, plan!.holdings, model, NO_COST)).toEqual({
       gainBps: 0,
       costBps: 0,
     });
-    expect(switchValue([{ listingId: -1, weightBps: 100 }], before, model, FREE)).toBeNull();
+    expect(switchValue([{ listingId: -1, weightBps: 100 }], before, model, NO_COST)).toBeNull();
   });
 });
 

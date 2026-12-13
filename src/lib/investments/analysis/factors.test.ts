@@ -66,6 +66,33 @@ describe("scoreFactors", () => {
     );
   });
 
+  it("counts a missing reading inside a factor as average too", () => {
+    const fundamentals = (i: number) => ({
+      asOf: "2026-09-30",
+      currency: "EUR",
+      revenueTtm: 1,
+      netIncomeTtm: 1,
+      epsTtm: 1,
+      revenueGrowth: i / 10,
+      netMargin: i / 10,
+      roe: i / 10,
+      debtToEquity: 1 - i / 10,
+      earningsYield: i / 100,
+    });
+    const peers = PEERS.map((p, i) => ({ ...p, fundamentals: fundamentals(i) }));
+    const partial = stock("PART.AS", 0.25, {
+      // Not a peer, so the averages stay as they are.
+      fresh: false,
+      fundamentals: { ...fundamentals(4), netMargin: null, debtToEquity: null },
+    });
+    const scores = scoreFactors([...peers, partial]);
+    const full = scores.get(peers[4]!.listingId)!;
+    const some = scores.get(partial.listingId)!;
+    expect(some.z.quality).toBeCloseTo(full.z.quality! / 3);
+    // Two of the three quality readings are missing: 0.15 × 2/3 of the weight.
+    expect(full.coverage - some.coverage).toBeCloseTo(0.1);
+  });
+
   it("needs a year of data, and compares only within a peer group", () => {
     const young = stock("YNG.AS", 0.9, { stats: stats(0.9, 0.3, 120) });
     const fund = source({ symbol: "TECH.XETRA", sleeve: "satellite", stats: stats(0.9, 0.2) });

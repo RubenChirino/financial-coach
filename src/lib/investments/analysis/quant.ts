@@ -395,7 +395,7 @@ export function switchValue(
   current: readonly Weighted[],
   next: readonly Weighted[],
   model: QuantModel,
-  costOf: (listingId: number) => { feeRate: number; taxRate: number },
+  costOf: (listingId: number) => { buyRate: number; sellRate: number },
 ): SwitchValue | null {
   const vector = (rows: readonly Weighted[]): number[] | null => {
     const w = new Array<number>(model.ids.length).fill(0);
@@ -412,8 +412,8 @@ export function switchValue(
   let cost = 0;
   model.ids.forEach((id, i) => {
     const moved = after[i]! - before[i]!;
-    const { feeRate, taxRate } = costOf(id);
-    cost += moved > 0 ? moved * feeRate : -moved * (feeRate + taxRate);
+    const { buyRate, sellRate } = costOf(id);
+    cost += moved > 0 ? moved * buyRate : -moved * sellRate;
   });
   const gain = (utility(after, model) - utility(before, model)) * COST_YEARS;
   return { gainBps: gain * BPS, costBps: cost * BPS };

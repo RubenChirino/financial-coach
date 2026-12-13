@@ -26,7 +26,7 @@ import { loadFundamentals } from "../fundamentals/store";
 import { earningsYield, type FundamentalsView } from "../fundamentals/types";
 import { type Fact, macroFacts } from "../macro/lines";
 import { refreshMacro } from "../macro/refresh";
-import { loadMemory, type MemoryEvent } from "../memory";
+import { loadDecisions, loadMemory, type MemoryEvent } from "../memory";
 import { memoryPromptLines } from "../memory-digest";
 import {
   companyFeed,
@@ -90,6 +90,7 @@ import { netOrders, ordersFor, planLines } from "./plans";
 import { type PromptHolding, sha256 } from "./prompt";
 import {
   buildQuant,
+  DISMISSED_DAYS,
   dismissedSymbols,
   planRisk,
   type QuantResult,
@@ -553,6 +554,8 @@ interface RunContext {
   market: Market;
   current: Map<Tier, CurrentRecRow[]>;
   memory: MemoryEvent[];
+  /** Every dismissal and purchase that can still rule an instrument out. */
+  decisions: MemoryEvent[];
 }
 
 interface LlmUse {
@@ -619,6 +622,7 @@ function costsFor(inputs: AnalysisInputs) {
         : [],
     ),
     newMoneyCents: inputs.sizing.deployableCents,
+    eurRate: inputs.fx.rate(inputs.home, "EUR", inputs.today)?.rate ?? null,
   });
 }
 
@@ -640,7 +644,7 @@ function quantFor(
     macro: inputs.macro,
     costOf: costsFor(inputs),
     allowSells: inputs.allowSells,
-    dismissed: dismissedSymbols(ctx.memory, tier, ctx.now),
+    dismissed: dismissedSymbols(ctx.decisions, tier, ctx.now),
     ratings,
   });
 }
@@ -921,10 +925,10 @@ function valueOfSwitch(ctx: RunContext, o: TierOutcome, rows: readonly CurrentRe
   const costOf = costsFor(ctx.inputs);
   return switchValue(rows, o.plan.holdings, o.quant.model, (id) => {
     const source = ctx.market.byId.get(id);
-    if (!source) return { feeRate: 0, taxRate: 0 };
+    if (!source) return { buyRate: 0, sellRate: 0 };
     const { feeRate, taxRate } = costOf(source);
-    // Without permission to sell, nothing is sold, so no gain is taxed.
-    return { feeRate, taxRate: ctx.inputs.allowSells ? taxRate : 0 };
+    // Without permission to sell, nothing is sold: no fee and no tax.
+    return { buyRate: feeRate, sellRate: ctx.inputs.allowSells ? feeRate + taxRate : 0 };
   });
 }
 
@@ -935,7 +939,8 @@ function storedQuant(ctx: RunContext, o: TierOutcome) {
   if (!o.quant) return null;
   const { model, plan } = o.quant;
   const symbol = (id: number) => ctx.market.byId.get(id)?.symbol ?? `#${id}`;
-  const risk = outcomeRisk(ctx, o);
+  // Of the optimizer's own plan; the rules-based one that stands without it has its own record.
+  const risk = plan && planRisk(plan, model, ctx.market.weekly);
   return {
     riskAversion: round4(model.riskAversion),
     shrinkage: round4(model.shrinkage),
@@ -1189,6 +1194,7 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
     market,
     current: await currentPlanRows(userId),
     memory: await loadMemory(userId, now),
+    decisions: await loadDecisions(userId, DISMISSED_DAYS, now),
   };
   const drafts = TIERS.map((tier) => draftTier(ctx, tier));
   const news: NewsDesk = llm.stop

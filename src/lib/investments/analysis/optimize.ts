@@ -299,9 +299,32 @@ export function optimize(input: OptimizeInput): Map<number, number> | null {
 
 const step = (bps: number, round: (v: number) => number) => round(bps / STEP_BPS) * STEP_BPS;
 
+/** Takes from the largest tilt of a sleeve what puts its tilts above their share; the anchor gets it. */
+function trimTilts(
+  members: readonly { a: Asset; bps: number }[],
+  groupBps: number,
+  spec: TierSpec,
+): void {
+  const sum = (rows: readonly { bps: number }[]) => rows.reduce((s, x) => s + x.bps, 0);
+  for (const [sleeve, share] of [
+    ["core_equity", BPS - spec.tilts.anchorMinShare],
+    ["fixed_income", spec.tilts.bondMaxShare],
+  ] as const) {
+    const tilts = members.filter((x) => x.a.sleeve === sleeve && x.a.kind === "tilt");
+    const largest = [...tilts].sort((p, q) => q.bps - p.bps)[0];
+    if (!largest) continue;
+    const sleeveBps = groupBps - sum(members.filter((x) => x.a.kind === "satellite"));
+    const over = sum(tilts) - step((sleeveBps * share) / BPS, Math.floor);
+    if (over <= 0) continue;
+    largest.bps -= over;
+    if (largest.bps < MIN_LINE_BPS) largest.bps = 0;
+  }
+}
+
 /**
  * Whole tenths of a percent. Tilts and satellites round down, so they stay
- * within their caps and shares; each anchor takes the rest of its sleeve
+ * within their caps, and tilts give up what their sleeve's own rounding left
+ * them above their share of it; each anchor takes the rest of its sleeve
  * group, and equity (then bonds) absorbs what keeps cash inside its band.
  */
 function toBps(
@@ -330,6 +353,7 @@ function toBps(
     const members = assets.flatMap((a, i) =>
       g.sleeves.includes(a.sleeve) ? [{ a, bps: step(bps[i]! + 0.5, Math.floor) }] : [],
     );
+    trimTilts(members, g.total, spec);
     const others = members.filter((x) => x.a.kind !== "anchor" && x.bps > 0);
     const left = g.total - others.reduce((s, x) => s + x.bps, 0);
     const anchor = members.find((x) => x.a.kind === "anchor");

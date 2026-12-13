@@ -356,8 +356,10 @@ export function ProjectionCard({
         </SummaryRow>
       </dl>
       <p className="mt-3 text-caption leading-relaxed text-ink-3">
-        {p.assumptions.source === "live"
-          ? t("assumptionsLive", { day: fmtIsoDay(p.assumptions.asOf, intlLocale) })
+        {p.assumptions.liveAsOf
+          ? t(p.assumptions.source === "custom" ? "assumptionsMixed" : "assumptionsLive", {
+              day: fmtIsoDay(p.assumptions.liveAsOf, intlLocale),
+            })
           : t(p.assumptions.source === "custom" ? "assumptionsCustom" : "assumptionsDefault")}{" "}
         {t("footnote")}
       </p>

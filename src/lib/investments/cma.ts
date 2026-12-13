@@ -36,6 +36,8 @@ export interface Cma {
   source: "default" | "live" | "custom";
   /** The day of the rates used (YYYY-MM-DD), or when the numbers were last reviewed (YYYY-MM). */
   asOf: string;
+  /** The day of the rates behind any return the user didn't set; null when none is live. */
+  liveAsOf: string | null;
 }
 
 export const DEFAULT_CMA_AS_OF = "2026-11";
@@ -195,11 +197,13 @@ export function resolveCma(
 ): Cma {
   const overrides = parseOverrides(cmaJson);
   let custom = false;
+  let fromRates = false;
   const base = assumptionsWithout(live);
   const sleeves = {} as Record<Sleeve, SleeveAssumption>;
   for (const s of SLEEVES) {
     const o = overrides?.sleeves?.[s];
     if (o?.returnBps !== undefined || o?.volBps !== undefined) custom = true;
+    if (o?.returnBps === undefined && live?.returnBps[s] !== undefined) fromRates = true;
     sleeves[s] = {
       returnBps: o?.returnBps ?? base[s].returnBps,
       volBps: o?.volBps ?? base[s].volBps,
@@ -216,5 +220,6 @@ export function resolveCma(
     inflationBps: inflation,
     source: custom ? "custom" : live ? "live" : "default",
     asOf: live?.asOf ?? (custom && overrides?.asOf ? overrides.asOf : DEFAULT_CMA_AS_OF),
+    liveAsOf: fromRates && live ? live.asOf : null,
   };
 }

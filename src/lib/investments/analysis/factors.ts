@@ -11,7 +11,9 @@ import type { CandidateSource } from "./candidates";
  * funds, equity tilts, bond tilts): raw values are winsorized at the peers'
  * 5th and 95th percentiles, then turned into z-scores. A missing signal
  * counts as average, so an instrument with less data ends nearer to 0 rather
- * than being judged on what little it has.
+ * than being judged on what little it has. That holds inside a factor too: a
+ * company with only one of the three quality readings gets a third of its
+ * quality score, and a third of its coverage.
  *
  * A score says "better than its peers on these signals", not "will go up".
  */
@@ -84,7 +86,7 @@ function skipLastMonth(window: number | null, month: number | null): number | nu
 
 /**
  * The raw signals behind the factors, all oriented so that higher is better.
- * A factor with several signals averages their z-scores.
+ * A factor with several signals averages their z-scores; a missing one counts as 0.
  */
 const SIGNALS: readonly { factor: Factor; read: (item: Item, s: SeriesStats) => number | null }[] =
   [
@@ -183,17 +185,20 @@ function scoreOne(
   let total = 0;
   for (const factor of FACTORS) {
     const weight = weights[factor] ?? 0;
-    const values = scorers.flatMap((s) => {
-      if (s.factor !== factor || !s.z) return [];
+    // Signals no peer group can be compared on say nothing about this instrument.
+    const comparable = scorers.filter((s) => s.factor === factor && s.z);
+    const values = comparable.flatMap((s) => {
       const raw = s.read(item, item.stats);
-      return finite(raw) ? [s.z(raw)] : [];
+      return s.z && finite(raw) ? [s.z(raw)] : [];
     });
     z[factor] =
-      weight > 0 && values.length > 0 ? values.reduce((s, v) => s + v, 0) / values.length : null;
+      weight > 0 && values.length > 0
+        ? values.reduce((s, v) => s + v, 0) / comparable.length
+        : null;
     total += weight;
     if (z[factor] === null) continue;
     composite += weight * (z[factor] as number);
-    covered += weight;
+    covered += (weight * values.length) / comparable.length;
   }
   return { group, composite: composite / total, coverage: covered / total, z };
 }

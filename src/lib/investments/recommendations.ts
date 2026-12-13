@@ -132,7 +132,7 @@ export interface TierProjection extends Projection {
   /** No money in or coming: projected for an example amount instead. */
   illustrative: boolean;
   /** Where the expected returns come from, and the day of the rates used. */
-  assumptions: Pick<Cma, "source" | "asOf">;
+  assumptions: Pick<Cma, "source" | "asOf" | "liveAsOf">;
 }
 
 /**
@@ -523,8 +523,14 @@ function tierProjection(tier: Tier, lines: readonly RecLine[], ctx: Ctx): TierPr
     years: TIER_SPECS[tier].horizonYears.max,
     seed: PROJECTION_SEED,
   });
-  const { source, asOf } = ctx.inputs.cma;
-  return { ...projection, startCents, monthlyCents, illustrative, assumptions: { source, asOf } };
+  const { source, asOf, liveAsOf } = ctx.inputs.cma;
+  return {
+    ...projection,
+    startCents,
+    monthlyCents,
+    illustrative,
+    assumptions: { source, asOf, liveAsOf },
+  };
 }
 
 function finishTier(base: Omit<TierView, "orders" | "projection" | "weights">, ctx: Ctx): TierView {

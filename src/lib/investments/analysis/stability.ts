@@ -15,10 +15,12 @@ import { planWeights, type TierPlan } from "./validate";
  * replaces a set unless an instrument became invalid: a model that is down
  * for one run must not undo its last review.
  *
- * A move must also pay for itself: when the risk model can compare the two
- * plans, the new one has to add more expected utility than the change costs
- * in fees and tax (`switchValue`). Otherwise the set is kept and the run is
- * journaled as a reconfirmation.
+ * A move that large must also pay for itself, whoever made the plan: when the
+ * risk model can compare the two plans, the new one has to add more expected
+ * utility than the change costs in fees and tax (`switchValue`). Otherwise
+ * the set is kept and the run is journaled as a reconfirmation. A plan of a
+ * higher kind that barely moves anything replaces the set without that check:
+ * sales are only suggested when a band breaks, so it brings no trades of its own.
  */
 
 export const SLEEVE_MOVE_BPS = 300;
@@ -110,6 +112,11 @@ export function decideStability(
   const currentRank = Math.max(...current.map((r) => RANK[r.origin]));
   const rank = RANK[plan.origin];
   if (rank < currentRank) return { action: "keep", movedBps };
+  const tiltBps = tiltMoveBps(current, plan);
+  const large = movedBps >= SLEEVE_MOVE_BPS || tiltBps >= SLEEVE_MOVE_BPS;
+  if (large && value && value.gainBps <= value.costBps) {
+    return { action: "keep", movedBps, notWorthIt: value };
+  }
   if (rank > currentRank) {
     const reason = plan.origin === "llm" ? "model_review" : "quant_plan";
     return {
@@ -118,11 +125,7 @@ export function decideStability(
       movedBps,
     };
   }
-  const tiltBps = tiltMoveBps(current, plan);
-  if (movedBps < SLEEVE_MOVE_BPS && tiltBps < SLEEVE_MOVE_BPS) return { action: "keep", movedBps };
-  if (value && value.gainBps <= value.costBps) {
-    return { action: "keep", movedBps, notWorthIt: value };
-  }
+  if (!large) return { action: "keep", movedBps };
   return movedBps >= SLEEVE_MOVE_BPS
     ? { action: "replace", reason: "sleeve_moved", movedBps }
     : { action: "replace", reason: "tilt_moved", movedBps: tiltBps };
