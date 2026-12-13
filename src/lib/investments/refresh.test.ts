@@ -7,7 +7,10 @@ vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 const { eq } = await import("drizzle-orm");
 const { investListings, investPriceBars, investSecurities, investTransactions, users } =
   await import("@/db/schema");
-const { lastClosedWeekday, refreshForUser, refreshListing } = await import("./refresh");
+const { lastClosedWeekday, refreshForUser, refreshListing, refreshQuotes } = await import(
+  "./refresh"
+);
+const { budgeted } = await import("./providers/budget");
 const { ProviderError } = await import("./providers/http");
 type MarketDataProvider = import("./providers/market-data").MarketDataProvider;
 
@@ -163,6 +166,64 @@ describe("a budget that runs out", () => {
     expect(background).toMatchObject({ changed: false, issues: [{ code: "rate_limited" }] });
     const page = await refreshForUser(USER, { provider, now: NOW, useReserve: true });
     expect(page).toMatchObject({ changed: true, issues: [] });
+  });
+});
+
+describe("overlapping refreshes of one person", () => {
+  const reset = () =>
+    fixture.db.update(investListings).set({ historyFetchedAt: null, actionsFetchedAt: null });
+  const providerWith = (left: number) =>
+    fakeProvider({
+      usage: async () => ({ used: 5000 - left, dailyLimit: 5000, extra: 0, day: "2026-11-27" }),
+    });
+  const bars = (p: { calls: string[] }) => p.calls.filter((c) => c.startsWith("bars"));
+
+  it("runs again with the reserve when a page opens during a run that had no calls", async () => {
+    await reset();
+    const provider = providerWith(500);
+    const background = refreshForUser(USER, { provider, now: NOW });
+    const page = refreshForUser(USER, { provider, now: NOW, useReserve: true });
+    const second = refreshForUser(USER, { provider, now: NOW, useReserve: true });
+    expect(second).toBe(page);
+    expect((await background).issues).toEqual([{ symbol: "GOOD.XETRA", code: "rate_limited" }]);
+    expect(await page).toMatchObject({ changed: true, issues: [] });
+    expect(bars(provider)).toHaveLength(1);
+  });
+
+  it("shares the run when it had calls enough, or asked for the same", async () => {
+    await reset();
+    const provider = providerWith(5000);
+    const usage = vi.spyOn(provider, "usage");
+    const background = refreshForUser(USER, { provider, now: NOW });
+    expect(refreshForUser(USER, { provider, now: NOW })).toBe(background);
+    const page = refreshForUser(USER, { provider, now: NOW, useReserve: true });
+    expect(await page).toEqual(await background);
+    expect(bars(provider)).toHaveLength(1);
+    // One run: a second one would have asked what's left again.
+    expect(usage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("refreshQuotes", () => {
+  it("stores what the budget covers, oldest quotes first, before it refuses the rest", async () => {
+    const [old] = await fixture.db.select().from(investListings).where(eq(investListings.id, good));
+    const listings = [
+      { ...old!, symbol: "NEWER.XETRA", quoteFetchedAt: new Date(NOW - 3_600_000) },
+      { ...old!, symbol: "OLDER.XETRA", quoteFetchedAt: new Date(NOW - 7_200_000) },
+    ];
+    // 501 left with 500 in reserve: one quote.
+    const fake = fakeProvider({
+      usage: async () => ({ used: 4499, dailyLimit: 5000, extra: 0, day: "2026-11-27" }),
+    });
+    const { provider } = await budgeted(fake, NOW);
+    let stored = 0;
+    await expect(
+      refreshQuotes(listings, provider, NOW, () => {
+        stored += 1;
+      }),
+    ).rejects.toMatchObject({ code: "rate_limited" });
+    expect(fake.calls).toEqual(["quotes:OLDER.XETRA"]);
+    expect(stored).toBe(1);
   });
 });
 

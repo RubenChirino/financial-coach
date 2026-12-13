@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "81293166-f1ce-4ef8-9596-5c8313cbb764",
+  "id": "de34effa-7ded-4c6e-b3f1-8e21fa0ccfd4",
   "prevId": "9cbc284f-ac7d-481f-abe4-da216771fb62",
   "tables": {
     "account_link_choices": {
@@ -2142,82 +2142,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "invest_fundamentals": {
-      "name": "invest_fundamentals",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": true
-        },
-        "security_id": {
-          "name": "security_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "as_of": {
-          "name": "as_of",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "metrics_json": {
-          "name": "metrics_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "fetched_at": {
-          "name": "fetched_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(unixepoch() * 1000)"
-        }
-      },
-      "indexes": {
-        "invest_fundamentals_security_source_uniq": {
-          "name": "invest_fundamentals_security_source_uniq",
-          "columns": [
-            "security_id",
-            "source"
-          ],
-          "isUnique": true
-        }
-      },
-      "foreignKeys": {
-        "invest_fundamentals_security_id_invest_securities_id_fk": {
-          "name": "invest_fundamentals_security_id_invest_securities_id_fk",
-          "tableFrom": "invest_fundamentals",
-          "tableTo": "invest_securities",
-          "columnsFrom": [
-            "security_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "invest_fx_rates": {
       "name": "invest_fx_rates",
       "columns": {
@@ -2772,61 +2696,6 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "invest_macro_points": {
-      "name": "invest_macro_points",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": true
-        },
-        "series": {
-          "name": "series",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "day": {
-          "name": "day",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "value": {
-          "name": "value",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "fetched_at": {
-          "name": "fetched_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(unixepoch() * 1000)"
-        }
-      },
-      "indexes": {
-        "invest_macro_points_series_day_uniq": {
-          "name": "invest_macro_points_series_day_uniq",
-          "columns": [
-            "series",
-            "day"
-          ],
-          "isUnique": true
-        }
-      },
-      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
@@ -4888,6 +4757,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "name_key": {
+          "name": "name_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "image": {
           "name": "image",
           "type": "text",
@@ -4956,6 +4832,22 @@
           "autoincrement": false,
           "default": false
         },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'member'"
+        },
+        "must_change_pin": {
+          "name": "must_change_pin",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
         "digest_email_opt_in": {
           "name": "digest_email_opt_in",
           "type": "integer",
@@ -4993,6 +4885,21 @@
           "name": "users_email_idx",
           "columns": [
             "email"
+          ],
+          "isUnique": true
+        },
+        "users_one_owner_idx": {
+          "name": "users_one_owner_idx",
+          "columns": [
+            "role"
+          ],
+          "isUnique": true,
+          "where": "\"users\".\"role\" = 'owner'"
+        },
+        "users_person_name_idx": {
+          "name": "users_person_name_idx",
+          "columns": [
+            "name_key"
           ],
           "isUnique": true
         }

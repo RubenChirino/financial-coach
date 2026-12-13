@@ -72,7 +72,7 @@ export async function refreshMacro(
     const state = await macroState();
     for (const series of MACRO_SERIES) await refreshSeries(series, state, ctx, result);
   } catch (err) {
-    // Before migration 0041 there's nowhere to store the series.
+    // Before migration 0042 there's nowhere to store the series.
     if (!isMissingTable(err)) throw err;
   }
   return result;

@@ -9,7 +9,7 @@ import { syncFxRates } from "./fx";
 import { latestBarDay, saveQuote, upsertBars, upsertCorporateActions } from "./market-store";
 import { budgeted, budgetOf } from "./providers/budget";
 import { ProviderError, type ProviderErrorCode, redact } from "./providers/http";
-import type { MarketDataProvider } from "./providers/market-data";
+import { type MarketDataProvider, QUOTES_PER_REQUEST } from "./providers/market-data";
 
 /**
  * Brings the market cache up to date for what a user holds: FX first, then
@@ -164,28 +164,38 @@ export async function refreshListing(
   }
 }
 
-/** Delayed quotes for the listings whose quote is older than a few minutes. */
+/**
+ * Delayed quotes for the listings whose quote is older than a few minutes,
+ * oldest first and one request at a time: each is stored before the next, and
+ * a budget that can't cover them all still pays for the first ones before it
+ * throws. `onStored` is called as soon as a quote is saved, so a later
+ * failure can't hide it.
+ */
 export async function refreshQuotes(
   listings: readonly InvestListing[],
   provider: MarketDataProvider,
   now: number = Date.now(),
-): Promise<number> {
+  onStored?: () => void,
+): Promise<void> {
+  const budget = budgetOf(provider);
   // A small plan can't afford quotes: holdings are valued at the last close.
-  if (budgetOf(provider)?.smallPlan) return 0;
-  const due = listings.filter(
-    (l) => hasFeed(l) && isStale(l.quoteFetchedAt, QUOTE_MAX_AGE_MS, now),
-  );
-  if (due.length === 0) return 0;
-  const quotes = await provider.quotes(due.map((l) => l.symbol));
-  let saved = 0;
-  for (const listing of due) {
-    const quote = quotes.get(listing.symbol);
-    if (quote) {
+  if (budget?.smallPlan) return;
+  const due = listings
+    .filter((l) => hasFeed(l) && isStale(l.quoteFetchedAt, QUOTE_MAX_AGE_MS, now))
+    .sort((a, b) => (a.quoteFetchedAt?.getTime() ?? 0) - (b.quoteFetchedAt?.getTime() ?? 0));
+  for (let next = 0; next < due.length; ) {
+    // With nothing left, ask for one anyway: the budget refuses it and says why.
+    const affordable = Math.max(1, budget?.left ?? QUOTES_PER_REQUEST);
+    const batch = due.slice(next, next + Math.min(QUOTES_PER_REQUEST, affordable));
+    next += batch.length;
+    const quotes = await provider.quotes(batch.map((l) => l.symbol));
+    for (const listing of batch) {
+      const quote = quotes.get(listing.symbol);
+      if (!quote) continue;
       await saveQuote(listing.id, quote, listing.priceScale);
-      saved += 1;
+      onStored?.();
     }
   }
-  return saved;
 }
 
 async function heldListings(userId: number): Promise<InvestListing[]> {
@@ -247,12 +257,14 @@ async function runRefresh(
     }
   }
   try {
-    const saved = await refreshQuotes(
+    await refreshQuotes(
       listings.filter((l) => !invalidated.has(l.id)),
       provider,
       now,
+      () => {
+        changed = true;
+      },
     );
-    if (saved > 0) changed = true;
   } catch (err) {
     // Plans without delayed quotes still value holdings at the last close.
     issues.push(issueFor("quotes", err));
@@ -260,28 +272,44 @@ async function runRefresh(
   return { mode: "provider", listings: listings.length, issues, changed };
 }
 
-const inFlight = new Map<number, Promise<RefreshResult>>();
+interface RunningRefresh {
+  run: Promise<RefreshResult>;
+  useReserve: boolean;
+}
+
+const inFlight = new Map<number, RunningRefresh>();
 
 /**
  * Refreshes what the user holds. Concurrent calls for one user share one run.
  * `useReserve` is for page opens: they may spend the calls the day's budget
- * keeps from background runs.
+ * keeps from background runs. One that finds a background run under way waits
+ * for it, and runs again with the reserve only if that one ran out of calls.
  */
 export function refreshForUser(
   userId: number,
   options: { provider?: MarketDataProvider | null; now?: number; useReserve?: boolean } = {},
 ): Promise<RefreshResult> {
+  const useReserve = options.useReserve ?? false;
   const running = inFlight.get(userId);
-  if (running) return running;
+  if (running && (running.useReserve || !useReserve)) return running.run;
   const provider = options.provider === undefined ? marketData() : options.provider;
-  const run = runRefresh(
-    userId,
-    provider,
-    options.now ?? Date.now(),
-    options.useReserve ?? false,
-  ).finally(() => {
-    inFlight.delete(userId);
+  const start = () => runRefresh(userId, provider, options.now ?? Date.now(), useReserve);
+  const run = running ? retryWithReserve(running.run, start) : start();
+  const entry: RunningRefresh = { run, useReserve };
+  entry.run = run.finally(() => {
+    // A page open may have queued its own run behind this one.
+    if (inFlight.get(userId) === entry) inFlight.delete(userId);
   });
-  inFlight.set(userId, run);
-  return run;
+  inFlight.set(userId, entry);
+  return entry.run;
+}
+
+async function retryWithReserve(
+  background: Promise<RefreshResult>,
+  start: () => Promise<RefreshResult>,
+): Promise<RefreshResult> {
+  const first = await background;
+  if (!first.issues.some((i) => i.code === "rate_limited")) return first;
+  const second = await start();
+  return { ...second, changed: first.changed || second.changed };
 }

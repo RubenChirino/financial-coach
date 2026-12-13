@@ -4,16 +4,17 @@ import { z } from "zod";
 import { isDay } from "../exchanges";
 import { normalizeSymbol } from "../symbols";
 import { errorForStatus, fetchText, ProviderError } from "./http";
-import type {
-  DailyBar,
-  DividendEvent,
-  IntradayBar,
-  IntradayInterval,
-  MarketDataProvider,
-  ProviderUsage,
-  Quote,
-  SplitEvent,
-  SymbolMatch,
+import {
+  type DailyBar,
+  type DividendEvent,
+  type IntradayBar,
+  type IntradayInterval,
+  type MarketDataProvider,
+  type ProviderUsage,
+  QUOTES_PER_REQUEST,
+  type Quote,
+  type SplitEvent,
+  type SymbolMatch,
 } from "./market-data";
 import { Throttle, withRetry } from "./throttle";
 
@@ -43,8 +44,6 @@ import { Throttle, withRetry } from "./throttle";
 const BASE_URL = "https://eodhd.com/api";
 /** ~6 requests a second at most: far under the 1200/minute limit. */
 const MIN_INTERVAL_MS = 170;
-/** Real-time quotes per request (the API accepts more; small batches fail less). */
-const QUOTE_BATCH = 15;
 
 const num = z.union([z.number(), z.string()]).transform((v, ctx) => {
   const n = typeof v === "number" ? v : Number(v);
@@ -248,8 +247,8 @@ export class EodhdProvider implements MarketDataProvider {
   async quotes(symbols: readonly string[]): Promise<Map<string, Quote>> {
     const out = new Map<string, Quote>();
     const clean = [...new Set(symbols.map((s) => normalizeSymbol(s)).filter((s) => s !== null))];
-    for (let i = 0; i < clean.length; i += QUOTE_BATCH) {
-      const batch = clean.slice(i, i + QUOTE_BATCH);
+    for (let i = 0; i < clean.length; i += QUOTES_PER_REQUEST) {
+      const batch = clean.slice(i, i + QUOTES_PER_REQUEST);
       const [first, ...rest] = batch;
       if (!first) continue;
       const params: Record<string, string> = rest.length > 0 ? { s: rest.join(",") } : {};

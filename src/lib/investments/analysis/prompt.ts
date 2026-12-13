@@ -128,7 +128,7 @@ function capsLine(spec: TierSpec): string {
 function tiltsLine(spec: TierSpec): string {
   const t = spec.tilts;
   return [
-    `core_equity: up to ${t.equityFunds} tilt funds, each ≤ ${fmtPct(t.equityMaxBps)} of the portfolio; the anchor keeps ≥ ${fmtPct(t.anchorMinShare)}% of the sleeve`,
+    `core_equity: up to ${t.equityFunds} tilt funds, each ≤ ${fmtPct(t.equityMaxBps)}% of the portfolio; the anchor keeps ≥ ${fmtPct(t.anchorMinShare)}% of the sleeve`,
     `fixed_income: up to ${t.bondFunds} tilt fund, ≤ ${fmtPct(t.bondMaxShare)}% of the sleeve`,
   ].join("; ");
 }
