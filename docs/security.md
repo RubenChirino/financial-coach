@@ -112,7 +112,9 @@ key. The separation between them is enforced by the app, not by cryptography:
   Nobody can reset the owner's PIN.
 - A PIN reset loses the id of the member's bank consents along with their data
   key, so the app stops using them but can't withdraw them at the provider.
-  They end on their own date, or when the member ends them from their bank.
+  They end on their own date, or when the member ends them from their bank. A
+  sync already running when the PIN is reset may still finish its requests to
+  the bank.
 - Only one person is signed in per browser at a time; switching person ends the
   session and reloads the page.
 - An install that has had several people must never run an older version of

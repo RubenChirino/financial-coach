@@ -199,14 +199,21 @@ export async function seedInvestments(
       .values(fxRows.slice(k, k + 500))
       .onConflictDoNothing();
 
-  // Trade at the stored prices: days that were already there kept theirs.
+  // Trade at the stored prices: days that were already there kept theirs,
+  // except the impossible ones (`bad_bar`), which nothing reads.
   const { and, asc, eq, gte } = await import("drizzle-orm");
   const since = iso(today - span * DAY_MS);
   const storedBars = (listingId: number): Promise<Bar[]> =>
     db
       .select({ day: investPriceBars.day, close: investPriceBars.close })
       .from(investPriceBars)
-      .where(and(eq(investPriceBars.listingId, listingId), gte(investPriceBars.day, since)))
+      .where(
+        and(
+          eq(investPriceBars.listingId, listingId),
+          eq(investPriceBars.badBar, false),
+          gte(investPriceBars.day, since),
+        ),
+      )
       .orderBy(asc(investPriceBars.day));
   etfBars = await storedBars(etf);
   stockBars = await storedBars(stock);

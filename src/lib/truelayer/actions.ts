@@ -82,7 +82,7 @@ export async function saveTrueLayerCredentialsAction(formData: FormData): Promis
     if (!clientId || !clientSecret) return { ok: false, error: "missingFields" };
 
     const creds: TrueLayerCredentials = { clientId, clientSecret, environment };
-    await saveTrueLayerCredentials(session.userId, session.encryptionKey, creds);
+    await saveTrueLayerCredentials(session, creds);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: humanizeError(err) };

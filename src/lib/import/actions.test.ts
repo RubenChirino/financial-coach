@@ -4,7 +4,12 @@ import { createTestDb } from "@/test/db-fixture";
 const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 const session = vi.hoisted(() => ({
-  current: null as null | { userId: number; isGuest: boolean; encryptionKey: Buffer },
+  current: null as null | {
+    userId: number;
+    isGuest: boolean;
+    encryptionKey: Buffer;
+    keySalt: string;
+  },
 }));
 vi.mock("@/lib/auth/session", () => ({ getCurrentSession: async () => session.current }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -28,7 +33,12 @@ beforeAll(() => {
 beforeEach(async () => {
   userId += 1;
   await fixture.db.insert(users).values({ id: userId, encryptionSalt: `s${userId}` });
-  session.current = { userId, isGuest: false, encryptionKey: Buffer.alloc(32, 7) };
+  session.current = {
+    userId,
+    isGuest: false,
+    encryptionKey: Buffer.alloc(32, 7),
+    keySalt: `s${userId}`,
+  };
 });
 
 async function imported(text: string) {

@@ -22,7 +22,11 @@ const sample = parseCsv(
 );
 
 async function importFor(userId: number, rows: ParsedCsvRow[], forceReimport = false) {
-  const { accountRowId } = await ensureImportedAccount({ userId, encryptionKey: KEY });
+  const { accountRowId } = await ensureImportedAccount({
+    userId,
+    encryptionKey: KEY,
+    keySalt: "salt",
+  });
   const res = await importParsedRows(rows, { userId, accountRowId, forceReimport });
   return { ...res, accountRowId };
 }
@@ -49,9 +53,9 @@ function row(i: number, overrides: Partial<ParsedCsvRow> = {}): ParsedCsvRow {
 
 beforeAll(async () => {
   await fixture.db.insert(users).values([
-    { id: USER_A, encryptionSalt: "a" },
-    { id: USER_B, encryptionSalt: "b" },
-    { id: USER_C, encryptionSalt: "c" },
+    { id: USER_A, encryptionSalt: "salt" },
+    { id: USER_B, encryptionSalt: "salt" },
+    { id: USER_C, encryptionSalt: "salt" },
   ]);
 });
 
@@ -100,7 +104,7 @@ describe("CSV import identity", () => {
   it("imports 5,000 rows in one go (above SQLite's bound-variable limit for one INSERT)", async () => {
     const big = Array.from({ length: 5_000 }, (_, i) => row(i));
     const userId = 4;
-    await fixture.db.insert(users).values({ id: userId, encryptionSalt: "d" });
+    await fixture.db.insert(users).values({ id: userId, encryptionSalt: "salt" });
     const res = await importFor(userId, big);
     expect(res.inserted).toBe(5_000);
     expect(await countFor(userId)).toBe(5_000);
@@ -111,15 +115,27 @@ describe("manual entries keep each account in one currency", () => {
   const USER = 42;
 
   beforeAll(async () => {
-    await fixture.db.insert(users).values({ id: USER, encryptionSalt: "manual" });
+    await fixture.db.insert(users).values({ id: USER, encryptionSalt: "salt" });
   });
 
   it("makes one account when two first entries in a currency arrive at once", async () => {
     const OTHER = 43;
-    await fixture.db.insert(users).values({ id: OTHER, encryptionSalt: "race" });
-    await ensureManualAccount({ userId: OTHER, encryptionKey: KEY, currency: "EUR" });
+    await fixture.db.insert(users).values({ id: OTHER, encryptionSalt: "salt" });
+    await ensureManualAccount({
+      userId: OTHER,
+      encryptionKey: KEY,
+      keySalt: "salt",
+      currency: "EUR",
+    });
     const both = await Promise.all(
-      [0, 1].map(() => ensureManualAccount({ userId: OTHER, encryptionKey: KEY, currency: "CHF" })),
+      [0, 1].map(() =>
+        ensureManualAccount({
+          userId: OTHER,
+          encryptionKey: KEY,
+          keySalt: "salt",
+          currency: "CHF",
+        }),
+      ),
     );
     expect(both[0]?.accountRowId).toBe(both[1]?.accountRowId);
     const { accounts } = await import("@/db/schema");
@@ -133,7 +149,7 @@ describe("manual entries keep each account in one currency", () => {
   it("puts an entry in another currency in that currency's own account", async () => {
     const { accounts } = await import("@/db/schema");
     const ensure = (currency: string) =>
-      ensureManualAccount({ userId: USER, encryptionKey: KEY, currency });
+      ensureManualAccount({ userId: USER, encryptionKey: KEY, keySalt: "salt", currency });
     const eur = await ensure("EUR");
     const usd = await ensure("usd");
     expect(usd.accountRowId).not.toBe(eur.accountRowId);
@@ -157,23 +173,37 @@ describe("files imported before currencies had their own account", () => {
   const USER = 44;
 
   beforeAll(async () => {
-    await fixture.db.insert(users).values({ id: USER, encryptionSalt: "legacy" });
+    await fixture.db.insert(users).values({ id: USER, encryptionSalt: "salt" });
   });
 
   it("imports a USD file again into the shared account that already has its rows", async () => {
     const usd = [0, 1, 2].map((i) => row(i, { currency: "USD", merchant: `Diner ${i}` }));
     // How it went before: a USD file, then a EUR one, both in the shared account.
-    const shared = await ensureImportedAccount({ userId: USER, encryptionKey: KEY });
+    const shared = await ensureImportedAccount({
+      userId: USER,
+      encryptionKey: KEY,
+      keySalt: "salt",
+    });
     await importParsedRows(usd, { userId: USER, accountRowId: shared.accountRowId });
     await importParsedRows([row(9)], { userId: USER, accountRowId: shared.accountRowId });
 
-    const again = await ensureManualAccount({ userId: USER, encryptionKey: KEY, currency: "USD" });
+    const again = await ensureManualAccount({
+      userId: USER,
+      encryptionKey: KEY,
+      keySalt: "salt",
+      currency: "USD",
+    });
     expect(again.accountRowId).toBe(shared.accountRowId);
     const res = await importParsedRows(usd, { userId: USER, accountRowId: again.accountRowId });
     expect(res.inserted).toBe(0);
     expect(await countFor(USER)).toBe(4);
     // A currency it never had still gets its own account.
-    const gbp = await ensureManualAccount({ userId: USER, encryptionKey: KEY, currency: "GBP" });
+    const gbp = await ensureManualAccount({
+      userId: USER,
+      encryptionKey: KEY,
+      keySalt: "salt",
+      currency: "GBP",
+    });
     expect(gbp.accountRowId).not.toBe(shared.accountRowId);
   });
 });
@@ -184,7 +214,7 @@ describe("imported accounts keep no plaintext IBAN", () => {
   const USER = 41;
 
   beforeAll(async () => {
-    await fixture.db.insert(users).values({ id: USER, encryptionSalt: "iban" });
+    await fixture.db.insert(users).values({ id: USER, encryptionSalt: "salt" });
   });
 
   async function accountRow(id: number) {
@@ -196,9 +226,24 @@ describe("imported accounts keep no plaintext IBAN", () => {
 
   it("stores a masked name and a digest, and finds the account again by digest", async () => {
     const { decryptField, FIELD } = await import("@/lib/crypto");
-    const first = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban: IBAN });
-    const again = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban: IBAN });
-    const other = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban: OTHER });
+    const first = await ensureImportedAccount({
+      userId: USER,
+      encryptionKey: KEY,
+      keySalt: "salt",
+      iban: IBAN,
+    });
+    const again = await ensureImportedAccount({
+      userId: USER,
+      encryptionKey: KEY,
+      keySalt: "salt",
+      iban: IBAN,
+    });
+    const other = await ensureImportedAccount({
+      userId: USER,
+      encryptionKey: KEY,
+      keySalt: "salt",
+      iban: OTHER,
+    });
     expect(again.accountRowId).toBe(first.accountRowId);
     expect(other.accountRowId).not.toBe(first.accountRowId);
 
@@ -215,6 +260,7 @@ describe("imported accounts keep no plaintext IBAN", () => {
     const created = await ensureImportedAccount({
       userId: USER,
       encryptionKey: KEY,
+      keySalt: "salt",
       iban: legacyIban,
     });
     await fixture.db
@@ -225,6 +271,7 @@ describe("imported accounts keep no plaintext IBAN", () => {
     const found = await ensureImportedAccount({
       userId: USER,
       encryptionKey: KEY,
+      keySalt: "salt",
       iban: legacyIban,
     });
     expect(found.accountRowId).toBe(created.accountRowId);
@@ -236,13 +283,23 @@ describe("imported accounts keep no plaintext IBAN", () => {
   it("adopts an account masked by the script (no digest yet)", async () => {
     const { accounts } = await import("@/db/schema");
     const iban = "ES6621000418401234567891";
-    const created = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban });
+    const created = await ensureImportedAccount({
+      userId: USER,
+      encryptionKey: KEY,
+      keySalt: "salt",
+      iban,
+    });
     await fixture.db
       .update(accounts)
       .set({ ibanHash: null })
       .where(eq(accounts.id, created.accountRowId));
 
-    const found = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban });
+    const found = await ensureImportedAccount({
+      userId: USER,
+      encryptionKey: KEY,
+      keySalt: "salt",
+      iban,
+    });
     expect(found.accountRowId).toBe(created.accountRowId);
     expect((await accountRow(found.accountRowId)).ibanHash).not.toBeNull();
   });
@@ -252,17 +309,32 @@ describe("imported accounts keep no plaintext IBAN", () => {
     // Synthetic numbers that both mask to "ES13 •••• 1234".
     const a = "ES1321000000610000001234";
     const b = "ES1321000010310000001234";
-    const first = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban: a });
+    const first = await ensureImportedAccount({
+      userId: USER,
+      encryptionKey: KEY,
+      keySalt: "salt",
+      iban: a,
+    });
     await fixture.db
       .update(accounts)
       .set({ ibanHash: null })
       .where(eq(accounts.id, first.accountRowId));
 
-    const other = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban: b });
+    const other = await ensureImportedAccount({
+      userId: USER,
+      encryptionKey: KEY,
+      keySalt: "salt",
+      iban: b,
+    });
     expect(other.accountRowId).not.toBe(first.accountRowId);
     expect((await accountRow(first.accountRowId)).ibanHash).toBeNull();
 
-    const again = await ensureImportedAccount({ userId: USER, encryptionKey: KEY, iban: a });
+    const again = await ensureImportedAccount({
+      userId: USER,
+      encryptionKey: KEY,
+      keySalt: "salt",
+      iban: a,
+    });
     expect(again.accountRowId).toBe(first.accountRowId);
     expect((await accountRow(first.accountRowId)).ibanHash).not.toBe(
       (await accountRow(other.accountRowId)).ibanHash,

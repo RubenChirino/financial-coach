@@ -53,6 +53,12 @@ export { INACTIVITY_MS, SESSION_COOKIE };
 export interface SessionData {
   userId: number;
   encryptionKey: Buffer;
+  /**
+   * `users.encryption_salt` as read with the key. Only a PIN reset changes
+   * it, together with the key, so a write can require that it still holds
+   * (`encryptWhileCurrent`).
+   */
+  keySalt: string;
   createdAt: number;
   lastActivityAt: number;
   /** The session row this came from; none for an OAuth user, whose session is a JWT. */
@@ -213,7 +219,11 @@ export async function getSessionByToken(token: string | undefined): Promise<Sess
   if (!token) return null;
   const tokenHash = hashToken(token);
   const [found] = await db
-    .select({ session: sessions, mustChangePin: users.mustChangePin })
+    .select({
+      session: sessions,
+      mustChangePin: users.mustChangePin,
+      keySalt: users.encryptionSalt,
+    })
     .from(sessions)
     .leftJoin(users, eq(users.id, sessions.userId))
     .where(eq(sessions.tokenHash, tokenHash))
@@ -250,6 +260,7 @@ export async function getSessionByToken(token: string | undefined): Promise<Sess
   return {
     userId: row.userId,
     encryptionKey,
+    keySalt: found.keySalt ?? "",
     createdAt: row.createdAt.getTime(),
     lastActivityAt: activityAt,
     tokenHash,
@@ -421,6 +432,7 @@ async function getOAuthSession(): Promise<SessionData | null> {
   return {
     userId,
     encryptionKey,
+    keySalt: userRow.encryptionSalt,
     createdAt: now,
     lastActivityAt: now,
   };

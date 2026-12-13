@@ -10,7 +10,8 @@ import {
   IMPORTED_INSTITUTION_GCID,
   IMPORTED_REFERENCE,
 } from "@/lib/accounts/local-institutions";
-import { decryptField, encryptField, FIELD } from "@/lib/crypto";
+import { encryptWhileCurrent, type KeyHolder } from "@/lib/auth/key-guard";
+import { decryptField, FIELD } from "@/lib/crypto";
 import { formatIban, maskAccountNumber } from "@/lib/format/iban";
 import { upsertInstitution } from "@/lib/ingest/institutions";
 import { type IngestRow, ingestTransactions } from "@/lib/ingest/pipeline";
@@ -54,13 +55,12 @@ export interface EnsureImportedAccountResult {
  * an account is still found by that name, and is then renamed to the masked
  * form and given its digest, so the plaintext IBAN leaves the database on the
  * next import from that account.
+ *
+ * Throws (see `encryptWhileCurrent`) if a PIN reset replaced the key meanwhile.
  */
-export async function ensureImportedAccount(opts: {
-  userId: number;
-  encryptionKey: Buffer;
-  iban?: string | null;
-  currency?: string | null;
-}): Promise<EnsureImportedAccountResult> {
+export async function ensureImportedAccount(
+  opts: KeyHolder & { iban?: string | null; currency?: string | null },
+): Promise<EnsureImportedAccountResult> {
   const { userId } = opts;
   const institutionRowId = await upsertInstitution({
     providerInstitutionId: IMPORTED_INSTITUTION_GCID,
@@ -91,9 +91,9 @@ export async function ensureImportedAccount(opts: {
         .values({
           userId,
           institutionId: institutionRowId,
-          providerRequisitionId: encryptField(
+          providerRequisitionId: encryptWhileCurrent(
             IMPORTED_REFERENCE,
-            opts.encryptionKey,
+            opts,
             FIELD.requisitionRef,
           ),
           status: "linked",
@@ -138,7 +138,7 @@ export async function ensureImportedAccount(opts: {
           name: accountName,
           ibanHash,
           // The number again: after a PIN reset the stored one was `DETACHED_REF`.
-          providerAccountId: encryptField(opts.iban, opts.encryptionKey, FIELD.accountRef),
+          providerAccountId: encryptWhileCurrent(opts.iban, opts, FIELD.accountRef),
         })
         .where(
           and(
@@ -163,9 +163,9 @@ export async function ensureImportedAccount(opts: {
         .values({
           userId,
           requisitionId: requisitionRowId,
-          providerAccountId: encryptField(
+          providerAccountId: encryptWhileCurrent(
             opts.iban ?? IMPORTED_ACCOUNT_PLACEHOLDER,
-            opts.encryptionKey,
+            opts,
             FIELD.accountRef,
           ),
           ibanLast4,
@@ -197,11 +197,9 @@ export async function ensureImportedAccount(opts: {
  * matched per account) instead of adding them twice elsewhere. `currency` in
  * the result is the account's own, which differs from the rows' there.
  */
-export async function ensureManualAccount(opts: {
-  userId: number;
-  encryptionKey: Buffer;
-  currency: string;
-}): Promise<EnsureImportedAccountResult & { currency: string }> {
+export async function ensureManualAccount(
+  opts: KeyHolder & { currency: string },
+): Promise<EnsureImportedAccountResult & { currency: string }> {
   const currency = opts.currency.toUpperCase();
   const shared = await ensureImportedAccount({ ...opts, currency });
   const [row] = await db
@@ -248,9 +246,9 @@ export async function ensureManualAccount(opts: {
         .values({
           userId: opts.userId,
           requisitionId: shared.requisitionRowId,
-          providerAccountId: encryptField(
+          providerAccountId: encryptWhileCurrent(
             `${IMPORTED_ACCOUNT_PLACEHOLDER}:${currency}`,
-            opts.encryptionKey,
+            opts,
             FIELD.accountRef,
           ),
           ibanLast4: null,
@@ -288,12 +286,12 @@ interface LegacyAccount {
  * account number decrypts to this IBAN. Returns the row as read, for the
  * caller to claim, or null.
  *
- * One exception: an account whose number a PIN reset took (`DETACHED_REF`,
- * or a value that doesn't open with this key: an import already running
- * during the reset wrote it, digest included, with the old one). The masked
- * name is all that is left of it, so it is adopted when it is the only such account under this mask; otherwise the
- * statement opens a new account, since a wrong merge would be worse than a
- * second one.
+ * One exception: an account whose number a PIN reset took (`DETACHED_REF`).
+ * The masked name is all that is left of it, so it is adopted when it is the
+ * only such account under this mask; otherwise the statement opens a new
+ * account, since a wrong merge would be worse than a second one. A value that
+ * doesn't open is never one: a request from before a reset sees those where
+ * the new key was already used.
  */
 async function findLegacyAccount(opts: {
   where: SQL | undefined;
@@ -323,7 +321,7 @@ async function findLegacyAccount(opts: {
     try {
       stored = decryptField(c.providerAccountId, opts.encryptionKey, FIELD.accountRef);
     } catch {
-      stored = DETACHED_REF;
+      continue;
     }
     if (stored === DETACHED_REF) detached.push(c);
     else if (normalizeAccountNumber(stored) === wanted) return c;

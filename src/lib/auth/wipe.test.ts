@@ -67,6 +67,7 @@ async function seed() {
   const { accountRowId } = await ensureImportedAccount({
     userId: USER,
     encryptionKey: Buffer.alloc(32, 7),
+    keySalt: "a",
   });
   await fixture.db.insert(transactions).values({
     userId: USER,

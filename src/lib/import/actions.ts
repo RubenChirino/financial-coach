@@ -3,6 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { revalidatePath } from "next/cache";
+import type { KeyHolder } from "@/lib/auth/key-guard";
 import { isRemovedPerson } from "@/lib/auth/removed";
 import { getCurrentSession } from "@/lib/auth/session";
 import { llmRefusalCode, resolveModelForUser } from "@/lib/llm/gateway";
@@ -166,7 +167,7 @@ async function resolveParse(
  * kept in another currency. The header's balance is its own currency's.
  */
 async function accountsWithoutIban(
-  session: { userId: number; encryptionKey: Buffer },
+  session: KeyHolder,
   rows: readonly { currency: string }[],
   meta: { currency: string | null; balanceCents: number | null },
 ) {
@@ -220,6 +221,7 @@ async function runImport(text: string, opts: RunImportOptions = {}): Promise<Imp
           ...(await ensureImportedAccount({
             userId: session.userId,
             encryptionKey: session.encryptionKey,
+            keySalt: session.keySalt,
             iban: meta.iban,
             currency: meta.currency,
           })),

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { type NextRequest, NextResponse } from "next/server";
@@ -19,7 +20,8 @@ import { guardCsrf } from "@/lib/security/csrf";
  *      written unless its authentication tag verifies. A plain SQLite file
  *      (backups from before encryption) is still accepted. Either way the
  *      result must carry the SQLite magic header (`SQLite format 3\0`).
- *   2. Write the upload to `data/financial-coach.db.restore` (staging).
+ *   2. Write the upload to `data/financial-coach.db.restore` (staging), if the
+ *      person is still the owner once it is all here.
  *   3. On success, write a marker file `.restore-pending` and rely on the
  *      server operator restarting the process — we do NOT hot-swap the open
  *      DB handle because the pragma options (WAL, foreign_keys) are bound to
@@ -94,7 +96,19 @@ export async function POST(req: NextRequest) {
   const dataDir = path.resolve(process.cwd(), "data");
   if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const stagingPath = path.join(dataDir, "financial-coach.db.restore");
-  await fs.promises.writeFile(stagingPath, bytes, { mode: 0o600 });
+  // Written aside, then put in place only if they are still the owner: the
+  // upload can take minutes, and after a handover it must not replace the file
+  // the new owner staged. Nothing is awaited between the check and the rename.
+  const uploadPath = `${stagingPath}.${randomUUID()}`;
+  try {
+    await fs.promises.writeFile(uploadPath, bytes, { mode: 0o600 });
+    if (!(await isOwner(session.userId))) {
+      return NextResponse.json({ error: "owner_only" }, { status: 403 });
+    }
+    fs.renameSync(uploadPath, stagingPath);
+  } finally {
+    await fs.promises.rm(uploadPath, { force: true });
+  }
   await fs.promises.writeFile(path.join(dataDir, ".restore-pending"), new Date().toISOString(), {
     mode: 0o600,
   });

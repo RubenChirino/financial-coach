@@ -631,8 +631,10 @@ async function seedPerson(userId: number) {
     })
     .returning({ id: s.categories.id });
   const categoryId = cat?.id ?? 0;
+  const [person] = await fixture.db.select().from(s.users).where(eq(s.users.id, userId));
   const { accountRowId } = await ensureImportedAccount({
     userId,
+    keySalt: person?.encryptionSalt ?? "",
     encryptionKey: Buffer.alloc(32, userId),
   });
   const [batch] = await fixture.db

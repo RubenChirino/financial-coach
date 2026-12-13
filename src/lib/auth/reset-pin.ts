@@ -42,10 +42,9 @@ import { pinVerifier } from "./pin";
  *
  * It is all one batch: refused, it changes nothing, their sessions included.
  * A request of theirs that was already running keeps the old key in memory.
- * Choosing a PIN with it is refused (`chooseOwnPinAction`), and a row it
- * still writes can't be read, which counts as detached: the next import of
- * that statement takes the account over, a bank is linked again, and a
- * provider key is entered again.
+ * Choosing a PIN with it is refused (`chooseOwnPinAction`), and so is
+ * importing or saving a provider key (`encryptWhileCurrent`). A bank link it
+ * still finishes can't be read: it doesn't sync until the bank is linked again.
  *
  * They are signed out everywhere and choose their own PIN on the next unlock
  * (`must_change_pin`), since the owner knows this one.

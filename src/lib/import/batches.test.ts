@@ -80,11 +80,13 @@ beforeEach(async () => {
   await fixture.client.execute("DELETE FROM accounts");
   await fixture.client.execute("DELETE FROM users");
   await fixture.db.insert(users).values([
-    { id: USER_A, encryptionSalt: "a" },
-    { id: USER_B, encryptionSalt: "b" },
+    { id: USER_A, encryptionSalt: "salt" },
+    { id: USER_B, encryptionSalt: "salt" },
   ]);
-  accountA = (await ensureImportedAccount({ userId: USER_A, encryptionKey: KEY })).accountRowId;
-  accountB = (await ensureImportedAccount({ userId: USER_B, encryptionKey: KEY })).accountRowId;
+  accountA = (await ensureImportedAccount({ userId: USER_A, encryptionKey: KEY, keySalt: "salt" }))
+    .accountRowId;
+  accountB = (await ensureImportedAccount({ userId: USER_B, encryptionKey: KEY, keySalt: "salt" }))
+    .accountRowId;
 });
 
 describe("deleteImportBatch", () => {

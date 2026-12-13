@@ -58,8 +58,8 @@ beforeEach(async () => {
     await fixture.client.execute(`DELETE FROM ${t}`);
   }
   await fixture.db.insert(users).values([
-    { id: USER, encryptionSalt: "a" },
-    { id: OTHER, encryptionSalt: "b" },
+    { id: USER, encryptionSalt: "salt" },
+    { id: OTHER, encryptionSalt: "salt" },
   ]);
   for (const slug of ["groceries", "subscriptions", "other", "bank_fees"]) {
     const [row] = await fixture.db
@@ -76,8 +76,8 @@ beforeEach(async () => {
     categoryId: cat.other ?? 0,
     priority: 10,
   });
-  await ensureImportedAccount({ userId: USER, encryptionKey: KEY });
-  await ensureImportedAccount({ userId: OTHER, encryptionKey: KEY });
+  await ensureImportedAccount({ userId: USER, encryptionKey: KEY, keySalt: "salt" });
+  await ensureImportedAccount({ userId: OTHER, encryptionKey: KEY, keySalt: "salt" });
 
   await seedTx(USER, "Mercadona", cat.other ?? null, null); // keyword → groceries
   await seedTx(USER, "Netflix", cat.other ?? null, 100, "user"); // manual pick: untouched

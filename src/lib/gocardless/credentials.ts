@@ -3,9 +3,9 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { providerCredentials } from "@/db/schema";
-import { encryptField, FIELD } from "@/lib/crypto";
+import { encryptWhileCurrent, type KeyHolder } from "@/lib/auth/key-guard";
+import { decryptField, FIELD } from "@/lib/crypto";
 import { env } from "@/lib/env";
-import { readStoredCredentials } from "@/lib/providers/stored-credentials";
 import type { GoCardlessCredentials } from "./client";
 
 const PROVIDER = "gocardless";
@@ -30,8 +30,9 @@ export async function loadGoCardlessCredentials(
     .where(and(eq(providerCredentials.userId, userId), eq(providerCredentials.provider, PROVIDER)))
     .limit(1);
 
-  const raw = row[0] && readStoredCredentials(row[0].encryptedKey, encryptionKey);
-  if (raw) {
+  const stored = row[0];
+  if (stored) {
+    const raw = decryptField(stored.encryptedKey, encryptionKey, FIELD.providerCredentials);
     const parsed = JSON.parse(raw) as StoredCreds;
     if (parsed.secretId && parsed.secretKey) {
       return { secretId: parsed.secretId, secretKey: parsed.secretKey };
@@ -45,31 +46,20 @@ export async function loadGoCardlessCredentials(
   return null;
 }
 
+/** Refused (see `encryptWhileCurrent`) if a PIN reset replaced the key meanwhile. */
 export async function saveGoCardlessCredentials(
-  userId: number,
-  encryptionKey: Buffer,
+  holder: KeyHolder,
   creds: GoCardlessCredentials,
 ): Promise<void> {
   const payload = JSON.stringify({ secretId: creds.secretId, secretKey: creds.secretKey });
-  const ciphertext = encryptField(payload, encryptionKey, FIELD.providerCredentials);
-  const existing = await db
-    .select({ id: providerCredentials.id })
-    .from(providerCredentials)
-    .where(and(eq(providerCredentials.userId, userId), eq(providerCredentials.provider, PROVIDER)))
-    .limit(1);
-
-  if (existing[0]) {
-    await db
-      .update(providerCredentials)
-      .set({ encryptedKey: ciphertext, updatedAt: new Date() })
-      .where(eq(providerCredentials.id, existing[0].id));
-    return;
-  }
-  await db.insert(providerCredentials).values({
-    userId,
-    provider: PROVIDER,
-    encryptedKey: ciphertext,
-  });
+  const encryptedKey = encryptWhileCurrent(payload, holder, FIELD.providerCredentials);
+  await db
+    .insert(providerCredentials)
+    .values({ userId: holder.userId, provider: PROVIDER, encryptedKey })
+    .onConflictDoUpdate({
+      target: [providerCredentials.userId, providerCredentials.provider],
+      set: { encryptedKey, updatedAt: new Date() },
+    });
 }
 
 export async function deleteGoCardlessCredentials(userId: number): Promise<void> {

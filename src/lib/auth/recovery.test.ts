@@ -75,7 +75,8 @@ const { loadTrueLayerCredentials, saveTrueLayerCredentials } = await import(
   "@/lib/truelayer/credentials"
 );
 const { _resetAll } = await import("@/lib/security/rate-limit");
-const { ensureImportedAccount } = await import("@/lib/import/ingest");
+const { ensureImportedAccount, ensureManualAccount } = await import("@/lib/import/ingest");
+const { isRemovedPerson } = await import("./removed");
 
 function form(fields: Record<string, string | number>): FormData {
   const fd = new FormData();
@@ -205,9 +206,11 @@ async function giveBankData(userId: number, key: Buffer) {
     requisitionId: bank?.id ?? 0,
     payload: encryptField("{}", key, FIELD.linkChoicePayload),
   });
+  const [person] = await fixture.db.select().from(s.users).where(eq(s.users.id, userId));
   const { accountRowId: importedId } = await ensureImportedAccount({
     userId,
     encryptionKey: key,
+    keySalt: person?.encryptionSalt ?? "",
     iban: "ES9121000418450200051332",
   });
   return { bankRequisition: bank?.id ?? 0, bankAccount: bankAccount?.id ?? 0, importedId };
@@ -318,10 +321,10 @@ describe("resetting a member's PIN", () => {
     await reset(maria);
 
     await signInAs(maria, NEW_PIN);
-    const key = (await session()).encryptionKey;
+    const current = await session();
+    const key = current.encryptionKey;
     const again = await ensureImportedAccount({
-      userId: maria,
-      encryptionKey: key,
+      ...current,
       iban: "ES9121000418450200051332",
     });
     expect(again.accountRowId).toBe(importedId);
@@ -336,16 +339,14 @@ describe("resetting a member's PIN", () => {
     const owner = await setupOwner();
     const maria = await addMember(owner);
     await signInAs(maria, MEMBER_PIN);
-    const key = (await session()).encryptionKey;
+    const before = await session();
     const first = await ensureImportedAccount({
-      userId: maria,
-      encryptionKey: key,
+      ...before,
       iban: "ES9121000418450200051332",
     });
     // Same mask ("ES91 •••• 1332"), another account.
     const second = await ensureImportedAccount({
-      userId: maria,
-      encryptionKey: key,
+      ...before,
       iban: "ES9100490001500000001332",
     });
     expect(second.accountRowId).not.toBe(first.accountRowId);
@@ -354,8 +355,7 @@ describe("resetting a member's PIN", () => {
 
     await signInAs(maria, NEW_PIN);
     const third = await ensureImportedAccount({
-      userId: maria,
-      encryptionKey: (await session()).encryptionKey,
+      ...(await session()),
       iban: "ES9121000418450200051332",
     });
     expect([first.accountRowId, second.accountRowId]).not.toContain(third.accountRowId);
@@ -370,10 +370,11 @@ describe("resetting a member's PIN", () => {
     await reset(maria);
 
     await signInAs(maria, NEW_PIN);
-    const encryptionKey = (await session()).encryptionKey;
+    const current = await session();
+    const { encryptionKey } = current;
     const ibans = ["ES9121000418450200051332", "ES9100490001500000001332"] as const;
     const [a, b] = await Promise.all(
-      ibans.map((iban) => ensureImportedAccount({ userId: maria, encryptionKey, iban })),
+      ibans.map((iban) => ensureImportedAccount({ ...current, iban })),
     );
     expect(a?.accountRowId).not.toBe(b?.accountRowId);
     for (const [i, res] of [a, b].entries()) {
@@ -387,44 +388,65 @@ describe("resetting a member's PIN", () => {
     }
   });
 
-  it("takes over the account an import under way during the reset left behind", async () => {
+  it("refuses what an import still running with the old key would write", async () => {
     const owner = await setupOwner();
     const maria = await addMember(owner);
     await signInAs(maria, MEMBER_PIN);
-    const oldKey = (await session()).encryptionKey;
+    const old = await session();
+    const { importedId } = await giveBankData(maria, old.encryptionKey);
     await signInAs(owner, OWNER_PIN);
     await reset(maria);
+    const refused = async (work: Promise<unknown>) =>
+      expect(isRemovedPerson(await work.catch((err: unknown) => err))).toBe(true);
     const iban = "ES9121000418450200051332";
-    const late = await ensureImportedAccount({ userId: maria, encryptionKey: oldKey, iban });
+    // Same mask ("ES91 •••• 1332"), another account.
+    const other = "ES9100490001500000001332";
 
+    const afterReset = await rowsOf(maria);
+    await refused(ensureImportedAccount({ ...old, iban }));
+    await refused(ensureImportedAccount({ ...old, iban: "ES7921000813610123456789" }));
+    await refused(ensureManualAccount({ ...old, currency: "EUR" }));
+    expect(await rowsOf(maria)).toEqual(afterReset);
+
+    // Also once the account was taken back with the new key.
     await signInAs(maria, NEW_PIN);
-    const encryptionKey = (await session()).encryptionKey;
-    const again = await ensureImportedAccount({ userId: maria, encryptionKey, iban });
-    expect(again.accountRowId).toBe(late.accountRowId);
-    const [row] = (await rowsOf(maria)).accounts;
-    expect(decryptField(row?.providerAccountId ?? "", encryptionKey, FIELD.accountRef)).toBe(iban);
+    const again = await ensureImportedAccount({ ...(await session()), iban });
+    expect(again.accountRowId).toBe(importedId);
+    const taken = await rowsOf(maria);
+    await refused(ensureImportedAccount({ ...old, iban: other }));
+    expect(await rowsOf(maria)).toEqual(taken);
   });
 
-  it("treats bank credentials saved with the old key as missing, to enter again", async () => {
+  it("doesn't let a save with the old key replace the provider keys saved since", async () => {
     const owner = await setupOwner();
     const maria = await addMember(owner);
     await signInAs(maria, MEMBER_PIN);
-    const oldKey = (await session()).encryptionKey;
+    const old = await session();
     await signInAs(owner, OWNER_PIN);
     await reset(maria);
     const gc = { secretId: "id", secretKey: "key" };
     const tl = { clientId: "id", clientSecret: "secret", environment: "sandbox" as const };
-    await saveGoCardlessCredentials(maria, oldKey, gc);
-    await saveTrueLayerCredentials(maria, oldKey, tl);
+    const refused = async (work: Promise<unknown>) =>
+      expect(isRemovedPerson(await work.catch((err: unknown) => err))).toBe(true);
+    const saveOld = async () => {
+      await refused(saveGoCardlessCredentials(old, { ...gc, secretId: "old" }));
+      await refused(saveTrueLayerCredentials(old, { ...tl, clientId: "old" }));
+    };
 
+    await saveOld();
     await signInAs(maria, NEW_PIN);
-    const key = (await session()).encryptionKey;
-    expect(await loadGoCardlessCredentials(maria, key)).toBeNull();
-    expect(await loadTrueLayerCredentials(maria, key)).toBeNull();
-    await saveGoCardlessCredentials(maria, key, gc);
-    await saveTrueLayerCredentials(maria, key, tl);
-    expect(await loadGoCardlessCredentials(maria, key)).toEqual(gc);
-    expect(await loadTrueLayerCredentials(maria, key)).toEqual(tl);
+    const current = await session();
+    expect(await loadGoCardlessCredentials(maria, current.encryptionKey)).toBeNull();
+    expect(await loadTrueLayerCredentials(maria, current.encryptionKey)).toBeNull();
+
+    // Saved twice: the second replaces the first.
+    await saveGoCardlessCredentials(current, { ...gc, secretId: "first" });
+    await saveTrueLayerCredentials(current, { ...tl, clientId: "first" });
+    await saveGoCardlessCredentials(current, gc);
+    await saveTrueLayerCredentials(current, tl);
+    await saveOld();
+    expect(await loadGoCardlessCredentials(maria, current.encryptionKey)).toEqual(gc);
+    expect(await loadTrueLayerCredentials(maria, current.encryptionKey)).toEqual(tl);
   });
 
   it("is not undone by a PIN choice that was already under way", async () => {

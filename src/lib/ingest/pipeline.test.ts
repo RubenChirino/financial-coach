@@ -7,7 +7,12 @@ vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 
 // Manual entry reads the session and revalidates Next paths.
 const sessionState = vi.hoisted(() => ({
-  current: null as null | { userId: number; isGuest: boolean; encryptionKey: Buffer },
+  current: null as null | {
+    userId: number;
+    isGuest: boolean;
+    encryptionKey: Buffer;
+    keySalt: string;
+  },
 }));
 vi.mock("@/lib/auth/session", () => ({ getCurrentSession: async () => sessionState.current }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -89,7 +94,12 @@ beforeAll(async () => {
 });
 
 async function importedAccount(userId: number, iban?: string): Promise<number> {
-  const { accountRowId } = await ensureImportedAccount({ userId, encryptionKey: KEY, iban });
+  const { accountRowId } = await ensureImportedAccount({
+    userId,
+    encryptionKey: KEY,
+    keySalt: `salt-${userId}`,
+    iban,
+  });
   return accountRowId;
 }
 
@@ -442,7 +452,12 @@ const sources: Record<"csv" | "gocardless" | "truelayer" | "manual", () => Promi
   },
 
   async manual() {
-    sessionState.current = { userId: U.manual, isGuest: false, encryptionKey: KEY };
+    sessionState.current = {
+      userId: U.manual,
+      isGuest: false,
+      encryptionKey: KEY,
+      keySalt: `salt-${U.manual}`,
+    };
     try {
       for (const l of LOGICAL) {
         const res = await addManualTransactionAction({
@@ -650,7 +665,12 @@ describe("balances", () => {
         },
       ],
     });
-    sessionState.current = { userId, isGuest: false, encryptionKey: KEY };
+    sessionState.current = {
+      userId,
+      isGuest: false,
+      encryptionKey: KEY,
+      keySalt: `salt-${userId}`,
+    };
     const entry = {
       submissionId: randomUUID(),
       date: isoDay(0),

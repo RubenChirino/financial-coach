@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { unlessRemoved } from "@/lib/auth/removed";
 import { getCurrentSession } from "@/lib/auth/session";
 import { isCurrencyCode } from "@/lib/currency/iso";
 import { ensureManualAccount } from "@/lib/import/ingest";
@@ -49,43 +50,46 @@ export async function addManualTransactionAction(input: {
     return { ok: false, error: "missingDescription" };
   }
 
-  // Its own currency's account: a balance adds up rows of one currency only.
-  const { accountRowId } = await ensureManualAccount({
-    userId: session.userId,
-    encryptionKey: session.encryptionKey,
-    currency: input.currency,
+  return unlessRemoved(async () => {
+    // Its own currency's account: a balance adds up rows of one currency only.
+    const { accountRowId } = await ensureManualAccount({
+      userId: session.userId,
+      encryptionKey: session.encryptionKey,
+      keySalt: session.keySalt,
+      currency: input.currency,
+    });
+
+    const bookingDate = new Date(`${input.date}T12:00:00Z`);
+
+    await ingestTransactions({
+      userId: session.userId,
+      source: "manual",
+      accounts: [
+        {
+          accountId: accountRowId,
+          balance: { mode: "add" },
+          rows: [
+            {
+              // "manual:" prefix + UUID makes it recognisable in debug queries.
+              externalId: `manual:${input.submissionId.toLowerCase()}`,
+              bookingDate,
+              amountCents: input.amountCents,
+              currency: input.currency.toUpperCase(),
+              merchantName: input.merchant.trim() || null,
+              rawDescription: input.description.trim(),
+              categoryId: input.categoryId ?? null,
+              confidence: input.categoryId != null ? 100 : null,
+              needsReview: false,
+            },
+          ],
+        },
+      ],
+    });
+
+    revalidatePath("/");
+    revalidatePath("/transactions");
+    revalidatePath("/import");
+
+    return { ok: true };
   });
-
-  const bookingDate = new Date(`${input.date}T12:00:00Z`);
-
-  await ingestTransactions({
-    userId: session.userId,
-    source: "manual",
-    accounts: [
-      {
-        accountId: accountRowId,
-        balance: { mode: "add" },
-        rows: [
-          {
-            // "manual:" prefix + UUID makes it recognisable in debug queries.
-            externalId: `manual:${input.submissionId.toLowerCase()}`,
-            bookingDate,
-            amountCents: input.amountCents,
-            currency: input.currency.toUpperCase(),
-            merchantName: input.merchant.trim() || null,
-            rawDescription: input.description.trim(),
-            categoryId: input.categoryId ?? null,
-            confidence: input.categoryId != null ? 100 : null,
-            needsReview: false,
-          },
-        ],
-      },
-    ],
-  });
-
-  revalidatePath("/");
-  revalidatePath("/transactions");
-  revalidatePath("/import");
-
-  return { ok: true };
 }

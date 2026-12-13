@@ -75,7 +75,7 @@ export async function saveBankCredentialsAction(formData: FormData): Promise<Act
     const testClient = new GoCardlessClient({ secretId, secretKey });
     await testClient.getToken();
 
-    await saveGoCardlessCredentials(session.userId, session.encryptionKey, {
+    await saveGoCardlessCredentials(session, {
       secretId,
       secretKey,
     });

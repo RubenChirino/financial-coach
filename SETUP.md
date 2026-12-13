@@ -248,7 +248,7 @@ Up to eight people can share one install, each with their own name, PIN and mone
 
 - **Add someone:** as the owner, open **Settings → People → Add a person**, choose their name, language and a PIN for their first unlock. The first time they unlock, they choose their own PIN.
 - **Unlocking:** the lock screen asks who you are, then for your PIN. To hand the computer over, open your profile (the avatar at the top) → **Switch person**.
-- **A member forgot their PIN:** the owner opens **Settings → People**, presses the key icon next to them and gives them a new PIN. They keep their history, but their bank connections are removed: they link their banks again, and the app asks which new account continues which old one. The app stops using the old bank permission but can't withdraw it, so it ends on its own date, or sooner if they end it from their bank's app. They choose their own PIN on the next unlock.
+- **A member forgot their PIN:** the owner opens **Settings → People**, presses the key icon next to them and gives them a new PIN. They keep their history, but their bank connections are removed: they link their banks again, and the app asks which new account continues which old one. Once any sync already running finishes, the app stops using the old bank permission, but it can't withdraw it: it ends on its own date, or sooner if they end it from their bank's app. They choose their own PIN on the next unlock.
 - **Handing over:** the owner can make a member the owner (the crown icon) and becomes a member. This is how the owner leaves: after that, they can delete their own profile in **Settings → Security**.
 - **Only the owner** manages people, downloads or restores the backup (which holds everyone's data) and deletes all data.
 
