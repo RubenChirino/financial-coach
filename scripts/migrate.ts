@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/libsql";
 import { applyMigrations } from "../src/db/migrator";
 import { seedDefaultCategories } from "../src/db/seed-categories";
 import { seedDefaultRules } from "../src/db/seed-rules";
+import { printableTarget } from "./db-target";
 
 /**
  * Apply pending migrations, then the default categories and rules. Each
@@ -32,7 +33,7 @@ async function main() {
   const dataDir = path.resolve(process.cwd(), "data");
   const rawUrl = process.env.DATABASE_URL ?? path.join(dataDir, "financial-coach.db");
   const url = resolveUrl(rawUrl);
-  console.info(`database: ${url}`);
+  console.info(`database: ${printableTarget(url)}`);
   if (process.argv.includes("--print-target")) return;
 
   if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -52,7 +53,7 @@ async function main() {
   await seedDefaultCategories(db as unknown as Parameters<typeof seedDefaultCategories>[0]);
   await seedDefaultRules(db as unknown as Parameters<typeof seedDefaultRules>[0]);
 
-  console.info(`✓ migrations applied; database at ${url}`);
+  console.info(`✓ migrations applied; database at ${printableTarget(url)}`);
   client.close();
 }
 

@@ -103,6 +103,6 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     ok: true,
     staged: "data/financial-coach.db.restore",
-    next: "Stop the server and replace your database (data/financial-coach.db, or the file DATABASE_URL names) with data/financial-coach.db.restore. Run `pnpm db:migrate --print-target` first: it prints the database `pnpm db:migrate` would update and writes nothing. If it is not yours, put `DOTENV_CONFIG_PATH=<the file that sets DATABASE_URL>` (such as .env.local) before both commands. Then run `pnpm db:migrate` (an older backup lacks newer columns) and restart.",
+    next: "Stop the server. Run `pnpm db:migrate --print-target` first: it writes nothing and prints the database the migration will update. If that is not the database your server uses, fix it and run it again until it is: a DATABASE_URL exported in your shell wins over every env file, so unset it or set it to that database; if DATABASE_URL is in .env.local, put `DOTENV_CONFIG_PATH=.env.local` before both commands. Only then replace that database file with data/financial-coach.db.restore, run `pnpm db:migrate` the same way (an older backup lacks newer columns) and restart.",
   });
 }
