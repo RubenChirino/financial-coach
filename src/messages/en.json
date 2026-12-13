@@ -1963,7 +1963,7 @@
         },
         "analysis": {
           "none": "No analysis has run yet. Each tier shows a live preview of its rules-based plan.",
-          "ok": "Last analysis {when}, refined by {model}.",
+          "ok": "Last analysis {when}, with {model}.",
           "okRules": "Last analysis {when}.",
           "skipped": "Last analysis {when}, without the AI model. {reason}",
           "failed": "The last analysis ({when}) failed. The plans shown are from before it.",
@@ -1972,6 +1972,7 @@
             "llm_off": "You ran it without the AI model.",
             "cloudConsentRequired": "The cloud AI model needs your permission first.",
             "rateLimited": "The AI model's hourly limit was reached. Try again later.",
+            "model_changed": "You chose another AI model while it was running. Run it again to use the new one.",
             "llm_unavailable": "The AI model didn't answer. Check that it's running, then try again.",
             "build_emergency_fund_first": "There's nothing to invest yet: the emergency fund comes first.",
             "insufficient_data": "There isn't enough transaction history yet to size an amount.",
@@ -1982,25 +1983,27 @@
           "run": "Run analysis",
           "runAgain": "Run again",
           "running": "Analyzing…",
-          "runningHint": "This can take a few minutes. You can leave the page; it keeps going.",
+          "runningHint": "This can take from a few minutes to about an hour, depending on the AI model. You can leave the page; it keeps going.",
           "steps": {
             "market_data": "Updating prices and market data…",
             "news": "Reading recent headlines…",
-            "conservative": "Reviewing the Conservative plan…",
-            "moderate": "Reviewing the Moderate plan…",
-            "aggressive": "Reviewing the Aggressive plan…",
+            "brief": "Reading the state of the market…",
+            "research": "Researching funds and companies…",
+            "optimize": "Calculating the plans…",
+            "explain": "Writing the explanations…",
+            "critic": "Checking every claim…",
             "saving": "Saving the plans…"
           },
           "modelLocal": "AI model: {model}, running on this computer.",
           "modelCloud": "AI model: {model} from {provider}, in the cloud.",
-          "dataAll": "Market data: all {total} instruments have current prices.",
-          "dataPartial": "Market data: {fresh} of {total} instruments have current prices. Without a current price: {stale}.",
+          "usage": "The AI model answered {calls, plural, one {# request} other {# requests}} ({tokens} tokens).",
+          "usageCost": "The AI model answered {calls, plural, one {# request} other {# requests}} ({tokens} tokens): about {cost} at list prices.",
           "done": "Analysis finished.",
           "doneSkipped": "Analysis finished without the AI model.",
           "doneFailed": "The analysis failed. The previous plans are kept.",
           "consent": {
             "title": "Use {provider} for the analysis?",
-            "body": "To refine the plans I'll send {provider} ({model}): the tier rules, your investor profile answers, rounded totals (invested, new money, monthly), your holdings as percentages, and public market data and headlines. Account names, notes and exact amounts are never sent.\n\nThis permission covers every cloud AI feature in the app. You can revoke it anytime in Settings.",
+            "body": "For the analysis I'll send {provider} ({model}): the tier rules and the plans, your investor profile answers, rounded totals (invested, new money, monthly, day-to-day, savings, emergency fund and debts), your holdings as percentages, your recent decisions on past suggestions, and public market data and headlines. Account names, notes and exact amounts are never sent.\n\nA full analysis makes about 25 requests, which {provider} bills to your account. The app shows an estimate of the cost afterwards when it knows the model's price.\n\nThis permission covers every cloud AI feature in the app. You can revoke it anytime in Settings.",
             "cancel": "Cancel",
             "withoutModel": "Run without AI",
             "accept": "Allow and run"
@@ -2013,18 +2016,24 @@
           "origin": {
             "baseline": "Rules-based",
             "quant": "Optimized",
-            "llm": "AI-refined"
+            "llm": "AI-informed",
+            "llmWords": "Optimized, explained by AI"
           },
           "previewNote": "A live preview of the rules-based plan. Run an analysis to save it, so the app remembers what it recommended and how it went.",
           "originNote": {
             "baseline": "Picked by fixed rules: one low-cost fund for each part of the mix.",
-            "quant": "The app started from the rules-based plan and checked it against risk, trend and company data, changing it only where they gave a reason and within the tier's limits. No AI model took part. This weighs evidence; it doesn't predict markets.",
-            "llm": "The AI model adjusted the plan the app calculated, within the tier's limits; code checked every weight and number."
+            "quant": "The app started from the rules-based plan and checked it against risk, trend and company data, changing it only where they gave a reason and within the tier's limits. No AI model took part. This weighs evidence; it doesn't predict markets."
+          },
+          "aiNote": {
+            "views": "The AI model gave its opinion on the funds and companies, and the app counted it as one weak signal next to risk, trend and company data. The app alone set every weight, within the tier's limits. The explanations are the model's; any sentence with a number had to cite the app's data. This weighs evidence; it doesn't predict markets.",
+            "words": "The app calculated this plan and set every weight; the AI model only wrote the explanations, and any sentence with a number had to cite the app's data. This weighs evidence; it doesn't predict markets.",
+            "weights": "The AI model adjusted the plan the app calculated, within the tier's limits; code checked every weight and number."
           },
           "continuity": "What changed:",
           "modelNote": {
-            "prompt_too_long": "In the last analysis, this tier's data didn't fit in the AI model's context, so the plan shown was kept. A larger model or a higher INVEST_LLM_NUM_CTX would help.",
-            "invalid_answer": "In the last analysis, the AI model's answer for this tier failed the checks even after two corrections, so the plan shown was kept."
+            "prompt_too_long": "In the last analysis, this tier's data didn't fit in the AI model's context, so it wrote no explanation for it. The plan itself doesn't depend on that. A larger model or a higher INVEST_LLM_NUM_CTX would help.",
+            "invalid_answer": "In the last analysis, the AI model's explanation for this tier didn't pass the checks, so it was left out. The plan itself doesn't depend on that.",
+            "interrupted": "In the last analysis, the AI model stopped answering partway through, so this tier's explanation may be missing, shorter or older. The plan itself doesn't depend on that. You can run the analysis again."
           },
           "missing": "No suitable fund was found for: {sleeves}. That share is kept as cash for now.",
           "empty": "None of the instruments the app knows can be recommended for this tier yet, so the whole plan is cash for now."
@@ -2279,11 +2288,98 @@
         "notes": {
           "title": "Good to know",
           "recomputed": "Orders, values and projections are recalculated from today's prices and your money every time you open this page. An analysis only changes which instruments and weights are recommended.",
-          "baseline": "Every plan starts from fixed rules: low-cost, diversified UCITS funds. When an AI model is used, code checks that it stays within the tier's limits and that every number shown comes from real data.",
+          "baseline": "Every plan starts from fixed rules: low-cost, diversified UCITS funds. The app sets every weight itself, within the tier's limits, whether or not an AI model is used.",
           "traspasos": "In Spain you can move money between investment funds without paying tax until you sell (a traspaso). ETFs don't qualify: selling one to buy another is a taxable sale. An index fund tracking the same index is an alternative if that matters to you.",
           "accumulating": "Accumulating share classes reinvest dividends, so there's no tax on them until you sell."
         },
-        "risk": "Risk {level} of {of}"
+        "risk": "Risk {level} of {of}",
+        "brief": {
+          "title": "The market, as the AI reads it",
+          "regimes": {
+            "supportive": "Supportive",
+            "mixed": "Mixed",
+            "stressed": "Under stress"
+          },
+          "data": "Data behind it",
+          "headlines": "Headlines behind it",
+          "facts": {
+            "trend": "World shares vs their 200-day average",
+            "vix": "VIX (expected swings)",
+            "eurusd": "EUR/USD",
+            "breadth": "Shares and funds above their 200-day average",
+            "eur_yields": "10-year euro yield",
+            "estr": "Euro overnight rate",
+            "us_yields": "10-year US yield",
+            "us_breakeven": "Inflation priced in, US 10 years",
+            "us_hy_spread": "Extra yield on risky US corporate debt",
+            "us_ig_spread": "Extra yield on solid US corporate debt",
+            "data": "How current the prices were",
+            "other": "Market data"
+          },
+          "points": "points",
+          "score": "{symbol} · score against similar ones",
+          "assumption": "The app's long-term assumption: {sleeve}",
+          "note": "The AI model wrote this from the data and headlines shown under each point. It describes what is happening; it doesn't predict what comes next, and it barely moves the plan."
+        },
+        "data": {
+          "prices": "Instruments with a current price",
+          "calls": "Market data calls spent",
+          "of": "{part} of {whole}",
+          "stale": "Without a current price: {symbols}{more, plural, =0 {} other { and # more}}. A plan only uses one of these if you hold it or nothing else fits.",
+          "staleUnnamed": "The rest have no current price. A plan only uses one of them if you hold it or nothing else fits.",
+          "callsNone": "No calls were left that day, so the run used the prices already stored.",
+          "callsHint": "Of those the run could use that day, with a few kept for when you open the app."
+        },
+        "change": {
+          "title": "What the last analysis changed",
+          "decision": {
+            "replace": "Plan changed",
+            "keep": "Plan kept"
+          },
+          "replaced": {
+            "first": "It's the first plan for this tier, so there is nothing to compare it with.",
+            "invalid_instrument": "One of the instruments could no longer be recommended.",
+            "sleeve_moved": "One part of the mix moved by 3 points or more.",
+            "tilt_moved": "A side fund moved by 3 points or more.",
+            "quant_plan": "The optimizer's plan took the place of the rules-based one.",
+            "model_review": "The AI's opinion or explanation was added to the plan."
+          },
+          "replacedPlain": "The plan was updated.",
+          "keptCost": "The new calculation asked for a change, but it wasn't worth it: an expected improvement of {gain} against {cost} in fees and tax, both as a share of the portfolio.",
+          "keptSame": "The new calculation gave the same plan.",
+          "kept": "The new calculation came out so close to this plan that changing it would only add costs.",
+          "moved": "Weights that moved",
+          "wouldMove": "What it would have moved",
+          "cash": "Cash",
+          "to": "to"
+        },
+        "evidence": {
+          "factors": "Against similar instruments",
+          "factorsNote": "0 is average; right is better. One unit is one standard deviation.",
+          "names": {
+            "momentum": "Last year's performance",
+            "trend": "Price trend",
+            "lowVol": "Smaller swings",
+            "recovery": "Near its 1-year high",
+            "quality": "Profitability and debt",
+            "value": "Earnings for its price",
+            "growth": "Revenue growth"
+          },
+          "ai": "AI view",
+          "aiNote": "Against the main fund of its part, over 6 to 12 months. One weak signal among several.",
+          "views": {
+            "muchBetter": "Clearly favourable",
+            "better": "Somewhat favourable",
+            "neutral": "Neutral",
+            "worse": "Somewhat unfavourable",
+            "muchWorse": "Clearly unfavourable"
+          },
+          "confidence": "Confidence {value}",
+          "risk": "Risk it brings",
+          "riskNote": "More risk than weight means it swings more than the rest of the plan.",
+          "ofPlan": "Share of the plan",
+          "ofRisk": "Share of the risk"
+        }
       },
       "alerts": {
         "loadError": "The alerts couldn't be loaded. Your ledger is fine; try again in a moment.",
@@ -2404,7 +2500,8 @@
           "other": "Somewhere else (no tax estimate)"
         },
         "background": "In the background",
-        "autoAnalysis": "Run a new analysis every week",
+        "autoAnalysis": "Run a new analysis every night",
+        "autoAnalysisHint": "At 23:30 Madrid time, after the US market closes, while the app is running. With a cloud model every run is billed, usually about $1–3.",
         "autoReview": "Let the model review holdings with exit signals (rules-based alerts always run)",
         "cma": "Projection assumptions (per year)",
         "cmaHint": "Long-run expected return and volatility per part of the portfolio. They drive projections, and the expected returns also tell the optimizer how much risk is worth taking. Empty returns follow current interest rates when the app has them, and cautious defaults otherwise.",
@@ -2439,7 +2536,21 @@
         "method": "Out of sample: each plan counts only from the trading day after it was made, held at its weights with daily rebalancing; cash earns nothing. Time-weighted, in your currency, with dividends reinvested, before costs and taxes. Past results don't predict future ones.",
         "line": "Line",
         "from": "From",
-        "return": "Return"
+        "return": "Return",
+        "attribution": {
+          "title": "What each step added",
+          "baseline": "Rules-based plan",
+          "optimizer": "Optimizer",
+          "ai": "AI opinions",
+          "patience": "Not changing the plan every time",
+          "note": "Since {day}, in percentage points and before costs. Over a short time this is mostly luck."
+        },
+        "calibration": {
+          "title": "How often the AI was right",
+          "horizon": "{months, plural, other {After # months}}: {hits} of {views} favourable views beat similar instruments.",
+          "waiting": "Too few of its views are old enough to judge (it takes {min} over at least 6 months). Until then its opinion keeps its starting weight, which is small.",
+          "measured": "Chance alone would get about half right. With this record its opinion keeps {factor} of its starting weight."
+        }
       },
       "memory": {
         "title": "What the advisor remembers",
@@ -2465,7 +2576,7 @@
           "sleeve_moved": "a part moved by 3 points or more",
           "tilt_moved": "a side fund (regional, factor or bond) moved by 3 points or more",
           "quant_plan": "the optimizer adjusted the rules-based plan",
-          "model_review": "the model changed a pick"
+          "model_review": "the AI model's opinion or explanation was added"
         },
         "alertKinds": {
           "exit": "exit",

@@ -40,7 +40,7 @@ export interface Asset {
  * on equities as a whole: it never changes the anchor's expected return.
  */
 export interface View {
-  source: "factor" | "carry";
+  source: "factor" | "carry" | "ai";
   listingId: number;
   versus: number;
   beta: number;

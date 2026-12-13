@@ -6,8 +6,9 @@ import { bandBreaks, TIER_SPECS, type TierSpec } from "../tiers";
 import { BPS, type Sleeve, type Tier } from "../types";
 import type { Candidate, CandidateSource } from "./candidates";
 import type { CostOf } from "./costs";
-import { type Factor, leadingFactors } from "./factors";
+import { FACTORS, type Factor, type FactorScores, leadingFactors } from "./factors";
 import { type Matrix, quadratic } from "./linalg";
+import { clamp, type Rating } from "./opinions";
 import {
   type Asset,
   impliedReturns,
@@ -29,15 +30,17 @@ import { type PlanHolding, planWeights, type TierPlan } from "./validate";
 
 /**
  * The quant plan: one tier's candidates through the risk model, the views and
- * the optimizer. Pure, and no model is involved.
+ * the optimizer. Pure: no model is called here.
  *
  * It starts from the rules-based baseline and departs from it only where a
- * view says so. Two kinds of view exist today:
+ * view says so. Three kinds of view exist today:
  *  - factor: the composite score against peers, turned into an expected
  *    return by the usual rule of thumb (information coefficient × the part of
  *    the volatility its anchor doesn't explain × score);
- *  - carry: what a bond fund's yield says against the bond anchor's.
- * Both are weak evidence and are treated as such. Nothing here takes a view
+ *  - carry: what a bond fund's yield says against the bond anchor's;
+ *  - ai: what the model's research concluded (`opinions.ts`), when it ran.
+ *    It read the same scores the factor view uses, so it counts for less.
+ * All are weak evidence and are treated as such. Nothing here takes a view
  * on equities against bonds: that stays the tier's decision.
  *
  * When the data can't support it (no year of common weeks, a sleeve without a
@@ -53,6 +56,13 @@ export const INFORMATION_COEFFICIENT = 0.05;
 const MAX_FACTOR_EXCESS = 0.04;
 const FACTOR_CONFIDENCE = 0.5;
 const CARRY_CONFIDENCE = 0.25;
+/**
+ * How much of a factor score's worth a point of the model's view gets at
+ * most. Its record decides what it keeps of it (`calibration.ts`).
+ */
+export const AI_CALIBRATION = 0.5;
+const MAX_AI_EXCESS = 0.02;
+const AI_CONFIDENCE = 0.4;
 /** A tilt or satellite must promise more than this a year to earn a line. */
 const LINE_HURDLE = 0.0005;
 /** One-time costs are spread over this many years. */
@@ -68,6 +78,10 @@ export interface QuantLine {
   score: number | null;
   /** The factors behind it, strongest first. */
   factors: Factor[];
+  /** Each factor's own score, in standard deviations from its peers; only those that count. */
+  z: Partial<Record<Factor, number>>;
+  /** What the model made of it, whatever the optimizer did with that; null when it wasn't asked. */
+  ai: Rating | null;
   /** Share of the plan's risk it brings (0.1 = 10%). */
   riskShare: number | null;
 }
@@ -96,6 +110,10 @@ export interface QuantInput {
   allowSells: boolean;
   /** Symbols the investor dismissed lately (`dismissedSymbols`). */
   dismissed: ReadonlySet<string>;
+  /** The model's ratings by listing; unset when no model took part. */
+  ratings?: ReadonlyMap<number, Rating>;
+  /** 0–1: what those ratings keep of their weight, from their record (1 until it is known). */
+  calibration?: number;
 }
 
 export interface QuantResult {
@@ -185,8 +203,25 @@ function factorView(p: Pair): View | null {
     listingId: p.candidate.listingId,
     versus: p.anchor.listingId,
     beta: p.beta,
-    excess: Math.min(MAX_FACTOR_EXCESS, Math.max(-MAX_FACTOR_EXCESS, raw)),
+    excess: clamp(raw, -MAX_FACTOR_EXCESS, MAX_FACTOR_EXCESS),
     confidence: FACTOR_CONFIDENCE * scores.coverage,
+  };
+}
+
+/**
+ * A poor record lowers both what the view promises and how sure it is. Lowering
+ * only the first would leave a firm "no difference" that argues against the factors.
+ */
+function aiView(p: Pair, rating: Rating | undefined, calibration = 1): View | null {
+  if (!rating || rating.view === 0 || !(rating.confidence > 0) || !(calibration > 0)) return null;
+  const raw = AI_CALIBRATION * calibration * INFORMATION_COEFFICIENT * p.residual * rating.view;
+  return {
+    source: "ai",
+    listingId: p.candidate.listingId,
+    versus: p.anchor.listingId,
+    beta: p.beta,
+    excess: clamp(raw, -MAX_AI_EXCESS, MAX_AI_EXCESS),
+    confidence: AI_CONFIDENCE * calibration * Math.min(1, rating.confidence),
   };
 }
 
@@ -232,7 +267,12 @@ function viewsFor(
       residual: Math.sqrt(Math.max(0, cov[i]![i]! - beta * cov[i]![j]!)),
       implied: prior[i]! - beta * prior[j]!,
     };
-    for (const v of [factorView(pair), carryView(pair, input.macro, cash)]) if (v) views.push(v);
+    const own = [
+      factorView(pair),
+      carryView(pair, input.macro, cash),
+      aiView(pair, input.ratings?.get(candidate.listingId), input.calibration),
+    ];
+    for (const v of own) if (v) views.push(v);
   }
   return views;
 }
@@ -320,12 +360,24 @@ export function planRisk(
   );
 }
 
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+function shownScores(scores: FactorScores): QuantLine["z"] {
+  return Object.fromEntries(
+    FACTORS.flatMap((f) => {
+      const z = scores.z[f];
+      return z === null ? [] : [[f, round2(z)]];
+    }),
+  );
+}
+
 /** What the card and the stored row say about each line of a plan. */
 export function quantLines(
   plan: Pick<TierPlan, "holdings">,
   risk: MixRisk | null,
   sourceOf: (listingId: number) => Pick<CandidateSource, "factors"> | undefined,
   baselineIds: ReadonlySet<number>,
+  opinions: ReadonlyMap<number, Rating> = new Map(),
 ): Map<number, QuantLine> {
   const shares = new Map(risk?.lines.map((l) => [l.listingId, l.riskShare]));
   return new Map(
@@ -337,6 +389,8 @@ export function quantLines(
         {
           score: usable?.composite ?? null,
           factors: usable ? leadingFactors(usable) : [],
+          z: usable ? shownScores(usable) : {},
+          ai: baselineIds.has(h.listingId) ? null : (opinions.get(h.listingId) ?? null),
           riskShare: shares.get(h.listingId) ?? null,
         },
       ];

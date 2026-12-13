@@ -107,7 +107,7 @@ const EnvSchema = z.object({
   INVEST_LLM_NUM_CTX: z.coerce.number().int().min(2048).max(262_144).default(16_384),
   /**
    * The Investments monitor that runs inside the server process (`pnpm dev` /
-   * `pnpm start`): prices, history, company news, reviews, the weekly
+   * `pnpm start`): prices, history, company news, reviews, the nightly
    * analysis and the weekly database backup. "off" stops it; the app then
    * refreshes only when /investments is open.
    */
@@ -116,8 +116,11 @@ const EnvSchema = z.object({
   INVEST_PRICE_REFRESH_MIN: z.coerce.number().int().min(5).max(240).default(15),
   /** Hours between reviews of what you hold (sooner when a severe signal fires). */
   INVEST_REVIEW_HOURS: z.coerce.number().int().min(1).max(168).default(6),
-  /** Hours between automatic analyses, counted from the last one (none before the first). */
-  INVEST_ANALYSIS_HOURS: z.coerce.number().int().min(24).max(2_160).default(168),
+  /**
+   * Hours between automatic analyses (none before the first). They run at 23:30
+   * Madrid time, so this is rounded to whole nights: 24 is every night, 168 once a week.
+   */
+  INVEST_ANALYSIS_HOURS: z.coerce.number().int().min(24).max(2_160).default(24),
   HOST: z.string().default("127.0.0.1"),
   PORT: z.coerce.number().default(3000),
   DEFAULT_LOCALE: z.enum(["es", "en"]).default("es"),

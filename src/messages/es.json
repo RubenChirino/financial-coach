@@ -1963,7 +1963,7 @@
         },
         "analysis": {
           "none": "Aún no se ha hecho ningún análisis. Cada nivel muestra una vista previa en directo de su plan basado en reglas.",
-          "ok": "Último análisis: {when}, afinado con {model}.",
+          "ok": "Último análisis: {when}, con {model}.",
           "okRules": "Último análisis: {when}.",
           "skipped": "Último análisis: {when}, sin el modelo de IA. {reason}",
           "failed": "El último análisis ({when}) falló. Los planes que ves son de antes.",
@@ -1972,6 +1972,7 @@
             "llm_off": "Lo hiciste sin el modelo de IA.",
             "cloudConsentRequired": "El modelo de IA en la nube necesita tu permiso primero.",
             "rateLimited": "Se alcanzó el límite por hora del modelo de IA. Inténtalo más tarde.",
+            "model_changed": "Elegiste otro modelo de IA mientras se hacía. Vuelve a analizar para usar el nuevo.",
             "llm_unavailable": "El modelo de IA no respondió. Comprueba que está en marcha y vuelve a intentarlo.",
             "build_emergency_fund_first": "Aún no hay nada que invertir: primero va el fondo de emergencia.",
             "insufficient_data": "Todavía no hay suficiente historial de movimientos para calcular un importe.",
@@ -1982,25 +1983,27 @@
           "run": "Analizar",
           "runAgain": "Volver a analizar",
           "running": "Analizando…",
-          "runningHint": "Puede tardar unos minutos. Puedes salir de la página: el análisis sigue.",
+          "runningHint": "Puede tardar desde unos minutos hasta cerca de una hora, según el modelo de IA. Puedes salir de la página: el análisis sigue.",
           "steps": {
             "market_data": "Actualizando precios y datos de mercado…",
             "news": "Leyendo titulares recientes…",
-            "conservative": "Revisando el plan Conservador…",
-            "moderate": "Revisando el plan Moderado…",
-            "aggressive": "Revisando el plan Agresivo…",
+            "brief": "Leyendo cómo está el mercado…",
+            "research": "Investigando fondos y empresas…",
+            "optimize": "Calculando los planes…",
+            "explain": "Escribiendo las explicaciones…",
+            "critic": "Comprobando cada afirmación…",
             "saving": "Guardando los planes…"
           },
           "modelLocal": "Modelo de IA: {model}, en este ordenador.",
           "modelCloud": "Modelo de IA: {model} de {provider}, en la nube.",
-          "dataAll": "Datos de mercado: los {total} instrumentos tienen precios al día.",
-          "dataPartial": "Datos de mercado: {fresh} de {total} instrumentos tienen precios al día. Sin precio al día: {stale}.",
+          "usage": "El modelo de IA respondió {calls, plural, one {# petición} other {# peticiones}} ({tokens} tokens).",
+          "usageCost": "El modelo de IA respondió {calls, plural, one {# petición} other {# peticiones}} ({tokens} tokens): unos {cost} a precio de tarifa.",
           "done": "Análisis terminado.",
           "doneSkipped": "Análisis terminado sin el modelo de IA.",
           "doneFailed": "El análisis falló. Se mantienen los planes anteriores.",
           "consent": {
             "title": "¿Usar {provider} para el análisis?",
-            "body": "Para afinar los planes enviaré a {provider} ({model}): las reglas del nivel, tus respuestas del perfil de inversor, totales redondeados (invertido, dinero nuevo, mensual), tus posiciones en porcentajes y datos de mercado y titulares públicos. Nunca se envían nombres de cuentas, notas ni importes exactos.\n\nEste permiso cubre todas las funciones de IA en la nube de la app. Puedes revocarlo en cualquier momento desde Ajustes.",
+            "body": "Para el análisis enviaré a {provider} ({model}): las reglas del nivel y los planes, tus respuestas del perfil de inversor, totales redondeados (invertido, dinero nuevo, mensual, día a día, ahorros, fondo de emergencia y deudas), tus posiciones en porcentajes, tus decisiones recientes sobre sugerencias anteriores y datos de mercado y titulares públicos. Nunca se envían nombres de cuentas, notas ni importes exactos.\n\nUn análisis completo hace unas 25 peticiones, que {provider} cobra en tu cuenta. Al terminar, la app muestra una estimación del coste si conoce el precio del modelo.\n\nEste permiso cubre todas las funciones de IA en la nube de la app. Puedes revocarlo en cualquier momento desde Ajustes.",
             "cancel": "Cancelar",
             "withoutModel": "Analizar sin IA",
             "accept": "Permitir y analizar"
@@ -2013,18 +2016,24 @@
           "origin": {
             "baseline": "Basado en reglas",
             "quant": "Optimizado",
-            "llm": "Afinado con IA"
+            "llm": "Con opinión de la IA",
+            "llmWords": "Optimizado, explicado por la IA"
           },
           "previewNote": "Vista previa en directo del plan basado en reglas. Haz un análisis para guardarlo y que la app recuerde qué recomendó y cómo le fue.",
           "originNote": {
             "baseline": "Elegido con reglas fijas: un fondo de bajo coste para cada parte de la mezcla.",
-            "quant": "La app partió del plan basado en reglas y lo contrastó con datos de riesgo, tendencia y empresas; solo lo cambia donde dan un motivo y dentro de los límites del nivel. No intervino ningún modelo de IA. Sirve para sopesar indicios, no para predecir los mercados.",
-            "llm": "El modelo de IA ajustó el plan que calculó la app, dentro de los límites del nivel; el código comprobó cada peso y cada cifra."
+            "quant": "La app partió del plan basado en reglas y lo contrastó con datos de riesgo, tendencia y empresas; solo lo cambia donde dan un motivo y dentro de los límites del nivel. No intervino ningún modelo de IA. Sirve para sopesar indicios, no para predecir los mercados."
+          },
+          "aiNote": {
+            "views": "El modelo de IA dio su opinión sobre los fondos y las empresas, y la app la contó como un indicio débil más, junto a los datos de riesgo, tendencia y empresas. Solo la app fijó cada peso, dentro de los límites del nivel. Las explicaciones son del modelo; cada frase con una cifra tuvo que citar datos de la app. Sirve para sopesar indicios, no para predecir los mercados.",
+            "words": "La app calculó este plan y fijó cada peso; el modelo de IA solo escribió las explicaciones, y cada frase con una cifra tuvo que citar datos de la app. Sirve para sopesar indicios, no para predecir los mercados.",
+            "weights": "El modelo de IA ajustó el plan que calculó la app, dentro de los límites del nivel; el código comprobó cada peso y cada cifra."
           },
           "continuity": "Qué ha cambiado:",
           "modelNote": {
-            "prompt_too_long": "En el último análisis, los datos de este nivel no cabían en el contexto del modelo de IA, así que se mantuvo el plan que ves. Un modelo más grande o un INVEST_LLM_NUM_CTX mayor ayudaría.",
-            "invalid_answer": "En el último análisis, la respuesta del modelo de IA para este nivel no pasó las comprobaciones ni tras dos correcciones, así que se mantuvo el plan que ves."
+            "prompt_too_long": "En el último análisis, los datos de este nivel no cabían en el contexto del modelo de IA, así que no escribió una explicación. El plan no depende de eso. Un modelo más grande o un INVEST_LLM_NUM_CTX mayor ayudaría.",
+            "invalid_answer": "En el último análisis, la explicación del modelo de IA para este nivel no pasó las comprobaciones, así que se dejó fuera. El plan no depende de eso.",
+            "interrupted": "En el último análisis, el modelo de IA dejó de responder a mitad, así que la explicación de este nivel puede faltar, ser más corta o ser anterior. El plan no depende de eso. Puedes volver a analizar."
           },
           "missing": "No se encontró un fondo adecuado para: {sleeves}. Esa parte se queda en efectivo por ahora.",
           "empty": "Ninguno de los instrumentos que conoce la app se puede recomendar todavía para este nivel, así que todo el plan es efectivo por ahora."
@@ -2279,11 +2288,98 @@
         "notes": {
           "title": "Conviene saber",
           "recomputed": "Las órdenes, los valores y las proyecciones se recalculan con los precios de hoy y tu dinero cada vez que abres esta página. Un análisis solo cambia qué instrumentos y pesos se recomiendan.",
-          "baseline": "Cada plan parte de reglas fijas: fondos UCITS diversificados y de bajo coste. Cuando se usa un modelo de IA, el código comprueba que no se salga de los límites del nivel y que cada cifra mostrada venga de datos reales.",
+          "baseline": "Cada plan parte de reglas fijas: fondos UCITS diversificados y de bajo coste. La app fija cada peso por sí misma, dentro de los límites del nivel, se use o no un modelo de IA.",
           "traspasos": "En España puedes mover dinero entre fondos de inversión sin pagar impuestos hasta que vendas (un traspaso). Los ETF no se benefician: vender uno para comprar otro es una venta que tributa. Un fondo indexado que replique el mismo índice es una alternativa si eso te importa.",
           "accumulating": "Las clases de acumulación reinvierten los dividendos, así que no tributan hasta que vendes."
         },
-        "risk": "Riesgo {level} de {of}"
+        "risk": "Riesgo {level} de {of}",
+        "brief": {
+          "title": "El mercado, según la IA",
+          "regimes": {
+            "supportive": "Favorable",
+            "mixed": "Mixto",
+            "stressed": "En tensión"
+          },
+          "data": "Datos en los que se apoya",
+          "headlines": "Titulares en los que se apoya",
+          "facts": {
+            "trend": "Bolsa mundial frente a su media de 200 sesiones",
+            "vix": "VIX (oscilaciones esperadas)",
+            "eurusd": "EUR/USD",
+            "breadth": "Acciones y fondos por encima de su media de 200 sesiones",
+            "eur_yields": "Interés del euro a 10 años",
+            "estr": "Interés del euro a un día",
+            "us_yields": "Interés de EE. UU. a 10 años",
+            "us_breakeven": "Inflación que descuenta el mercado, EE. UU. a 10 años",
+            "us_hy_spread": "Interés extra de la deuda empresarial de riesgo de EE. UU.",
+            "us_ig_spread": "Interés extra de la deuda empresarial sólida de EE. UU.",
+            "data": "Lo al día que estaban los precios",
+            "other": "Dato de mercado"
+          },
+          "points": "puntos",
+          "score": "{symbol} · puntuación frente a similares",
+          "assumption": "Hipótesis de la app a largo plazo: {sleeve}",
+          "note": "Lo escribió el modelo de IA a partir de los datos y titulares que aparecen bajo cada punto. Describe lo que está pasando, no predice lo que vendrá, y apenas mueve el plan."
+        },
+        "data": {
+          "prices": "Instrumentos con precio al día",
+          "calls": "Consultas de datos de mercado gastadas",
+          "of": "{part} de {whole}",
+          "stale": "Sin precio al día: {symbols}{more, plural, =0 {} other { y # más}}. Un plan solo usa uno de estos si lo tienes o si no hay alternativa.",
+          "staleUnnamed": "El resto no tiene precio al día. Un plan solo usa uno de ellos si lo tienes o si no hay alternativa.",
+          "callsNone": "Ese día no quedaban consultas, así que el análisis usó los precios ya guardados.",
+          "callsHint": "De las que el análisis podía usar ese día; unas pocas se reservan para cuando abres la app."
+        },
+        "change": {
+          "title": "Qué cambió el último análisis",
+          "decision": {
+            "replace": "Plan cambiado",
+            "keep": "Plan mantenido"
+          },
+          "replaced": {
+            "first": "Es el primer plan de este nivel, así que no hay nada con lo que compararlo.",
+            "invalid_instrument": "Uno de los instrumentos ya no se podía recomendar.",
+            "sleeve_moved": "Una parte de la mezcla se movió 3 puntos o más.",
+            "tilt_moved": "Un fondo secundario se movió 3 puntos o más.",
+            "quant_plan": "El plan del optimizador sustituyó al basado en reglas.",
+            "model_review": "Se añadió al plan la opinión o la explicación de la IA."
+          },
+          "replacedPlain": "El plan se actualizó.",
+          "keptCost": "El nuevo cálculo pedía un cambio, pero no compensaba: una mejora esperada del {gain} frente a un {cost} en comisiones e impuestos, ambos sobre el total de la cartera.",
+          "keptSame": "El nuevo cálculo dio el mismo plan.",
+          "kept": "El nuevo cálculo se parece tanto a este plan que cambiarlo solo añadiría costes.",
+          "moved": "Pesos que se movieron",
+          "wouldMove": "Lo que habría movido",
+          "cash": "Efectivo",
+          "to": "a"
+        },
+        "evidence": {
+          "factors": "Frente a instrumentos parecidos",
+          "factorsNote": "0 es la media; a la derecha, mejor. Cada unidad es una desviación típica.",
+          "names": {
+            "momentum": "Evolución del último año",
+            "trend": "Tendencia del precio",
+            "lowVol": "Oscilaciones menores",
+            "recovery": "Cerca de su máximo de 1 año",
+            "quality": "Rentabilidad y deuda",
+            "value": "Beneficios para su precio",
+            "growth": "Crecimiento de ingresos"
+          },
+          "ai": "Opinión de la IA",
+          "aiNote": "Frente al fondo principal de su parte, a 6-12 meses. Es un indicio débil entre varios.",
+          "views": {
+            "muchBetter": "Claramente favorable",
+            "better": "Algo favorable",
+            "neutral": "Neutral",
+            "worse": "Algo desfavorable",
+            "muchWorse": "Claramente desfavorable"
+          },
+          "confidence": "Confianza: {value}",
+          "risk": "Riesgo que aporta",
+          "riskNote": "Si aporta más riesgo que peso, oscila más que el resto del plan.",
+          "ofPlan": "Parte del plan",
+          "ofRisk": "Parte del riesgo"
+        }
       },
       "alerts": {
         "loadError": "No se pudieron cargar las alertas. Tus operaciones están bien; inténtalo de nuevo en un momento.",
@@ -2404,7 +2500,8 @@
           "other": "Otro país (sin estimación fiscal)"
         },
         "background": "En segundo plano",
-        "autoAnalysis": "Hacer un análisis nuevo cada semana",
+        "autoAnalysis": "Hacer un análisis nuevo cada noche",
+        "autoAnalysisHint": "A las 23:30 (hora de Madrid), tras el cierre de la bolsa de EE. UU., mientras la app esté en marcha. Con un modelo en la nube se paga cada análisis, normalmente entre 1 y 3 $.",
         "autoReview": "Dejar que el modelo revise las posiciones con señales de salida (las alertas por reglas se generan siempre)",
         "cma": "Hipótesis de las proyecciones (anuales)",
         "cmaHint": "Rentabilidad esperada y volatilidad a largo plazo de cada parte de la cartera. Se usan en las proyecciones, y la rentabilidad esperada también le dice al optimizador cuánto riesgo compensa asumir. Si la dejas vacía, sigue los tipos de interés actuales cuando la app los tiene y, si no, valores prudentes.",
@@ -2439,7 +2536,21 @@
         "method": "Fuera de muestra: cada plan cuenta solo desde la sesión siguiente a cuando se hizo, con sus pesos y reequilibrio diario; la liquidez no rinde. Rentabilidad ponderada por tiempo, en tu divisa, con dividendos reinvertidos, antes de costes e impuestos. Los resultados pasados no garantizan los futuros.",
         "line": "Línea",
         "from": "Desde",
-        "return": "Rentabilidad"
+        "return": "Rentabilidad",
+        "attribution": {
+          "title": "Qué aportó cada paso",
+          "baseline": "Plan basado en reglas",
+          "optimizer": "Optimizador",
+          "ai": "Opiniones de la IA",
+          "patience": "No cambiar el plan cada vez",
+          "note": "Desde el {day}, en puntos porcentuales y antes de costes. En poco tiempo, casi todo es suerte."
+        },
+        "calibration": {
+          "title": "Cuántas veces acertó la IA",
+          "horizon": "{months, plural, other {A los # meses}}: {hits} de {views} opiniones favorables superaron a instrumentos parecidos.",
+          "waiting": "Muy pocas de sus opiniones son lo bastante antiguas para juzgarlas (hacen falta {min} a lo largo de al menos 6 meses). Hasta entonces, su opinión mantiene el peso inicial, que es pequeño.",
+          "measured": "Solo por azar acertaría cerca de la mitad. Con este historial, su opinión conserva el {factor} de su peso inicial."
+        }
       },
       "memory": {
         "title": "Lo que recuerda el asesor",
@@ -2465,7 +2576,7 @@
           "sleeve_moved": "una parte se movió 3 puntos o más",
           "tilt_moved": "un fondo complementario (regional, de factor o de bonos) se movió 3 puntos o más",
           "quant_plan": "el optimizador ajustó el plan basado en reglas",
-          "model_review": "el modelo cambió una elección"
+          "model_review": "se añadió la opinión o la explicación del modelo de IA"
         },
         "alertKinds": {
           "exit": "salida",

@@ -171,6 +171,7 @@ const { eq } = await import("drizzle-orm");
 const eqUser = (userId: number) => eq(schema.transactions.userId, userId);
 const eqRuleUser = (userId: number) => eq(schema.categoryRules.userId, userId);
 const {
+  ANTHROPIC_REASONING_HEADROOM,
   ANTHROPIC_THINKING_HEADROOM,
   CloudConsentRequired,
   fileData,
@@ -651,17 +652,60 @@ describe("gateway tools", () => {
 });
 
 describe("gateway Investments analysis", () => {
-  it("allows 12 operations an hour, each a call plus two repairs", async () => {
-    for (let i = 0; i < 12; i++) await resolveModelForUser(USERS.investQuota, "invest-analysis");
-    await expect(resolveModelForUser(USERS.investQuota, "invest-analysis")).rejects.toBeInstanceOf(
-      LlmRateLimited,
-    );
-
+  it("sizes each stage's window for four runs an hour", async () => {
+    const stages = [
+      ["invest-brief", 4, 3],
+      ["invest-research", 20, 3],
+      ["invest-explain", 12, 3],
+      ["invest-critic", 12, 2],
+    ] as const;
     reply = () => "ok";
-    const llm = await resolveModelForUser(USERS.budget, "invest-analysis");
-    for (let i = 0; i < 3; i++) await llm.generateText({ prompt: `try ${i}` });
-    await expect(llm.generateText({ prompt: "fourth" })).rejects.toBeInstanceOf(LlmRateLimited);
-    expect(captured).toHaveLength(3);
+    for (const [purpose, operations, calls] of stages) {
+      for (let i = 0; i < operations; i++) await resolveModelForUser(USERS.investQuota, purpose);
+      await expect(resolveModelForUser(USERS.investQuota, purpose)).rejects.toBeInstanceOf(
+        LlmRateLimited,
+      );
+      captured.length = 0;
+      const llm = await resolveModelForUser(USERS.budget, purpose);
+      for (let i = 0; i < calls; i++) await llm.generateText({ prompt: `try ${i}` });
+      await expect(llm.generateText({ prompt: "more" })).rejects.toBeInstanceOf(LlmRateLimited);
+      expect(captured).toHaveLength(calls);
+    }
+  });
+
+  it("makes Claude think hard where it judges, with room for the answer after", async () => {
+    reply = () => "ok";
+    for (const purpose of ["invest-brief", "invest-research", "invest-explain", "invest-critic"]) {
+      const llm = await resolveModelForUser(
+        USERS.cloudConsented,
+        purpose as Parameters<typeof resolveModelForUser>[1],
+      );
+      await llm.generateText({ prompt: "p", maxOutputTokens: 1000 });
+    }
+    expect(captured.map((c) => c.reasoning)).toEqual(["high", "high", "medium", "high"]);
+    expect(captured.every((c) => c.maxOutputTokens === 1000 + ANTHROPIC_REASONING_HEADROOM)).toBe(
+      true,
+    );
+  });
+
+  it("reports what a call used, also when its answer is unusable", async () => {
+    const used: { inputTokens: number; outputTokens: number }[] = [];
+    const llm = await resolveModelForUser(USERS.local, "invest-explain");
+    const ask = () =>
+      llm.generateStructured({
+        prompt: "p",
+        schema: z.object({ ok: z.boolean() }),
+        onUsage: (u) => used.push(u),
+      });
+    reply = () => JSON.stringify({ ok: true });
+    await ask();
+    reply = () => "not json at all";
+    await expect(ask()).rejects.toBeInstanceOf(LlmBadAnswer);
+    expect(used).toHaveLength(2);
+    for (const u of used) {
+      expect(u.inputTokens).toBeGreaterThan(0);
+      expect(u.outputTokens).toBeGreaterThan(0);
+    }
   });
 
   it("allows 12 reviews an hour, each a batch call plus one repair", async () => {
@@ -681,9 +725,9 @@ describe("gateway Investments analysis", () => {
   it("sends temperature, seed and num_ctx where each provider reads them", async () => {
     reply = () => "ok";
     const call = { prompt: "p", temperature: 0.1, seed: 7, numCtx: 16_384, maxOutputTokens: 900 };
-    await (await resolveModelForUser(USERS.local, "invest-analysis")).generateText(call);
-    await (await resolveModelForUser(USERS.openai, "invest-analysis")).generateText(call);
-    await (await resolveModelForUser(USERS.cloudConsented, "invest-analysis")).generateText(call);
+    await (await resolveModelForUser(USERS.local, "invest-explain")).generateText(call);
+    await (await resolveModelForUser(USERS.openai, "invest-explain")).generateText(call);
+    await (await resolveModelForUser(USERS.cloudConsented, "invest-explain")).generateText(call);
 
     expect(captured.map((c) => [c.provider, c.seed, c.providerOptions])).toEqual([
       [
@@ -700,7 +744,7 @@ describe("gateway Investments analysis", () => {
 
   it("refuses a prompt over 80% of num_ctx before calling, without spending the budget", async () => {
     reply = () => "ok";
-    const llm = await resolveModelForUser(USERS.local, "invest-analysis");
+    const llm = await resolveModelForUser(USERS.local, "invest-explain");
     await expect(
       llm.generateText({ prompt: "x".repeat(6_000), numCtx: 2_048 }),
     ).rejects.toBeInstanceOf(LlmPromptTooLong);
@@ -708,14 +752,14 @@ describe("gateway Investments analysis", () => {
     for (let i = 0; i < 3; i++) await llm.generateText({ prompt: "short", numCtx: 2_048 });
     expect(captured).toHaveLength(3);
     // Cloud models keep their own window.
-    const cloud = await resolveModelForUser(USERS.openai, "invest-analysis");
+    const cloud = await resolveModelForUser(USERS.openai, "invest-explain");
     await cloud.generateText({ prompt: "x".repeat(6_000), numCtx: 2_048 });
     expect(captured).toHaveLength(4);
   });
 
   it("builds Ollama with a fetch that keeps the prompt whole, for Investments only", async () => {
     ollamaOptions.length = 0;
-    await resolveModelForUser(USERS.local, "invest-analysis");
+    await resolveModelForUser(USERS.local, "invest-explain");
     await resolveModelForUser(USERS.local, "invest-review");
     await resolveModelForUser(USERS.local, "chat");
     expect(ollamaOptions.map((o) => typeof o.fetch)).toEqual(["function", "function", "undefined"]);
@@ -742,7 +786,7 @@ describe("gateway Investments analysis", () => {
 
   it("turns an answer that doesn't match the schema into LlmBadAnswer, with the text", async () => {
     reply = () => "not json at all";
-    const llm = await resolveModelForUser(USERS.local, "invest-analysis");
+    const llm = await resolveModelForUser(USERS.local, "invest-explain");
     const err = await llm
       .generateStructured({ prompt: "p", schema: z.object({ holdings: z.array(z.string()) }) })
       .catch((e: unknown) => e);

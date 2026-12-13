@@ -15,7 +15,7 @@ import { writeBackup } from "@/lib/backup/snapshot";
 import { env } from "@/lib/env";
 import { runAnalysis, startAnalysisRow } from "../analysis/run";
 import { refreshUniverse } from "../analysis/universe-refresh";
-import { isSessionOpen } from "../exchanges";
+import { addDays, isSessionOpen, localDay, zonedToUtc } from "../exchanges";
 import { companyFeed, type NewsFeed, pruneNews, refreshNews } from "../news";
 import { budgeted } from "../providers/budget";
 import { ProviderError } from "../providers/http";
@@ -36,7 +36,7 @@ import { type JobOutcome, type JobRow, MAX_BACKOFF_MS, requestRun } from "./lock
  *   news           company headlines for the curated stocks, when anyone
  *                  holds a stock (the same fixed list for everyone)
  *   review:<id>    the user's review (rules always; the model when allowed)
- *   analysis:<id>  a new analysis, a set time after the user's last one
+ *   analysis:<id>  a new analysis every night, after the US markets close
  *   backup         a weekly snapshot of the local database
  *
  * After a price or history refresh, a severe signal that hasn't been
@@ -298,15 +298,37 @@ function reviewJob(userId: number): JobDef {
   };
 }
 
+/**
+ * When the nightly analysis runs. Wall Street closes at 22:00 in Madrid (21:00
+ * in the weeks the two change their clocks apart), and its last prices take a
+ * while to reach the data provider.
+ */
+const ANALYSIS_TIME = "23:30";
+const ANALYSIS_ZONE = "Europe/Madrid";
+
+/**
+ * The instant the next automatic analysis is due: the night that closes the
+ * interval since the last one. One started after that day's close in New York
+ * already saw its prices, so it counts as that night's.
+ */
+export function nextAnalysisAt(lastAt: number, intervalHours: number): number {
+  const day = localDay(lastAt, ANALYSIS_ZONE);
+  const sawClose = lastAt >= zonedToUtc(day, "16:00", "America/New_York");
+  const nights = Math.max(1, Math.round(intervalHours / 24)) - (sawClose ? 0 : 1);
+  return zonedToUtc(addDays(day, nights), ANALYSIS_TIME, ANALYSIS_ZONE);
+}
+
 function analysisJob(userId: number, lastAt: number | null): JobDef {
-  const intervalMs = env().INVEST_ANALYSIS_HOURS * HOUR;
+  const hours = env().INVEST_ANALYSIS_HOURS;
+  const intervalMs = hours * HOUR;
   return {
     key: `analysis:${userId}`,
     userId,
     intervalMs,
     // Counted from the last analysis, whoever started it; the first one is the user's to start.
+    // A night missed because the machine was off is made up when it is back, once.
     due: (row, now) => {
-      if (lastAt === null || now - lastAt < intervalMs) return false;
+      if (lastAt === null || now < nextAnalysisAt(lastAt, hours)) return false;
       const next = row?.nextRunAt?.getTime() ?? null;
       return next === null || next <= now;
     },

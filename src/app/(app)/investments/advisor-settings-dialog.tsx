@@ -171,7 +171,12 @@ function SettingsForm({
               checked={autoAnalysis}
               onChange={(e) => setAutoAnalysis(e.target.checked)}
             />
-            <span>{t("autoAnalysis")}</span>
+            <span>
+              {t("autoAnalysis")}
+              <span className="block text-caption leading-snug text-ink-3">
+                {t("autoAnalysisHint")}
+              </span>
+            </span>
           </label>
           <label className="flex items-start gap-2.5 text-subhead">
             <input

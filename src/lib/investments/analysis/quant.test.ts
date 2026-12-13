@@ -125,6 +125,47 @@ describe("buildQuant", () => {
     expect(symbols(plan).some((s) => s.startsWith("STK"))).toBe(false);
   });
 
+  it("takes the model's ratings as small views that never break a band", () => {
+    const stock = list.find((s) => s.symbol === "STK1.AS") as CandidateSource;
+    const rated = (view: number, confidence = 1) =>
+      quant("aggressive", { ratings: new Map([[stock.listingId, { view, confidence }]]) });
+    const viewOf = (r: ReturnType<typeof rated>) =>
+      r?.model.views.find((v) => v.source === "ai" && v.listingId === stock.listingId);
+    const own = (r: ReturnType<typeof rated>) =>
+      r?.plan?.holdings.find((h) => h.symbol === "STK1.AS")?.weightBps ?? 0;
+    const [liked, disliked] = [rated(2), rated(-2)];
+    expect(viewOf(liked)?.excess).toBeGreaterThan(0);
+    expect(viewOf(liked)?.excess).toBeLessThanOrEqual(0.02);
+    expect(viewOf(liked)?.confidence).toBeLessThanOrEqual(0.4);
+    expect(own(liked)).toBeGreaterThanOrEqual(own(disliked));
+    for (const r of [liked, disliked]) {
+      expect(bandBreaks(TIER_SPECS.aggressive, planWeights(r!.plan!))).toEqual([]);
+    }
+    expect(viewOf(rated(0))).toBeUndefined();
+    expect(viewOf(rated(1, 0))).toBeUndefined();
+  });
+
+  it("lowers the model's part with its record, down to nothing", () => {
+    const ratings = new Map(
+      list
+        .filter((s) => s.vehicle === "stock")
+        .map((s, i) => [s.listingId, { view: i % 2 ? 2 : -2, confidence: 1 }]),
+    );
+    const weights = (r: ReturnType<typeof quant>) =>
+      r!.plan!.holdings.map((h) => [h.symbol, h.weightBps]);
+    const full = quant("aggressive", { ratings });
+    expect(weights(quant("aggressive", { ratings, calibration: 1 }))).toEqual(weights(full));
+    const none = quant("aggressive", { ratings, calibration: 0 });
+    expect(none!.model.views.some((v) => v.source === "ai")).toBe(false);
+    expect(weights(none)).toEqual(weights(quant("aggressive")));
+    const ai = (r: ReturnType<typeof quant>) => r!.model.views.filter((v) => v.source === "ai");
+    const half = ai(quant("aggressive", { ratings, calibration: 0.5 }));
+    ai(full).forEach((v, i) => {
+      expect(half[i]!.excess).toBeCloseTo(v.excess / 2);
+      expect(half[i]!.confidence).toBeCloseTo(v.confidence / 2);
+    });
+  });
+
   it("doesn't bring back what the investor dismissed, nor buy on a stale price", () => {
     expect(symbols(quant("aggressive", { dismissed: new Set(["STK0.AS"]) })!.plan!)).not.toContain(
       "STK0.AS",
@@ -150,8 +191,25 @@ describe("buildQuant", () => {
     const byId = new Map(list.map((s) => [s.listingId, s]));
     const anchor = plan!.holdings[0]!;
     const lines = quantLines(plan!, risk, (id) => byId.get(id), new Set([anchor.listingId]));
-    expect(lines.get(anchor.listingId)).toMatchObject({ score: null, factors: [] });
+    expect(lines.get(anchor.listingId)).toMatchObject({
+      score: null,
+      factors: [],
+      z: {},
+      ai: null,
+    });
     const top = plan!.holdings.find((h) => h.symbol === "STK0.AS")!;
+    const neutral = { view: 0, confidence: 0.4 };
+    const opinions = new Map([anchor, top].map((h) => [h.listingId, neutral]));
+    const rated = quantLines(
+      plan!,
+      risk,
+      (id) => byId.get(id),
+      new Set([anchor.listingId]),
+      opinions,
+    );
+    expect(rated.get(anchor.listingId)!.ai).toBeNull();
+    expect(rated.get(top.listingId)!.ai).toEqual(neutral);
+    expect(lines.get(top.listingId)!.z.momentum).toBeGreaterThan(0);
     expect(lines.get(top.listingId)!.score).toBeGreaterThan(0);
     expect(lines.get(top.listingId)!.factors.length).toBeGreaterThan(0);
   });

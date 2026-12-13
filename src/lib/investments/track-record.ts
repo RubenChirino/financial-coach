@@ -10,8 +10,8 @@ import { BPS } from "./types";
  *
  * - the baseline (the rules-only plan of each analysis), which is the tier's
  *   benchmark;
- * - the recommended plan (the model's refinement, or the baseline when no
- *   model ran);
+ * - the recommended plan (the optimizer's, or the baseline without enough
+ *   history);
  * - your holdings, as recorded in the ledger.
  *
  * Plans are held at their target weights every day (constant mix), cash

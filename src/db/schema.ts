@@ -1312,6 +1312,8 @@ export const investAnalyses = sqliteTable(
     /** Repairs used, clamps applied, rejected symbols. */
     validationJson: text("validation_json"),
     repairs: integer("repairs").notNull().default(0),
+    /** Model calls, tokens and estimated cost, in total and per stage; null when no model was called. */
+    usageJson: text("usage_json"),
     startedAt: timestamp("started_at"),
     finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
   },

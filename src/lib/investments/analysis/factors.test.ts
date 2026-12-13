@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { source, stats } from "@/test/invest-fixtures";
 import type { CandidateSource } from "./candidates";
-import { factorLine, leadingFactors, scoreFactors, zScorer } from "./factors";
+import { FACTORS, factorLine, leadingFactors, scoreFactors, zScorer } from "./factors";
 
 const stock = (symbol: string, y1: number, over: Partial<CandidateSource> = {}) =>
   source({
@@ -27,6 +27,24 @@ describe("zScorer", () => {
   it("says nothing with too few peers or no spread", () => {
     expect(zScorer([1, 2, 3])).toBeNull();
     expect(zScorer([2, 2, 2, 2, 2])).toBeNull();
+  });
+});
+
+describe("switched-off factors", () => {
+  it("weigh nothing and are never given as a reason", () => {
+    const without = scoreFactors(PEERS, new Set(["momentum"]));
+    const all = scoreFactors(PEERS);
+    const best = PEERS[4]!.listingId;
+    expect(all.get(best)!.composite).toBeGreaterThan(0);
+    expect(without.get(best)!.z.momentum).toBeNull();
+    expect(leadingFactors(without.get(best)!)).not.toContain("momentum");
+    expect(without.get(best)!.composite).not.toBeCloseTo(all.get(best)!.composite);
+  });
+
+  it("leave a score of 0 when none is left", () => {
+    const none = scoreFactors(PEERS, new Set(FACTORS));
+    for (const p of PEERS)
+      expect(none.get(p.listingId)).toMatchObject({ composite: 0, coverage: 0 });
   });
 });
 

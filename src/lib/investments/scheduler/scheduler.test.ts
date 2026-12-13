@@ -8,7 +8,7 @@ vi.mock("@/lib/env", () => ({
     AUTH_MODE: "local",
     INVEST_PRICE_REFRESH_MIN: 15,
     INVEST_REVIEW_HOURS: 6,
-    INVEST_ANALYSIS_HOURS: 168,
+    INVEST_ANALYSIS_HOURS: 24,
   }),
 }));
 
@@ -18,13 +18,19 @@ vi.mock("../review/run", () => ({
 }));
 
 const { eq } = await import("drizzle-orm");
-const { investJobs, investListings, investSecurities, investTransactions, users } = await import(
-  "@/db/schema"
-);
+const {
+  investAnalyses,
+  investJobs,
+  investListings,
+  investSecurities,
+  investSettings,
+  investTransactions,
+  users,
+} = await import("@/db/schema");
 const { schedulerBlock } = await import("./guards");
 const { acquireLease, backoffMs, jobRows, LEASE_MS, MAX_BACKOFF_MS, releaseLease, requestRun } =
   await import("./lock");
-const { dueByRow, jittered, plannedJobs, quoteWanted } = await import("./jobs");
+const { dueByRow, jittered, nextAnalysisAt, plannedJobs, quoteWanted } = await import("./jobs");
 type MarketDataProvider = import("../providers/market-data").MarketDataProvider;
 const { isMissingTable, startInvestScheduler, stopInvestScheduler } = await import("./index");
 
@@ -60,6 +66,62 @@ describe("guards", () => {
     });
     expect(isMissingTable(err)).toBe(true);
     expect(isMissingTable(new Error("SQLITE_BUSY"))).toBe(false);
+  });
+});
+
+describe("the nightly analysis", () => {
+  const at = (iso: string) => Date.parse(iso);
+  const next = (iso: string, hours = 24) => new Date(nextAnalysisAt(at(iso), hours)).toISOString();
+
+  it("runs at 23:30 in Madrid, summer and winter", () => {
+    expect(next("2026-06-10T10:00:00Z")).toBe("2026-06-10T21:30:00.000Z");
+    expect(next("2026-12-10T10:00:00Z")).toBe("2026-12-10T22:30:00.000Z");
+    // The nights the clocks change: 29 March and 25 October 2026.
+    expect(next("2026-03-28T22:30:05Z")).toBe("2026-03-29T21:30:00.000Z");
+    expect(next("2026-10-24T21:30:05Z")).toBe("2026-10-25T22:30:00.000Z");
+  });
+
+  it("counts a run from after the close as that night's", () => {
+    expect(next("2026-06-10T21:30:00Z")).toBe("2026-06-11T21:30:00.000Z");
+    expect(next("2026-06-10T20:30:00Z")).toBe("2026-06-11T21:30:00.000Z");
+    expect(next("2026-06-10T19:30:00Z")).toBe("2026-06-10T21:30:00.000Z");
+    // In the weeks between the two clock changes New York closes at 21:00 in Madrid.
+    expect(next("2026-03-10T20:30:00Z")).toBe("2026-03-11T22:30:00.000Z");
+    expect(next("2026-03-10T19:30:00Z")).toBe("2026-03-10T22:30:00.000Z");
+    // Made up the next morning: the same day's night still runs.
+    expect(next("2026-06-11T06:00:00Z")).toBe("2026-06-11T21:30:00.000Z");
+  });
+
+  it("waits the nights a longer interval asks for", () => {
+    expect(next("2026-06-10T21:30:00Z", 168)).toBe("2026-06-17T21:30:00.000Z");
+    expect(next("2026-06-10T10:00:00Z", 168)).toBe("2026-06-16T21:30:00.000Z");
+    expect(next("2026-06-10T21:30:00Z", 30)).toBe("2026-06-11T21:30:00.000Z");
+  });
+
+  it("is due from that hour on, never before the user's first one or when turned off", async () => {
+    await fixture.db.insert(users).values({ id: 90, encryptionSalt: "nightly" });
+    await fixture.db
+      .insert(investSettings)
+      .values({ userId: 90, disclaimerAckAt: new Date(NOW), autoAnalysis: true });
+    const job = async () => (await plannedJobs(null)).find((j) => j.key === "analysis:90");
+    expect((await job())!.due(null, at("2026-06-10T21:30:00Z"))).toBe(false);
+    await fixture.db.insert(investAnalyses).values({
+      userId: 90,
+      kind: "full",
+      trigger: "manual",
+      status: "ok",
+      startedAt: new Date("2026-06-09T21:30:10Z"),
+    });
+    const planned = (await job())!;
+    expect(planned.due(null, at("2026-06-10T21:29:59Z"))).toBe(false);
+    expect(planned.due(null, at("2026-06-10T21:30:00Z"))).toBe(true);
+    expect(planned.due(null, at("2026-06-12T07:00:00Z"))).toBe(true);
+    await fixture.db
+      .update(investSettings)
+      .set({ autoAnalysis: false })
+      .where(eq(investSettings.userId, 90));
+    expect(await job()).toBeUndefined();
+    await fixture.db.delete(users).where(eq(users.id, 90));
   });
 });
 

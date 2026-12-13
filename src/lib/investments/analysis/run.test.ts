@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, like } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
@@ -17,15 +17,16 @@ vi.mock("@/lib/env", () => ({ env: () => testEnv }));
 vi.mock("@/lib/investments/universe", () => ({ ensureUniverse: async () => {} }));
 
 const schema = await import("@/db/schema");
-const { CloudConsentRequired } = await import("@/lib/llm/gateway");
-const { runAnalysis, startAnalysisRow, regimeLines, shortlist, STALE_RUN_MS } = await import(
-  "./run"
-);
+const { CloudConsentRequired, LlmBadAnswer } = await import("@/lib/llm/gateway");
+const { runAnalysis, startAnalysisRow, regimeFacts, STALE_RUN_MS } = await import("./run");
 const { getRecommendations } = await import("../recommendations");
 const decisions = await import("./decisions");
+const { TIERS } = await import("../types");
 type LlmHandle = import("@/lib/llm/gateway").LlmHandle;
+type LlmPurpose = import("@/lib/llm/gateway").LlmPurpose;
 type MarketDataProvider = import("../providers/market-data").MarketDataProvider;
-type AnalysisAnswer = import("./schema").AnalysisAnswer;
+type ExplainAnswer = import("./schema").ExplainAnswer;
+type Stage = import("./stages").Stage;
 type Tier = import("../types").Tier;
 
 const NOW = Date.parse("2026-11-20T12:00:00Z");
@@ -127,9 +128,9 @@ function weekdays(count: number, lastDay: string): string[] {
   return days;
 }
 
-async function seedUniverse() {
+async function seedUniverse(instruments: readonly Instrument[] = INSTRUMENTS) {
   const days = weekdays(300, "2026-11-19");
-  for (const [k, inst] of INSTRUMENTS.entries()) {
+  for (const [k, inst] of instruments.entries()) {
     const [sec] = await fixture.db
       .insert(schema.investSecurities)
       .values({
@@ -277,76 +278,114 @@ async function userWithPrivateData(): Promise<number> {
 // A scripted model and a news feed
 // ---------------------------------------------------------------------------
 
-const h = (symbol: string, weight: number, stats: string[] = [], sources: string[] = []) => ({
-  symbol,
-  weight,
-  reason: `Why ${symbol}`,
-  stats,
-  sources,
-});
+const says = (text: string, ...cites: string[]) => ({ text, cites });
 
-const ANSWERS: Record<Tier, AnalysisAnswer> = {
-  conservative: {
-    holdings: [h("WRLD.XETRA", 39), h("BOND.XETRA", 51), h("GOLD.XETRA", 5), h("CASH", 5)],
-    summary: "A steady mix.",
-    continuity: "First plan.",
-    proposals: [],
-  },
-  moderate: {
-    holdings: [
-      h("WRLD.XETRA", 55, ["ret1y", "vol1y"], ["N1"]),
-      h("TECH.XETRA", 3),
-      h("ASML.AS", 2),
-      h("BOND.XETRA", 30),
-      h("GOLD.XETRA", 7),
-      h("CASH", 3),
-    ],
-    summary: "Balanced, with a small satellite.",
-    continuity: "First plan.",
-    proposals: [],
-  },
-  aggressive: {
-    holdings: [
-      h("WRLD.XETRA", 70),
-      h("TECH.XETRA", 4),
-      h("ASML.AS", 4),
-      h("BOND.XETRA", 15),
-      h("GOLD.XETRA", 5),
-      h("CASH", 2),
-    ],
-    summary: "Growth first.",
-    continuity: "First plan.",
-    proposals: [],
-  },
+/** An explanation that covers every instrument of any tier; the ones not in the plan are dropped. */
+const EXPLAINED: ExplainAnswer = {
+  holdings: [
+    {
+      symbol: "WRLD.XETRA",
+      claims: [
+        says("It rose over the year.", "S:WRLD.XETRA.ret1y", "S:WRLD.XETRA.vol1y"),
+        says("Rates eased.", "N1"),
+      ],
+    },
+    ...["BOND.XETRA", "GOLD.XETRA", "TECH.XETRA", "ASML.AS"].map((symbol) => ({
+      symbol,
+      claims: [says(`Why ${symbol}`)],
+    })),
+  ],
+  summary: [says("A balanced mix.")],
+  continuity: [],
+  proposals: [],
 };
 
 interface Call {
-  tier: Tier;
+  stage: Stage;
+  tier: Tier | null;
   instructions: string | undefined;
   prompt: string;
   numCtx: number | undefined;
   seed: number | undefined;
 }
 
+type Reply = unknown | Error;
+/** What each stage answers; by default, opinions and words that pass every check. */
+interface Script {
+  brief?: (call: Call) => Reply;
+  research?: (call: Call) => Reply;
+  explain?: (tier: Tier, round: number) => Reply;
+  critic?: (call: Call) => Reply;
+}
+
+function stageOf(prompt: string): Stage {
+  if (prompt.startsWith("TIER: ")) return "explain";
+  if (prompt.startsWith("INSTRUMENTS:")) return "research";
+  return prompt.includes("CLAIMS (data):") ? "critic" : "brief";
+}
+
+const symbolsOf = (prompt: string) =>
+  [...prompt.matchAll(/^- ([A-Z0-9]+\.[A-Z]+) \|/gm)].map((m) => m[1] as string);
+
+const DEFAULTS: Required<Script> = {
+  brief: () => ({
+    regime: "supportive",
+    drivers: [says("Shares are rising.", "M:trend")],
+    exposures: [],
+  }),
+  research: ({ prompt }) => ({
+    instruments: symbolsOf(prompt).map((symbol) => ({
+      symbol,
+      view: 1,
+      confidence: 0.6,
+      thesis: `${symbol} has momentum.`,
+      risks: "It swings.",
+      cites: [`S:${symbol}.ret1y`],
+    })),
+  }),
+  explain: () => EXPLAINED,
+  critic: ({ prompt }) => ({
+    checks: [...prompt.matchAll(/^(C\d+) \|/gm)].map((m) => ({
+      claim: m[1],
+      verdict: "supported",
+      problem: "",
+    })),
+  }),
+};
+
+const LOCAL = { provider: "ollama", model: "test-model", isLocal: true } as const;
+const CLOUD = { provider: "anthropic", model: "claude-opus-5-5", isLocal: false } as const;
+
+/** The model each scripted resolver stands for: what the user has in settings. */
+const infos = new WeakMap<object, LlmHandle["info"]>();
+
 /** A resolver whose handles answer from `script`; records every call. */
-function scripted(script: (tier: Tier, round: number) => AnalysisAnswer | Error) {
+function scripted(script: Script = {}, info: LlmHandle["info"] = LOCAL) {
   const calls: Call[] = [];
   const rounds = new Map<Tier, number>();
+  const reply = (call: Call): Reply => {
+    if (call.stage !== "explain") return (script[call.stage] ?? DEFAULTS[call.stage])(call);
+    const tier = call.tier as Tier;
+    const round = rounds.get(tier) ?? 0;
+    rounds.set(tier, round + 1);
+    return (script.explain ?? DEFAULTS.explain)(tier, round);
+  };
   const resolveModel = async (): Promise<LlmHandle> => ({
-    info: { provider: "ollama", model: "test-model", isLocal: true },
+    info,
     generateText: async () => "",
-    generateStructured: async <T>(call: {
+    generateStructured: async <T>(req: {
       instructions?: string;
       prompt: string;
       numCtx?: number;
       seed?: number;
+      onUsage?: (u: { inputTokens: number; outputTokens: number }) => void;
     }) => {
-      const tier = /TIER: (\w+)/.exec(call.prompt)?.[1] as Tier;
-      const { instructions, prompt, numCtx, seed } = call;
-      calls.push({ tier, instructions, prompt, numCtx, seed });
-      const round = rounds.get(tier) ?? 0;
-      rounds.set(tier, round + 1);
-      const answer = script(tier, round);
+      const { instructions, prompt, numCtx, seed } = req;
+      const tier = (/^TIER: (\w+)/.exec(prompt)?.[1] ?? null) as Tier | null;
+      const call = { stage: stageOf(prompt), tier, instructions, prompt, numCtx, seed };
+      calls.push(call);
+      req.onUsage?.({ inputTokens: 1_000, outputTokens: 500 });
+      const answer = reply(call);
       if (answer instanceof Error) throw answer;
       return answer as T;
     },
@@ -354,7 +393,9 @@ function scripted(script: (tier: Tier, round: number) => AnalysisAnswer | Error)
       throw new Error("not used");
     },
   });
-  return { calls, resolveModel };
+  infos.set(resolveModel, info);
+  const count = (stage: Stage) => calls.filter((c) => c.stage === stage).length;
+  return { calls, count, resolveModel };
 }
 
 const rss = (items: { title: string; url: string; at: number }[]) =>
@@ -392,7 +433,7 @@ const dataFetch = (async (input: RequestInfo | URL) => {
 async function analyze(
   userId: number,
   useLlm: boolean,
-  resolveModel?: () => Promise<LlmHandle>,
+  resolveModel?: (userId: number, purpose: LlmPurpose) => Promise<LlmHandle>,
   now = NOW,
   provider: MarketDataProvider | null = null,
 ) {
@@ -402,6 +443,7 @@ async function analyze(
     {
       provider,
       resolveModel,
+      modelInfo: async () => (resolveModel && infos.get(resolveModel)) ?? LOCAL,
       modelDigest: async () => "abc123def456",
       newsFetch,
       dataFetch,
@@ -447,7 +489,7 @@ async function journal(userId: number) {
     .orderBy(asc(schema.investJournal.id));
 }
 
-beforeAll(seedUniverse);
+beforeAll(() => seedUniverse());
 
 describe("analysis run", () => {
   it("stores the optimizer's plan for every tier when the model isn't used", async () => {
@@ -484,9 +526,9 @@ describe("analysis run", () => {
     expect((await journal(user)).map((j) => j.type)).toEqual(["analysis_run"]);
   });
 
-  it("refines each tier with the model, then only reconfirms an unchanged plan", async () => {
+  it("has a local model explain the plan code made, then only reconfirms it", async () => {
     const user = await newUser({ holds: true });
-    const model = scripted((tier) => ANSWERS[tier]);
+    const model = scripted();
     const row = await analyze(user, true, model.resolveModel);
     expect(row).toMatchObject({
       status: "ok",
@@ -497,46 +539,53 @@ describe("analysis run", () => {
       repairs: 0,
     });
     expect(row.promptHash).toMatch(/^[0-9a-f]{64}$/);
+    // One call per tier and nothing else: no research, no check by itself.
     expect(model.calls.map((c) => c.tier)).toEqual(["conservative", "moderate", "aggressive"]);
     expect(model.calls[0]).toMatchObject({ numCtx: 16_384, seed: expect.any(Number) });
-    // The prompt carries the headline block and the holding, never amounts finer than 2 figures.
     const prompt = model.calls[1]!.prompt;
-    expect(prompt).toContain("N1 | 2d | Stocks climb as rates ease");
+    expect(prompt).toMatch(/N\d+ \| 2d \| Stocks climb as rates ease/);
     expect(prompt).toContain("HOLDINGS (percent of invested): WRLD.XETRA core_equity 100");
-    expect(prompt).toMatch(
-      /QUANT \(percent of portfolio\): WRLD\.XETRA .* \| volatility [\d.]+%\/y/,
-    );
-    // Macro series reach the MARKET line, and the run records its data completeness.
-    expect(prompt).toContain("euro AAA government yields: 10y 3.10%");
+    expect(prompt).toMatch(/R:moderate\.vol \| the plan's volatility is [\d.]+% a year/);
+    expect(prompt).toContain("M:eur_yields | euro AAA government yields: 10y 3.10%");
     const inputs = JSON.parse(row.inputsJson ?? "{}") as {
       data?: { total: number; fresh: number };
     };
     expect(inputs.data?.total).toBeGreaterThan(0);
 
     const rows = await recs(user);
-    const moderate = rows.filter((r) => r.tier === "moderate");
-    expect(moderate.map((r) => [r.symbol, r.weightBps])).toEqual([
-      ["WRLD.XETRA", 5500],
-      ["TECH.XETRA", 300],
-      ["ASML.AS", 200],
-      ["BOND.XETRA", 3000],
-      ["GOLD.XETRA", 700],
-    ]);
-    const world = moderate[0]!;
-    expect(world).toMatchObject({ origin: "llm", rationale: "Why WRLD.XETRA", status: "active" });
+    const without = await newUser({ holds: true });
+    await analyze(without, false);
+    const weights = (r: Awaited<ReturnType<typeof recs>>) =>
+      r.map((x) => [x.tier, x.symbol, x.weightBps]);
+    // The same weights as without a model: it only adds the words.
+    expect(weights(rows)).toEqual(weights(await recs(without)));
+    const world = rows.find((r) => r.tier === "moderate")!;
+    expect(world).toMatchObject({
+      origin: "llm",
+      rationale: "It rose over the year. Rates eased.",
+      status: "active",
+    });
     expect(JSON.parse(world.sourcesJson!)).toEqual([
       expect.objectContaining({ id: "N1", url: "https://news.example.com/a" }),
     ]);
-    expect(JSON.parse(world.keyStatsJson!).stats.map((s: { key: string }) => s.key)).toEqual([
+    expect(JSON.parse(world.keyStatsJson!).stats.map((x: { key: string }) => x.key)).toEqual([
       "ret1y",
       "vol1y",
     ]);
     const output = JSON.parse(row.outputJson!);
-    expect(output.moderate.summary).toBe("Balanced, with a small satellite.");
+    expect(output.moderate).toMatchObject({ summary: "A balanced mix.", rated: 0 });
+    expect(output.moderate.claims.holdings["WRLD.XETRA"][1]).toEqual(says("Rates eased.", "N1"));
+    expect(JSON.parse(row.usageJson!)).toMatchObject({
+      calls: 3,
+      inputTokens: 3_000,
+      outputTokens: 1_500,
+      costUsd: 0,
+    });
+    const view = await getRecommendations(user, { now: NOW });
+    expect(view.tiers[1]).toMatchObject({ origin: "llm", aiRole: "words" });
 
     // Same answers again: every tier is kept, nothing is superseded.
-    const again = scripted((tier) => ANSWERS[tier]);
-    const second = await analyze(user, true, again.resolveModel, NOW + 60_000);
+    const second = await analyze(user, true, scripted().resolveModel, NOW + 60_000);
     expect(second.status).toBe("ok");
     const after = await recs(user);
     expect(after).toHaveLength(rows.length);
@@ -549,6 +598,221 @@ describe("analysis run", () => {
       "reconfirmed",
       "analysis_run",
     ]);
+  });
+
+  it("runs every stage on a cloud model, whose ratings reach the optimizer as weak views", async () => {
+    const user = await newUser({ holds: true });
+    const model = scripted({}, CLOUD);
+    const row = await analyze(user, true, model.resolveModel);
+    expect(row.status).toBe("ok");
+    expect(["brief", "research", "explain", "critic"].map((s) => model.count(s as Stage))).toEqual([
+      3, 3, 3, 3,
+    ]);
+    const { quant } = JSON.parse(row.inputsJson!).tiers.aggressive;
+    const ai = quant.views.filter((v: { source: string }) => v.source === "ai");
+    expect(ai.map((v: { symbol: string }) => v.symbol).sort()).toEqual(["ASML.AS", "TECH.XETRA"]);
+    for (const v of ai) {
+      expect(v.excess).toBeGreaterThan(0);
+      expect(v.excess).toBeLessThanOrEqual(0.02);
+      expect(v.confidence).toBeLessThanOrEqual(0.4);
+    }
+    const output = JSON.parse(row.outputJson!);
+    expect(output.brief).toMatchObject({ regime: "supportive", samples: 3 });
+    expect(output.research["ASML.AS"]).toMatchObject({ view: 1, samples: 3 });
+    // The brief reaches the page in the user's language, with what it rests on.
+    const asked = model.calls.find((c) => c.stage === "brief")!.prompt;
+    expect(asked).toContain("Write every text in Spanish.");
+    // Each step's plan is on record, so its part in the result can be measured.
+    const { code, final } = output.aggressive.plans;
+    expect(code.map((l: number[]) => l[0])).toContain(listingIds.get("WRLD.XETRA"));
+    const shown = (await recs(user)).filter((r) => r.tier === "aggressive");
+    expect(final).toEqual(shown.map((r) => [listingIds.get(r.symbol), r.weightBps]));
+    // No opinion is old enough to be checked: the AI keeps its starting weight.
+    expect(JSON.parse(row.inputsJson!).calibration).toMatchObject({ factor: 1, measured: false });
+    expect(JSON.parse(row.validationJson!).moderate.critic).toMatchObject({ rejected: 0 });
+    const usage = JSON.parse(row.usageJson!);
+    expect(usage).toMatchObject({ calls: 12, stages: { research: { calls: 3 } } });
+    expect(usage.costUsd).toBeCloseTo(12 * 0.014);
+    const view = await getRecommendations(user, { now: NOW });
+    expect(view.tiers[2]).toMatchObject({ origin: "llm", aiRole: "views" });
+    expect(view.lastAnalysis?.usage).toMatchObject({ calls: 12, tokens: 18_000 });
+    expect(view.brief?.view.regime).toBe("supportive");
+    expect(view.brief?.view.drivers[0]?.sources.length).toBeGreaterThan(0);
+    expect(view.tiers[2]?.change).toMatchObject({ decision: "replace", reason: "first" });
+
+    // The same facts the same day: the research is reused, not paid for again.
+    const again = scripted({}, CLOUD);
+    const second = await analyze(user, true, again.resolveModel, NOW + 60_000);
+    expect(again.count("research")).toBe(0);
+    expect(JSON.parse(second.outputJson!).reused).toBe(2);
+    // The same plan again: kept, with nothing to list.
+    const kept = await getRecommendations(user, { now: NOW + 60_000 });
+    expect(kept.tiers[2]?.change).toEqual({
+      decision: "keep",
+      reason: null,
+      worth: null,
+      lines: [],
+    });
+    // The next day it is asked again.
+    const tomorrow = scripted({}, CLOUD);
+    await analyze(user, true, tomorrow.resolveModel, NOW + 86_400_000);
+    expect(tomorrow.count("research")).toBe(3);
+  });
+
+  it("throws away half-finished research when the model goes down", async () => {
+    const user = await newUser({ holds: true });
+    const model = scripted({ research: () => new Error("connect ETIMEDOUT") }, CLOUD);
+    const row = await analyze(user, true, model.resolveModel);
+    expect(row).toMatchObject({ status: "skipped", skipReason: "llm_unavailable" });
+    expect(model.count("explain")).toBe(0);
+    const saved = await recs(user);
+    expect(saved.length).toBeGreaterThan(0);
+    expect(saved.every((r) => r.origin === "quant")).toBe(true);
+    expect(JSON.parse(row.usageJson!).calls).toBe(6);
+  });
+
+  it("throws away the batches that were done when a later one fails", async () => {
+    const extra = Array.from(
+      { length: 8 },
+      (_, i): Instrument => ({
+        symbol: `XTRA${i}.AS`,
+        exchange: "AS",
+        vehicle: "stock",
+        sleeve: "satellite",
+        exposureKey: "single_stock",
+        base: 50 + i,
+        drift: 0.0005,
+      }),
+    );
+    await seedUniverse(extra);
+    try {
+      const user = await newUser({ holds: true });
+      let batch = "";
+      const model = scripted(
+        {
+          research: (call) => {
+            batch ||= call.prompt;
+            return call.prompt === batch ? DEFAULTS.research(call) : new Error("connect ETIMEDOUT");
+          },
+        },
+        CLOUD,
+      );
+      const row = await analyze(user, true, model.resolveModel);
+      expect(model.count("research")).toBe(6);
+      expect(symbolsOf(batch).length).toBeGreaterThanOrEqual(8);
+      expect(row).toMatchObject({ status: "skipped", skipReason: "llm_unavailable" });
+      const saved = await recs(user);
+      expect(saved.length).toBeGreaterThan(0);
+      expect(saved.every((r) => r.origin === "quant")).toBe(true);
+      const { tiers } = JSON.parse(row.inputsJson!);
+      const views = TIERS.flatMap((t) => tiers[t].quant.views as { source: string }[]);
+      expect(views.filter((v) => v.source === "ai")).toEqual([]);
+    } finally {
+      await fixture.db
+        .update(schema.investListings)
+        .set({ status: "invalid" })
+        .where(like(schema.investListings.symbol, "XTRA%"));
+    }
+  });
+
+  it("keeps the words of a tier that was done when the next one fails", async () => {
+    const user = await newUser({ holds: true });
+    const model = scripted(
+      { explain: (tier) => (tier === "moderate" ? new Error("connect ETIMEDOUT") : EXPLAINED) },
+      CLOUD,
+    );
+    await analyze(user, true, model.resolveModel);
+    const view = await getRecommendations(user, { now: NOW });
+    expect(view.tiers.map((t) => t.summary)).toEqual(["A balanced mix.", null, null]);
+    expect(model.count("critic")).toBe(1);
+  });
+
+  it("stops when the user changes the model halfway, and stores nothing under the wrong one", async () => {
+    const user = await newUser({ holds: true });
+    const first = scripted({}, CLOUD);
+    const other = scripted({}, { ...CLOUD, model: "claude-haiku-5-5" });
+    const resolveModel = (_: number, purpose: LlmPurpose) =>
+      purpose === "invest-brief" ? first.resolveModel() : other.resolveModel();
+    infos.set(resolveModel, CLOUD);
+    const row = await analyze(user, true, resolveModel);
+    expect(row).toMatchObject({ skipReason: "model_changed", model: CLOUD.model });
+    expect(other.calls).toEqual([]);
+    expect(JSON.parse(row.outputJson!).research).toBeUndefined();
+  });
+
+  it("asks a local model only for explanations, and uses none of the brief's quota", async () => {
+    const user = await newUser({ holds: true });
+    const local = scripted();
+    const purposes: LlmPurpose[] = [];
+    const resolveModel = (_: number, purpose: LlmPurpose) => {
+      purposes.push(purpose);
+      return local.resolveModel();
+    };
+    await analyze(user, true, resolveModel);
+    expect(new Set(purposes)).toEqual(new Set(["invest-explain"]));
+  });
+
+  it("keeps the rated plans and says so when the model goes down before explaining them", async () => {
+    const user = await newUser({ holds: true });
+    const model = scripted({ explain: () => new Error("connect ETIMEDOUT") }, CLOUD);
+    const row = await analyze(user, true, model.resolveModel);
+    expect(row.status).toBe("ok");
+    expect(model.count("explain")).toBe(1);
+    const view = await getRecommendations(user, { now: NOW });
+    expect(view.tiers[2]).toMatchObject({
+      aiRole: "views",
+      summary: null,
+      modelNote: "interrupted",
+    });
+  });
+
+  it("shows no cloud explanation that wasn't checked, and adds it once it is", async () => {
+    const user = await newUser({ holds: true });
+    const down = scripted({ critic: () => new Error("connect ETIMEDOUT") }, CLOUD);
+    const row = await analyze(user, true, down.resolveModel);
+    expect(row.status).toBe("ok");
+    expect((await recs(user)).every((r) => r.rationale === null)).toBe(true);
+    const before = await getRecommendations(user, { now: NOW });
+    expect(before.tiers[2]).toMatchObject({
+      origin: "llm",
+      summary: null,
+      modelNote: "interrupted",
+    });
+
+    const unusable = scripted({ critic: () => new LlmBadAnswer("no") }, CLOUD);
+    await analyze(user, true, unusable.resolveModel, NOW + 60_000);
+    const still = await getRecommendations(user, { now: NOW + 60_000 });
+    expect(still.tiers[2]).toMatchObject({ summary: null, modelNote: "invalid_answer" });
+
+    // Same weights, now explained: the words arrive with the next complete run.
+    await analyze(user, true, scripted({}, CLOUD).resolveModel, NOW + 120_000);
+    const after = await getRecommendations(user, { now: NOW + 120_000 });
+    expect(after.tiers[2]?.modelNote).toBeNull();
+    expect(after.tiers.every((t) => t.summary !== null)).toBe(true);
+  });
+
+  it("leaves out what the critic rejects", async () => {
+    const user = await newUser({ holds: true });
+    const model = scripted(
+      {
+        critic: (call) => {
+          const all = DEFAULTS.critic(call) as { checks: { claim: string; verdict: string }[] };
+          const bad = /^(C\d+) \| about WRLD\.XETRA \| Rates eased/m.exec(call.prompt)?.[1];
+          return {
+            checks: all.checks.map((c) => (c.claim === bad ? { ...c, verdict: "unsupported" } : c)),
+          };
+        },
+      },
+      CLOUD,
+    );
+    const row = await analyze(user, true, model.resolveModel);
+    const world = (await recs(user)).find((r) => r.symbol === "WRLD.XETRA")!;
+    expect(world.rationale).toBe("It rose over the year.");
+    // The rewrite repeated the claim, so it was never checked twice.
+    expect(JSON.parse(row.validationJson!).moderate.critic).toMatchObject({
+      rejected: 1,
+      dropped: 1,
+    });
   });
 
   it("never builds the plan on a cheaper fund whose price is old", async () => {
@@ -626,10 +890,12 @@ describe("analysis run", () => {
     await fixture.db
       .update(schema.investListings)
       .set({ actionsFetchedAt: null, historyFetchedAt: null });
-    const model = scripted((tier) => ({
-      ...ANSWERS[tier],
-      proposals: tier === "moderate" ? [{ symbol: "NEWCO.US", reason: "growth" }] : [],
-    }));
+    const model = scripted({
+      explain: (tier) => ({
+        ...EXPLAINED,
+        proposals: tier === "moderate" ? [{ symbol: "NEWCO.US", reason: "growth" }] : [],
+      }),
+    });
     const row = await analyze(user, true, model.resolveModel, NOW, provider);
     expect(searched).toEqual(["NEWCO"]);
     const { data } = JSON.parse(row.inputsJson ?? "{}");
@@ -639,34 +905,36 @@ describe("analysis run", () => {
 
   it("asks for a repair when an answer breaks the rules", async () => {
     const user = await newUser({ holds: true });
-    const model = scripted((tier, round) =>
-      tier === "moderate" && round === 0
-        ? { ...ANSWERS.moderate, holdings: [h("WRLD.XETRA", 25), h("BOND.XETRA", 25)] }
-        : ANSWERS[tier],
-    );
+    const model = scripted({
+      explain: (tier, round) =>
+        tier === "moderate" && round === 0
+          ? { ...EXPLAINED, summary: [says("It will return 9% a year.")] }
+          : EXPLAINED,
+    });
     const row = await analyze(user, true, model.resolveModel);
     expect(row.status).toBe("ok");
     expect(row.repairs).toBe(1);
     const moderateCalls = model.calls.filter((c) => c.tier === "moderate");
     expect(moderateCalls).toHaveLength(2);
     expect(moderateCalls[1]!.prompt).toContain("PROBLEMS TO FIX:");
-    expect(moderateCalls[1]!.prompt).toContain("The weights sum to 50%");
+    expect(moderateCalls[1]!.prompt).toContain("has a number but cites no known fact");
     const validation = JSON.parse(row.validationJson!);
     expect(validation.moderate).toMatchObject({ origin: "llm", repairs: 1, error: null });
   });
 
-  it("keeps the optimizer's plan when no answer passes after two repairs", async () => {
+  it("keeps the optimizer's plan, without words, when no explanation passes", async () => {
     const user = await newUser({ holds: true });
-    const model = scripted((tier) =>
-      tier === "aggressive"
-        ? { ...ANSWERS.aggressive, holdings: [h("NOPE.XETRA", 100)] }
-        : ANSWERS[tier],
-    );
+    const model = scripted({
+      explain: (tier) =>
+        tier === "aggressive"
+          ? { holdings: [], summary: [], continuity: [], proposals: [] }
+          : EXPLAINED,
+    });
     const row = await analyze(user, true, model.resolveModel);
-    expect(model.calls.filter((c) => c.tier === "aggressive")).toHaveLength(3);
+    expect(model.calls.filter((c) => c.tier === "aggressive")).toHaveLength(2);
     expect(JSON.parse(row.validationJson!).aggressive).toMatchObject({
       origin: "quant",
-      repairs: 2,
+      repairs: 1,
       error: "invalid_answer",
     });
     const aggressive = (await recs(user)).filter((r) => r.tier === "aggressive");
@@ -684,8 +952,8 @@ describe("analysis run", () => {
 
   it("stops at the first model failure and never lets an outage undo a reviewed plan", async () => {
     const user = await newUser({ holds: true });
-    const first = await analyze(user, true, scripted((tier) => ANSWERS[tier]).resolveModel);
-    const down = scripted(() => new Error("connect ECONNREFUSED 127.0.0.1:11434"));
+    const first = await analyze(user, true, scripted().resolveModel);
+    const down = scripted({ explain: () => new Error("connect ECONNREFUSED 127.0.0.1:11434") });
     const row = await analyze(user, true, down.resolveModel, NOW + 60_000);
     expect(row).toMatchObject({ status: "skipped", skipReason: "llm_unavailable" });
     expect(down.calls).toHaveLength(1);
@@ -714,13 +982,28 @@ describe("analysis run", () => {
 describe("prompt privacy", () => {
   it("sends no names, merchants, goals or notes, and money only to two figures", async () => {
     const user = await userWithPrivateData();
-    const model = scripted((tier) => ANSWERS[tier]);
+    const summary = [says("It leaves room for your savings.", "I:money")];
+    const model = scripted({ explain: () => ({ ...EXPLAINED, summary }) }, CLOUD);
     const row = await analyze(user, true, model.resolveModel);
     expect(row.status).toBe("ok");
-    expect(model.calls).toHaveLength(3);
     for (const call of model.calls) {
       expect(`${call.instructions}\n${call.prompt}`).not.toContain("PRIVATE-");
-      const money = call.prompt.split("\n").find((l) => l.startsWith("MONEY")) ?? "";
+      // The questions about public data don't know there is an investor at all.
+      if (call.stage === "brief" || call.stage === "research") {
+        expect(call.prompt).not.toMatch(/I:|HOLDINGS|age=/);
+      }
+    }
+    // The critic gets the rounded fact a claim cites, and nothing else about the investor.
+    const checked = model.calls.filter((c) => c.stage === "critic");
+    expect(checked).toHaveLength(3);
+    for (const { prompt } of checked) {
+      expect(prompt).toMatch(/fact I:money: MONEY \(rounded, EUR\)/);
+      expect(prompt).not.toMatch(/I:(?!money)|HOLDINGS|age=|12,?345/);
+    }
+    const explained = model.calls.filter((c) => c.stage === "explain");
+    expect(explained).toHaveLength(3);
+    for (const call of explained) {
+      const money = call.prompt.split("\n").find((l) => l.startsWith("- I:money")) ?? "";
       const amounts = [...money.matchAll(/≈ ([\d,]+)/g)].map((m) => m[1]!.replaceAll(",", ""));
       expect(amounts).toHaveLength(3);
       for (const amount of amounts) {
@@ -803,21 +1086,21 @@ describe("recommendations view", () => {
 
   it("shows the saved plan with today's orders; dismissed lines become cash", async () => {
     const user = await newUser({ holds: true });
-    const run = await analyze(user, true, scripted((tier) => ANSWERS[tier]).resolveModel);
-    const tech = (await recs(user)).find(
-      (r) => r.tier === "moderate" && r.symbol === "TECH.XETRA",
+    const run = await analyze(user, true, scripted().resolveModel);
+    const gold = (await recs(user)).find(
+      (r) => r.tier === "moderate" && r.symbol === "GOLD.XETRA",
     )!;
-    await decisions.dismissRecommendation(user, tech.id);
+    await decisions.dismissRecommendation(user, gold.id);
 
     const view = await getRecommendations(user, { now: NOW, newMoneyCents: 500_000 });
     expect(view.lastAnalysis).toMatchObject({ id: run.id, status: "ok" });
     const moderate = view.tiers.find((t) => t.tier === "moderate")!;
     expect(moderate).toMatchObject({ source: "saved", origin: "llm", analysisId: run.id });
-    expect(moderate.summary).toBe("Balanced, with a small satellite.");
+    expect(moderate.summary).toBe("A balanced mix.");
     const line = (symbol: string) => moderate.lines.find((l) => l.symbol === symbol)!;
-    expect(line("TECH.XETRA")).toMatchObject({ status: "dismissed", inPlan: false, orderCents: 0 });
-    // Its 3% joins the cash in the mix too, not only in the orders.
-    expect(moderate.weights).toMatchObject({ satellite: 200, cash: 600 });
+    expect(line("GOLD.XETRA")).toMatchObject({ status: "dismissed", inPlan: false, orderCents: 0 });
+    // Its 7% joins the cash in the mix too, not only in the orders.
+    expect(moderate.weights).toMatchObject({ real_assets: 0, cash: 1000 });
     expect(line("BOND.XETRA").orderCents).toBeGreaterThan(0);
     expect(line("WRLD.XETRA").sources[0]!.url).toBe("https://news.example.com/a");
     // Every cent of the new money is an order or cash.
@@ -829,7 +1112,7 @@ describe("recommendations view", () => {
 
 describe("market lines", () => {
   it("describes trend, VIX, EUR/USD and breadth in plain numbers", () => {
-    const lines = regimeLines({
+    const facts = regimeFacts({
       home: "EUR",
       bench: {
         symbol: "WRLD.XETRA",
@@ -853,40 +1136,11 @@ describe("market lines", () => {
       eurUsd: { now: 1.08, monthAgo: 1.1 },
       breadth: { above: 3, total: 4 },
     });
-    expect(lines).toEqual([
+    expect(facts.map((f) => f.key)).toEqual(["trend", "vix", "eurusd"]);
+    expect(facts.map((f) => f.text)).toEqual([
       "WRLD.XETRA (core equity, in EUR): 1m +2.1%, 1y -5.0%, 3.1% below its 200-day average",
       "VIX 17.3",
       "EUR/USD 1.0800 (1m -1.8%)",
     ]);
-  });
-});
-
-describe("shortlist", () => {
-  const candidate = (symbol: string, baseline = false) =>
-    ({ symbol, baseline }) as Parameters<typeof shortlist>[0][number];
-  const list = [
-    candidate("CORE", true),
-    ...Array.from({ length: 14 }, (_, i) => candidate(`C${i}`)),
-  ];
-  const plan = (symbols: string[]) => ({
-    lines: symbols.map((symbol) => ({ symbol, sleeve: "satellite" as const, weightPct: 2 })),
-    risk: null,
-  });
-
-  it("keeps the optimizer's funds among fewer candidates", () => {
-    const quant = plan(["CORE", "C13", "CASH"]);
-    const short = shortlist(list, quant);
-    expect(short.fewer.map((c) => c.symbol)).toEqual([
-      "CORE",
-      ...Array.from({ length: 10 }, (_, i) => `C${i}`),
-      "C13",
-    ]);
-    expect(short.quant).toBe(quant);
-  });
-
-  it("leaves the optimizer's plan out when not all of it fits", () => {
-    const short = shortlist(list, plan(list.slice(1).map((c) => c.symbol)));
-    expect(short.fewer).toHaveLength(12);
-    expect(short.quant).toBeNull();
   });
 });

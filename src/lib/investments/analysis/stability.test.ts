@@ -8,7 +8,7 @@ const rec = (
   sleeve: CurrentRec["sleeve"],
   weightBps: number,
   origin: CurrentRec["origin"] = "llm",
-): CurrentRec => ({ listingId, sleeve, weightBps, origin });
+): CurrentRec => ({ listingId, sleeve, weightBps, origin, rationale: "Because." });
 
 const holding = (listingId: number, sleeve: PlanHolding["sleeve"], weightBps: number) => ({
   listingId,
@@ -45,6 +45,46 @@ const CURRENT = [
 const NONE = new Set<number>();
 
 describe("decideStability", () => {
+  it("lets a model's plan with reasons replace the same one saved without any", () => {
+    const same = plan("llm", [
+      [1, "core_equity", 6_000],
+      [2, "fixed_income", 3_000],
+      [3, "real_assets", 700],
+    ]);
+    const explained = {
+      ...same,
+      holdings: same.holdings.map((h) => ({ ...h, reason: "It spreads the risk." })),
+    };
+    const wordless = CURRENT.map((r) => ({ ...r, rationale: null }));
+    expect(decideStability(wordless, explained, NONE)).toMatchObject({ reason: "model_review" });
+    expect(decideStability(wordless, same, NONE).action).toBe("keep");
+    expect(decideStability(CURRENT, explained, NONE).action).toBe("keep");
+  });
+
+  it("takes a fuller explanation of the same plan, never a thinner one or another fund", () => {
+    const explained = (id: number, reasons: (string | null)[], summary: string | null = null) => {
+      const p = plan("llm", [
+        [id, "core_equity", 6_000],
+        [2, "fixed_income", 3_000],
+        [3, "real_assets", 700],
+      ]);
+      const holdings = p.holdings.map((h, i) => ({ ...h, reason: reasons[i] ?? null }));
+      return { ...p, holdings, summary };
+    };
+    const saved = (...r: (string | null)[]) =>
+      CURRENT.map((c, i) => ({ ...c, rationale: r[i] ?? null }));
+    const action = (...a: Parameters<typeof decideStability>) => decideStability(...a).action;
+    const all = ["A.", "B.", "C."];
+    expect(action(saved("A."), explained(1, all), NONE)).toBe("replace");
+    // It would lose a reason the saved plan has.
+    expect(action(saved("A."), explained(1, [null, "B.", "C."]), NONE)).toBe("keep");
+    // Only the summary was missing.
+    expect(action(saved(...all), explained(1, all, "Calm."), NONE, null, false)).toBe("replace");
+    expect(action(saved(...all), explained(1, all, "Calm."), NONE, null, true)).toBe("keep");
+    // Another anchor is a change of plan, whatever it explains.
+    expect(action(saved(), explained(9, all, "Calm."), NONE, null, false)).toBe("keep");
+  });
+
   it("writes the first plan for a tier", () => {
     expect(decideStability([], plan("baseline", [[1, "core_equity", 6_000]]), NONE)).toEqual({
       action: "replace",
