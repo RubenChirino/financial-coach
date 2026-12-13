@@ -148,11 +148,17 @@ describe("researchPrompt and criticPrompt", () => {
     };
     const facts = instrumentEvidence(stock);
     const { prompt } = researchPrompt([{ candidate: stock, facts, versus: null, headlines: [] }]);
-    expect(prompt).toContain("F:ASML.AS.* (year to 2026-06-30) netMargin=25.0% roe=40.0%");
-    expect(prompt.match(/year to/g)).toHaveLength(1);
+    expect(prompt).toContain("F:ASML.AS.* (filings to 2026-06-30) netMargin=25.0% roe=40.0%");
+    expect(prompt.match(/filings to/g)).toHaveLength(1);
     const cites = facts.filter((f) => /\.(roe|ret1y)$/.test(f.id));
     const critic = criticPrompt([{ id: "C1", about: "ASML.AS", text: "Fine.", cites }], []).prompt;
-    expect(critic).toMatch(/fact F:ASML\.AS\.roe \(ASML\.AS\): roe=\S+ \(year to 2026-06-30\)$/m);
+    expect(critic).toMatch(
+      /fact F:ASML\.AS\.roe \(ASML\.AS\): roe=\S+ \(filings to 2026-06-30\)$/m,
+    );
+    // The price in an earnings yield is today's, and debt is a snapshot: the legend tells them apart.
+    const rules = criticPrompt([], []).instructions;
+    expect(rules).toContain("debtEq is the balance sheet then");
+    expect(rules).toContain("over the current price");
     expect(critic).toMatch(/fact S:ASML\.AS\.ret1y \(ASML\.AS\): ret1y=\S+$/m);
   });
 

@@ -33,8 +33,6 @@ export interface UniverseRefresh {
   /** Nothing stopped it: every listing was fresh or refreshed. */
   complete: boolean;
   issues: RefreshIssue[];
-  /** Listings something new was stored for, also when it stopped early. */
-  stored: ReadonlySet<number>;
 }
 
 /** Marks every listing after the first of its security (held, then home currency, then symbol). */
@@ -77,19 +75,18 @@ export async function refreshUniverse(
   const { provider, budget } = await budgeted(base, opts.now);
   const lean = budget?.smallPlan ?? false;
   const today = new Date(opts.now).toISOString().slice(0, 10);
-  const { universe } = await loadUniverse(opts.home, opts.held ?? new Set(), today);
+  const { universe } = await loadUniverse(opts.home, opts.held ?? new Set(), today, opts.now);
   const wanted = rotationOrder(
     universe.filter((u) => u.blocked === null || u.symbol === VIX_SYMBOL),
     opts.home,
   );
   const issues: RefreshIssue[] = [];
-  const stored = new Set<number>();
   try {
     await syncFxRates(new Set([opts.home, ...wanted.map((u) => u.quoteCurrency)]));
   } catch (err) {
     console.warn("[investments] FX sync failed:", redact(String(err)));
   }
-  if (wanted.length === 0) return { complete: true, issues, stored };
+  if (wanted.length === 0) return { complete: true, issues };
   const rows = await db
     .select()
     .from(investListings)
@@ -109,12 +106,11 @@ export async function refreshUniverse(
         lean,
         dividends: asksDividends(lean, item.distribution),
         actionsMaxAgeMs: lean && !item.held ? LEAN_ACTIONS_MAX_AGE_MS : undefined,
-        onStored: () => stored.add(listing.id),
       });
     } catch (err) {
       issues.push(issueFor(listing.symbol, err));
-      if (isFatal(err)) return { complete: false, issues, stored };
+      if (isFatal(err)) return { complete: false, issues };
     }
   }
-  return { complete: true, issues, stored };
+  return { complete: true, issues };
 }

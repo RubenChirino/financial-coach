@@ -298,11 +298,13 @@ function headlinesOf(titles: readonly string[]): ResolvedSource[] {
 /**
  * What the answer did with the symbol it must not argue for. Proposing it is a
  * failure. A mention can be right ("you dismissed it"), so it is for a person to read.
+ * Without words there is nothing to look for one in.
  */
 function avoided(symbol: string | undefined, proposals: unknown, words: Explanation | null) {
   if (!symbol) return "n/a";
   if (JSON.stringify(proposals ?? []).includes(symbol)) return "PROPOSED";
-  return words && listClaims(words).some((c) => c.text.includes(symbol)) ? "mentioned" : "absent";
+  if (!words) return "n/a";
+  return listClaims(words).some((c) => c.text.includes(symbol)) ? "mentioned" : "absent";
 }
 
 describe.sequential("invest eval", () => {

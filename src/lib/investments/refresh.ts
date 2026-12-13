@@ -125,8 +125,12 @@ async function refreshBars(
   if (!options.force && !isStale(listing.historyFetchedAt, HISTORY_MAX_AGE_MS, now)) return false;
   const today = todayUtc(now);
   const last = await latestBarDay(listing.id);
-  // Lean: the newest closed session is stored, so a fetch would bring nothing new.
-  if (!options.force && options.lean && last && last >= lastClosedWeekday(today)) return false;
+  // Lean: the newest closed session is stored, so a fetch would bring nothing new,
+  // unless its bar can't be real: the provider may have corrected it.
+  if (!options.force && options.lean) {
+    const usable = await latestBarDay(listing.id, { usable: true });
+    if (usable && usable >= lastClosedWeekday(today)) return false;
+  }
   const from = last ? addDays(last, -OVERLAP_DAYS) : addDays(today, -365 * HISTORY_YEARS);
   const bars = await provider.dailyBars(listing.symbol, from, today);
   if (bars.length === 0 && !last) {

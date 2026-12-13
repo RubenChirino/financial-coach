@@ -99,7 +99,7 @@ async function latestVix(): Promise<number | null> {
   const [bar] = await db
     .select({ close: investPriceBars.close })
     .from(investPriceBars)
-    .where(eq(investPriceBars.listingId, listing.id))
+    .where(and(eq(investPriceBars.listingId, listing.id), eq(investPriceBars.badBar, false)))
     .orderBy(desc(investPriceBars.day))
     .limit(1);
   return bar?.close ?? listing.lastPrice ?? null;

@@ -356,4 +356,29 @@ describe("history", () => {
     expect([...requested]).toEqual([2]);
     expect((await jobRows(["review:2"])).get("review:2")?.nextRunAt?.getTime()).toBe(NOW);
   });
+
+  it("checks everyone again on the next run when a check failed, with nothing new to store", async () => {
+    const provider: MarketDataProvider = {
+      id: "fake",
+      usage: async () => ({ used: 20, dailyLimit: 20, extra: 0, day: "2026-06-10" }),
+      dailyBars: async () => [],
+      intraday: async () => [],
+      quotes: async () => new Map(),
+      splits: async () => [],
+      dividends: async () => [],
+      search: async () => [],
+    };
+    const history = (await plannedJobs(provider)).find((j) => j.key === "history");
+    const requested = new Set<number>();
+    severeReviewPending.mockImplementation(async (userId) => {
+      if (userId === 1) throw new Error("database is locked");
+      return true;
+    });
+    await expect(history?.run({ now: NOW, provider, requested })).rejects.toThrow("locked");
+    expect([...requested]).toEqual([2]);
+    severeReviewPending.mockImplementation(async () => true);
+    await history?.run({ now: NOW, provider, requested });
+    expect([...requested].sort()).toEqual([1, 2]);
+    expect((await jobRows(["review:1"])).get("review:1")?.nextRunAt?.getTime()).toBe(NOW);
+  });
 });

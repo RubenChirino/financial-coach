@@ -31,7 +31,7 @@ export interface Evidence {
   text: string;
   /** The instrument it is about, when it is about one. */
   symbol?: string;
-  /** End of the period a filing's figure covers: it can be a while ago. */
+  /** End of the latest period filed when the figure comes from filings: it can be a while ago. */
   periodEnd?: string;
   /** For the card: the statistic or headline behind it. */
   stat?: StatValue;

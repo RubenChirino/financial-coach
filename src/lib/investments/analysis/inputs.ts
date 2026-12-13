@@ -14,7 +14,7 @@ import { getInvestorProfile } from "@/lib/opportunities/profile";
 import type { InvestorProfile } from "@/lib/opportunities/profile-types";
 import type { UniverseItem } from "../baseline";
 import { type Cma, liveReturns, resolveCma } from "../cma";
-import { addDays, quoteStands } from "../exchanges";
+import { addDays, localDay, quoteStands } from "../exchanges";
 import { type FxTable, loadFxTable } from "../fx";
 import { defaultSleeve } from "../instruments";
 import { type MacroSnapshot, macroSnapshot } from "../macro/lines";
@@ -93,13 +93,17 @@ async function latestCloses(): Promise<Map<number, { day: string; close: number 
   return new Map(rows.map((r) => [r.listingId, { day: r.day, close: r.close }]));
 }
 
-/** The newer of the stored quote and the last close; the close once the quote's day is over. */
+/**
+ * The newer of the stored quote and the last close; the close once the quote's
+ * day is over on the exchange. The same rule values the portfolio.
+ */
 export function currentPrice(
   quote: { price: number | null; at: Date | null },
   close: { day: string; close: number } | undefined,
-  today: string,
+  clock: { timezone: string; now: number },
 ): { price: number | null; day: string | null } {
-  const quoteDay = quote.at ? quote.at.toISOString().slice(0, 10) : null;
+  const quoteDay = quote.at ? localDay(quote.at.getTime(), clock.timezone) : null;
+  const today = localDay(clock.now, clock.timezone);
   if (
     quote.price !== null &&
     (!close || (quoteDay !== null && quoteStands(quoteDay, close.day, today)))
@@ -114,12 +118,14 @@ export async function loadUniverse(
   home: string,
   heldListings: ReadonlySet<number>,
   today: string,
+  now: number = Date.now(),
 ): Promise<{ universe: UniverseListing[]; fx: FxTable }> {
   const rows = await db
     .select({
       listingId: investListings.id,
       symbol: investListings.symbol,
       exchange: investListings.exchange,
+      timezone: investListings.timezone,
       quoteCurrency: investListings.quoteCurrency,
       newsQuery: investListings.newsQuery,
       investable: investListings.investable,
@@ -153,10 +159,10 @@ export async function loadUniverse(
   const universe = rows.map((r): UniverseListing => {
     const rate =
       r.quoteCurrency === home ? 1 : (fx.rate(r.quoteCurrency, home, today)?.rate ?? null);
-    const now = currentPrice(
+    const current = currentPrice(
       { price: r.lastPrice, at: r.lastPriceAt },
       closes.get(r.listingId),
-      today,
+      { timezone: r.timezone, now },
     );
     return {
       listingId: r.listingId,
@@ -182,7 +188,7 @@ export async function loadUniverse(
         investable: r.investable,
         status: r.status,
         exchange: r.exchange,
-        lastPrice: now.price,
+        lastPrice: current.price,
       }),
       held: heldListings.has(r.listingId),
       exchange: r.exchange,
@@ -191,10 +197,10 @@ export async function loadUniverse(
       newsQuery: r.newsQuery,
       metadataSource: r.metadataSource,
       investable: r.investable,
-      price: now.price,
-      priceDay: now.day,
+      price: current.price,
+      priceDay: current.day,
       fxToHome: rate,
-      unitPriceCents: now.price !== null && rate !== null ? now.price * rate * 100 : null,
+      unitPriceCents: current.price !== null && rate !== null ? current.price * rate * 100 : null,
     };
   });
   return { universe, fx };
@@ -270,7 +276,7 @@ export async function loadAnalysisInputs(
     await loadSizingInputs(userId, home, profile, sizingSettingsOf(settings, home)),
   );
   const heldListings = new Set(portfolio.holdings.map((h) => h.listingId));
-  const { universe, fx } = await loadUniverse(home, heldListings, today);
+  const { universe, fx } = await loadUniverse(home, heldListings, today, now);
   const holdings = currentHoldings(portfolio);
   const macro = macroSnapshot(macroPoints, today);
   return {

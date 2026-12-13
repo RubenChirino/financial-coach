@@ -65,11 +65,11 @@ export interface Charge {
   cost: number;
   day: string;
   /**
-   * What may come back if it isn't billed: its own cost, until the provider
-   * reports usage. From then on it shares what that report leaves room for
-   * with the other charges that were under way, and never with a later one.
+   * What may come back if it isn't billed: its own cost, and no more than each
+   * usage report since has left room for. A report's room is shared by the
+   * charges that were under way then.
    */
-  refund: Refund;
+  limits: Refund[];
 }
 
 export class CallBudget {
@@ -119,7 +119,7 @@ export class CallBudget {
         `the day's market data budget is spent (needed ${cost} for ${what}, ${this.left} left)`,
       );
     }
-    const charge: Charge = { cost, day: this.allowance.day, refund: { calls: cost } };
+    const charge: Charge = { cost, day: this.allowance.day, limits: [] };
     this.allowance.left -= cost;
     this.allowance.open.add(charge);
     this.spent += cost;
@@ -135,8 +135,8 @@ export class CallBudget {
     this.allowance.open.delete(charge);
     // The count has started a new day since: this call isn't in it.
     if (charge.day !== this.allowance.day) return;
-    const back = Math.min(charge.cost, charge.refund.calls);
-    charge.refund.calls -= back;
+    const back = Math.min(charge.cost, ...charge.limits.map((l) => l.calls));
+    for (const limit of charge.limits) limit.calls -= back;
     if (!billed) this.allowance.left += back;
   }
 }
@@ -181,12 +181,10 @@ function knownAccount(provider: MarketDataProvider): AccountDay | undefined {
   return provider.account ? namedAccounts().get(provider.account) : unnamed.get(provider);
 }
 
-/** Lowers what the charges under way may give back to `room` calls between them. */
+/** The charges under way may give back `room` calls between them, on top of earlier limits. */
 function capRefunds(open: ReadonlySet<Charge>, room: number): void {
-  const refunds = new Set([...open].map((c) => c.refund));
-  const calls = [...refunds].reduce((n, r) => n + r.calls, 0);
-  const shared: Refund = { calls: Math.min(calls, room) };
-  for (const charge of open) charge.refund = shared;
+  const shared: Refund = { calls: room };
+  for (const charge of open) charge.limits.push(shared);
 }
 
 /**
@@ -194,9 +192,9 @@ function capRefunds(open: ReadonlySet<Charge>, room: number): void {
  * provider just reported; null when there's nothing to count. The lower of
  * the two counts wins: ours knows the calls still under way, theirs the calls
  * made outside these budgets. A report without today's count changes only the
- * plan: our own count stands, or the whole day when there is none yet (the
- * plan's size still decides what is worth fetching, and the provider refuses
- * what it can't cover).
+ * plan's size: our own count stands, since nothing shows that calls were
+ * added, or the whole day when there is none yet (the size still decides what
+ * is worth fetching, and the provider refuses what it can't cover).
  *
  * There is one count per account, started again in place each day, so a run
  * that began before midnight keeps charging the count everyone else reads. A
@@ -214,11 +212,9 @@ function allowanceFor(
   const { dailyLimit } = usage;
   const total = dailyLimit + usage.extra;
   if (known && known.day === day) {
-    known.left += Math.max(0, total - known.total);
-    if (available !== null) {
-      known.left = Math.min(known.left, available);
-      capRefunds(known.open, available - known.left);
-    }
+    if (available === null) return Object.assign(known, { dailyLimit });
+    known.left = Math.min(known.left + Math.max(0, total - known.total), available);
+    capRefunds(known.open, available - known.left);
     return Object.assign(known, { total, dailyLimit });
   }
   const fresh = { day, total, dailyLimit, left: available ?? total, open: new Set<Charge>() };

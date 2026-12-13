@@ -359,6 +359,27 @@ describe("refreshListing", () => {
   });
 });
 
+describe("a lean refresh over a bar that can't be real", () => {
+  it("asks again although the session is stored", async () => {
+    const where = eq(investListings.id, good);
+    await fixture.db.delete(investPriceBars).where(eq(investPriceBars.listingId, good));
+    await fixture.db
+      .insert(investPriceBars)
+      .values({ listingId: good, day: "2026-11-26", close: 0, badBar: true });
+    await fixture.db
+      .update(investListings)
+      .set({ historyFetchedAt: null, actionsFetchedAt: new Date(NOW) })
+      .where(where);
+    const [listing] = await fixture.db.select().from(investListings).where(where);
+    const provider = fakeProvider();
+    await refreshListing(listing!, provider, { now: NOW, lean: true });
+    expect(provider.calls).toEqual(["bars:GOOD.XETRA:2026-11-21"]);
+    // Corrected: the session is stored now, and nothing more is asked.
+    await refreshListing(listing!, provider, { now: NOW, lean: true });
+    expect(provider.calls).toHaveLength(1);
+  });
+});
+
 describe("lastClosedWeekday", () => {
   it("is the previous weekday, skipping the weekend", () => {
     expect(lastClosedWeekday("2026-11-27")).toBe("2026-11-26");

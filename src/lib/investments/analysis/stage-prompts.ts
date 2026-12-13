@@ -33,7 +33,7 @@ const SHARED_RULES = [
 ];
 
 const STAT_LEGEND =
-  "Stat keys: ret1m, ret6m, ret1y are total returns in the investor's currency; ret3y and ret5y are per year; vol1y is annual volatility; volRatio is recent over usual volatility; maxDD is the worst fall on record; dd52w is the distance from the 52-week high; sma200gap is the distance from the 200-day average; beta is against global equities; ter is the yearly fund cost. revGrowth, netMargin, roe, debtEq and earnYield come from public filings: each is for the year up to the date given with it, which can be months ago. `score` compares an instrument with its peers in standard deviations (0 is average).";
+  "Stat keys: ret1m, ret6m, ret1y are total returns in the investor's currency; ret3y and ret5y are per year; vol1y is annual volatility; volRatio is recent over usual volatility; maxDD is the worst fall on record; dd52w is the distance from the 52-week high; sma200gap is the distance from the 200-day average; beta is against global equities; ter is the yearly fund cost. revGrowth, netMargin, roe, debtEq and earnYield come from public filings up to the date given with them, which can be months ago: revGrowth, netMargin and roe cover the twelve months to that date, debtEq is the balance sheet then, and earnYield is the earnings per share of those twelve months over the current price. `score` compares an instrument with its peers in standard deviations (0 is average).";
 
 const VIEW_SCALE = `\`view\` goes from -${MAX_VIEW} to +${MAX_VIEW}: 0 means no evidence either way, ±1 a modest reason, ±${MAX_VIEW} a strong and well-supported one. Most honest views are between -1 and +1. \`confidence\` (0 to 1) is how much the cited facts support that view; above 0.7 needs several independent facts that agree. Momentum, trend and valuation explain only a little of what comes next, and a single headline explains less.`;
 
@@ -44,9 +44,9 @@ function instructions(role: string, rules: readonly string[]): string {
   return [role, "", "Rules:", ...rules.map((r, i) => `${i + 1}. ${r}`)].join("\n");
 }
 
-const period = (f: Evidence) => (f.periodEnd ? `(year to ${f.periodEnd})` : "");
+const period = (f: Evidence) => (f.periodEnd ? `(filings to ${f.periodEnd})` : "");
 
-/** "S:X.* ret1y=… vol1y=…", "F:X.* (year to …) roe=…", "Q:X.score score=…": one line per kind of fact. */
+/** "S:X.* ret1y=… vol1y=…", "F:X.* (filings to …) roe=…", "Q:X.score score=…": one line per kind of fact. */
 export function instrumentFacts(facts: readonly Evidence[]): string {
   const groups = new Map<string, string[]>();
   for (const f of facts) {

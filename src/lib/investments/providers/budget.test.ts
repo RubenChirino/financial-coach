@@ -123,6 +123,21 @@ describe("budgeted", () => {
     expect((await budgeted(p, NOW + 86_400_000)).budget).toBeNull();
   });
 
+  it("adds no calls on a report that can't show they were bought", async () => {
+    const now: ProviderUsage = { used: 100, dailyLimit: 20, extra: 100, day: "2026-12-12" };
+    const { p } = fakeProvider(now);
+    const left = async () => (await budgeted(p, NOW, { useReserve: true })).budget?.left;
+    expect(await left()).toBe(20);
+    // Neither the count nor the extra calls, then the extra calls again.
+    Object.assign(now, { used: null, extra: 0 });
+    expect(await left()).toBe(20);
+    now.extra = 100;
+    expect(await left()).toBe(20);
+    // Bought for real: the count says so.
+    Object.assign(now, { used: 100, extra: 150 });
+    expect(await left()).toBe(70);
+  });
+
   it("follows the plan, not a made-up count, when the report has no count", async () => {
     const now: ProviderUsage = { used: 15, dailyLimit: 20, extra: 0, day: "2026-12-12" };
     const { p } = fakeProvider(now);
@@ -271,6 +286,31 @@ describe("calls that come back", () => {
     ends[0]?.ok();
     await before;
     expect((await budgeted(p, NOW, all)).budget?.left).toBe(17);
+  });
+
+  it("doesn't lend a call a later call's refund when the same report comes twice", async () => {
+    const now = { ...usage, used: 5 };
+    const { p, ends } = waiting(now);
+    let refuse = () => {};
+    p.quotes = () =>
+      new Promise((_, reject) => {
+        refuse = () => reject(new ProviderError("rate_limited", "quota", { status: 402 }));
+      });
+    const a = await budgeted(p, NOW, all);
+    const batch = a.provider.quotes(Array.from({ length: 15 }, (_, i) => `S${i}`));
+    // The report leaves nothing to give back: the batch has been counted.
+    now.used = 20;
+    await budgeted(p, NOW, all);
+    now.extra = 14;
+    const b = await budgeted(p, NOW, all);
+    expect(b.budget?.left).toBe(14);
+    const later = b.provider.dailyBars("B", "2026-01-01");
+    await budgeted(p, NOW, all);
+    refuse();
+    await expect(batch).rejects.toMatchObject({ status: 402 });
+    ends[0]?.ok();
+    await later;
+    expect((await budgeted(p, NOW, all)).budget?.left).toBe(13);
   });
 
   it("shares what a report leaves room for between the calls under way", async () => {
