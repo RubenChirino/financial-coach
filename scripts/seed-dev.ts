@@ -89,7 +89,11 @@ async function main() {
       country: "ES",
       logoUrl: null,
     })
-    .onConflictDoNothing()
+    // Shared by everyone: there already when another person was seeded first.
+    .onConflictDoUpdate({
+      target: institutions.providerInstitutionId,
+      set: { name: "Dev Sandbox" },
+    })
     .returning();
   if (!inst) throw new Error("failed to insert institution");
 

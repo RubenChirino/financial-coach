@@ -117,16 +117,22 @@ export async function ensureImportedAccount(opts: {
   const byKey = ibanHash
     ? and(inImported, eq(accounts.ibanHash, ibanHash))
     : and(inImported, eq(accounts.name, accountName));
-  let existingAcc = await db.select({ id: accounts.id }).from(accounts).where(byKey).limit(1);
+  const findByKey = async () =>
+    (await db.select({ id: accounts.id }).from(accounts).where(byKey).limit(1))[0]?.id;
+  let existingId = await findByKey();
 
-  if (!existingAcc[0] && opts.iban) {
-    const adopted = await adoptLegacyAccount({
-      where: inImported,
-      iban: opts.iban,
-      encryptionKey: opts.encryptionKey,
-    });
-    if (adopted !== null) {
-      await db
+  if (opts.iban) {
+    while (existingId === undefined) {
+      const legacy = await findLegacyAccount({
+        where: inImported,
+        iban: opts.iban,
+        encryptionKey: opts.encryptionKey,
+      });
+      if (!legacy) break;
+      // Only while it is as it was read: another import may take it first, for
+      // this number (found by its digest next) or for another one with the
+      // same mask (then it is no longer a candidate).
+      const [claimed] = await db
         .update(accounts)
         .set({
           name: accountName,
@@ -134,13 +140,23 @@ export async function ensureImportedAccount(opts: {
           // The number again: after a PIN reset the stored one was `DETACHED_REF`.
           providerAccountId: encryptField(opts.iban, opts.encryptionKey, FIELD.accountRef),
         })
-        .where(and(inImported, eq(accounts.id, adopted)));
-      existingAcc = [{ id: adopted }];
+        .where(
+          and(
+            inImported,
+            eq(accounts.id, legacy.id),
+            eq(accounts.providerAccountId, legacy.providerAccountId),
+            legacy.ibanHash === null
+              ? isNull(accounts.ibanHash)
+              : eq(accounts.ibanHash, legacy.ibanHash),
+          ),
+        )
+        .returning({ id: accounts.id });
+      existingId = claimed?.id ?? (await findByKey());
     }
   }
 
   const accountRowId =
-    existingAcc[0]?.id ??
+    existingId ??
     (
       await db
         .insert(accounts)
@@ -258,48 +274,59 @@ export async function ensureManualAccount(opts: {
   return { ...shared, accountRowId, currency };
 }
 
+interface LegacyAccount {
+  id: number;
+  providerAccountId: string;
+  ibanHash: string | null;
+}
+
 /**
  * A row from before digests: named with the full IBAN, or already masked by
  * `scripts/mask-account-ibans.ts` but without a digest (that script has no
  * data key). A masked name is not an identity (two IBANs can share
  * "ES13 •••• 1234"), so a candidate is adopted only when its encrypted
- * account number decrypts to this IBAN. Returns its id, or null.
+ * account number decrypts to this IBAN. Returns the row as read, for the
+ * caller to claim, or null.
  *
- * One exception: an account whose number a PIN reset took
- * (`DETACHED_REF`). The masked name is all that is left of it, so it is
- * adopted when it is the only such account under this mask; otherwise the
+ * One exception: an account whose number a PIN reset took (`DETACHED_REF`,
+ * or a value that doesn't open with this key: an import already running
+ * during the reset wrote it, digest included, with the old one). The masked
+ * name is all that is left of it, so it is adopted when it is the only such account under this mask; otherwise the
  * statement opens a new account, since a wrong merge would be worse than a
  * second one.
  */
-async function adoptLegacyAccount(opts: {
+async function findLegacyAccount(opts: {
   where: SQL | undefined;
   iban: string;
   encryptionKey: Buffer;
-}): Promise<number | null> {
+}): Promise<LegacyAccount | null> {
   const wanted = normalizeAccountNumber(opts.iban);
   const candidates = await db
-    .select({ id: accounts.id, providerAccountId: accounts.providerAccountId })
+    .select({
+      id: accounts.id,
+      providerAccountId: accounts.providerAccountId,
+      ibanHash: accounts.ibanHash,
+    })
     .from(accounts)
     .where(
       and(
         opts.where,
-        isNull(accounts.ibanHash),
         or(
           eq(accounts.name, formatIban(opts.iban)),
           eq(accounts.name, maskAccountNumber(opts.iban)),
         ),
       ),
     );
-  const detached: number[] = [];
+  const detached: LegacyAccount[] = [];
   for (const c of candidates) {
     let stored: string;
     try {
       stored = decryptField(c.providerAccountId, opts.encryptionKey, FIELD.accountRef);
     } catch {
-      continue; // Not readable with this key: not provably this account.
+      stored = DETACHED_REF;
     }
-    if (stored === DETACHED_REF) detached.push(c.id);
-    else if (normalizeAccountNumber(stored) === wanted) return c.id;
+    if (stored === DETACHED_REF) detached.push(c);
+    else if (normalizeAccountNumber(stored) === wanted) return c;
   }
   return detached.length === 1 ? (detached[0] ?? null) : null;
 }

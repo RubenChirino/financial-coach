@@ -58,48 +58,38 @@ function barAt(bars: readonly Bar[], today: number, daysAgo: number): Bar {
 const at = (bar: Bar) => new Date(`${bar.day}T14:30:00Z`);
 
 /**
- * Gold spot is in the app's own catalog (XAUUSD.FOREX), which opening the
- * Invest page writes: reuse that listing when it is there, so the seed works
- * before and after a first visit, and create it only when absent.
+ * The listing for a symbol, with its security. Both are shared by everyone on
+ * the install, so one that is there is reused: from another person's seed, or
+ * (gold, XAUUSD.FOREX) from the app's own catalog, which opening the Invest
+ * page writes. Its quote is filled in only when it has none.
  */
-async function goldListing(
+async function ensureListing(
   db: Tx,
   schema: typeof Schema,
+  security: typeof Schema.investSecurities.$inferInsert,
+  listing: Omit<typeof Schema.investListings.$inferInsert, "securityId">,
   quote: Partial<typeof Schema.investListings.$inferInsert>,
-): Promise<{ id: number }> {
+): Promise<number> {
   const { investListings, investSecurities } = schema;
   const { eq } = await import("drizzle-orm");
   const [existing] = await db
-    .select({ id: investListings.id })
+    .select({ id: investListings.id, lastPrice: investListings.lastPrice })
     .from(investListings)
-    .where(eq(investListings.symbol, "XAUUSD.FOREX"));
+    .where(eq(investListings.symbol, listing.symbol));
   if (existing) {
-    await db.update(investListings).set(quote).where(eq(investListings.id, existing.id));
-    return existing;
+    if (existing.lastPrice === null)
+      await db.update(investListings).set(quote).where(eq(investListings.id, existing.id));
+    return existing.id;
   }
-  const [security] = await db
+  const [sec] = await db
     .insert(investSecurities)
-    .values({
-      name: "Gold (spot, troy ounce)",
-      vehicle: "commodity",
-      tracks: "Gold spot",
-      exposureKey: "gold",
-      sleeve: "real_assets",
-      metadataSource: "seed",
-    })
+    .values(security)
     .returning({ id: investSecurities.id });
-  const [listing] = await db
+  const [created] = await db
     .insert(investListings)
-    .values({
-      symbol: "XAUUSD.FOREX",
-      securityId: security?.id as number,
-      exchange: "FOREX",
-      quoteCurrency: "USD",
-      timezone: "UTC",
-      ...quote,
-    })
+    .values({ ...listing, securityId: sec?.id as number, ...quote })
     .returning({ id: investListings.id });
-  return listing as { id: number };
+  return created?.id as number;
 }
 
 export async function seedInvestments(
@@ -111,45 +101,18 @@ export async function seedInvestments(
     investAnalyses,
     investBrokers,
     investFxRates,
-    investListings,
     investPriceBars,
     investRecommendations,
-    investSecurities,
     investTransactions,
   } = schema;
   const { userId, today, rand } = opts;
   const span = 430;
 
   // ── Securities, listings, prices and FX ─────────────────────────────────
-  const [etfSec, stockSec] = await db
-    .insert(investSecurities)
-    .values([
-      {
-        name: "Mundo Global Equity UCITS ETF",
-        vehicle: "etf",
-        domicile: "IE",
-        isUcits: true,
-        distribution: "acc",
-        terBps: 19,
-        tracks: "Global developed and emerging equity",
-        exposureKey: "eq_global",
-        sleeve: "core_equity",
-        metadataSource: "seed",
-      },
-      {
-        name: "Nimbus Robotics Inc.",
-        vehicle: "stock",
-        domicile: "US",
-        exposureKey: "eq_us",
-        sleeve: "satellite",
-        metadataSource: "seed",
-      },
-    ])
-    .returning({ id: investSecurities.id });
-  const etfBars = walk(rand, today, span, 92, 118, 0.018);
-  const stockBars = walk(rand, today, span, 38, 61, 0.05);
-  const goldBars = walk(rand, today, span, 2_350, 2_950, 0.02);
-  const eurUsd = walk(rand, today, span, 1.06, 1.12, 0.006);
+  let etfBars = walk(rand, today, span, 92, 118, 0.018);
+  let stockBars = walk(rand, today, span, 38, 61, 0.05);
+  let goldBars = walk(rand, today, span, 2_350, 2_950, 0.02);
+  let eurUsd = walk(rand, today, span, 1.06, 1.12, 0.006);
   const prev = (bars: readonly Bar[]) => bars[bars.length - 2] as Bar;
   const last = (bars: readonly Bar[]) => bars[bars.length - 1] as Bar;
   const quote = (bars: readonly Bar[]) => ({
@@ -159,39 +122,71 @@ export async function seedInvestments(
     lastPriceAt: new Date(),
     firstBarDay: (bars[0] as Bar).day,
   });
-  const [etf, stock] = await db
-    .insert(investListings)
-    .values([
-      {
-        symbol: "MNDO.XETRA",
-        securityId: etfSec?.id as number,
-        exchange: "XETRA",
-        quoteCurrency: "EUR",
-        timezone: "Europe/Berlin",
-        euRegulated: true,
-        ...quote(etfBars),
-      },
-      {
-        symbol: "NIMB.US",
-        securityId: stockSec?.id as number,
-        exchange: "US",
-        quoteCurrency: "USD",
-        timezone: "America/New_York",
-        euRegulated: false,
-        ...quote(stockBars),
-      },
-    ])
-    .returning({ id: investListings.id });
-  const gold = await goldListing(db, schema, quote(goldBars));
+  const etf = await ensureListing(
+    db,
+    schema,
+    {
+      name: "Mundo Global Equity UCITS ETF",
+      vehicle: "etf",
+      domicile: "IE",
+      isUcits: true,
+      distribution: "acc",
+      terBps: 19,
+      tracks: "Global developed and emerging equity",
+      exposureKey: "eq_global",
+      sleeve: "core_equity",
+      metadataSource: "seed",
+    },
+    {
+      symbol: "MNDO.XETRA",
+      exchange: "XETRA",
+      quoteCurrency: "EUR",
+      timezone: "Europe/Berlin",
+      euRegulated: true,
+    },
+    quote(etfBars),
+  );
+  const stock = await ensureListing(
+    db,
+    schema,
+    {
+      name: "Nimbus Robotics Inc.",
+      vehicle: "stock",
+      domicile: "US",
+      exposureKey: "eq_us",
+      sleeve: "satellite",
+      metadataSource: "seed",
+    },
+    {
+      symbol: "NIMB.US",
+      exchange: "US",
+      quoteCurrency: "USD",
+      timezone: "America/New_York",
+      euRegulated: false,
+    },
+    quote(stockBars),
+  );
+  const gold = await ensureListing(
+    db,
+    schema,
+    {
+      name: "Gold (spot, troy ounce)",
+      vehicle: "commodity",
+      tracks: "Gold spot",
+      exposureKey: "gold",
+      sleeve: "real_assets",
+      metadataSource: "seed",
+    },
+    { symbol: "XAUUSD.FOREX", exchange: "FOREX", quoteCurrency: "USD", timezone: "UTC" },
+    quote(goldBars),
+  );
   const barRows = (
     [
-      [etf?.id, etfBars],
-      [stock?.id, stockBars],
-      [gold?.id, goldBars],
+      [etf, etfBars],
+      [stock, stockBars],
+      [gold, goldBars],
     ] as const
-  ).flatMap(([listingId, bars]) =>
-    bars.map((b) => ({ listingId: listingId as number, day: b.day, close: b.close })),
-  );
+  ).flatMap(([listingId, bars]) => bars.map((b) => ({ listingId, day: b.day, close: b.close })));
   for (let k = 0; k < barRows.length; k += 500)
     await db
       .insert(investPriceBars)
@@ -203,6 +198,30 @@ export async function seedInvestments(
       .insert(investFxRates)
       .values(fxRows.slice(k, k + 500))
       .onConflictDoNothing();
+
+  // Trade at the stored prices: days that were already there kept theirs.
+  const { and, asc, eq, gte } = await import("drizzle-orm");
+  const since = iso(today - span * DAY_MS);
+  const storedBars = (listingId: number): Promise<Bar[]> =>
+    db
+      .select({ day: investPriceBars.day, close: investPriceBars.close })
+      .from(investPriceBars)
+      .where(and(eq(investPriceBars.listingId, listingId), gte(investPriceBars.day, since)))
+      .orderBy(asc(investPriceBars.day));
+  etfBars = await storedBars(etf);
+  stockBars = await storedBars(stock);
+  goldBars = await storedBars(gold);
+  eurUsd = await db
+    .select({ day: investFxRates.day, close: investFxRates.rate })
+    .from(investFxRates)
+    .where(
+      and(
+        eq(investFxRates.base, "EUR"),
+        eq(investFxRates.quote, "USD"),
+        gte(investFxRates.day, since),
+      ),
+    )
+    .orderBy(asc(investFxRates.day));
 
   // ── Brokers and the robo-advisor's recommendation ───────────────────────
   const [ola, faro, puerto] = await db
@@ -230,7 +249,7 @@ export async function seedInvestments(
       userId,
       analysisId: analysis?.id as number,
       tier: "moderate",
-      listingId: etf?.id as number,
+      listingId: etf,
       origin: "baseline",
       sleeve: "core_equity",
       weightBps: 6_000,
@@ -278,19 +297,19 @@ export async function seedInvestments(
   }
 
   // The ETF: an opening buy, then three units every month.
-  trade("buy", etf?.id as number, ola?.id as number, barAt(etfBars, today, 420), 30, "EUR");
+  trade("buy", etf, ola?.id as number, barAt(etfBars, today, 420), 30, "EUR");
   for (let m = 13; m >= 1; m--) {
-    trade("buy", etf?.id as number, ola?.id as number, barAt(etfBars, today, m * 30), 3, "EUR", {
+    trade("buy", etf, ola?.id as number, barAt(etfBars, today, m * 30), 3, "EUR", {
       feesCents: 0,
     });
   }
-  trade("buy", etf?.id as number, ola?.id as number, recBar, 10, "EUR", {
+  trade("buy", etf, ola?.id as number, recBar, 10, "EUR", {
     source: "recommendation",
     recommendationId: rec?.id as number,
   });
   // The stock: bought, partly sold at a gain, and a dividend on what was left.
-  trade("buy", stock?.id as number, faro?.id as number, barAt(stockBars, today, 330), 20, "USD");
-  trade("sell", stock?.id as number, faro?.id as number, barAt(stockBars, today, 180), 8, "USD", {
+  trade("buy", stock, faro?.id as number, barAt(stockBars, today, 330), 20, "USD");
+  trade("sell", stock, faro?.id as number, barAt(stockBars, today, 180), 8, "USD", {
     closeReason: "manual",
   });
   const divBar = barAt(stockBars, today, 120);
@@ -298,7 +317,7 @@ export async function seedInvestments(
   rows.push({
     ...common,
     type: "dividend",
-    listingId: stock?.id as number,
+    listingId: stock,
     brokerId: faro?.id as number,
     executedAt: at(divBar),
     unitsE8: 12 * U,
@@ -309,7 +328,7 @@ export async function seedInvestments(
     withholdingCents: Math.round(divGross * 0.15),
   });
   // Gold, held directly.
-  trade("buy", gold?.id as number, puerto?.id as number, barAt(goldBars, today, 270), 1.5, "USD");
+  trade("buy", gold, puerto?.id as number, barAt(goldBars, today, 270), 1.5, "USD");
 
   const inserted = await db
     .insert(investTransactions)
@@ -320,7 +339,7 @@ export async function seedInvestments(
   const moveBar = barAt(etfBars, today, 60);
   const transfer = {
     ...common,
-    listingId: etf?.id as number,
+    listingId: etf,
     executedAt: at(moveBar),
     unitsE8: 5 * U,
     grossCents: 0,
@@ -339,7 +358,6 @@ export async function seedInvestments(
       linkedTransactionId: out?.id as number,
     })
     .returning({ id: investTransactions.id });
-  const { eq } = await import("drizzle-orm");
   await db
     .update(investTransactions)
     .set({ linkedTransactionId: inn?.id as number })

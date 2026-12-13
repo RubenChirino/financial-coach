@@ -185,7 +185,10 @@ export async function removePersonAction(formData: FormData): Promise<PeopleActi
     )
     .limit(1);
   if (!target) return { ok: false, error: "notFound" };
-  await deletePerson(target.id);
+  // Ownership moved while this ran: nothing was deleted.
+  if (!(await deletePerson(target.id, { removedBy: guard.session.userId }))) {
+    return { ok: false, error: "tryAgain" };
+  }
 
   revalidatePath("/settings");
   return { ok: true, id };

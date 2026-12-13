@@ -38,6 +38,21 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("./oauth-config", () => ({ auth: async () => null }));
 
+/** Runs once, right before the next read of a person's row: what commits in between. */
+const meanwhile = vi.hoisted(() => ({ run: null as null | (() => Promise<unknown>) }));
+vi.mock("./people", async (original) => {
+  const people = await original<typeof import("./people")>();
+  return {
+    ...people,
+    getPersonForUnlock: async (id: number) => {
+      const run = meanwhile.run;
+      meanwhile.run = null;
+      await run?.();
+      return people.getPersonForUnlock(id);
+    },
+  };
+});
+
 const { and, eq } = await import("drizzle-orm");
 const s = await import("@/db/schema");
 const { decryptField, encryptField, FIELD } = await import("@/lib/crypto");
@@ -51,6 +66,8 @@ const { createPersonAction, resetPersonPinAction, transferOwnershipAction } = aw
 const { chooseOwnPinAction } = await import("./security-actions");
 const { getUnlockedSession } = await import("./session");
 const { resetPersonPin } = await import("./reset-pin");
+const { transferOwnership } = await import("./people");
+const { deletePerson } = await import("./wipe");
 const { _resetAll } = await import("@/lib/security/rate-limit");
 const { ensureImportedAccount } = await import("@/lib/import/ingest");
 
@@ -338,6 +355,76 @@ describe("resetting a member's PIN", () => {
     expect([first.accountRowId, second.accountRowId]).not.toContain(third.accountRowId);
   });
 
+  it("lets only one of two statements with the same mask take a detached account", async () => {
+    const owner = await setupOwner();
+    const maria = await addMember(owner);
+    await signInAs(maria, MEMBER_PIN);
+    await giveBankData(maria, (await session()).encryptionKey);
+    await signInAs(owner, OWNER_PIN);
+    await reset(maria);
+
+    await signInAs(maria, NEW_PIN);
+    const encryptionKey = (await session()).encryptionKey;
+    const ibans = ["ES9121000418450200051332", "ES9100490001500000001332"] as const;
+    const [a, b] = await Promise.all(
+      ibans.map((iban) => ensureImportedAccount({ userId: maria, encryptionKey, iban })),
+    );
+    expect(a?.accountRowId).not.toBe(b?.accountRowId);
+    for (const [i, res] of [a, b].entries()) {
+      const [row] = await fixture.db
+        .select()
+        .from(s.accounts)
+        .where(eq(s.accounts.id, res?.accountRowId ?? 0));
+      expect(decryptField(row?.providerAccountId ?? "", encryptionKey, FIELD.accountRef)).toBe(
+        ibans[i],
+      );
+    }
+  });
+
+  it("takes over the account an import under way during the reset left behind", async () => {
+    const owner = await setupOwner();
+    const maria = await addMember(owner);
+    await signInAs(maria, MEMBER_PIN);
+    const oldKey = (await session()).encryptionKey;
+    await signInAs(owner, OWNER_PIN);
+    await reset(maria);
+    const iban = "ES9121000418450200051332";
+    const late = await ensureImportedAccount({ userId: maria, encryptionKey: oldKey, iban });
+
+    await signInAs(maria, NEW_PIN);
+    const encryptionKey = (await session()).encryptionKey;
+    const again = await ensureImportedAccount({ userId: maria, encryptionKey, iban });
+    expect(again.accountRowId).toBe(late.accountRowId);
+    const [row] = (await rowsOf(maria)).accounts;
+    expect(decryptField(row?.providerAccountId ?? "", encryptionKey, FIELD.accountRef)).toBe(iban);
+  });
+
+  it("is not undone by a PIN choice that was already under way", async () => {
+    const owner = await setupOwner();
+    const res = await createPersonAction(
+      form({ name: "Ana", pin: GIVEN_PIN, confirm: GIVEN_PIN, language: "es" }),
+    );
+    const ana = res.id as number;
+    await signInAs(ana, GIVEN_PIN);
+    await giveBankData(ana, (await session()).encryptionKey);
+
+    // Her request has read its session; the reset commits before it reads her row.
+    meanwhile.run = async () =>
+      expect(await resetPersonPin({ ownerId: owner, targetId: ana, pin: NEW_PIN })).toBe("reset");
+    expect(
+      await chooseOwnPinAction(
+        form({ profileId: ana, newPin: MEMBER_PIN, confirmPin: MEMBER_PIN }),
+      ),
+    ).toEqual({ ok: false, error: "notAuthenticated" });
+
+    // The reset's PIN and key stand: everything it rewrote still opens.
+    expect((await rowsOf(ana)).sessions).toEqual([]);
+    await signInAs(ana, NEW_PIN);
+    const key = (await session()).encryptionKey;
+    for (const a of (await rowsOf(ana)).accounts)
+      expect(decryptField(a.providerAccountId, key, FIELD.accountRef)).toBe(DETACHED_REF);
+  });
+
   it("needs the owner's PIN, a 4-digit PIN typed twice, and a member", async () => {
     const owner = await setupOwner();
     const maria = await addMember(owner);
@@ -362,8 +449,13 @@ describe("resetting a member's PIN", () => {
     const ana = await addMember(owner, "Ana");
     await signInAs(maria, MEMBER_PIN);
     expect(await reset(ana, MEMBER_PIN)).toEqual({ ok: false, error: "ownerOnly" });
-    // Asked by someone who is no longer the owner: nothing applies.
+    // Asked by someone who is no longer the owner: nothing applies, and she
+    // stays signed in.
+    await signInAs(ana, MEMBER_PIN);
+    const before = await rowsOf(ana);
+    expect(before.sessions).not.toEqual([]);
     expect(await resetPersonPin({ ownerId: maria, targetId: ana, pin: NEW_PIN })).toBe("changed");
+    expect(await rowsOf(ana)).toEqual(before);
     jar.clear();
     _resetAll();
     expect(await unlock(ana, MEMBER_PIN)).toMatchObject({ ok: true });
@@ -387,6 +479,30 @@ describe("handing over ownership", () => {
     expect(await transfer(maria)).toEqual({ ok: false, error: "ownerOnly" });
     await signInAs(maria, MEMBER_PIN);
     expect(await transfer(owner, MEMBER_PIN)).toEqual({ ok: true, id: owner });
+  });
+
+  it("wins over a removal or a departure that was already under way", async () => {
+    const owner = await setupOwner();
+    const maria = await addMember(owner);
+    await signInAs(maria, MEMBER_PIN);
+    await giveBankData(maria, (await session()).encryptionKey);
+    const before = await rowsOf(maria);
+    // Both had checked that she is a member before this committed.
+    expect(await transferOwnership(owner, maria)).toBe(true);
+
+    expect(await deletePerson(maria, { removedBy: owner })).toBe(false);
+    expect(await deletePerson(maria)).toBe(false);
+    expect(await rowsOf(maria)).toEqual(before);
+    expect(await roleOf(maria)).toBe("owner");
+    // Nor does the former owner remove anyone.
+    const ana = (
+      await fixture.db
+        .insert(s.users)
+        .values({ encryptionSalt: "x", pinHash: "x", pinSalt: "x", name: "Ana" })
+        .returning({ id: s.users.id })
+    )[0]?.id as number;
+    expect(await deletePerson(ana, { removedBy: owner })).toBe(false);
+    expect(await deletePerson(ana, { removedBy: maria })).toBe(true);
   });
 
   it("waits until the member has chosen their own PIN", async () => {

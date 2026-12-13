@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, not, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   accountLinkChoices,
@@ -38,24 +38,16 @@ import { pinVerifier } from "./pin";
  * Everything else (transactions, goals, budgets, chats, investments) is not
  * encrypted with the data key and stays as it is.
  *
+ * It is all one batch: refused, it changes nothing, their sessions included.
+ * A request of theirs that was already running keeps the old key in memory.
+ * Choosing a PIN with it is refused (`chooseOwnPinAction`), and a row it
+ * still writes can't be read, which counts as detached: the next import of
+ * that statement takes the account over, and a bank is linked again.
+ *
  * They are signed out everywhere and choose their own PIN on the next unlock
  * (`must_change_pin`), since the owner knows this one.
  */
 export type ResetOutcome = "reset" | "notFound" | "changed";
-
-type RequisitionRow = { id: number; provider: string; reference: string };
-
-/** A requisition's reference and status once its old reference is gone. */
-function afterReset(r: RequisitionRow, dataKey: Buffer) {
-  const imported = r.reference === IMPORTED_REFERENCE;
-  const manual = r.provider === "manual" && r.reference === MANUAL_REFERENCE;
-  const bank = !imported && (r.provider === "gocardless" || r.provider === "truelayer");
-  const ref = imported ? IMPORTED_REFERENCE : manual ? MANUAL_REFERENCE : DETACHED_REF;
-  return {
-    providerRequisitionId: encryptField(ref, dataKey, FIELD.requisitionRef),
-    ...(bank ? { status: "revoked" as const } : {}),
-  };
-}
 
 export async function resetPersonPin(opts: {
   ownerId: number;
@@ -76,28 +68,16 @@ export async function resetPersonPin(opts: {
   if (!target?.pinHash) return "notFound";
   const userId = target.id;
 
-  // Sign them out first, so no request of theirs writes a row under the old
-  // key while this reads their rows. (The batch revokes again, for any
-  // session opened in between.)
-  await db.delete(sessions).where(eq(sessions.userId, userId));
-
-  const [reqRows, accRows] = await Promise.all([
-    db
-      .select({
-        id: requisitions.id,
-        provider: requisitions.provider,
-        reference: requisitions.reference,
-      })
-      .from(requisitions)
-      .where(eq(requisitions.userId, userId)),
-    db.select({ id: accounts.id }).from(accounts).where(eq(accounts.userId, userId)),
-  ]);
-
   const pinSalt = generateSalt();
   const encryptionSalt = generateSalt();
   const pinHash = pinVerifier(opts.pin, pinSalt);
   const dataKey = generateDataKey();
   const { kek } = pinKeySource({ id: userId, encryptionSalt, wrappedDek: null }, opts.pin);
+
+  const ref = (value: string) => encryptField(value, dataKey, FIELD.requisitionRef);
+  const theirs = eq(requisitions.userId, userId);
+  const isImported = eq(requisitions.reference, IMPORTED_REFERENCE);
+  const isManual = sql`(${requisitions.provider} = 'manual' and ${requisitions.reference} = ${MANUAL_REFERENCE})`;
 
   // Every statement after the first applies only if the first did: the PIN
   // is the one this reset set.
@@ -120,22 +100,40 @@ export async function resetPersonPin(opts: {
     db.delete(sessions).where(and(eq(sessions.userId, userId), applied)),
     db.delete(providerCredentials).where(and(eq(providerCredentials.userId, userId), applied)),
     db.delete(accountLinkChoices).where(and(eq(accountLinkChoices.userId, userId), applied)),
-    ...reqRows.map((r) =>
-      db
-        .update(requisitions)
-        .set(afterReset(r, dataKey))
-        .where(and(eq(requisitions.id, r.id), eq(requisitions.userId, userId), applied)),
-    ),
-    ...accRows.map((a) =>
-      db
-        .update(accounts)
-        .set({
-          providerAccountId: encryptField(DETACHED_REF, dataKey, FIELD.accountRef),
-          // Keyed with the old data key: it would never match again.
-          ibanHash: null,
-        })
-        .where(and(eq(accounts.id, a.id), eq(accounts.userId, userId), applied)),
-    ),
+    // By condition, not from a list read earlier: a row one of their requests
+    // writes until this commits is rewritten too. Rows share a ciphertext only
+    // where they hold the same fixed word.
+    db
+      .update(requisitions)
+      .set({ providerRequisitionId: ref(IMPORTED_REFERENCE) })
+      .where(and(theirs, isImported, applied)),
+    db
+      .update(requisitions)
+      .set({ providerRequisitionId: ref(MANUAL_REFERENCE) })
+      .where(and(theirs, isManual, applied)),
+    db
+      .update(requisitions)
+      .set({ providerRequisitionId: ref(DETACHED_REF) })
+      .where(and(theirs, not(isImported), not(isManual), applied)),
+    db
+      .update(requisitions)
+      .set({ status: "revoked" })
+      .where(
+        and(
+          theirs,
+          inArray(requisitions.provider, ["gocardless", "truelayer"]),
+          not(isImported),
+          applied,
+        ),
+      ),
+    db
+      .update(accounts)
+      .set({
+        providerAccountId: encryptField(DETACHED_REF, dataKey, FIELD.accountRef),
+        // Keyed with the old data key: it would never match again.
+        ibanHash: null,
+      })
+      .where(and(eq(accounts.userId, userId), applied)),
   ]);
   return updated.length > 0 ? "reset" : "changed";
 }

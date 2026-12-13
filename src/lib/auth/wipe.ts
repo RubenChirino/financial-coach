@@ -4,7 +4,7 @@ import { and, eq, isNotNull, ne, type SQL, sql } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { db } from "@/db/client";
 import * as s from "@/db/schema";
-import { ownerExists, peopleCount } from "./people";
+import { memberExists, ownerExists, peopleCount } from "./people";
 
 /**
  * "Wipe this install" for a local installation (the owner's action): every row
@@ -104,24 +104,45 @@ export const UNCASCADED_PERSON_TABLES = [
  * go before parents (`transactions` before `import_batches`, which it points
  * to with `NO ACTION`; rules before the user, likewise); deleting the user
  * row then cascades through the rest, sessions included. Shared caches stay,
- * as in the install wipe. The caller checks who may do this.
+ * as in the install wipe.
+ *
+ * Every statement also requires that they are still a member (and, with
+ * `removedBy`, that person still the owner), so the batch applies whole or
+ * not at all: ownership handed to them since the caller checked can't leave
+ * the install without its owner. Their row goes last, so the condition holds
+ * throughout. Returns whether it applied.
  *
  * The trigger on `users` would empty the first ten tables too. They are still
  * named here because nothing makes an install apply migration 0043 before it
  * runs this code, and without it their rows would outlive the person.
  */
-export async function deletePerson(userId: number): Promise<void> {
-  await db.batch([
-    db.delete(s.categoryRules).where(eq(s.categoryRules.userId, userId)),
-    db.delete(s.transactions).where(eq(s.transactions.userId, userId)),
-    db.delete(s.importBatches).where(eq(s.importBatches.userId, userId)),
-    db.delete(s.recurringSubscriptions).where(eq(s.recurringSubscriptions.userId, userId)),
-    db.delete(s.goals).where(eq(s.goals.userId, userId)),
-    db.delete(s.insights).where(eq(s.insights.userId, userId)),
-    db.delete(s.advisorConversations).where(eq(s.advisorConversations.userId, userId)),
-    db.delete(s.travelCityLabels).where(eq(s.travelCityLabels.userId, userId)),
-    db.delete(s.accounts).where(eq(s.accounts.userId, userId)),
-    db.delete(s.requisitions).where(eq(s.requisitions.userId, userId)),
-    db.delete(s.users).where(eq(s.users.id, userId)),
+export async function deletePerson(
+  userId: number,
+  { removedBy }: { removedBy?: number } = {},
+): Promise<boolean> {
+  const allowed = and(
+    memberExists(userId),
+    removedBy === undefined ? undefined : ownerExists(removedBy),
+  );
+  const results = await db.batch([
+    db.delete(s.categoryRules).where(and(eq(s.categoryRules.userId, userId), allowed)),
+    db.delete(s.transactions).where(and(eq(s.transactions.userId, userId), allowed)),
+    db.delete(s.importBatches).where(and(eq(s.importBatches.userId, userId), allowed)),
+    db
+      .delete(s.recurringSubscriptions)
+      .where(and(eq(s.recurringSubscriptions.userId, userId), allowed)),
+    db.delete(s.goals).where(and(eq(s.goals.userId, userId), allowed)),
+    db.delete(s.insights).where(and(eq(s.insights.userId, userId), allowed)),
+    db
+      .delete(s.advisorConversations)
+      .where(and(eq(s.advisorConversations.userId, userId), allowed)),
+    db.delete(s.travelCityLabels).where(and(eq(s.travelCityLabels.userId, userId), allowed)),
+    db.delete(s.accounts).where(and(eq(s.accounts.userId, userId), allowed)),
+    db.delete(s.requisitions).where(and(eq(s.requisitions.userId, userId), allowed)),
+    db
+      .delete(s.users)
+      .where(and(eq(s.users.id, userId), allowed))
+      .returning({ id: s.users.id }),
   ]);
+  return results[10].length > 0;
 }

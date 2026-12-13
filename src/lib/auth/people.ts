@@ -48,11 +48,13 @@ const isPerson = and(isNotNull(users.pinHash), eq(users.isGuest, false));
 
 /**
  * SQL conditions for writes that must still be allowed when they commit, not
- * just when the request checked: `userId` is the owner, and how many people
- * there are.
+ * just when the request checked: `userId` is the owner, or a member, and how
+ * many people there are.
  */
 export const ownerExists = (userId: number): SQL =>
   sql`exists (select 1 from ${users} where ${users.id} = ${userId} and ${users.role} = 'owner' and ${isPerson})`;
+export const memberExists = (userId: number): SQL =>
+  sql`exists (select 1 from ${users} where ${users.id} = ${userId} and ${users.role} = 'member' and ${isPerson})`;
 export const peopleCount: SQL = sql`(select count(*) from ${users} where ${isPerson})`;
 
 /** Everyone who can unlock this install, oldest first (the owner usually leads). */
