@@ -1,5 +1,10 @@
 import { ProviderError } from "./http";
-import type { MarketDataProvider, ProviderUsage } from "./market-data";
+import {
+  type MarketDataProvider,
+  type ProviderUsage,
+  QUOTES_PER_REQUEST,
+  type Quote,
+} from "./market-data";
 
 /**
  * A call budget for one refresh run, so a run never spends the provider's
@@ -44,6 +49,20 @@ export const SMALL_PLAN_LIMIT = 1_000;
 /** Calls an account has left today, shared by every run that spends them. */
 export interface Allowance {
   left: number;
+  /**
+   * Of the calls still under way, how many may come back if they get no
+   * answer. Charged calls add to it; the provider reporting fewer calls left
+   * than that would allow lowers it.
+   */
+  refundable: number;
+  /** The UTC day it counts; empty for a budget of its own. */
+  day: string;
+}
+
+/** A call charged to an allowance and not settled yet. */
+export interface Charge {
+  cost: number;
+  day: string;
 }
 
 export class CallBudget {
@@ -60,7 +79,8 @@ export class CallBudget {
     /** Calls of the allowance this run must leave for page opens. */
     private readonly reserve = 0,
   ) {
-    this.allowance = typeof allowance === "number" ? { left: allowance } : allowance;
+    this.allowance =
+      typeof allowance === "number" ? { left: allowance, refundable: 0, day: "" } : allowance;
     this.cap = Math.max(0, this.allowance.left - reserve);
   }
 
@@ -81,8 +101,11 @@ export class CallBudget {
     return cost <= this.left;
   }
 
-  /** Charges `cost` calls, or throws `rate_limited` without charging anything. */
-  take(cost: number, what: string): void {
+  /**
+   * Charges `cost` calls, or throws `rate_limited` without charging anything.
+   * The charge is closed with `settle` once the call ends.
+   */
+  take(cost: number, what: string): Charge {
     if (cost > this.left) {
       throw new ProviderError(
         "rate_limited",
@@ -90,15 +113,22 @@ export class CallBudget {
       );
     }
     this.allowance.left -= cost;
+    this.allowance.refundable += cost;
     this.spent += cost;
+    return { cost, day: this.allowance.day };
   }
 
   /**
-   * Returns a call that never got an answer to the account, so an outage
-   * doesn't use up the day. Not to this run, which would retry without end.
+   * Closes a charge. One that got no answer goes back to the account, so an
+   * outage doesn't use up the day, but never past what the provider reported
+   * meanwhile. Not to this run, which would retry without end.
    */
-  giveBack(cost: number): void {
-    this.allowance.left += cost;
+  settle(charge: Charge, answered: boolean): void {
+    // The count has started a new day since: this call isn't in it.
+    if (charge.day !== this.allowance.day) return;
+    const back = Math.min(charge.cost, this.allowance.refundable);
+    this.allowance.refundable -= back;
+    if (!answered) this.allowance.left += back;
   }
 }
 
@@ -119,7 +149,6 @@ export function callsAvailable(usage: ProviderUsage | null, todayUtc: string): n
 }
 
 interface AccountDay extends Allowance {
-  day: string;
   /** The day's allowance as last reported: buying calls or a bigger plan raises it. */
   total: number;
 }
@@ -138,23 +167,32 @@ function namedAccounts(): Map<string, AccountDay> {
 
 /**
  * The account's shared count for the day, brought in line with what the
- * provider just reported. The lower of the two counts wins: ours knows the
- * calls still under way, theirs the calls made outside these budgets.
+ * provider just reported; null when there's nothing to count. The lower of
+ * the two counts wins: ours knows the calls still under way, theirs the calls
+ * made outside these budgets.
+ *
+ * There is one count per account, started again in place each day, so a run
+ * that began before midnight keeps charging the count everyone else reads. A
+ * run can also ask with yesterday's date after that: the newest day stands.
  */
 function allowanceFor(
   provider: MarketDataProvider,
   usage: ProviderUsage,
-  available: number,
   today: string,
-): AccountDay {
-  const total = usage.dailyLimit + usage.extra;
+): AccountDay | null {
   const known = provider.account ? namedAccounts().get(provider.account) : unnamed.get(provider);
-  if (known && known.day === today) {
+  const day = [today, usage.day ?? today, known?.day ?? today].reduce((a, b) => (a > b ? a : b));
+  const available = callsAvailable(usage, day);
+  if (available === null) return null;
+  const total = usage.dailyLimit + usage.extra;
+  if (known && known.day === day) {
     known.left = Math.min(known.left + Math.max(0, total - known.total), available);
+    known.refundable = Math.min(known.refundable, available - known.left);
     known.total = total;
     return known;
   }
-  const fresh = { day: today, total, left: available };
+  const fresh = { day, total, left: available, refundable: 0 };
+  if (known) return Object.assign(known, fresh);
   if (provider.account) namedAccounts().set(provider.account, fresh);
   else unnamed.set(provider, fresh);
   return fresh;
@@ -170,12 +208,15 @@ export function budgetOf(provider: MarketDataProvider): CallBudget | null {
 /** `provider` with every call charged to `budget` first (a refused call rejects). */
 export function withBudget(provider: MarketDataProvider, budget: CallBudget): MarketDataProvider {
   const charged = async <T>(cost: number, what: string, call: () => Promise<T>): Promise<T> => {
-    budget.take(cost, what);
+    const charge = budget.take(cost, what);
+    let answered = true;
     try {
       return await call();
     } catch (err) {
-      if (err instanceof ProviderError && err.code === "unavailable") budget.giveBack(cost);
+      answered = !(err instanceof ProviderError && err.code === "unavailable");
       throw err;
+    } finally {
+      budget.settle(charge, answered);
     }
   };
   const wrapped: MarketDataProvider = {
@@ -195,8 +236,15 @@ export function withBudget(provider: MarketDataProvider, budget: CallBudget): Ma
       );
     },
     async quotes(symbols) {
+      // One charge per request: a failed one doesn't give back those answered before it.
       const distinct = [...new Set(symbols)];
-      return charged(distinct.length, "quotes", () => provider.quotes(distinct));
+      const out = new Map<string, Quote>();
+      for (let i = 0; i < distinct.length; i += QUOTES_PER_REQUEST) {
+        const batch = distinct.slice(i, i + QUOTES_PER_REQUEST);
+        const quotes = await charged(batch.length, "quotes", () => provider.quotes(batch));
+        for (const [symbol, quote] of quotes) out.set(symbol, quote);
+      }
+      return out;
     },
     async splits(symbol, fromDay) {
       return charged(CALL_COST.splits, `${symbol} splits`, () => provider.splits(symbol, fromDay));
@@ -241,10 +289,10 @@ export async function budgeted(
     usage = null;
   }
   const today = new Date(now).toISOString().slice(0, 10);
-  const available = callsAvailable(usage, today);
-  if (!usage || available === null) return { provider, budget: null };
+  const allowance = usage ? allowanceFor(provider, usage, today) : null;
+  if (!usage || !allowance) return { provider, budget: null };
   const budget = new CallBudget(
-    allowanceFor(provider, usage, available, today),
+    allowance,
     usage.dailyLimit,
     opts.useReserve ? 0 : reserveOf(usage.dailyLimit),
   );

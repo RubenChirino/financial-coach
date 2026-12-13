@@ -17,6 +17,8 @@ vi.mock("@/lib/investments/universe", () => ({ ensureUniverse: async () => {} })
 
 const schema = await import("@/db/schema");
 const { runReview, severeReviewPending } = await import("./run");
+const { loadReviewSnapshot } = await import("./signals");
+type MarketDataProvider = import("../providers/market-data").MarketDataProvider;
 type LlmHandle = import("@/lib/llm/gateway").LlmHandle;
 type ReviewAnswer = import("./schema").ReviewAnswer;
 
@@ -360,5 +362,91 @@ describe("review run", () => {
     expect(result.llm).toBe("llm_unavailable");
     const exit = (await alertsOf(user)).find((a) => a.kind === "exit");
     expect(exit?.origin).toBe("rules");
+  });
+
+  it("measures the market by the plan's anchor, whatever order its funds are in", async () => {
+    const user = await holder();
+    const usa = await instrument("USAT.AS", "etf", "core_equity");
+    const [analysis] = await fixture.db
+      .insert(schema.investAnalyses)
+      .values({
+        userId: user,
+        kind: "full",
+        trigger: "manual",
+        status: "ok",
+        startedAt: new Date(NOW),
+      })
+      .returning();
+    for (const tier of ["conservative", "moderate", "aggressive"] as const) {
+      await fixture.db.insert(schema.investRecommendations).values(
+        [
+          { listingId: usa.listing, weightBps: 700 },
+          { listingId: ids.world, weightBps: 4_800 },
+        ].map((row) => ({
+          ...row,
+          userId: user,
+          analysisId: analysis!.id,
+          tier,
+          origin: "llm" as const,
+          sleeve: "core_equity" as const,
+          targetCents: 0,
+          currency: "EUR",
+        })),
+      );
+    }
+    const snap = await loadReviewSnapshot(user, { now: NOW, manual: true });
+    expect(snap.market.benchSymbol).toBe("WRLD.AS");
+  });
+
+  it("judges corrected prices even when the budget stops the rest of the repair", async () => {
+    const user = await holder();
+    const lastDay = DAYS.at(-1) as string;
+    const last = CLOSES.at(-1) as number;
+    // A wrong close that looks like an unrecorded split; everything else is fresh.
+    await fixture.db
+      .update(schema.investPriceBars)
+      .set({ close: last / 2 })
+      .where(
+        and(
+          eq(schema.investPriceBars.listingId, ids.acme),
+          eq(schema.investPriceBars.day, lastDay),
+        ),
+      );
+    await fixture.db.update(schema.investListings).set({
+      historyFetchedAt: new Date(NOW),
+      actionsFetchedAt: new Date(NOW),
+      quoteFetchedAt: new Date(NOW),
+    });
+    const before = await loadReviewSnapshot(user, { now: NOW, manual: false });
+    const codes = (s: typeof before) =>
+      s.held.find((h) => h.holding.listingId === ids.acme)?.evaluation.data.map((t) => t.code);
+    expect(codes(before)).toContain("split_suspect");
+
+    const asked: string[] = [];
+    const provider: MarketDataProvider = {
+      id: "fake",
+      // Three calls left, two in reserve: the history, and no splits.
+      usage: async () => ({ used: 17, dailyLimit: 20, extra: 0, day: "2026-11-20" }),
+      dailyBars: async (symbol) => {
+        asked.push(symbol);
+        return [{ day: lastDay, open: null, high: null, low: null, close: last, volume: null }];
+      },
+      intraday: async () => [],
+      quotes: async () => new Map(),
+      splits: async () => {
+        asked.push("splits");
+        return [];
+      },
+      dividends: async () => [],
+      search: async () => [],
+    };
+    await runReview(
+      { userId: user, trigger: "manual", useLlm: false, now: NOW },
+      { ...deps(), provider },
+    );
+    expect(asked).toEqual(["ACME.AS"]);
+    const raised = (await alertsOf(user)).map((a) => a.dedupeKey);
+    expect(raised).toContain(`exit:${ids.acmeSec}`);
+    expect(raised).not.toContain(`split:${ids.acmeSec}`);
   });
 });

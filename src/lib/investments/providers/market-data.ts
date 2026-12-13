@@ -74,6 +74,9 @@ export interface ProviderUsage {
   day: string | null;
 }
 
+/** Symbols one quotes request carries (EODHD accepts more; small batches fail less). */
+export const QUOTES_PER_REQUEST = 15;
+
 export interface MarketDataProvider {
   readonly id: string;
   /**

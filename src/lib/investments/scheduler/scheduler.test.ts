@@ -12,12 +12,20 @@ vi.mock("@/lib/env", () => ({
   }),
 }));
 
+vi.mock("../review/run", () => ({
+  runReview: async () => {},
+  severeReviewPending: async () => true,
+}));
+
 const { eq } = await import("drizzle-orm");
-const { investJobs } = await import("@/db/schema");
+const { investJobs, investListings, investSecurities, investTransactions, users } = await import(
+  "@/db/schema"
+);
 const { schedulerBlock } = await import("./guards");
 const { acquireLease, backoffMs, jobRows, LEASE_MS, MAX_BACKOFF_MS, releaseLease, requestRun } =
   await import("./lock");
-const { dueByRow, jittered, quoteWanted } = await import("./jobs");
+const { dueByRow, jittered, plannedJobs, quoteWanted } = await import("./jobs");
+type MarketDataProvider = import("../providers/market-data").MarketDataProvider;
 const { isMissingTable, startInvestScheduler, stopInvestScheduler } = await import("./index");
 
 const NOW = Date.UTC(2026, 5, 10, 10, 0);
@@ -150,5 +158,65 @@ describe("leases", () => {
     const row = (await jobRows(["review:1"])).get("review:1");
     expect(row?.nextRunAt?.getTime()).toBe(NOW + MIN);
     expect(row?.leaseOwner).toBe("a");
+  });
+});
+
+describe("prices", () => {
+  it("stores the quotes the day's budget covers and has their holders reviewed", async () => {
+    await fixture.db.insert(users).values({ id: 1, encryptionSalt: "s" });
+    const [sec] = await fixture.db
+      .insert(investSecurities)
+      .values({ name: "Fund", vehicle: "etf", metadataSource: "user" })
+      .returning();
+    const listings = await fixture.db
+      .insert(investListings)
+      .values(
+        ["ONE.XETRA", "TWO.XETRA"].map((symbol) => ({
+          symbol,
+          securityId: sec!.id,
+          exchange: "XETRA",
+          quoteCurrency: "EUR",
+          timezone: "Europe/Berlin",
+          status: "active" as const,
+        })),
+      )
+      .returning();
+    await fixture.db.insert(investTransactions).values(
+      listings.map((l) => ({
+        userId: 1,
+        type: "buy" as const,
+        listingId: l.id,
+        executedAt: new Date(NOW - 86_400_000),
+        tz: "Europe/Madrid",
+        unitsE8: 100_000_000,
+        price: 10,
+        priceCurrency: "EUR",
+        fxToHome: 1,
+        grossCents: 1000,
+        currency: "EUR",
+      })),
+    );
+    const asked: string[] = [];
+    const provider: MarketDataProvider = {
+      id: "fake",
+      // 501 left with 500 in reserve: one of the two quotes.
+      usage: async () => ({ used: 4499, dailyLimit: 5000, extra: 0, day: "2026-06-10" }),
+      dailyBars: async () => [],
+      intraday: async () => [],
+      quotes: async (symbols) => {
+        asked.push(...symbols);
+        return new Map(
+          symbols.map((s) => [s, { symbol: s, price: 10, at: NOW, previousClose: 10 }]),
+        );
+      },
+      splits: async () => [],
+      dividends: async () => [],
+      search: async () => [],
+    };
+    const prices = (await plannedJobs(provider)).find((j) => j.key === "prices");
+    const outcome = await prices?.run({ now: NOW, provider, requested: new Set() });
+    expect(outcome).toMatchObject({ status: "skipped", reason: "budget" });
+    expect(asked).toHaveLength(1);
+    expect((await jobRows(["review:1"])).get("review:1")?.nextRunAt?.getTime()).toBe(NOW);
   });
 });

@@ -208,18 +208,23 @@ function pricesJob(): JobDef {
       if (budget?.smallPlan) {
         return { status: "skipped", nextRunAt: ctx.now + HOUR, reason: "small_plan" };
       }
-      let saved = 0;
+      let stored = false;
       try {
-        saved = await refreshQuotes(
+        await refreshQuotes(
           traded.map((t) => t.listing),
           provider,
           ctx.now,
+          () => {
+            stored = true;
+          },
         );
       } catch (err) {
         if (isBudgetSpent(err)) return budgetSpent(intervalMs, ctx.now);
         throw err;
+      } finally {
+        // Quotes stored before a failure can raise a severe signal as well.
+        if (stored) await escalate(new Set(traded.flatMap((t) => [...t.userIds])), ctx);
       }
-      if (saved > 0) await escalate(new Set(traded.flatMap((t) => [...t.userIds])), ctx);
       return ok(intervalMs, ctx.now);
     },
   };

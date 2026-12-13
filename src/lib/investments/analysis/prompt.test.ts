@@ -85,6 +85,13 @@ describe("buildPrompt", () => {
     );
   });
 
+  it("states the tilt limits as percentages", () => {
+    const { prompt } = buildPrompt(input());
+    expect(prompt).toMatch(
+      /tilt funds, each ≤ [\d.]+% of the portfolio; the anchor keeps ≥ [\d.]+%/,
+    );
+  });
+
   it("lists every candidate with its computed stats, then the cash line", () => {
     const { prompt } = buildPrompt(input());
     const world = line(prompt, "- WRLD.XETRA");

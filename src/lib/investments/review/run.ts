@@ -601,8 +601,14 @@ async function refetchSuspects(snap: ReviewSnapshot, provider: MarketDataProvide
   let refetched = false;
   for (const listing of listings) {
     try {
-      await refreshListing(listing, provider, { now, force: true });
-      refetched = true;
+      // Corrected bars can be stored before the budget refuses the splits: they count too.
+      await refreshListing(listing, provider, {
+        now,
+        force: true,
+        onStored: () => {
+          refetched = true;
+        },
+      });
     } catch (err) {
       issueFor(listing.symbol, err);
       if (isFatal(err)) break;
