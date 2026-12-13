@@ -142,6 +142,9 @@ describe("accountGroups", () => {
     purpose: null,
     debtRateBps: null,
     debtMinPaymentCents: null,
+    interestRateBps: null,
+    interestCatalogKey: null,
+    hasInterestHistory: false,
     ...over,
   });
   const institution = (accounts: InstitutionGroup["accounts"]) =>

@@ -5,6 +5,7 @@ import { getSpendingStats } from "@/lib/accounts/spending";
 import type { ReadAt } from "@/lib/dashboard/summary";
 import { getDebtPlan } from "@/lib/debts/data";
 import { EXPENSIVE_DEBT_BPS } from "@/lib/debts/payoff";
+import { getInterestSummary } from "@/lib/interest/overview";
 import { loadSizingInputs, sizingSettingsOf } from "@/lib/investments/money";
 import { getInvestSettings } from "@/lib/investments/settings";
 import { computeSizing, type HistoryEstimate, type SizingGuard } from "@/lib/investments/sizing";
@@ -23,6 +24,28 @@ export interface AdvisorMoney {
   debts: AdvisorDebts | null;
   /** Null when sizing can't be computed (the investments tables are missing). */
   investmentSizing: AdvisorSizing | null;
+  /** What bank and cash accounts are expected to earn in interest; null when none has a rate, or it can't be read. */
+  interest: AdvisorInterest | null;
+}
+
+/**
+ * Estimated interest, from the rates the user set and their balances; never
+ * added to the balances. Accounts go without their names.
+ */
+export interface AdvisorInterest {
+  expectedThisMonth: number;
+  expectedNext12Months: number;
+  earnedSoFar: number;
+  /** Accounts earning interest left out of the totals (no exchange rate). */
+  accountsLeftOut?: number;
+  accounts: {
+    purpose: "spending" | "emergency" | "savings";
+    /** In the account's own `currency`, unlike the totals. */
+    balance: number;
+    currency: string;
+    ratePct: number;
+  }[];
+  page: "/banks";
 }
 
 export interface AdvisorDebts {
@@ -76,7 +99,10 @@ export async function advisorMoney(
     getMoneyByPurpose(userId, home),
     getSpendingStats(userId, at),
   ]);
-  const plan = await getDebtPlan(userId, { home, stats });
+  const [plan, interest] = await Promise.all([
+    getDebtPlan(userId, { home, stats }),
+    interestFor(userId, home, at.now),
+  ]);
   return {
     byPurpose: {
       spending: units(money.byPurpose.spending),
@@ -108,7 +134,39 @@ export async function advisorMoney(
             page: "/banks",
           },
     investmentSizing: await sizingFor(userId, home, profile),
+    interest,
   };
+}
+
+/** An estimate is not worth losing the coach's answer over, so a failed read leaves it out. */
+async function interestFor(
+  userId: number,
+  home: string,
+  now: Date,
+): Promise<AdvisorInterest | null> {
+  try {
+    const interest = await getInterestSummary(userId, home, { now });
+    if (!interest) return null;
+    return {
+      expectedThisMonth: units(interest.thisMonthCents),
+      expectedNext12Months: units(interest.next12Cents),
+      earnedSoFar: units(interest.totalEarnedCents),
+      ...(interest.unconverted > 0 ? { accountsLeftOut: interest.unconverted } : {}),
+      accounts: interest.accounts.map((a) => ({
+        purpose: a.purpose ?? "spending",
+        balance: units(a.balanceCents),
+        currency: a.currency,
+        ratePct: a.rateBps / 100,
+      })),
+      page: "/banks",
+    };
+  } catch (err) {
+    console.warn(
+      "[advisor] interest estimate skipped:",
+      err instanceof Error ? err.message : String(err),
+    );
+    return null;
+  }
 }
 
 async function sizingFor(

@@ -4,6 +4,7 @@ import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState, useTransition } from "react";
+import { InterestFields, readInterest } from "@/components/accounts/interest-fields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,7 +40,12 @@ function numberIn(form: HTMLFormElement, name: string): number | null {
   return text === "" ? null : Number.parseFloat(text);
 }
 
-type FormError = "errorName" | "errorBalance" | "errorRate" | "errorMinPayment";
+type FormError =
+  | "errorName"
+  | "errorBalance"
+  | "errorRate"
+  | "errorMinPayment"
+  | "errorInterestRate";
 
 /** The form's fields as an action input, or the first thing that's wrong. */
 function readForm(
@@ -57,6 +63,9 @@ function readForm(
   const minPayment = isDebt ? numberIn(form, "minPayment") : null;
   if (ratePct !== null && !(ratePct >= 0 && ratePct <= 100)) return { error: "errorRate" };
   if (minPayment !== null && !(minPayment >= 0)) return { error: "errorMinPayment" };
+  const interest =
+    kind === "cash" ? readInterest(form) : { rateBps: null, catalogKey: null as string | null };
+  if ("error" in interest) return { error: interest.error };
   return {
     input: {
       name,
@@ -66,6 +75,8 @@ function readForm(
       purpose: kind === "cash" ? purpose : null,
       debtRateBps: ratePct === null ? null : Math.round(ratePct * 100),
       debtMinPaymentCents: minPayment === null ? null : Math.round(minPayment * 100),
+      interestRateBps: interest.rateBps,
+      interestCatalogKey: interest.catalogKey,
     },
   };
 }
@@ -224,6 +235,17 @@ export function ManualAccountForm({
               </Select>
               <Hint id={`${fid}-purpose-hint`}>{t("manual.purposeHint")}</Hint>
             </Field>
+          ) : null}
+
+          {kind === "cash" ? (
+            <InterestFields
+              idPrefix={fid}
+              currency={currency}
+              initialRateBps={account?.interestRateBps}
+              initialCatalogKey={account?.interestCatalogKey}
+              invalid={error === "errorInterestRate"}
+              errorId={errorId}
+            />
           ) : null}
 
           {kind === "loan" ? (

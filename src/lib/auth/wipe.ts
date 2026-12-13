@@ -58,6 +58,7 @@ export async function wipeLocalInstallation(
     wipe(s.recurringSubscriptions),
     wipe(s.travelCityLabels),
     wipe(s.balanceHistory),
+    wipe(s.accountInterestRates),
     wipe(s.transactions),
     wipe(s.importBatches),
     wipe(s.accountLinkChoices),

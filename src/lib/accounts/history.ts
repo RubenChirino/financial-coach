@@ -14,7 +14,9 @@ function startOfTodayUTC(): Date {
  * Snapshot every account's current balance into `balance_history`, at most once
  * per account per UTC day. Idempotent within a day — calling it repeatedly (on
  * each sync, manual edit, or cron tick) only writes the first time that day, so
- * the series stays one-point-per-day.
+ * the series stays one-point-per-day. An account whose currency was edited
+ * since today's snapshot gets another: readers only use the ones in the
+ * account's current currency, and would have no record of it otherwise.
  *
  * Returns the number of snapshot rows written.
  */
@@ -33,13 +35,13 @@ export async function snapshotBalances(userId: number): Promise<number> {
 
   // Which of this user's accounts already have a snapshot today?
   const todays = await db
-    .select({ accountId: balanceHistory.accountId })
+    .select({ accountId: balanceHistory.accountId, currency: balanceHistory.currency })
     .from(balanceHistory)
     .where(and(eq(balanceHistory.userId, userId), gte(balanceHistory.capturedAt, todayStart)));
-  const already = new Set(todays.map((r) => r.accountId));
+  const already = new Set(todays.map((r) => `${r.accountId}:${r.currency.toUpperCase()}`));
 
   const toInsert = accRows
-    .filter((a) => !already.has(a.id))
+    .filter((a) => !already.has(`${a.id}:${a.currency.toUpperCase()}`))
     .map((a) => ({
       userId,
       accountId: a.id,
