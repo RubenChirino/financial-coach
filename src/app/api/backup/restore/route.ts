@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { type NextRequest, NextResponse } from "next/server";
 import { appSubkeys } from "@/lib/auth/app-keys";
+import { isOwner } from "@/lib/auth/people";
 import { getCurrentSession } from "@/lib/auth/session";
 import { BACKUP_OVERHEAD, decryptBackup, isEncryptedBackup } from "@/lib/backup/envelope";
 import { CryptoError } from "@/lib/crypto";
@@ -41,17 +42,22 @@ export async function POST(req: NextRequest) {
   if (!session) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   // Restoring replaces the ENTIRE database — every user's data. It is a
-  // single-user / self-hosted operator tool. In multi-user (oauth) mode any
+  // self-hosted operator tool (local mode, owner only). In multi-user (oauth) mode any
   // signed-in user could overwrite everyone's data; a guest never may write.
   // Disable it for both.
   if (env().AUTH_MODE === "oauth" || session.isGuest) {
     return NextResponse.json(
       {
         error: "not_available",
-        message: "Database restore is only available in single-user (local) mode.",
+        message: "Database restore is only available in local mode, to the owner.",
       },
       { status: 403 },
     );
+  }
+  // It holds (or replaces) every person's data on the install, so only the
+  // owner may use it; members manage just their own profile.
+  if (!(await isOwner(session.userId))) {
+    return NextResponse.json({ error: "owner_only" }, { status: 403 });
   }
 
   const form = await req.formData().catch(() => null);
@@ -97,6 +103,6 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     ok: true,
     staged: "data/financial-coach.db.restore",
-    next: "Stop the server, run `mv data/financial-coach.db.restore data/financial-coach.db`, then restart.",
+    next: "Stop the server, run `mv data/financial-coach.db.restore data/financial-coach.db`, then `pnpm db:migrate` (an older backup lacks newer columns), then restart.",
   });
 }

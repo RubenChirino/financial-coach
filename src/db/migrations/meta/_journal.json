@@ -292,8 +292,15 @@
     {
       "idx": 41,
       "version": "6",
-      "when": 1797113560790,
-      "tag": "0041_macro_fundamentals",
+      "when": 1797115709166,
+      "tag": "0041_people",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1797156832125,
+      "tag": "0042_macro_fundamentals",
       "breakpoints": true
     }
   ]

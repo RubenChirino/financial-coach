@@ -1,13 +1,16 @@
 import "server-only";
 
-import { eq, isNotNull, ne } from "drizzle-orm";
+import { and, eq, isNotNull, ne, type SQL, sql } from "drizzle-orm";
+import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { db } from "@/db/client";
 import * as s from "@/db/schema";
+import { ownerExists, peopleCount } from "./people";
 
 /**
- * "Delete all my data" for a local (single-user) installation: every row of
- * user data, the user, and every session — in ONE atomic batch, so a failure
- * leaves the installation as it was rather than half-wiped and locked out.
+ * "Wipe this install" for a local installation (the owner's action): every row
+ * of user data, every person, and every session — in ONE atomic batch, so a
+ * failure leaves the installation as it was rather than half-wiped and locked
+ * out. Afterwards onboarding runs again.
  *
  * Kept: what the app ships with and onboarding does not re-create — the
  * system category taxonomy and the built-in categorization rules (`user_id
@@ -16,43 +19,103 @@ import * as s from "@/db/schema";
  * prices, corporate actions, FX rates, news). Instruments the person or the
  * AI added go, with their listings and prices: they say what was looked at.
  *
- * Unscoped on purpose: local mode has one user, and rows written before the
- * per-user columns existed belong to them too. Children are deleted before
- * parents.
+ * Unscoped on purpose: it takes every person on the install with it, and rows
+ * written before the per-user columns existed go too. Children are deleted
+ * before parents. One person leaving deletes only their own user row instead
+ * (the cascades take their data); see `deleteMyProfileAction`.
+ *
+ * Every statement also requires that `ownerId` is still the owner (and, with
+ * `onlyPerson`, still alone), so the batch applies whole or not at all: it can
+ * never take an install set up again after another wipe, or a member added
+ * since the caller checked. The owner's row goes last, so the condition holds
+ * throughout. Returns whether it applied.
  */
-export async function wipeLocalInstallation(userId: number): Promise<void> {
-  await db.batch([
-    db.delete(s.advisorMessages),
-    db.delete(s.advisorConversations),
-    db.delete(s.insightDismissals),
-    db.delete(s.insights),
-    db.delete(s.goals),
-    db.delete(s.investJournal),
-    db.delete(s.investTransactions),
-    db.delete(s.investAlerts),
-    db.delete(s.investRecommendations),
-    db.delete(s.investAnalyses),
-    db.delete(s.investBrokers),
-    db.delete(s.investSettings),
-    db.delete(s.investJobs),
+export async function wipeLocalInstallation(
+  ownerId: number,
+  { onlyPerson = false }: { onlyPerson?: boolean } = {},
+): Promise<boolean> {
+  const allowed = onlyPerson
+    ? sql`${ownerExists(ownerId)} and ${peopleCount} = 1`
+    : ownerExists(ownerId);
+  const wipe = (table: SQLiteTable, rows?: SQL) => db.delete(table).where(and(allowed, rows));
+  const results = await db.batch([
+    wipe(s.advisorMessages),
+    wipe(s.advisorConversations),
+    wipe(s.insightDismissals),
+    wipe(s.insights),
+    wipe(s.goals),
+    wipe(s.investJournal),
+    wipe(s.investTransactions),
+    wipe(s.investAlerts),
+    wipe(s.investRecommendations),
+    wipe(s.investAnalyses),
+    wipe(s.investBrokers),
+    wipe(s.investSettings),
+    wipe(s.investJobs),
     // Cascades to their listings, price bars, corporate actions and news.
-    db.delete(s.investSecurities).where(ne(s.investSecurities.metadataSource, "seed")),
-    db.delete(s.budgets),
-    db.delete(s.recurringSubscriptions),
-    db.delete(s.travelCityLabels),
-    db.delete(s.balanceHistory),
-    db.delete(s.transactions),
-    db.delete(s.importBatches),
-    db.delete(s.accountLinkChoices),
-    db.delete(s.accounts),
-    db.delete(s.requisitions),
-    db.delete(s.institutions),
-    db.delete(s.providerCredentials),
-    db.delete(s.investorProfiles),
-    db.delete(s.categoryRules).where(isNotNull(s.categoryRules.userId)),
-    db.delete(s.categories).where(eq(s.categories.isSystem, false)),
-    db.delete(s.auditLog),
-    db.delete(s.sessions),
+    wipe(s.investSecurities, ne(s.investSecurities.metadataSource, "seed")),
+    wipe(s.budgets),
+    wipe(s.recurringSubscriptions),
+    wipe(s.travelCityLabels),
+    wipe(s.balanceHistory),
+    wipe(s.transactions),
+    wipe(s.importBatches),
+    wipe(s.accountLinkChoices),
+    wipe(s.accounts),
+    wipe(s.requisitions),
+    wipe(s.institutions),
+    wipe(s.providerCredentials),
+    wipe(s.investorProfiles),
+    wipe(s.categoryRules, isNotNull(s.categoryRules.userId)),
+    wipe(s.categories, eq(s.categories.isSystem, false)),
+    wipe(s.auditLog),
+    wipe(s.sessions),
+    wipe(s.users).returning({ id: s.users.id }),
+  ]);
+  // The last statement deletes the owner's own row whenever the wipe applied.
+  return (results.at(-1) as { id: number }[]).length > 0;
+}
+
+/**
+ * Tables whose `user_id` has no `ON DELETE CASCADE` to `users` in the real
+ * database: migration 0013 added those columns with `ALTER TABLE`, which
+ * can't add a foreign key in SQLite (and `category_rules` got `NO ACTION`).
+ * `deletePerson` empties them for the person explicitly; every other table
+ * with a `user_id` cascades. `user-cascade.test.ts` holds the schema to this.
+ */
+export const UNCASCADED_PERSON_TABLES = [
+  "category_rules",
+  "transactions",
+  "import_batches",
+  "recurring_subscriptions",
+  "goals",
+  "insights",
+  "advisor_conversations",
+  "travel_city_labels",
+  "accounts",
+  "requisitions",
+] as const;
+
+/**
+ * Remove one person from a local install: everything that is theirs and their
+ * user row, in ONE atomic batch. Other people's rows are untouched. Children
+ * go before parents (`transactions` before `import_batches`, which it points
+ * to with `NO ACTION`; rules before the user, likewise); deleting the user
+ * row then cascades through the rest, sessions included. Shared caches stay,
+ * as in the install wipe. The caller checks who may do this.
+ */
+export async function deletePerson(userId: number): Promise<void> {
+  await db.batch([
+    db.delete(s.categoryRules).where(eq(s.categoryRules.userId, userId)),
+    db.delete(s.transactions).where(eq(s.transactions.userId, userId)),
+    db.delete(s.importBatches).where(eq(s.importBatches.userId, userId)),
+    db.delete(s.recurringSubscriptions).where(eq(s.recurringSubscriptions.userId, userId)),
+    db.delete(s.goals).where(eq(s.goals.userId, userId)),
+    db.delete(s.insights).where(eq(s.insights.userId, userId)),
+    db.delete(s.advisorConversations).where(eq(s.advisorConversations.userId, userId)),
+    db.delete(s.travelCityLabels).where(eq(s.travelCityLabels.userId, userId)),
+    db.delete(s.accounts).where(eq(s.accounts.userId, userId)),
+    db.delete(s.requisitions).where(eq(s.requisitions.userId, userId)),
     db.delete(s.users).where(eq(s.users.id, userId)),
   ]);
 }

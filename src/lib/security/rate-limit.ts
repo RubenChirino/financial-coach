@@ -4,8 +4,8 @@ import "server-only";
  * Tiny in-process rate limiter for PIN-unlock attempts.
  *
  * Why a Map instead of a DB column:
- *  - The app is single-user and runs on `127.0.0.1` (or the user's own
- *    machine), so distributed coordination isn't needed.
+ *  - The app runs on `127.0.0.1` (or the user's own machine) as one process,
+ *    so distributed coordination isn't needed.
  *  - Keeping the counter in memory means a process restart resets it. That's
  *    fine: an attacker capable of restarting the Node process to clear their
  *    own backoff has already won (they're root on the box). The lockout is a
@@ -26,11 +26,38 @@ interface AttemptState {
   failures: number;
   /** ms epoch — next time an attempt is allowed. */
   nextAllowedAt: number;
+  /** ms epoch of the latest failure, for policies whose failures expire. */
+  lastFailureAt: number;
+}
+
+/** How a bucket escalates: its backoff schedule, and when old failures stop counting. */
+export interface BackoffPolicy {
+  schedule: readonly number[];
+  /**
+   * Failures older than this (since the latest one) are forgotten. Unset: they
+   * count until a success clears the bucket.
+   */
+  forgetAfterMs?: number;
 }
 
 // Backoff schedule indexed by consecutive failure count.
 // Index 0..3 → free retries, 4 → 5s, 5 → 15s, 6 → 30s, 7 → 60s, 8+ → 5min.
 const BACKOFF_MS = [0, 0, 0, 0, 5_000, 15_000, 30_000, 60_000, 300_000];
+
+const DEFAULT_POLICY: BackoffPolicy = { schedule: BACKOFF_MS };
+
+/**
+ * Looser policy for a bucket shared by several people's attempts (the
+ * install-wide PIN bucket): more free failures, then the same escalation.
+ * It stops someone from multiplying their guesses by trying every person.
+ * One person's success never clears it (that would let anyone who knows
+ * their own PIN wipe the pressure from guesses at everyone else's), so its
+ * failures expire on their own after a quiet quarter of an hour instead.
+ */
+export const SHARED_POLICY: BackoffPolicy = {
+  schedule: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5_000, 15_000, 30_000, 60_000, 300_000],
+  forgetAfterMs: 15 * 60_000,
+};
 
 const state = new Map<string, AttemptState>();
 
@@ -50,8 +77,8 @@ function now(): number {
   return Date.now();
 }
 
-function backoffFor(failures: number): number {
-  return BACKOFF_MS[Math.min(failures, BACKOFF_MS.length - 1)] ?? 300_000;
+function backoffFor(failures: number, schedule: readonly number[]): number {
+  return schedule[Math.min(failures, schedule.length - 1)] ?? 300_000;
 }
 
 /**
@@ -60,8 +87,8 @@ function backoffFor(failures: number): number {
  *   const decision = checkAttempt("pin-unlock");
  *   if (!decision.allowed) return { ok: false, error: "lockedOut" };
  *
- * The bucket key is just a string — we use the constant `"pin-unlock"` for
- * the single-user app. If multi-user support is ever added, key by user ID.
+ * The bucket key is just a string: PIN unlock uses one per person
+ * (`pin-unlock:<id>`) plus one for the whole install (`pin-unlock:*`).
  */
 export function checkAttempt(bucket: string): RateLimitDecision {
   const s = state.get(bucket);
@@ -75,18 +102,26 @@ export function checkAttempt(bucket: string): RateLimitDecision {
  * Record a failed attempt. Increments the failure counter and pushes the
  * `nextAllowedAt` timestamp out by the schedule above.
  */
-export function recordFailure(bucket: string): void {
-  const prev = state.get(bucket) ?? { failures: 0, nextAllowedAt: 0 };
-  const failures = prev.failures + 1;
+export function recordFailure(bucket: string, policy: BackoffPolicy = DEFAULT_POLICY): void {
+  const t = now();
+  const prev = state.get(bucket);
+  const expired =
+    prev !== undefined &&
+    policy.forgetAfterMs !== undefined &&
+    t - prev.lastFailureAt > policy.forgetAfterMs;
+  const failures = (prev && !expired ? prev.failures : 0) + 1;
   state.set(bucket, {
     failures,
-    nextAllowedAt: now() + backoffFor(failures),
+    nextAllowedAt: t + backoffFor(failures, policy.schedule),
+    lastFailureAt: t,
   });
 }
 
 /**
  * Clear all state for a bucket on a successful attempt — we don't want a
  * legitimate user who typoed twice to be punished after they finally get in.
+ * Only for a bucket that belongs to the person who succeeded, never a shared
+ * one (see `SHARED_POLICY`).
  */
 export function recordSuccess(bucket: string): void {
   state.delete(bucket);
