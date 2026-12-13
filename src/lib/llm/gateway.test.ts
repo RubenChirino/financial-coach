@@ -171,6 +171,7 @@ const { eq } = await import("drizzle-orm");
 const eqUser = (userId: number) => eq(schema.transactions.userId, userId);
 const eqRuleUser = (userId: number) => eq(schema.categoryRules.userId, userId);
 const {
+  allowedModelForUser,
   ANTHROPIC_REASONING_HEADROOM,
   ANTHROPIC_THINKING_HEADROOM,
   CloudConsentRequired,
@@ -484,6 +485,15 @@ describe("gateway provider choice and consent", () => {
       CloudConsentRequired,
     );
     expect(captured).toHaveLength(0);
+  });
+
+  it("says which model may be used now, without using up any quota", async () => {
+    await expect(allowedModelForUser(USERS.cloudNoConsent)).rejects.toBeInstanceOf(
+      CloudConsentRequired,
+    );
+    const { info } = await resolveModelForUser(USERS.local, "chat");
+    for (let i = 0; i < 30; i++) expect(await allowedModelForUser(USERS.local)).toEqual(info);
+    await expect(resolveModelForUser(USERS.local, "chat")).resolves.toBeDefined();
   });
 
   it("categorization without consent still applies keywords and reports why it skipped the LLM", async () => {

@@ -2061,6 +2061,7 @@
             "cloudConsentRequired": "El modelo de IA en la nube necesita tu permiso primero.",
             "rateLimited": "Se alcanzó el límite por hora del modelo de IA. Inténtalo más tarde.",
             "model_changed": "Elegiste otro modelo de IA mientras se hacía. Vuelve a analizar para usar el nuevo.",
+            "out_of_time": "El modelo de IA fue demasiado lento para terminar a tiempo. Un modelo más rápido puede completar el análisis.",
             "llm_unavailable": "El modelo de IA no respondió. Comprueba que está en marcha y vuelve a intentarlo.",
             "build_emergency_fund_first": "Aún no hay nada que invertir: primero va el fondo de emergencia.",
             "insufficient_data": "Todavía no hay suficiente historial de movimientos para calcular un importe.",

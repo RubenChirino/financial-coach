@@ -1,11 +1,12 @@
 import "server-only";
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { db } from "@/db/client";
 import { investAnalyses, investJournal, investRecommendations, users } from "@/db/schema";
 import { env } from "@/lib/env";
 import {
+  allowedModelForUser,
   type LlmHandle,
   type LlmPurpose,
   llmRefusalCode,
@@ -110,6 +111,7 @@ import {
   critique,
   type Explained,
   explain,
+  OutOfTime,
   type RunUsage,
   type Stage,
   type StageContext,
@@ -154,6 +156,11 @@ import { baselinePlan, CASH_SYMBOL, type TierPlan } from "./validate";
 
 /** A running row older than this is a run that died (a restart): it is closed as failed. */
 export const STALE_RUN_MS = 60 * 60_000;
+/**
+ * How long after its start a run may still use the model. The rest of the
+ * hour is for saving, so a slow model costs the plan some words, not the plan.
+ */
+export const MODEL_TIME_MS = 50 * 60_000;
 const DAY_MS = 86_400_000;
 const HEADLINE_DAYS = 14;
 const MAX_HEADLINES = 40;
@@ -516,6 +523,7 @@ export type LlmStop =
   | "rateLimited"
   | "llm_unavailable"
   | "model_changed"
+  | "out_of_time"
   | SizingGuard;
 
 export type TierError = "prompt_too_long" | "invalid_answer" | LlmStop;
@@ -720,6 +728,10 @@ class ModelChanged extends Error {}
 function stopModel(llm: LlmUse, err: unknown): LlmStop {
   if (err instanceof ModelChanged) {
     llm.stop = "model_changed";
+    return llm.stop;
+  }
+  if (err instanceof OutOfTime) {
+    llm.stop = "out_of_time";
     return llm.stop;
   }
   const refusal = llmRefusalCode(err);
@@ -1047,6 +1059,22 @@ function runStatus(llm: LlmUse): { status: "ok" | "skipped"; skipReason: string 
   return { status: "ok", skipReason: null };
 }
 
+/**
+ * First in the batch that saves a run: fails it whole, through the column's
+ * NOT NULL, unless the run is still open. One past `STALE_RUN_MS` was already
+ * reported as failed, and a newer run may have saved its own plan since.
+ */
+function stillOpen(analysisId: number, at: number) {
+  const open = and(
+    eq(investAnalyses.status, "running"),
+    gt(investAnalyses.startedAt, new Date(at - STALE_RUN_MS)),
+  );
+  return db
+    .update(investAnalyses)
+    .set({ status: sql`CASE WHEN ${open} THEN 'running' END` })
+    .where(eq(investAnalyses.id, analysisId));
+}
+
 async function persist(
   ctx: RunContext,
   outcomes: readonly TierOutcome[],
@@ -1054,6 +1082,7 @@ async function persist(
   digest: string | null,
   read: { views: Views | null; registry: Registry },
   usage: RunUsage,
+  clock: () => number,
 ): Promise<void> {
   const { views } = read;
   const at = new Date(ctx.now);
@@ -1211,8 +1240,7 @@ async function persist(
       })
       .where(eq(investAnalyses.id, ctx.analysisId)),
   );
-  const [first, ...rest] = statements;
-  if (first) await db.batch([first, ...rest]);
+  await db.batch([stillOpen(ctx.analysisId, clock()), ...statements]);
 }
 
 // ---------------------------------------------------------------------------
@@ -1232,6 +1260,8 @@ export interface RunDeps {
   provider?: MarketDataProvider | null;
   resolveModel?: (userId: number, purpose: LlmPurpose) => Promise<LlmHandle>;
   modelInfo?: (userId: number) => Promise<ProviderInfo>;
+  /** The model the user may use now; asked again before every call. */
+  allowedModel?: (userId: number) => Promise<ProviderInfo>;
   modelDigest?: (info: ProviderInfo) => Promise<string | null>;
   newsFetch?: typeof fetch;
   /** Macro series (ECB, FRED) and filings (SEC EDGAR). */
@@ -1253,8 +1283,14 @@ function initialStop(opts: RunOptions, inputs: AnalysisInputs): LlmStop | null {
   return null;
 }
 
-async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<void> {
+async function execute(
+  opts: RunOptions,
+  deps: RunDeps,
+  now: number,
+  clock: () => number,
+): Promise<void> {
   const { userId, analysisId } = opts;
+  const deadline = AbortSignal.timeout(MODEL_TIME_MS);
   steps.set(analysisId, "market_data");
   await ensureUniverse();
   const base = deps.provider === undefined ? marketData() : deps.provider;
@@ -1303,14 +1339,22 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
     : await loadNews(feeds, drafts, now);
   const meter = usageMeter();
   const resolve = deps.resolveModel ?? resolveModelForUser;
+  const allowedModel = deps.allowedModel ?? allowedModelForUser;
+  const sameModel = (info: ProviderInfo) => {
+    if (info.provider !== model.provider || info.model !== model.model) throw new ModelChanged();
+  };
   const stages: StageContext = {
     model,
     meter,
+    deadline,
+    confirm: async () => {
+      if (clock() - now >= MODEL_TIME_MS) throw new OutOfTime();
+      sameModel(await allowedModel(userId));
+    },
     numCtx: env().INVEST_LLM_NUM_CTX,
     resolve: async (purpose) => {
       const handle = await resolve(userId, purpose);
-      const { provider: from, model: name } = handle.info;
-      if (from !== model.provider || name !== model.model) throw new ModelChanged();
+      sameModel(handle.info);
       llm.info ??= handle.info;
       return handle;
     },
@@ -1339,7 +1383,7 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
       market.data = { ...market.data, callsUsed, callsLeft: budget.left };
     }
   }
-  await persist(ctx, outcomes, llm, digest, { views, registry }, meter.total());
+  await persist(ctx, outcomes, llm, digest, { views, registry }, meter.total(), clock);
 }
 
 /**
@@ -1347,9 +1391,12 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
  * failure is logged (redacted) and stored as a failed run.
  */
 export async function runAnalysis(opts: RunOptions, deps: RunDeps = {}): Promise<void> {
-  const now = opts.now ?? Date.now();
+  const began = Date.now();
+  const now = opts.now ?? began;
+  // The run's own time: `now` stays fixed for the data, this moves on.
+  const clock = () => now + Date.now() - began;
   try {
-    await execute(opts, deps, now);
+    await execute(opts, deps, now, clock);
   } catch (err) {
     console.error("[investments] analysis failed:", redact(errorText(err)));
     try {
@@ -1357,7 +1404,7 @@ export async function runAnalysis(opts: RunOptions, deps: RunDeps = {}): Promise
         .update(investAnalyses)
         .set({
           status: "failed",
-          skipReason: "error",
+          skipReason: clock() - now >= STALE_RUN_MS ? "timed_out" : "error",
           finishedAt: new Date(Math.max(now, Date.now())),
         })
         .where(and(eq(investAnalyses.id, opts.analysisId), eq(investAnalyses.status, "running")));

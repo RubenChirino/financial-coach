@@ -519,16 +519,20 @@ export async function modelInfoForUser(userId: number): Promise<ProviderInfo> {
 }
 
 /**
- * Resolve the model `userId` may use for `purpose`.
- *
- * Order matters: consent is checked before the quota, so a refused call does
- * not use up the window, and both run before any model is built.
+ * The model `userId` has chosen and may use right now. For work that holds a
+ * handle for minutes: asked before each call, so nothing more goes to a
+ * provider the user has left or whose consent they took back. Uses no quota.
  *
  * @throws CloudConsentRequired when the provider is not local and the user has
  *   not consented.
- * @throws LlmRateLimited when the purpose's window is used up.
  */
-export async function resolveModelForUser(userId: number, purpose: LlmPurpose): Promise<LlmHandle> {
+export async function allowedModelForUser(userId: number): Promise<ProviderInfo> {
+  const user = await modelChoice(userId);
+  if (needsCloudConsent(user)) throw new CloudConsentRequired();
+  return resolveProvider({ provider: user.llmProvider, model: user.llmModel });
+}
+
+async function modelChoice(userId: number) {
   const [user] = await db
     .select({
       llmProvider: users.llmProvider,
@@ -539,7 +543,21 @@ export async function resolveModelForUser(userId: number, purpose: LlmPurpose): 
     .where(eq(users.id, userId))
     .limit(1);
   if (!user) throw new Error("user not found");
+  return user;
+}
 
+/**
+ * Resolve the model `userId` may use for `purpose`.
+ *
+ * Order matters: consent is checked before the quota, so a refused call does
+ * not use up the window, and both run before any model is built.
+ *
+ * @throws CloudConsentRequired when the provider is not local and the user has
+ *   not consented.
+ * @throws LlmRateLimited when the purpose's window is used up.
+ */
+export async function resolveModelForUser(userId: number, purpose: LlmPurpose): Promise<LlmHandle> {
+  const user = await modelChoice(userId);
   if (needsCloudConsent(user)) throw new CloudConsentRequired();
 
   const policy = POLICY[purpose];

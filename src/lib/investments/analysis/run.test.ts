@@ -1,5 +1,5 @@
 import { and, asc, eq, like } from "drizzle-orm";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
 const fixture = await createTestDb();
@@ -18,7 +18,9 @@ vi.mock("@/lib/investments/universe", () => ({ ensureUniverse: async () => {} })
 
 const schema = await import("@/db/schema");
 const { CloudConsentRequired, LlmBadAnswer } = await import("@/lib/llm/gateway");
-const { runAnalysis, startAnalysisRow, regimeFacts, STALE_RUN_MS } = await import("./run");
+const { MODEL_TIME_MS, runAnalysis, startAnalysisRow, regimeFacts, STALE_RUN_MS } = await import(
+  "./run"
+);
 const { getRecommendations } = await import("../recommendations");
 const decisions = await import("./decisions");
 const { TIERS } = await import("../types");
@@ -385,7 +387,7 @@ function scripted(script: Script = {}, info: LlmHandle["info"] = LOCAL) {
       const call = { stage: stageOf(prompt), tier, instructions, prompt, numCtx, seed };
       calls.push(call);
       req.onUsage?.({ inputTokens: 1_000, outputTokens: 500 });
-      const answer = reply(call);
+      const answer = await reply(call);
       if (answer instanceof Error) throw answer;
       return answer as T;
     },
@@ -436,14 +438,17 @@ async function analyze(
   resolveModel?: (userId: number, purpose: LlmPurpose) => Promise<LlmHandle>,
   now = NOW,
   provider: MarketDataProvider | null = null,
+  allowedModel?: () => Promise<LlmHandle["info"]>,
 ) {
+  const modelInfo = async () => (resolveModel && infos.get(resolveModel)) ?? LOCAL;
   const { analysisId } = await startAnalysisRow(userId, "manual", now);
   await runAnalysis(
     { userId, analysisId, useLlm, now },
     {
       provider,
       resolveModel,
-      modelInfo: async () => (resolveModel && infos.get(resolveModel)) ?? LOCAL,
+      modelInfo,
+      allowedModel: allowedModel ?? modelInfo,
       modelDigest: async () => "abc123def456",
       newsFetch,
       dataFetch,
@@ -740,6 +745,34 @@ describe("analysis run", () => {
     expect(JSON.parse(row.outputJson!).research).toBeUndefined();
   });
 
+  it("sends no rewrite to a provider the user left while the critic was answering", async () => {
+    const user = await newUser({ holds: true });
+    let now: LlmHandle["info"] = CLOUD;
+    const model = scripted(
+      {
+        critic: () => {
+          now = LOCAL;
+          return { checks: [] };
+        },
+      },
+      CLOUD,
+    );
+    const row = await analyze(user, true, model.resolveModel, NOW, null, async () => now);
+    expect(model.calls.at(-1)?.stage).toBe("critic");
+    expect(model.count("explain")).toBe(1);
+    expect(JSON.parse(row.validationJson!).conservative.error).toBe("model_changed");
+  });
+
+  it("stops sending when the user takes back their consent", async () => {
+    const user = await newUser({ holds: true });
+    const model = scripted({}, CLOUD);
+    const row = await analyze(user, true, model.resolveModel, NOW, null, async () => {
+      throw new CloudConsentRequired();
+    });
+    expect(model.calls).toEqual([]);
+    expect(row).toMatchObject({ status: "skipped", skipReason: "cloudConsentRequired" });
+  });
+
   it("asks a local model only for explanations, and uses none of the brief's quota", async () => {
     const user = await newUser({ holds: true });
     const local = scripted();
@@ -976,6 +1009,70 @@ describe("analysis run", () => {
       .from(schema.investAnalyses)
       .where(eq(schema.investAnalyses.id, a.analysisId));
     expect(old).toMatchObject({ status: "failed", skipReason: "timed_out" });
+  });
+});
+
+describe("a slow run", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Moves the clock on while the model answers. */
+  function slowClock() {
+    const real = Date.now.bind(Date);
+    let extra = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => real() + extra);
+    return (ms: number) => {
+      extra += ms;
+    };
+  }
+
+  it("saves the plan with the words it has when the model's time is up", async () => {
+    const user = await newUser({ holds: true });
+    const pass = slowClock();
+    const model = scripted({
+      explain: () => {
+        pass(MODEL_TIME_MS);
+        return EXPLAINED;
+      },
+    });
+    const row = await analyze(user, true, model.resolveModel);
+    expect(model.calls).toHaveLength(1);
+    expect(row.status).toBe("ok");
+    expect(JSON.parse(row.validationJson!).aggressive.error).toBe("out_of_time");
+    const view = await getRecommendations(user, { now: NOW });
+    expect(view.tiers.map((t) => t.summary)).toEqual(["A balanced mix.", null, null]);
+  });
+
+  it("saves nothing once it was reported as timed out", async () => {
+    const user = await newUser({ holds: true });
+    const pass = slowClock();
+    const model = scripted({
+      explain: () => {
+        pass(STALE_RUN_MS);
+        return EXPLAINED;
+      },
+    });
+    const row = await analyze(user, true, model.resolveModel);
+    expect(row).toMatchObject({ status: "failed", skipReason: "timed_out", outputJson: null });
+    expect(await recs(user)).toEqual([]);
+    expect(await journal(user)).toEqual([]);
+  });
+
+  it("leaves the plan of the run that took its place alone", async () => {
+    const user = await newUser({ holds: true });
+    const later = NOW + STALE_RUN_MS + 1;
+    let newer: number | null = null;
+    const model = scripted({
+      explain: async () => {
+        newer ??= (await analyze(user, false, undefined, later)).id;
+        return EXPLAINED;
+      },
+    });
+    const old = await analyze(user, true, model.resolveModel);
+    expect(old).toMatchObject({ status: "failed", skipReason: "timed_out", outputJson: null });
+    const rows = await recs(user);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => r.analysisId === newer && r.status === "active")).toBe(true);
+    expect((await journal(user)).filter((j) => j.type === "analysis_run")).toHaveLength(1);
   });
 });
 

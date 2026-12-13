@@ -2061,6 +2061,7 @@
             "cloudConsentRequired": "The cloud AI model needs your permission first.",
             "rateLimited": "The AI model's hourly limit was reached. Try again later.",
             "model_changed": "You chose another AI model while it was running. Run it again to use the new one.",
+            "out_of_time": "The AI model was too slow to finish in time. A faster model can complete the analysis.",
             "llm_unavailable": "The AI model didn't answer. Check that it's running, then try again.",
             "build_emergency_fund_first": "There's nothing to invest yet: the emergency fund comes first.",
             "insufficient_data": "There isn't enough transaction history yet to size an amount.",
