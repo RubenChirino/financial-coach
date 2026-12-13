@@ -100,12 +100,28 @@ export const UNCASCADED_PERSON_TABLES = [
 
 /**
  * Remove one person from a local install: everything that is theirs and their
- * user row, in ONE atomic statement. The database does the rest: cascades and
- * the `users_delete_rows` trigger take their rows, sessions included, and a
- * write of theirs still under way is refused from then on. Other people's
- * rows are untouched. Shared caches stay, as in the install wipe. The caller
- * checks who may do this.
+ * user row, in ONE atomic batch. Other people's rows are untouched. Children
+ * go before parents (`transactions` before `import_batches`, which it points
+ * to with `NO ACTION`; rules before the user, likewise); deleting the user
+ * row then cascades through the rest, sessions included. Shared caches stay,
+ * as in the install wipe. The caller checks who may do this.
+ *
+ * The trigger on `users` would empty the first ten tables too. They are still
+ * named here because nothing makes an install apply migration 0042 before it
+ * runs this code, and without it their rows would outlive the person.
  */
 export async function deletePerson(userId: number): Promise<void> {
-  await db.delete(s.users).where(eq(s.users.id, userId));
+  await db.batch([
+    db.delete(s.categoryRules).where(eq(s.categoryRules.userId, userId)),
+    db.delete(s.transactions).where(eq(s.transactions.userId, userId)),
+    db.delete(s.importBatches).where(eq(s.importBatches.userId, userId)),
+    db.delete(s.recurringSubscriptions).where(eq(s.recurringSubscriptions.userId, userId)),
+    db.delete(s.goals).where(eq(s.goals.userId, userId)),
+    db.delete(s.insights).where(eq(s.insights.userId, userId)),
+    db.delete(s.advisorConversations).where(eq(s.advisorConversations.userId, userId)),
+    db.delete(s.travelCityLabels).where(eq(s.travelCityLabels.userId, userId)),
+    db.delete(s.accounts).where(eq(s.accounts.userId, userId)),
+    db.delete(s.requisitions).where(eq(s.requisitions.userId, userId)),
+    db.delete(s.users).where(eq(s.users.id, userId)),
+  ]);
 }

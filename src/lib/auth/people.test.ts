@@ -589,6 +589,22 @@ describe("deletePerson", () => {
     expect(orphans[0]?.n).toBe(0);
   });
 
+  it("takes every row of theirs on a database without migration 0042 too", async () => {
+    await setupOwner();
+    const maria = await addPerson("María");
+    await seedPerson(maria);
+    const [trigger] = (
+      await fixture.client.execute("SELECT sql FROM sqlite_master WHERE name = 'users_delete_rows'")
+    ).rows;
+    await fixture.client.execute("DROP TRIGGER users_delete_rows");
+    try {
+      await deletePerson(maria);
+      expect(await rowsOf(maria)).toEqual({});
+    } finally {
+      await fixture.client.execute(String(trigger?.sql));
+    }
+  });
+
   it("refuses what a request already under way writes for them afterwards", async () => {
     await setupOwner();
     const maria = await addPerson("María");
