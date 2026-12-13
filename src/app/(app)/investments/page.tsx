@@ -53,7 +53,11 @@ function soft<T>(what: string, p: Promise<T>): Promise<T | null> {
   });
 }
 
-function settingsView(row: InvestSettingsRow | null): AdvisorSettingsView {
+/** `base`: what an empty return or volatility means today (current rates, or the defaults). */
+function settingsView(
+  row: InvestSettingsRow | null,
+  base: AdvisorSettingsView["defaults"] = DEFAULT_SLEEVE_ASSUMPTIONS,
+): AdvisorSettingsView {
   let overrides: CmaOverrides | null = null;
   try {
     const parsed = row?.cmaJson ? CmaOverrides.safeParse(JSON.parse(row.cmaJson)) : null;
@@ -77,7 +81,7 @@ function settingsView(row: InvestSettingsRow | null): AdvisorSettingsView {
     inflationBps: row?.inflationBps ?? null,
     defaultInflationBps: DEFAULT_INFLATION_BPS,
     cma,
-    defaults: { ...DEFAULT_SLEEVE_ASSUMPTIONS },
+    defaults: { ...base },
   };
 }
 
@@ -169,7 +173,14 @@ export default async function InvestmentsPage({
         recommendations={recommendations}
         alerts={alerts}
         initialTab={tab}
-        extras={{ memory, track, proposals, exposure, tax, settings: settingsView(settings) }}
+        extras={{
+          memory,
+          track,
+          proposals,
+          exposure,
+          tax,
+          settings: settingsView(settings, recommendations?.baseAssumptions),
+        }}
         brokers={brokers.map((b) => ({
           id: b.id,
           name: b.name,

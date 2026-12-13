@@ -159,3 +159,68 @@ describe("tilts", () => {
     expect(decideStability(current, next, new Set()).action).toBe("keep");
   });
 });
+
+describe("plans made by the optimizer", () => {
+  const moved = (origin: TierPlan["origin"]) =>
+    plan(origin, [
+      [1, "core_equity", 6_400],
+      [2, "fixed_income", 2_600],
+      [3, "real_assets", 700],
+    ]);
+  const as = (origin: CurrentRec["origin"]) => CURRENT.map((r) => ({ ...r, origin }));
+
+  it("replace a rules-only set but never a model-reviewed one", () => {
+    const same = plan(
+      "quant",
+      CURRENT.map((r) => [r.listingId, r.sleeve, r.weightBps]),
+    );
+    expect(decideStability(as("baseline"), same, NONE)).toMatchObject({
+      action: "replace",
+      reason: "quant_plan",
+    });
+    expect(decideStability(as("llm"), moved("quant"), NONE).action).toBe("keep");
+    expect(decideStability(as("quant"), moved("baseline"), NONE).action).toBe("keep");
+  });
+
+  it("give way to the model's review", () => {
+    expect(
+      decideStability(
+        as("quant"),
+        plan("llm", [
+          [1, "core_equity", 6_000],
+          [2, "fixed_income", 3_000],
+          [3, "real_assets", 700],
+        ]),
+        NONE,
+      ),
+    ).toMatchObject({ action: "replace", reason: "model_review" });
+  });
+
+  it("need a move to be worth what it costs", () => {
+    const decide = (gainBps: number, costBps: number) =>
+      decideStability(as("quant"), moved("quant"), NONE, { gainBps, costBps });
+    expect(decide(12, 8)).toMatchObject({ action: "replace", reason: "sleeve_moved" });
+    expect(decide(8, 12)).toEqual({
+      action: "keep",
+      movedBps: 400,
+      notWorthIt: { gainBps: 8, costBps: 12 },
+    });
+    // A plan of a higher kind pays its way too, unless it barely moves anything.
+    const upgrade = (next: TierPlan) =>
+      decideStability(as("quant"), next, NONE, { gainBps: 8, costBps: 12 });
+    expect(upgrade(moved("llm"))).toMatchObject({ action: "keep", notWorthIt: { costBps: 12 } });
+    expect(
+      decideStability(as("quant"), moved("llm"), NONE, { gainBps: 12, costBps: 8 }),
+    ).toMatchObject({ action: "replace", reason: "sleeve_moved" });
+    const nudged = plan("llm", [
+      [1, "core_equity", 6_100],
+      [2, "fixed_income", 2_900],
+      [3, "real_assets", 700],
+    ]);
+    expect(upgrade(nudged)).toMatchObject({ action: "replace", reason: "model_review" });
+    // An instrument that can't be recommended goes whatever it costs.
+    expect(
+      decideStability(as("quant"), moved("quant"), new Set([3]), { gainBps: 0, costBps: 99 }),
+    ).toMatchObject({ action: "replace", reason: "invalid_instrument" });
+  });
+});

@@ -22,14 +22,12 @@ import {
   pickCore,
 } from "../baseline";
 import { marketData } from "../config";
-import { addDays } from "../exchanges";
 import { refreshFundamentals } from "../fundamentals/refresh";
 import { loadFundamentals } from "../fundamentals/store";
 import { earningsYield, type FundamentalsView } from "../fundamentals/types";
-import { type MacroSnapshot, macroLines, macroSnapshot } from "../macro/lines";
+import { macroLines } from "../macro/lines";
 import { refreshMacro } from "../macro/refresh";
-import { loadMacro } from "../macro/store";
-import { loadMemory, type MemoryEvent } from "../memory";
+import { loadDecisions, loadMemory, type MemoryEvent } from "../memory";
 import { memoryPromptLines } from "../memory-digest";
 import {
   companyFeed,
@@ -60,7 +58,9 @@ import {
   rankSatellites,
   selectCandidates,
 } from "./candidates";
+import { positionCosts } from "./costs";
 import { type CurrentRecRow, currentPlanRows } from "./current";
+import { scoreFactors } from "./factors";
 import {
   baselineItems,
   completeness,
@@ -78,6 +78,16 @@ import {
   repairPrompt,
   sha256,
 } from "./prompt";
+import {
+  buildQuant,
+  DISMISSED_DAYS,
+  dismissedSymbols,
+  planRisk,
+  type QuantResult,
+  quantLines,
+  switchValue,
+} from "./quant";
+import { type MixRisk, type WeeklyLevels, weeklyLevels } from "./risk";
 import { AnalysisAnswer } from "./schema";
 import { decideStability, type StabilityDecision } from "./stability";
 import { refreshUniverse } from "./universe-refresh";
@@ -104,20 +114,22 @@ import {
  *  2. Stats per listing, beta against the core equity fund, and a few
  *     market-wide lines (trend, VIX, EUR/USD, breadth).
  *  3. News: the fixed topic feeds, plus company feeds for the curated stocks
- *     the momentum ranking puts first. That ranking ignores holdings, and it
+ *     the factor ranking puts first. That ranking ignores holdings, and it
  *     runs only when every listing was refreshed, so which companies are
  *     searched never depends on what anyone holds.
- *  4. Per tier: the rules-based baseline; then, when a model may be used, one
- *     structured call with up to two repairs, checked by `validateAnswer`.
- *     An answer that never passes leaves the tier on its baseline.
+ *  4. Per tier: the rules-based baseline; the quant plan the optimizer makes
+ *     of it (`quant.ts`), when there is enough history; then, when a model may
+ *     be used, one structured call with up to two repairs, checked by
+ *     `validateAnswer`. An answer that never passes leaves the tier on its
+ *     quant plan, or on the baseline without one.
  *  5. Stability decides, per tier, whether the new plan replaces the current
- *     one or the run only reconfirms it.
+ *     one or the run only reconfirms it: a move has to pay for its costs.
  *  6. Everything is written in one batch: the analysis row (with what the
  *     model was shown and answered), superseded and new recommendations, and
  *     the journal.
  *
  * A model refusal (no cloud consent, quota) or an unreachable model stops
- * the model for the rest of the run; the tiers left keep the baseline.
+ * the model for the rest of the run; the tiers left keep the plan code made.
  */
 
 /** A running row older than this is a run that died (a restart): it is closed as failed. */
@@ -221,7 +233,7 @@ export function startAnalysisRow(
 
 /** A universe listing with its stats and beta: what the baseline and candidates read. */
 export type Source = UniverseListing &
-  Pick<CandidateSource, "stats" | "beta" | "fresh" | "fundamentals">;
+  Pick<CandidateSource, "stats" | "beta" | "fresh" | "fundamentals" | "factors">;
 
 /** How the run's market data refresh went. */
 export interface DataRefresh {
@@ -241,8 +253,8 @@ interface Market {
   /** Every recommendable listing was refreshed (a provider, no fatal error). */
   complete: boolean;
   data: DataReport;
-  /** Latest macro values (rates, inflation, spreads); empty without data. */
-  macro: MacroSnapshot;
+  /** Week-by-week home-currency total return levels: what the risk model reads. */
+  weekly: Map<number, WeeklyLevels>;
 }
 
 function errorText(err: unknown): string {
@@ -345,11 +357,10 @@ async function buildMarket(inputs: AnalysisInputs, refresh: DataRefresh): Promis
     const f = fundamentals.get(u.securityId)?.fundamentals;
     return f ? { ...f, earningsYield: earningsYield(f, u.price, u.quoteCurrency) } : null;
   };
-  const macro = macroSnapshot(await loadMacro(addDays(today, -400)), today);
   const opts = baselineOptions(inputs);
   const bench = pickCore(baselineItems(universe, today, opts), "core_equity", opts)?.item ?? null;
   const benchTotal = bench ? series.get(bench.listingId)?.total : undefined;
-  const sources: Source[] = universe.map((u) => {
+  const measured: Source[] = universe.map((u) => {
     const own = series.get(u.listingId);
     return {
       ...u,
@@ -359,6 +370,8 @@ async function buildMarket(inputs: AnalysisInputs, refresh: DataRefresh): Promis
       fundamentals: fundamentalsOf(u),
     };
   });
+  const factors = scoreFactors(measured);
+  const sources = measured.map((s) => ({ ...s, factors: factors.get(s.listingId) ?? null }));
   const data = completeness(universe, today);
 
   const equities = sources.filter(
@@ -381,7 +394,7 @@ async function buildMarket(inputs: AnalysisInputs, refresh: DataRefresh): Promis
       total: equities.length,
     },
   });
-  regime.push(...macroLines(macro));
+  regime.push(...macroLines(inputs.macro));
   const dataLine = completenessLine(data);
   if (dataLine) regime.push(dataLine);
   return {
@@ -390,7 +403,7 @@ async function buildMarket(inputs: AnalysisInputs, refresh: DataRefresh): Promis
     regime,
     complete: refresh.complete,
     data: { ...data, callsUsed: refresh.callsUsed, callsLeft: refresh.callsLeft },
-    macro,
+    weekly: new Map([...series].map(([id, s]) => [id, weeklyLevels(s.total)])),
   };
 }
 
@@ -407,8 +420,11 @@ async function refreshFeeds(
   const feeds = defaultFeeds();
   if (market.complete) {
     const seen = new Set<number>();
-    const stocks = rankSatellites(market.sources.filter((s) => s.vehicle === "stock" && s.fresh))
-      .filter((s) => s.metadataSource === "seed" && s.newsQuery !== null)
+    // Only curated stocks are compared: one the user added must not change the order.
+    const stocks = rankSatellites(
+      market.sources.filter((s) => s.vehicle === "stock" && s.fresh && s.metadataSource === "seed"),
+    )
+      .filter((s) => s.newsQuery !== null)
       .filter((s) => !seen.has(s.securityId) && seen.add(s.securityId))
       .slice(0, COMPANY_FEEDS);
     for (const s of stocks) {
@@ -456,6 +472,8 @@ export type TierError = "prompt_too_long" | "invalid_answer" | LlmStop;
 interface TierOutcome {
   tier: Tier;
   baseline: Baseline;
+  /** The risk model and the optimizer's plan; null without enough history. */
+  quant: QuantResult | null;
   plan: TierPlan;
   candidates: Candidate[];
   headlines: ResolvedSource[];
@@ -569,6 +587,28 @@ async function attempt(
 }
 
 /**
+ * Fewer candidates for a small context: the funds of the rules-based and the
+ * optimizer's plans first. The optimizer's plan is only shown when all of it
+ * is still there, or the model would be told to keep a fund it can't name.
+ */
+export function shortlist(
+  candidates: readonly Candidate[],
+  quant: PromptInput["quant"],
+): { fewer: Candidate[]; quant: PromptInput["quant"] } {
+  const planned = new Set(quant?.lines.map((l) => l.symbol).filter((s) => s !== CASH_SYMBOL));
+  const first = (c: Candidate) => c.baseline || planned.has(c.symbol);
+  const kept = new Set(
+    [...candidates.filter(first), ...candidates.filter((c) => !first(c))].slice(
+      0,
+      SMALL_CANDIDATES,
+    ),
+  );
+  const fewer = candidates.filter((c) => kept.has(c));
+  const symbols = new Set(fewer.map((c) => c.symbol));
+  return { fewer, quant: [...planned].every((s) => symbols.has(s)) ? quant : null };
+}
+
+/**
  * The model's plan for a tier, retrying once with less input when the prompt
  * doesn't fit. Exported for `pnpm eval:invest`.
  */
@@ -582,9 +622,13 @@ export async function refineTier(
   } catch (err) {
     if (!(err instanceof LlmPromptTooLong)) throw err;
   }
-  const fewer = candidates.slice(0, SMALL_CANDIDATES);
+  const { fewer, quant } = shortlist(candidates, input.base.quant);
   try {
-    return await attempt(input, fewer, headlines.slice(0, SMALL_HEADLINES));
+    return await attempt(
+      { ...input, base: { ...input.base, quant } },
+      fewer,
+      headlines.slice(0, SMALL_HEADLINES),
+    );
   } catch (err) {
     if (!(err instanceof LlmPromptTooLong)) throw err;
     return {
@@ -633,6 +677,33 @@ function baselineForPrompt(baseline: Baseline): PromptHolding[] {
   }));
 }
 
+const pct1 = (v: number) => `${(v * 100).toFixed(1)}%`;
+
+function quantForPrompt(quant: QuantResult | null, market: Market): PromptInput["quant"] {
+  if (!quant?.plan) return null;
+  const risk = planRisk(quant.plan, quant.model, market.weekly);
+  return {
+    lines: [
+      ...quant.plan.holdings.map((h) => ({
+        symbol: h.symbol,
+        sleeve: h.sleeve,
+        weightPct: h.weightBps / 100,
+      })),
+      { symbol: CASH_SYMBOL, sleeve: "cash" as const, weightPct: quant.plan.cashBps / 100 },
+    ],
+    risk: risk ? riskLine(risk) : null,
+  };
+}
+
+/** "volatility 9.1%/y, …": the mix's risk in plain numbers, for the prompt. */
+function riskLine(r: MixRisk): string {
+  return [
+    `volatility ${pct1(r.volatility)}/y`,
+    `average of the worst 5% of weeks -${pct1(r.cvar95Week)}`,
+    `worst fall in the last ${r.drawdownWeeks} weeks -${pct1(r.maxDrawdown)}`,
+  ].join(", ");
+}
+
 function previousForPrompt(rows: readonly CurrentRecRow[]): PromptHolding[] {
   if (rows.length === 0) return [];
   const lines: PromptHolding[] = rows.map((r) => ({
@@ -655,6 +726,8 @@ interface RunContext {
   feeds: readonly NewsFeed[];
   current: Map<Tier, CurrentRecRow[]>;
   memory: MemoryEvent[];
+  /** Every dismissal and purchase that can still rule an instrument out. */
+  decisions: MemoryEvent[];
   resolveModel: (userId: number) => Promise<LlmHandle>;
 }
 
@@ -678,7 +751,12 @@ function promptFinances(s: Sizing): PromptFinances {
   };
 }
 
-function promptBase(ctx: RunContext, tier: Tier, baseline: Baseline): RefineInput["base"] {
+function promptBase(
+  ctx: RunContext,
+  tier: Tier,
+  baseline: Baseline,
+  quant: QuantResult | null,
+): RefineInput["base"] {
   const { inputs, market } = ctx;
   const p = inputs.profile;
   return {
@@ -702,10 +780,54 @@ function promptBase(ctx: RunContext, tier: Tier, baseline: Baseline): RefineInpu
       : null,
     holdings: holdingsForPrompt(inputs, market.byId),
     baseline: baselineForPrompt(baseline),
+    quant: quantForPrompt(quant, market),
     previous: previousForPrompt(ctx.current.get(tier) ?? []),
     memory: memoryPromptLines(ctx.memory, tier),
     regime: market.regime,
   };
+}
+
+/** Fees and tax of moving each instrument, from the user's broker and holdings. */
+function costsFor(inputs: AnalysisInputs) {
+  return positionCosts({
+    brokerName: inputs.brokerName,
+    jurisdiction: inputs.jurisdiction,
+    today: inputs.today,
+    holdings: inputs.portfolio.holdings.flatMap((h) =>
+      h.valueCents !== null && h.valueCents > 0
+        ? [
+            {
+              securityId: h.securityId,
+              valueCents: h.valueCents,
+              unrealizedCents: h.unrealizedCents ?? 0,
+            },
+          ]
+        : [],
+    ),
+    newMoneyCents: inputs.sizing.deployableCents,
+    eurRate: inputs.fx.rate(inputs.home, "EUR", inputs.today)?.rate ?? null,
+  });
+}
+
+function quantFor(
+  ctx: RunContext,
+  tier: Tier,
+  baseline: Baseline,
+  candidates: readonly Candidate[],
+): QuantResult | null {
+  const { inputs, market } = ctx;
+  return buildQuant({
+    tier,
+    baseline,
+    candidates,
+    current: (ctx.current.get(tier) ?? []).map((r) => r.listingId),
+    weekly: market.weekly,
+    cma: inputs.cma,
+    macro: inputs.macro,
+    costOf: costsFor(inputs),
+    allowSells: inputs.allowSells,
+    dismissed: dismissedSymbols(ctx.decisions, tier, ctx.now),
+  });
 }
 
 async function analyzeTier(ctx: RunContext, tier: Tier, llm: LlmUse): Promise<TierOutcome> {
@@ -715,10 +837,13 @@ async function analyzeTier(ctx: RunContext, tier: Tier, llm: LlmUse): Promise<Ti
     baselineItems(ctx.market.sources, ctx.inputs.today, opts),
     opts,
   );
+  const candidates = selectCandidates(tier, ctx.market.sources, baseline, opts);
+  const quant = quantFor(ctx, tier, baseline, candidates);
   const outcome: TierOutcome = {
     tier,
     baseline,
-    plan: baselinePlan(baseline, ctx.market.byId),
+    quant,
+    plan: quant?.plan ?? baselinePlan(baseline, ctx.market.byId),
     candidates: [],
     headlines: [],
     prompt: null,
@@ -730,7 +855,6 @@ async function analyzeTier(ctx: RunContext, tier: Tier, llm: LlmUse): Promise<Ti
   };
   if (llm.stop) return outcome;
 
-  const candidates = selectCandidates(tier, ctx.market.sources, baseline, opts);
   const headlines = await tierHeadlines(ctx.feeds, candidates, ctx.now);
   try {
     const handle = await ctx.resolveModel(ctx.userId);
@@ -738,7 +862,7 @@ async function analyzeTier(ctx: RunContext, tier: Tier, llm: LlmUse): Promise<Ti
     const refined = await refineTier(
       {
         llm: handle,
-        base: promptBase(ctx, tier, baseline),
+        base: promptBase(ctx, tier, baseline, quant),
         baseline,
         numCtx: env().INVEST_LLM_NUM_CTX,
         now: ctx.now,
@@ -756,7 +880,7 @@ async function analyzeTier(ctx: RunContext, tier: Tier, llm: LlmUse): Promise<Ti
     if (!refusal) {
       // Usually just a stopped local model: the message says enough.
       console.warn(
-        "[investments] the model failed; the rest of the run uses the baseline:",
+        "[investments] the model failed; the rest of the run uses the plans code made:",
         redact(err instanceof Error ? err.message : String(err)),
       );
     }
@@ -771,6 +895,11 @@ async function analyzeTier(ctx: RunContext, tier: Tier, llm: LlmUse): Promise<Ti
 // ---------------------------------------------------------------------------
 
 type NewRecommendation = typeof investRecommendations.$inferInsert;
+
+/** The risk of the plan a tier ends with, whoever made it. */
+function outcomeRisk(ctx: RunContext, o: TierOutcome): MixRisk | null {
+  return o.quant ? planRisk(o.plan, o.quant.model, ctx.market.weekly) : null;
+}
 
 function recommendationRows(ctx: RunContext, o: TierOutcome, at: Date): NewRecommendation[] {
   const { inputs, market } = ctx;
@@ -788,6 +917,12 @@ function recommendationRows(ctx: RunContext, o: TierOutcome, at: Date): NewRecom
   const pickReasons = new Map<number, PickReason[]>();
   for (const l of o.baseline.lines)
     if (l.pick) pickReasons.set(l.pick.item.listingId, l.pick.reasons);
+  const quant = quantLines(
+    o.plan,
+    outcomeRisk(ctx, o),
+    (id) => market.byId.get(id),
+    new Set(pickReasons.keys()),
+  );
   return o.plan.holdings.map((h): NewRecommendation => {
     const listing = market.byId.get(h.listingId);
     const order = orders.get(h.listingId);
@@ -806,7 +941,11 @@ function recommendationRows(ctx: RunContext, o: TierOutcome, at: Date): NewRecom
       currency: inputs.home,
       horizon: h.sleeve === "satellite" ? "mid" : "long",
       rationale: h.reason,
-      keyStatsJson: JSON.stringify({ stats: h.stats, pick: pickReasons.get(h.listingId) ?? [] }),
+      keyStatsJson: JSON.stringify({
+        stats: h.stats,
+        pick: pickReasons.get(h.listingId) ?? [],
+        quant: quant.get(h.listingId) ?? null,
+      }),
       sourcesJson: JSON.stringify(h.sources),
       priceAtRec: listing?.price ?? null,
       fxAtRec: listing?.fxToHome ?? null,
@@ -825,6 +964,48 @@ function storedAnswer(answer: unknown): string | null {
 
 function byTier<T>(outcomes: readonly TierOutcome[], f: (o: TierOutcome) => T): Record<string, T> {
   return Object.fromEntries(outcomes.map((o) => [o.tier, f(o)]));
+}
+
+/** What the tier's new plan would gain and cost against the current one; null when unknown. */
+function valueOfSwitch(ctx: RunContext, o: TierOutcome, rows: readonly CurrentRecRow[]) {
+  if (!o.quant || rows.length === 0) return null;
+  const costOf = costsFor(ctx.inputs);
+  return switchValue(rows, o.plan.holdings, o.quant.model, (id) => {
+    const source = ctx.market.byId.get(id);
+    if (!source) return { buyRate: 0, sellRate: 0 };
+    const { feeRate, taxRate } = costOf(source);
+    // Without permission to sell, nothing is sold: no fee and no tax.
+    return { buyRate: feeRate, sellRate: ctx.inputs.allowSells ? feeRate + taxRate : 0 };
+  });
+}
+
+const round4 = (v: number) => Math.round(v * 10_000) / 10_000;
+
+/** The optimizer's side of a run, for the record: its plan, views and risk. */
+function storedQuant(ctx: RunContext, o: TierOutcome) {
+  if (!o.quant) return null;
+  const { model, plan } = o.quant;
+  const symbol = (id: number) => ctx.market.byId.get(id)?.symbol ?? `#${id}`;
+  // Of the optimizer's own weights, which the model may have changed since.
+  const risk = plan && planRisk(plan, model, ctx.market.weekly);
+  return {
+    riskAversion: round4(model.riskAversion),
+    shrinkage: round4(model.shrinkage),
+    weeks: model.observations,
+    lines: plan?.holdings.map((h) => ({ symbol: h.symbol, weightBps: h.weightBps })) ?? null,
+    views: model.views.map((v) => ({
+      source: v.source,
+      symbol: symbol(v.listingId),
+      excess: round4(v.excess),
+      confidence: round4(v.confidence),
+    })),
+    risk: risk && {
+      volatility: round4(risk.volatility),
+      cvar95Week: round4(risk.cvar95Week),
+      maxDrawdown: round4(risk.maxDrawdown),
+      weeks: risk.drawdownWeeks,
+    },
+  };
 }
 
 function runStatus(llm: LlmUse): { status: "ok" | "skipped"; skipReason: string | null } {
@@ -847,7 +1028,7 @@ async function persist(
   const decisions = new Map<Tier, StabilityDecision>();
   for (const o of outcomes) {
     const rows = ctx.current.get(o.tier) ?? [];
-    const decision = decideStability(rows, o.plan, blocked);
+    const decision = decideStability(rows, o.plan, blocked, valueOfSwitch(ctx, o, rows));
     decisions.set(o.tier, decision);
     const previousId = rows[0]?.analysisId ?? null;
     if (decision.action === "keep") {
@@ -861,6 +1042,10 @@ async function persist(
             keptAnalysisId: previousId,
             movedBps: decision.movedBps,
             origin: o.plan.origin,
+            ...(decision.notWorthIt && {
+              gainBps: Math.round(decision.notWorthIt.gainBps),
+              costBps: Math.round(decision.notWorthIt.costBps),
+            }),
           }),
           createdAt: at,
         }),
@@ -896,10 +1081,16 @@ async function persist(
     tier: ctx.inputs.tierChoice.tier,
     regime: ctx.market.regime,
     data: ctx.market.data,
+    cma: {
+      source: ctx.inputs.cma.source,
+      asOf: ctx.inputs.cma.asOf,
+      sleeves: ctx.inputs.cma.sleeves,
+    },
     tiers: byTier(outcomes, (o) => ({
       candidates: o.candidates.map((c) => c.symbol),
       headlines: o.headlines.map((h) => ({ id: h.id, url: h.url })),
       prompt: o.prompt ? capText(o.prompt, MAX_STORED_PROMPT_CHARS) : null,
+      quant: storedQuant(ctx, o),
     })),
   });
   const tiersPayload = byTier(outcomes, (o) => {
@@ -1039,6 +1230,7 @@ async function execute(opts: RunOptions, deps: RunDeps, now: number): Promise<vo
     feeds,
     current: await currentPlanRows(userId),
     memory: await loadMemory(userId, now),
+    decisions: await loadDecisions(userId, DISMISSED_DAYS, now),
     resolveModel: deps.resolveModel ?? ((id) => resolveModelForUser(id, "invest-analysis")),
   };
   const outcomes: TierOutcome[] = [];

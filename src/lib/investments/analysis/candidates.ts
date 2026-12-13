@@ -11,6 +11,7 @@ import type { FundamentalsView } from "../fundamentals/types";
 import type { SeriesStats } from "../stats";
 import { TIER_SPECS } from "../tiers";
 import type { Sleeve, Tier } from "../types";
+import { type FactorScores, MIN_FACTOR_OBSERVATIONS, scoreFactors } from "./factors";
 
 /**
  * What the model may choose from, per tier. Pure.
@@ -22,7 +23,7 @@ import type { Sleeve, Tier } from "../types";
  *    (`TILT_EXPOSURES`), ranked the same way, that the sleeve may add next
  *    to its anchor within `TierSpec.tilts`.
  *  - The satellite, where the tier has one: satellites the user holds, then
- *    the rest ranked by risk-adjusted 12-month momentum.
+ *    the rest ranked by their composite factor score (`factors.ts`).
  *
  * Instruments without a current price are left out unless the user holds
  * them: their statistics describe another market.
@@ -46,6 +47,8 @@ export interface CandidateSource extends UniverseItem {
   fresh?: boolean;
   /** Stocks with public filings: trailing fundamentals and the price's earnings yield. */
   fundamentals?: FundamentalsView | null;
+  /** How it compares with its peers (`scoreFactors`); null or unset without a year of data. */
+  factors?: FactorScores | null;
 }
 
 /** May be offered: current data, or something the user holds. */
@@ -63,31 +66,38 @@ export interface Candidate extends CandidateSource {
 
 export const MAX_CANDIDATES = 32;
 export const CORE_ALTERNATIVES = 2;
-/** About a year of sessions: momentum needs it. */
-export const MIN_MOMENTUM_OBSERVATIONS = 250;
-
 export function satelliteKind(item: Pick<UniverseItem, "vehicle">): "stock" | "thematic" {
   return item.vehicle === "stock" ? "stock" : "thematic";
 }
 
-/** The year's total return over its volatility; null without a year of data. */
+/** The year's total return over its volatility: the tie-break between equal scores. Null without a year of data. */
 export function momentumScore(stats: SeriesStats | null): number | null {
-  if (!stats || stats.observations < MIN_MOMENTUM_OBSERVATIONS) return null;
+  if (!stats || stats.observations < MIN_FACTOR_OBSERVATIONS) return null;
   const r = stats.returns.y1;
   const v = stats.vol252;
   if (r === null || v === null || v <= 0) return null;
   return r / v;
 }
 
-/** Recommendable satellites with a score, best first. Never looks at holdings. */
+/**
+ * Recommendable satellites with a year of data, best composite score first
+ * (all equal when there are too few peers to compare). Never looks at holdings.
+ */
 export function rankSatellites<T extends Omit<CandidateSource, "held" | "beta">>(
   items: readonly T[],
 ): T[] {
-  return items
-    .filter((i) => i.blocked === null && i.sleeve === "satellite")
-    .map((item) => ({ item, score: momentumScore(item.stats) }))
-    .filter((x): x is { item: T; score: number } => x.score !== null)
-    .sort((a, b) => b.score - a.score || a.item.symbol.localeCompare(b.item.symbol))
+  const satellites = items.filter((i) => i.blocked === null && i.sleeve === "satellite");
+  const scores = scoreFactors(satellites);
+  return satellites
+    .flatMap((item) => {
+      const score = scores.get(item.listingId)?.composite;
+      const momentum = momentumScore(item.stats);
+      return score === undefined || momentum === null ? [] : [{ item, score, momentum }];
+    })
+    .sort(
+      (a, b) =>
+        b.score - a.score || b.momentum - a.momentum || a.item.symbol.localeCompare(b.item.symbol),
+    )
     .map((x) => x.item);
 }
 

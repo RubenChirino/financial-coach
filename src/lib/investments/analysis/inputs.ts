@@ -13,10 +13,12 @@ import {
 import { getInvestorProfile } from "@/lib/opportunities/profile";
 import type { InvestorProfile } from "@/lib/opportunities/profile-types";
 import type { UniverseItem } from "../baseline";
-import { type Cma, resolveCma } from "../cma";
+import { type Cma, liveReturns, resolveCma } from "../cma";
 import { addDays } from "../exchanges";
 import { type FxTable, loadFxTable } from "../fx";
 import { defaultSleeve } from "../instruments";
+import { type MacroSnapshot, macroSnapshot } from "../macro/lines";
+import { loadMacro } from "../macro/store";
 import { loadSizingInputs, sizingSettingsOf } from "../money";
 import { type CurrentHolding, DEFAULT_ORDER_RULES, type OrderRules } from "../orders";
 import { getPortfolio, type HoldingView, type PortfolioView } from "../portfolio";
@@ -70,6 +72,10 @@ export interface AnalysisInputs {
   holdingsValueCents: number;
   universe: UniverseListing[];
   orderRules: OrderRules;
+  /** The broker those rules are from; null with none, or several and no buy yet. */
+  brokerName: string | null;
+  /** Latest macro values (rates, inflation, spreads); empty without data. */
+  macro: MacroSnapshot;
   fx: FxTable;
 }
 
@@ -210,7 +216,9 @@ export function currentHoldings(portfolio: PortfolioView): CurrentHolding[] {
 }
 
 /** The rules of the only broker, or of the one used for the latest buy; whole units otherwise. */
-async function orderRulesFor(userId: number): Promise<OrderRules> {
+async function brokerFor(
+  userId: number,
+): Promise<{ orderRules: OrderRules; brokerName: string | null }> {
   const brokers = await db
     .select()
     .from(investBrokers)
@@ -226,9 +234,15 @@ async function orderRulesFor(userId: number): Promise<OrderRules> {
     broker = brokers.find((b) => b.id === last?.brokerId);
   }
   return broker
-    ? { fractional: broker.fractional, minOrderCents: broker.minOrderCents }
-    : DEFAULT_ORDER_RULES;
+    ? {
+        orderRules: { fractional: broker.fractional, minOrderCents: broker.minOrderCents },
+        brokerName: broker.name,
+      }
+    : { orderRules: DEFAULT_ORDER_RULES, brokerName: null };
 }
+
+/** Days of macro history read: the year the snapshot's ranges cover, and a margin. */
+const MACRO_DAYS = 400;
 
 export async function loadAnalysisInputs(
   userId: number,
@@ -236,12 +250,13 @@ export async function loadAnalysisInputs(
   preloaded: { portfolio?: PortfolioView } = {},
 ): Promise<AnalysisInputs> {
   const today = new Date(now).toISOString().slice(0, 10);
-  const [home, settings, profile, portfolio, orderRules] = await Promise.all([
+  const [home, settings, profile, portfolio, broker, macroPoints] = await Promise.all([
     homeCurrencyOf(userId),
     getInvestSettings(userId),
     getInvestorProfile(userId),
     preloaded.portfolio ?? getPortfolio(userId),
-    orderRulesFor(userId),
+    brokerFor(userId),
+    loadMacro(addDays(today, -MACRO_DAYS)),
   ]);
   const sizing = computeSizing(
     await loadSizingInputs(userId, home, profile, sizingSettingsOf(settings, home)),
@@ -249,6 +264,7 @@ export async function loadAnalysisInputs(
   const heldListings = new Set(portfolio.holdings.map((h) => h.listingId));
   const { universe, fx } = await loadUniverse(home, heldListings, today);
   const holdings = currentHoldings(portfolio);
+  const macro = macroSnapshot(macroPoints, today);
   return {
     userId,
     home,
@@ -259,12 +275,13 @@ export async function loadAnalysisInputs(
     tierChoice: profileToTier(profile, settings?.preferredTier ?? null),
     sizing,
     allowSells: settings?.allowSells ?? false,
-    cma: resolveCma(settings?.cmaJson, settings?.inflationBps),
+    cma: resolveCma(settings?.cmaJson, settings?.inflationBps, liveReturns(macro, home)),
     portfolio,
     holdings,
     holdingsValueCents: holdings.reduce((s, h) => s + h.valueCents, 0),
     universe,
-    orderRules,
+    ...broker,
+    macro,
     fx,
   };
 }

@@ -5,9 +5,11 @@ import { db } from "@/db/client";
 import { investAnalyses, users } from "@/db/schema";
 import { resolveProvider } from "@/lib/llm/provider";
 import { type CurrentRecRow, currentPlanRows } from "./analysis/current";
+import { FACTORS, type Factor } from "./analysis/factors";
 import { baselineItems } from "./analysis/freshness";
 import { type AnalysisInputs, loadAnalysisInputs, type UniverseListing } from "./analysis/inputs";
 import { netOrders, ordersFor, planLines } from "./analysis/plans";
+import type { QuantLine } from "./analysis/quant";
 import { type AnalysisStep, analysisStep, STALE_RUN_MS } from "./analysis/run";
 import { currentWeights } from "./analysis/stability";
 import { isStatKey, type StatValue } from "./analysis/stat-keys";
@@ -19,6 +21,7 @@ import {
   type CoreSleeve,
   type PickReason,
 } from "./baseline";
+import { assumptionsWithout, type Cma, liveReturns, type SleeveAssumption } from "./cma";
 import { sizingSettingsOf } from "./money";
 import type { DropReason, OrderRules } from "./orders";
 import type { PortfolioView } from "./portfolio";
@@ -76,6 +79,8 @@ export interface RecLine {
   horizon: Horizon;
   rationale: string | null;
   pick: PickReason[];
+  /** The optimizer's view of the line; null for previews and older analyses. */
+  quant: QuantLine | null;
   stats: StatValue[];
   sources: ResolvedSource[];
   /** Today's order for the line (a sell is negative), in home-currency cents. */
@@ -126,6 +131,8 @@ export interface TierProjection extends Projection {
   monthlyCents: number;
   /** No money in or coming: projected for an example amount instead. */
   illustrative: boolean;
+  /** Where the expected returns come from, and the day of the rates used. */
+  assumptions: Pick<Cma, "source" | "asOf" | "liveAsOf">;
 }
 
 export type ModelNote = "prompt_too_long" | "invalid_answer";
@@ -203,6 +210,8 @@ export interface RecommendationsView {
   tiers: TierView[];
   lastAnalysis: AnalysisSummary | null;
   llm: LlmState;
+  /** What an empty projection setting means today: current rates, or the defaults. */
+  baseAssumptions: Record<Sleeve, SleeveAssumption>;
 }
 
 /** Projected for 10,000 of the home currency when there is no money to project. */
@@ -236,12 +245,31 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 const textOrNull = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 
-/** `key_stats_json`: the frozen stat values and the baseline's pick reasons. */
-export function parseKeyStats(text: string | null): { stats: StatValue[]; pick: PickReason[] } {
+const FACTOR_SET: ReadonlySet<string> = new Set(FACTORS);
+const numberOrNull = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) ? v : null;
+
+function parseQuantLine(raw: unknown): QuantLine | null {
+  if (!isRecord(raw)) return null;
+  return {
+    score: numberOrNull(raw.score),
+    factors: (Array.isArray(raw.factors) ? raw.factors : []).filter(
+      (f): f is Factor => typeof f === "string" && FACTOR_SET.has(f),
+    ),
+    riskShare: numberOrNull(raw.riskShare),
+  };
+}
+
+/** `key_stats_json`: the frozen stat values, the baseline's pick reasons and the optimizer's view. */
+export function parseKeyStats(text: string | null): {
+  stats: StatValue[];
+  pick: PickReason[];
+  quant: QuantLine | null;
+} {
   const raw = parseJson(text);
   const stats: StatValue[] = [];
   const pick: PickReason[] = [];
-  if (!isRecord(raw)) return { stats, pick };
+  if (!isRecord(raw)) return { stats, pick, quant: null };
   for (const s of Array.isArray(raw.stats) ? raw.stats : []) {
     if (
       isRecord(s) &&
@@ -256,7 +284,7 @@ export function parseKeyStats(text: string | null): { stats: StatValue[]; pick: 
   for (const p of Array.isArray(raw.pick) ? raw.pick : []) {
     if (typeof p === "string" && PICK_REASONS.has(p)) pick.push(p as PickReason);
   }
-  return { stats, pick };
+  return { stats, pick, quant: parseQuantLine(raw.quant) };
 }
 
 /** `sources_json`: headlines with https links only, since they become hrefs. */
@@ -379,6 +407,7 @@ function previewLine(h: PlanHolding, pick: PickReason[], ctx: Ctx): RecLine | nu
     horizon: h.sleeve === "satellite" ? "mid" : "long",
     rationale: null,
     pick,
+    quant: null,
     stats: h.stats,
     sources: [],
     ...NO_ORDER,
@@ -458,7 +487,14 @@ function tierProjection(tier: Tier, lines: readonly RecLine[], ctx: Ctx): TierPr
     years: TIER_SPECS[tier].horizonYears.max,
     seed: PROJECTION_SEED,
   });
-  return { ...projection, startCents, monthlyCents, illustrative };
+  const { source, asOf, liveAsOf } = ctx.inputs.cma;
+  return {
+    ...projection,
+    startCents,
+    monthlyCents,
+    illustrative,
+    assumptions: { source, asOf, liveAsOf },
+  };
 }
 
 function finishTier(base: Omit<TierView, "orders" | "projection" | "weights">, ctx: Ctx): TierView {
@@ -477,6 +513,12 @@ function finishTier(base: Omit<TierView, "orders" | "projection" | "weights">, c
 interface StoredAnalysis {
   output: unknown;
   baseline: unknown;
+}
+
+/** The highest kind among the rows: one run writes a tier's rows with one origin. */
+function planOrigin(rows: readonly CurrentRecRow[]): RecOrigin {
+  if (rows.some((r) => r.origin === "llm")) return "llm";
+  return rows.some((r) => r.origin === "quant") ? "quant" : "baseline";
 }
 
 function savedTier(
@@ -500,7 +542,7 @@ function savedTier(
       source: "saved",
       analysisId: first?.analysisId ?? null,
       savedAt: first?.createdAt ?? null,
-      origin: rows.some((r) => r.origin === "llm") ? "llm" : "baseline",
+      origin: planOrigin(rows),
       summary: textOrNull(output?.summary),
       continuity: textOrNull(output?.continuity),
       modelNote,
@@ -744,5 +786,6 @@ export async function getRecommendations(
     tiers,
     lastAnalysis: last?.summary ?? null,
     llm,
+    baseAssumptions: assumptionsWithout(liveReturns(inputs.macro, inputs.home)),
   };
 }

@@ -102,7 +102,8 @@ export type AnalysisTrigger = (typeof ANALYSIS_TRIGGERS)[number];
 export const ANALYSIS_STATUSES = ["running", "ok", "skipped", "failed"] as const;
 export type AnalysisStatus = (typeof ANALYSIS_STATUSES)[number];
 
-export const REC_ORIGINS = ["baseline", "llm"] as const;
+/** The fixed rules, the optimizer on top of them, or the model on top of that. */
+export const REC_ORIGINS = ["baseline", "quant", "llm"] as const;
 export type RecOrigin = (typeof REC_ORIGINS)[number];
 
 export const REC_STATUSES = ["active", "superseded", "accepted", "dismissed"] as const;

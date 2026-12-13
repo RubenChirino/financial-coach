@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { equityRest, type TierSpec } from "../tiers";
 import type { Sleeve, Tier } from "../types";
 import type { Candidate } from "./candidates";
+import { factorLine } from "./factors";
 import { formatStatForPrompt, statValues } from "./stat-keys";
 import { CASH_SYMBOL } from "./validate";
 
@@ -32,6 +33,7 @@ export const ANALYSIS_INSTRUCTIONS = [
   "11. `proposals` lists at most 3 exchange symbols (CODE.EXCHANGE: EU-listed UCITS funds or large listed companies) that are not in CANDIDATES but would suit this tier, each with a one-line reason; use an empty list when you have none. They are never part of this plan: the investor checks them first.",
   "12. FINANCES is the investor's whole money picture: day-to-day money, the emergency fund, savings and debts. MONEY already accounts for it. When FINANCES shows a guard or expensive debt, say in `summary` that paying the debt (or building the emergency fund) comes before adding new money, and don't suggest investing more.",
   "13. MARKET includes rates, inflation and credit spreads where available. Weigh them: for example, a higher €STR raises what cash and short bonds pay, and a widening credit spread signals stress. Stock fundamentals (revGrowth, netMargin, roe, debtEq, earnYield) come from public filings and can be months old.",
+  "14. QUANT, when present, is the plan an optimizer computed from risk and factor scores inside the same limits. Start from it: keep its weights unless HEADLINES, MARKET, MEMORY or the stats give a reason it can't see, and say which. `score` on a candidate line compares it with its peers in standard deviations (0 is average); it is weak evidence, not a forecast.",
 ].join("\n");
 
 export interface PromptHolding {
@@ -79,6 +81,8 @@ export interface PromptInput {
   profile: PromptProfile | null;
   holdings: PromptHolding[];
   baseline: PromptHolding[];
+  /** The optimizer's plan and its risk in one line; null when the data didn't allow one. */
+  quant?: { lines: PromptHolding[]; risk: string | null } | null;
   previous: PromptHolding[];
   /** Lines from `memoryPromptLines`, newest first. */
   memory: string[];
@@ -169,7 +173,8 @@ function candidateLine(c: Candidate): string {
   })
     .map((s) => `${s.key}=${formatStatForPrompt(s)}`)
     .join(" ");
-  return `- ${parts.join(" | ")} | stats: ${stats || "no history yet"}`;
+  const score = c.kind === "core" ? null : factorLine(c.factors);
+  return `- ${parts.join(" | ")} | stats: ${stats || "no history yet"}${score ? ` | ${score}` : ""}`;
 }
 
 /** Headline text can't close or reopen the data block. */
@@ -192,6 +197,13 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     `FINANCES (rounded, ${input.home}): ${financesLine(input.finances)}`,
     `HOLDINGS (percent of invested): ${holdingsLine(input.holdings)}`,
     `BASELINE (percent of portfolio): ${holdingsLine(input.baseline)}`,
+    ...(input.quant
+      ? [
+          `QUANT (percent of portfolio): ${holdingsLine(input.quant.lines)}${
+            input.quant.risk ? ` | ${input.quant.risk}` : ""
+          }`,
+        ]
+      : []),
     `PREVIOUS (current recommendation, percent of portfolio): ${holdingsLine(input.previous)}`,
     "MEMORY (newest first):",
     ...(input.memory.length > 0 ? input.memory.map((m) => `- ${m}`) : ["- nothing yet"]),

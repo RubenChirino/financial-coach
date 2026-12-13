@@ -18,7 +18,9 @@ vi.mock("@/lib/investments/universe", () => ({ ensureUniverse: async () => {} })
 
 const schema = await import("@/db/schema");
 const { CloudConsentRequired } = await import("@/lib/llm/gateway");
-const { runAnalysis, startAnalysisRow, regimeLines, STALE_RUN_MS } = await import("./run");
+const { runAnalysis, startAnalysisRow, regimeLines, shortlist, STALE_RUN_MS } = await import(
+  "./run"
+);
 const { getRecommendations } = await import("../recommendations");
 const decisions = await import("./decisions");
 type LlmHandle = import("@/lib/llm/gateway").LlmHandle;
@@ -448,7 +450,7 @@ async function journal(userId: number) {
 beforeAll(seedUniverse);
 
 describe("analysis run", () => {
-  it("stores the rules-based baseline for every tier when the model isn't used", async () => {
+  it("stores the optimizer's plan for every tier when the model isn't used", async () => {
     const user = await newUser();
     const row = await analyze(user, false);
     expect(row).toMatchObject({ status: "skipped", skipReason: "llm_off", provider: null });
@@ -456,15 +458,26 @@ describe("analysis run", () => {
     expect(row.finishedAt).not.toBeNull();
 
     const rows = await recs(user);
-    expect(new Set(rows.map((r) => r.origin))).toEqual(new Set(["baseline"]));
+    expect(new Set(rows.map((r) => r.origin))).toEqual(new Set(["quant"]));
+    // Nothing here has enough peers to be scored, so there is no view to act on
+    // and the optimizer gives the rules-based mix back.
     const conservative = rows.filter((r) => r.tier === "conservative");
     expect(conservative.map((r) => [r.symbol, r.weightBps])).toEqual([
       ["WRLD.XETRA", 3900],
       ["BOND.XETRA", 5100],
       ["GOLD.XETRA", 500],
     ]);
-    // Baseline cards carry the frozen stats and the pick reasons.
+    // The rules-based mix stays on record: it is the track record's benchmark.
+    expect(JSON.parse(row.baselineJson!).conservative.lines[0]).toMatchObject({
+      symbol: "WRLD.XETRA",
+      weightBps: 3900,
+    });
+    const quant = JSON.parse(row.inputsJson!).tiers.conservative.quant;
+    expect(quant.weeks).toBeGreaterThanOrEqual(52);
+    expect(quant.risk.volatility).toBeGreaterThan(0);
+    // Cards carry the frozen stats, the pick reasons and the share of the risk.
     const stats = JSON.parse(conservative[0]!.keyStatsJson!);
+    expect(stats.quant).toMatchObject({ score: null, riskShare: expect.any(Number) });
     expect(stats.pick).toEqual(["accumulating", "home_currency", "lowest_ter"]);
     expect(stats.stats.map((s: { key: string }) => s.key)).toContain("ret1y");
     expect(conservative[0]!.priceAtRec).toBeGreaterThan(0);
@@ -490,6 +503,9 @@ describe("analysis run", () => {
     const prompt = model.calls[1]!.prompt;
     expect(prompt).toContain("N1 | 2d | Stocks climb as rates ease");
     expect(prompt).toContain("HOLDINGS (percent of invested): WRLD.XETRA core_equity 100");
+    expect(prompt).toMatch(
+      /QUANT \(percent of portfolio\): WRLD\.XETRA .* \| volatility [\d.]+%\/y/,
+    );
     // Macro series reach the MARKET line, and the run records its data completeness.
     expect(prompt).toContain("euro AAA government yields: 10y 3.10%");
     const inputs = JSON.parse(row.inputsJson ?? "{}") as {
@@ -639,7 +655,7 @@ describe("analysis run", () => {
     expect(validation.moderate).toMatchObject({ origin: "llm", repairs: 1, error: null });
   });
 
-  it("keeps the baseline when no answer passes after two repairs", async () => {
+  it("keeps the optimizer's plan when no answer passes after two repairs", async () => {
     const user = await newUser({ holds: true });
     const model = scripted((tier) =>
       tier === "aggressive"
@@ -649,21 +665,21 @@ describe("analysis run", () => {
     const row = await analyze(user, true, model.resolveModel);
     expect(model.calls.filter((c) => c.tier === "aggressive")).toHaveLength(3);
     expect(JSON.parse(row.validationJson!).aggressive).toMatchObject({
-      origin: "baseline",
+      origin: "quant",
       repairs: 2,
       error: "invalid_answer",
     });
     const aggressive = (await recs(user)).filter((r) => r.tier === "aggressive");
-    expect(new Set(aggressive.map((r) => r.origin))).toEqual(new Set(["baseline"]));
+    expect(new Set(aggressive.map((r) => r.origin))).toEqual(new Set(["quant"]));
   });
 
-  it("skips the model without cloud consent and stores the baseline", async () => {
+  it("skips the model without cloud consent and stores the optimizer's plan", async () => {
     const user = await newUser({ holds: true });
     const row = await analyze(user, true, async () => {
       throw new CloudConsentRequired();
     });
     expect(row).toMatchObject({ status: "skipped", skipReason: "cloudConsentRequired" });
-    expect((await recs(user)).every((r) => r.origin === "baseline")).toBe(true);
+    expect((await recs(user)).every((r) => r.origin === "quant")).toBe(true);
   });
 
   it("stops at the first model failure and never lets an outage undo a reviewed plan", async () => {
@@ -842,5 +858,35 @@ describe("market lines", () => {
       "VIX 17.3",
       "EUR/USD 1.0800 (1m -1.8%)",
     ]);
+  });
+});
+
+describe("shortlist", () => {
+  const candidate = (symbol: string, baseline = false) =>
+    ({ symbol, baseline }) as Parameters<typeof shortlist>[0][number];
+  const list = [
+    candidate("CORE", true),
+    ...Array.from({ length: 14 }, (_, i) => candidate(`C${i}`)),
+  ];
+  const plan = (symbols: string[]) => ({
+    lines: symbols.map((symbol) => ({ symbol, sleeve: "satellite" as const, weightPct: 2 })),
+    risk: null,
+  });
+
+  it("keeps the optimizer's funds among fewer candidates", () => {
+    const quant = plan(["CORE", "C13", "CASH"]);
+    const short = shortlist(list, quant);
+    expect(short.fewer.map((c) => c.symbol)).toEqual([
+      "CORE",
+      ...Array.from({ length: 10 }, (_, i) => `C${i}`),
+      "C13",
+    ]);
+    expect(short.quant).toBe(quant);
+  });
+
+  it("leaves the optimizer's plan out when not all of it fits", () => {
+    const short = shortlist(list, plan(list.slice(1).map((c) => c.symbol)));
+    expect(short.fewer).toHaveLength(12);
+    expect(short.quant).toBeNull();
   });
 });
