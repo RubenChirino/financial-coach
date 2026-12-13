@@ -115,6 +115,16 @@ describe("setInterestRate", () => {
     expect(await history(cash)).toEqual([]);
   });
 
+  it("refuses a bank entry in a currency the account is no longer in", async () => {
+    await fixture.db
+      .update(schema.accounts)
+      .set({ currency: "USD" })
+      .where(eq(schema.accounts.id, cash));
+    expect(await setInterestRate(USER, cash, 232, "wise-eur", DAY1)).toBe(false);
+    expect(await history(cash)).toEqual([]);
+    expect(await setInterestRate(USER, cash, 366, "wise-usd", DAY1)).toBe(true);
+  });
+
   it("refuses another user's account, a rate on a debt, and rates out of range", async () => {
     expect(await setInterestRate(USER, theirs, 200, null, DAY1)).toBe(false);
     expect(await setInterestRate(USER, loan, 200, null, DAY1)).toBe(false);

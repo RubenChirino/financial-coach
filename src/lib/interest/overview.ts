@@ -18,8 +18,9 @@ const MAX_DAYS = 730;
  * The interest overview of every account that has, or had, a rate, keyed by
  * account id; or of the ones in `accountIds`. Balances come from the same
  * daily series the account charts use, from the first rate's day on, leaving
- * out the days the series can't vouch for (`reliableFrom`): after a currency
- * change, the days before it only repeat a balance in the new currency.
+ * out the days the series can't vouch for (`reliableFrom`) and the ones before
+ * the account was last in another currency (`sameCurrencyFrom`), whose points
+ * are only worked out from later balances.
  */
 export async function getInterestViews(
   userId: number,
@@ -50,7 +51,7 @@ export async function getInterestViews(
       points: s.points,
       periods: list,
       balanceCents: s.points.at(-1)?.balanceCents ?? 0,
-      knownFrom: s.reliableFrom,
+      knownFrom: s.sameCurrencyFrom > s.reliableFrom ? s.sameCurrencyFrom : s.reliableFrom,
       today,
     });
     if (view) out.set(accountId, view);
@@ -79,12 +80,14 @@ export interface InterestSummary {
   unconverted: number;
   /** Accounts earning now, highest rate first. */
   accounts: InterestSummaryAccount[];
+  /** The money earning interest by what it's for, in `home`, with its average rate. */
+  byPurpose: { purpose: AccountPurpose; balanceCents: number; rateBps: number }[];
 }
 
 /**
  * What all accounts earning interest now add up to, in the home currency; null
- * when none do. Only the accounts the app lists (`accountIsVisible`), so each
- * one here can be opened on /banks.
+ * when none do. Only the bank and cash accounts the app lists
+ * (`accountIsVisible`), so each one here can be opened on /banks.
  */
 export async function getInterestSummary(
   userId: number,
@@ -100,19 +103,21 @@ export async function getInterestSummary(
       name: accounts.name,
       purpose: accounts.purpose,
       balanceCents: accounts.balanceCents,
+      currency: accounts.currency,
     })
     .from(accounts)
     .where(
       and(
         eq(accounts.userId, userId),
         accountIsVisible,
+        // A rate left on an account that no longer holds money earns nothing.
+        inArray(accounts.kind, ["bank", "cash"]),
         inArray(
           accounts.id,
           earning.map(([id]) => id),
         ),
       ),
     );
-  if (rows.length === 0) return null;
   const byId = new Map(rows.map((r) => [r.id, r]));
   const convert = await converter(
     earning.map(([, v]) => v.currency),
@@ -124,9 +129,11 @@ export async function getInterestSummary(
   let totalEarnedCents = 0;
   let unconverted = 0;
   const list: InterestSummaryAccount[] = [];
+  const earningByPurpose = new Map<AccountPurpose, { balanceCents: number; weighted: number }>();
   for (const [id, v] of earning) {
     const row = byId.get(id);
-    if (!row) continue;
+    // Edited into another currency since its view was read: the two don't go together.
+    if (!row || row.currency.toUpperCase() !== v.currency) continue;
     const thisMonth = v.thisMonth.earnedCents + v.thisMonth.projectedCents;
     list.push({
       id,
@@ -141,14 +148,36 @@ export async function getInterestSummary(
     const m = convert(thisMonth, v.currency);
     const n = convert(v.next[12], v.currency);
     const t = convert(v.totalEarnedCents, v.currency);
-    if (m === null || n === null || t === null) {
+    const held = convert(Math.max(0, row.balanceCents), v.currency);
+    if (m === null || n === null || t === null || held === null) {
       unconverted += 1;
       continue;
     }
+    const purpose = row.purpose ?? "spending";
+    const sum = earningByPurpose.get(purpose) ?? { balanceCents: 0, weighted: 0 };
+    sum.balanceCents += held;
+    sum.weighted += held * (v.rateBps ?? 0);
+    earningByPurpose.set(purpose, sum);
     thisMonthCents += m;
     next12Cents += n;
     totalEarnedCents += t;
   }
+  if (list.length === 0) return null;
   list.sort((a, b) => b.rateBps - a.rateBps);
-  return { home, thisMonthCents, next12Cents, totalEarnedCents, unconverted, accounts: list };
+  const byPurpose = [...earningByPurpose]
+    .filter(([, h]) => h.balanceCents > 0)
+    .map(([purpose, h]) => ({
+      purpose,
+      balanceCents: h.balanceCents,
+      rateBps: Math.round(h.weighted / h.balanceCents),
+    }));
+  return {
+    home,
+    thisMonthCents,
+    next12Cents,
+    totalEarnedCents,
+    unconverted,
+    accounts: list,
+    byPurpose,
+  };
 }

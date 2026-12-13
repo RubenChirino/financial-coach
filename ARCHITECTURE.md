@@ -899,7 +899,7 @@ decision.
   re-detection.
 - **Net-worth history** ([`accounts/history.ts`](src/lib/accounts/history.ts)) —
   `snapshotBalances` writes one balance row per account per UTC day (after a sync
-  or a manual edit); `getNetWorthSeries` sums each day's snapshots — liabilities
+  or a manual edit), and another if its currency was edited since; `getNetWorthSeries` sums each day's snapshots — liabilities
   stored negative, so the result is already net of debt — to draw a real
   net-worth-over-time line instead of a reconstruction. Manual accounts
   ([`accounts/manual.ts`](src/lib/accounts/manual.ts)) hang off a synthetic

@@ -443,36 +443,37 @@ export interface InstitutionGroup {
 
 /** Return accounts grouped by institution, ordered by total balance descending. */
 export async function listInstitutionGroups(userId: number): Promise<InstitutionGroup[]> {
-  const homeP = homeCurrencyOf(userId);
-  const ratesP = Promise.all([currentRates(userId), accountsWithRateHistory(userId)]);
-  const rows = await db
-    .select({
-      accountId: accounts.id,
-      accountName: accounts.name,
-      ibanLast4: accounts.ibanLast4,
-      balanceCents: accounts.balanceCents,
-      currency: accounts.currency,
-      kind: accounts.kind,
-      isManual: accounts.isManual,
-      purpose: accounts.purpose,
-      debtRateBps: accounts.debtRateBps,
-      debtMinPaymentCents: accounts.debtMinPaymentCents,
-      lastSyncedAt: accounts.lastSyncedAt,
-      requisitionId: requisitions.id,
-      provider: requisitions.provider,
-      status: requisitions.status,
-      expiresAt: requisitions.expiresAt,
-      institutionName: institutions.name,
-      institutionLogoUrl: institutions.logoUrl,
-      institutionCode: institutions.providerInstitutionId,
-    })
-    .from(accounts)
-    .innerJoin(requisitions, eq(requisitions.id, accounts.requisitionId))
-    .innerJoin(institutions, eq(institutions.id, requisitions.institutionId))
-    .where(and(eq(accounts.userId, userId), accountIsVisible))
-    .orderBy(desc(accounts.balanceCents));
-
-  const [rates, withHistory] = await ratesP;
+  const [rows, rates, withHistory, home] = await Promise.all([
+    db
+      .select({
+        accountId: accounts.id,
+        accountName: accounts.name,
+        ibanLast4: accounts.ibanLast4,
+        balanceCents: accounts.balanceCents,
+        currency: accounts.currency,
+        kind: accounts.kind,
+        isManual: accounts.isManual,
+        purpose: accounts.purpose,
+        debtRateBps: accounts.debtRateBps,
+        debtMinPaymentCents: accounts.debtMinPaymentCents,
+        lastSyncedAt: accounts.lastSyncedAt,
+        requisitionId: requisitions.id,
+        provider: requisitions.provider,
+        status: requisitions.status,
+        expiresAt: requisitions.expiresAt,
+        institutionName: institutions.name,
+        institutionLogoUrl: institutions.logoUrl,
+        institutionCode: institutions.providerInstitutionId,
+      })
+      .from(accounts)
+      .innerJoin(requisitions, eq(requisitions.id, accounts.requisitionId))
+      .innerJoin(institutions, eq(institutions.id, requisitions.institutionId))
+      .where(and(eq(accounts.userId, userId), accountIsVisible))
+      .orderBy(desc(accounts.balanceCents)),
+    currentRates(userId),
+    accountsWithRateHistory(userId),
+    homeCurrencyOf(userId),
+  ]);
   const map = new Map<number, InstitutionGroup>();
   for (const r of rows) {
     let group = map.get(r.requisitionId);
@@ -522,7 +523,6 @@ export async function listInstitutionGroups(userId: number): Promise<Institution
 
   // Group totals in the home currency (an account without a stored rate is
   // left out), then sort by them, highest first.
-  const home = await homeP;
   const convert = await converter(
     rows.map((r) => r.currency),
     home,

@@ -5,6 +5,7 @@ import { db } from "@/db/client";
 import { accountInterestRates, accounts } from "@/db/schema";
 import { utcDay } from "@/lib/accounts/series";
 import type { RatePeriod } from "./accrual";
+import { catalogEntry } from "./catalog";
 
 const MONEY_KINDS = ["bank", "cash"] as const;
 export const MAX_INTEREST_BPS = 10_000;
@@ -76,14 +77,23 @@ function startOfTodayUTC(now = new Date()): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 }
 
+/** Accounts a rate can be set on: bank or cash, and in the currency of the bank entry picked. */
+function canEarn(catalogKey: string | null) {
+  const entry = catalogEntry(catalogKey);
+  return and(
+    inArray(accounts.kind, [...MONEY_KINDS]),
+    entry ? sql`upper(${accounts.currency}) = ${entry.currency}` : undefined,
+  );
+}
+
 /**
  * The statements that set the rate of the user's account matching `account`
  * from today on (null clears it), to run in that order in one batch; a caller
  * that also writes the account puts its own statement before them.
  *
  * They check the account as it is when they run, not as it was read before: a
- * rate is only set on a bank or cash account, so one edited into another kind
- * meanwhile gets none. Unchanged values write nothing. A second change on the
+ * rate is only set on a bank or cash account in the currency of the bank entry
+ * it came from, so one edited into another kind or currency meanwhile gets none. Unchanged values write nothing. A second change on the
  * same day replaces that day's row; clearing a rate set earlier the same day,
  * with nothing before it, removes it, so no empty history is left.
  */
@@ -111,7 +121,7 @@ export function interestRateWrites(
       and ${
         rateBps === null
           ? sql`exists (select 1 from "account_interest_rates" h where h."account_id" = ${accounts.id})`
-          : inArray(accounts.kind, [...MONEY_KINDS])
+          : canEarn(key)
       }
       and not exists (select 1 from "account_interest_rates" c
         where c."account_id" = ${accounts.id} and c."rate_bps" is ${rateBps} and c."catalog_key" is ${key}
@@ -125,8 +135,8 @@ export function interestRateWrites(
 /**
  * Sets the rate an account earns from today on; null clears it (see
  * `interestRateWrites`). Returns false when the account isn't the user's, or
- * a rate is set on one that isn't a bank or cash account (clearing works on
- * any, so changing a manual account to another kind can stop its interest).
+ * a rate is set on one that isn't a bank or cash account, or isn't in the
+ * currency of the bank entry it came from (clearing works on any, so changing a manual account to another kind can stop its interest).
  */
 export async function setInterestRate(
   userId: number,
@@ -152,7 +162,7 @@ export async function setInterestRate(
         and(
           theirs,
           eq(accounts.userId, userId),
-          rateBps === null ? undefined : inArray(accounts.kind, [...MONEY_KINDS]),
+          rateBps === null ? undefined : canEarn(catalogKey),
         ),
       ),
   ]);

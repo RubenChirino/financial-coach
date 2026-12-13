@@ -158,6 +158,7 @@ describe("accountGroups", () => {
       mixedCurrency: false,
       knownFrom,
       reliableFrom: knownFrom,
+      sameCurrencyFrom: knownFrom,
       points: daysBetween("2026-10-01", TODAY).map((date, i) => ({
         date,
         balanceCents: i,

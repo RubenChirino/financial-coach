@@ -27,6 +27,12 @@ export interface AccountSeries {
   mixedCurrency: boolean;
   /** From this day on no point is wrong in that way; `knownFrom` or later. */
   reliableFrom: string;
+  /**
+   * The first recorded day since the account was last in another currency;
+   * `knownFrom` when no snapshot in the window says it was. Earlier points are
+   * worked out in today's currency, whatever the account held then.
+   */
+  sameCurrencyFrom: string;
 }
 
 const DAY_MS = 86_400_000;
@@ -146,7 +152,7 @@ export async function getAccountSeries(
   const older = new Set([...olderSnaps, ...olderTxns].map((r) => r.id));
   const lateOf = new Map(lateRows.map((r) => [r.snapshotId, Number(r.net) || 0]));
 
-  const { snaps, late, nets, mixed } = byAccountDay(accRows, snapRows, netRows, lateOf);
+  const { snaps, late, nets, mixed, backSince } = byAccountDay(accRows, snapRows, netRows, lateOf);
 
   for (const a of accRows) {
     const snapshots = snaps.get(a.id) ?? new Map<string, number>();
@@ -170,6 +176,7 @@ export async function getAccountSeries(
     const knownFrom = older.has(a.id)
       ? from
       : [...snapshots.keys(), ...dailyNet.keys()].reduce((a, b) => (b < a ? b : a), today);
+    const back = backSince.get(a.id);
     out.set(a.id, {
       accountId: a.id,
       currency: a.currency.toUpperCase(),
@@ -178,6 +185,8 @@ export async function getAccountSeries(
       approximate: mixed.has(a.id) || points.some((p) => p.approximate),
       knownFrom,
       reliableFrom: unknowable.reduce((a, b) => (b > a ? b : a), knownFrom),
+      // Not recorded again since: only today's balance is known to be in it.
+      sameCurrencyFrom: back === undefined ? knownFrom : (back ?? today),
     });
   }
   return out;
@@ -189,6 +198,8 @@ export async function getAccountSeries(
  * before its currency was edited, or a payment in another currency, is
  * skipped, and `mixed` gives the days each account had such payments. `late` is
  * what each day's snapshot doesn't hold (see `buildBalanceSeries`).
+ * `backSince` has the accounts with a snapshot in another currency: the day of
+ * the first one in their own after the last of those, or null without one.
  */
 function byAccountDay(
   accRows: readonly { id: number; currency: string }[],
@@ -212,8 +223,13 @@ function byAccountDay(
   const mixed = new Map<number, Set<string>>();
   const snaps = new Map<number, Map<string, number>>();
   const late = new Map<number, Map<string, number>>();
+  const backSince = new Map<number, string | null>();
   for (const r of snapRows) {
-    if (r.currency.toUpperCase() !== ccyOf.get(r.accountId)) continue;
+    if (r.currency.toUpperCase() !== ccyOf.get(r.accountId)) {
+      backSince.set(r.accountId, null);
+      continue;
+    }
+    if (backSince.get(r.accountId) === null) backSince.set(r.accountId, String(r.day));
     const m = snaps.get(r.accountId) ?? new Map<string, number>();
     m.set(String(r.day), Number(r.balanceCents));
     snaps.set(r.accountId, m);
@@ -234,5 +250,5 @@ function byAccountDay(
     m.set(String(r.day), (m.get(String(r.day)) ?? 0) + net);
     nets.set(r.accountId, m);
   }
-  return { snaps, late, nets, mixed };
+  return { snaps, late, nets, mixed, backSince };
 }

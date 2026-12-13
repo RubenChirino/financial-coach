@@ -86,6 +86,21 @@ describe("getInterestViews", () => {
     expect(after.totalEarnedCents).toBe(Math.round(3 * 2_000_000 * dailyRate(200)));
   });
 
+  it("doesn't count the days spent in another currency after changing back", async () => {
+    const id = await account(1_000_000, [["2026-12-01", 200]]);
+    await snapshot(id, "2026-12-01", 1_000_000, "EUR");
+    await snapshot(id, "2026-12-04", 2_000_000, "USD");
+    // Back in euros, not recorded again yet: only today is known.
+    const unrecorded = (await getInterestViews(USER, { now: NOW })).get(id)!;
+    expect(unrecorded).toMatchObject({ currency: "EUR", since: "2026-12-12", partial: true });
+
+    await snapshot(id, "2026-12-11", 1_000_000, "EUR");
+    const view = (await getInterestViews(USER, { now: NOW })).get(id)!;
+    expect(view).toMatchObject({ currency: "EUR", since: "2026-12-11", partial: true });
+    // The 11th and 12th only.
+    expect(view.totalEarnedCents).toBe(Math.round(2 * 1_000_000 * dailyRate(200)));
+  });
+
   it("has a view for exactly the accounts listed as having a history", async () => {
     const cleared = await account(1_000_000, [
       ["2026-12-01", 200],
@@ -110,5 +125,23 @@ describe("getInterestSummary", () => {
     const summary = await getInterestSummary(USER, "EUR", { now: NOW });
     expect(summary?.accounts.map((a) => a.id)).toEqual([held]);
     expect(summary?.accounts.map((a) => a.id)).not.toContain(empty);
+  });
+
+  it("ignores a rate left on an account that no longer holds money", async () => {
+    const id = await account(1_000_000, [["2026-12-01", 200]]);
+    await fixture.db
+      .update(schema.accounts)
+      .set({ kind: "property" })
+      .where(eq(schema.accounts.id, id));
+    expect(await getInterestSummary(USER, "EUR", { now: NOW })).toBeNull();
+  });
+
+  it("adds up the money earning interest by purpose, at its average rate", async () => {
+    await account(3_000_000, [["2026-12-01", 300]]);
+    await account(1_000_000, [["2026-12-01", 100]]);
+    const summary = await getInterestSummary(USER, "EUR", { now: NOW });
+    expect(summary?.byPurpose).toEqual([
+      { purpose: "spending", balanceCents: 4_000_000, rateBps: 250 },
+    ]);
   });
 });

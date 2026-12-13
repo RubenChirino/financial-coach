@@ -30,7 +30,7 @@ export interface AdvisorMoney {
 
 /**
  * Estimated interest, from the rates the user set and their balances; never
- * added to the balances. Accounts go without their names.
+ * added to the balances. Totals in the home currency, never one account's.
  */
 export interface AdvisorInterest {
   expectedThisMonth: number;
@@ -38,12 +38,14 @@ export interface AdvisorInterest {
   earnedSoFar: number;
   /** Accounts earning interest left out of the totals (no exchange rate). */
   accountsLeftOut?: number;
-  accounts: {
+  /**
+   * The money earning interest by what it's for, with its average rate. Not per
+   * account: the cloud consent says only aggregated summaries are sent.
+   */
+  byPurpose: {
     purpose: "spending" | "emergency" | "savings";
-    /** In the account's own `currency`, unlike the totals. */
     balance: number;
-    currency: string;
-    ratePct: number;
+    averageRatePct: number;
   }[];
   page: "/banks";
 }
@@ -152,11 +154,10 @@ async function interestFor(
       expectedNext12Months: units(interest.next12Cents),
       earnedSoFar: units(interest.totalEarnedCents),
       ...(interest.unconverted > 0 ? { accountsLeftOut: interest.unconverted } : {}),
-      accounts: interest.accounts.map((a) => ({
-        purpose: a.purpose ?? "spending",
-        balance: units(a.balanceCents),
-        currency: a.currency,
-        ratePct: a.rateBps / 100,
+      byPurpose: interest.byPurpose.map((p) => ({
+        purpose: p.purpose,
+        balance: units(p.balanceCents),
+        averageRatePct: p.rateBps / 100,
       })),
       page: "/banks",
     };

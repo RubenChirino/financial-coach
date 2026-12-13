@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, gte } from "drizzle-orm";
+import { and, asc, eq, gte } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, balanceHistory } from "@/db/schema";
 
@@ -15,7 +15,7 @@ function startOfTodayUTC(): Date {
  * per account per UTC day. Idempotent within a day — calling it repeatedly (on
  * each sync, manual edit, or cron tick) only writes the first time that day, so
  * the series stays one-point-per-day. An account whose currency was edited
- * since today's snapshot gets another: readers only use the ones in the
+ * since today's last snapshot gets another: readers only use the ones in the
  * account's current currency, and would have no record of it otherwise.
  *
  * Returns the number of snapshot rows written.
@@ -37,11 +37,13 @@ export async function snapshotBalances(userId: number): Promise<number> {
   const todays = await db
     .select({ accountId: balanceHistory.accountId, currency: balanceHistory.currency })
     .from(balanceHistory)
-    .where(and(eq(balanceHistory.userId, userId), gte(balanceHistory.capturedAt, todayStart)));
-  const already = new Set(todays.map((r) => `${r.accountId}:${r.currency.toUpperCase()}`));
+    .where(and(eq(balanceHistory.userId, userId), gte(balanceHistory.capturedAt, todayStart)))
+    .orderBy(asc(balanceHistory.capturedAt), asc(balanceHistory.id));
+  // Ascending, so each account's last snapshot of the day wins.
+  const already = new Map(todays.map((r) => [r.accountId, r.currency.toUpperCase()]));
 
   const toInsert = accRows
-    .filter((a) => !already.has(`${a.id}:${a.currency.toUpperCase()}`))
+    .filter((a) => already.get(a.id) !== a.currency.toUpperCase())
     .map((a) => ({
       userId,
       accountId: a.id,

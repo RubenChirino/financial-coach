@@ -485,13 +485,37 @@ describe("buildAdvisorContext", () => {
     });
     const ctx = await buildAdvisorContext({ userId });
     expect(ctx.interest).toMatchObject({
-      accounts: [{ purpose: "savings", balance: 12_000, currency: "EUR", ratePct: 3 }],
+      byPurpose: [{ purpose: "savings", balance: 12_000, averageRatePct: 3 }],
       page: "/banks",
     });
     // About 3% of 12,000 over a year, compounding.
     expect(ctx.interest?.expectedNext12Months).toBeGreaterThan(340);
     expect(ctx.interest?.expectedNext12Months).toBeLessThan(370);
     expect(JSON.stringify(ctx.interest)).not.toContain("Alex");
+
+    // A second account for the same purpose is added to it, never listed apart.
+    const [other] = await fixture.db
+      .insert(accounts)
+      .values({
+        userId,
+        requisitionId: first!.requisitionId,
+        providerAccountId: "ENC",
+        currency: "EUR",
+        name: "Other pot",
+        kind: "cash",
+        balanceCents: 400_000,
+        purpose: "savings",
+      })
+      .returning({ id: accounts.id });
+    await fixture.db.insert(accountInterestRates).values({
+      userId,
+      accountId: other!.id,
+      rateBps: 100,
+      effectiveFrom: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())),
+    });
+    const both = (await buildAdvisorContext({ userId })).interest;
+    expect(both?.byPurpose).toEqual([{ purpose: "savings", balance: 16_000, averageRatePct: 2.5 }]);
+    expect(both).not.toHaveProperty("accounts");
   });
 
   it("builds the snapshot without the interest when it can't be read", async () => {

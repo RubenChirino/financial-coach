@@ -86,5 +86,10 @@ describe("snapshotBalances", () => {
       .from(balanceHistory)
       .where(eq(balanceHistory.accountId, edited!.id));
     expect(rows.map((r) => r.currency).sort()).toEqual(["EUR", "USD"]);
+
+    // And once more when it goes back to the first one.
+    await fixture.db.update(accounts).set({ currency: "EUR" }).where(eq(accounts.id, edited!.id));
+    expect(await snapshotBalances(USER)).toBe(1);
+    expect(await snapshotBalances(USER)).toBe(0);
   });
 });
