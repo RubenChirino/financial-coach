@@ -30,8 +30,10 @@ import { pinVerifier } from "./pin";
  *  - stored provider keys and pending "is this the same account?" questions
  *    are deleted;
  *  - bank connections (GoCardless, TrueLayer) are `revoked`: sync skips them,
- *    and the person links the bank again. Their accounts stay, with every
- *    transaction, and the next link asks which new account continues which;
+ *    and the person links the bank again. Only here: the id needed to end the
+ *    consent at the provider is lost too, so it runs out on its own date.
+ *    Their accounts stay, with every transaction, and the next link asks
+ *    which new account continues which;
  *  - every other reference is written again under the new key: the fixed
  *    ones of manual and imported accounts as they were, the rest as
  *    `DETACHED_REF`.
@@ -42,7 +44,8 @@ import { pinVerifier } from "./pin";
  * A request of theirs that was already running keeps the old key in memory.
  * Choosing a PIN with it is refused (`chooseOwnPinAction`), and a row it
  * still writes can't be read, which counts as detached: the next import of
- * that statement takes the account over, and a bank is linked again.
+ * that statement takes the account over, a bank is linked again, and a
+ * provider key is entered again.
  *
  * They are signed out everywhere and choose their own PIN on the next unlock
  * (`must_change_pin`), since the owner knows this one.

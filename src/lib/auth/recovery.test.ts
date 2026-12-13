@@ -68,6 +68,12 @@ const { getUnlockedSession } = await import("./session");
 const { resetPersonPin } = await import("./reset-pin");
 const { transferOwnership } = await import("./people");
 const { deletePerson } = await import("./wipe");
+const { loadGoCardlessCredentials, saveGoCardlessCredentials } = await import(
+  "@/lib/gocardless/credentials"
+);
+const { loadTrueLayerCredentials, saveTrueLayerCredentials } = await import(
+  "@/lib/truelayer/credentials"
+);
 const { _resetAll } = await import("@/lib/security/rate-limit");
 const { ensureImportedAccount } = await import("@/lib/import/ingest");
 
@@ -397,6 +403,28 @@ describe("resetting a member's PIN", () => {
     expect(again.accountRowId).toBe(late.accountRowId);
     const [row] = (await rowsOf(maria)).accounts;
     expect(decryptField(row?.providerAccountId ?? "", encryptionKey, FIELD.accountRef)).toBe(iban);
+  });
+
+  it("treats bank credentials saved with the old key as missing, to enter again", async () => {
+    const owner = await setupOwner();
+    const maria = await addMember(owner);
+    await signInAs(maria, MEMBER_PIN);
+    const oldKey = (await session()).encryptionKey;
+    await signInAs(owner, OWNER_PIN);
+    await reset(maria);
+    const gc = { secretId: "id", secretKey: "key" };
+    const tl = { clientId: "id", clientSecret: "secret", environment: "sandbox" as const };
+    await saveGoCardlessCredentials(maria, oldKey, gc);
+    await saveTrueLayerCredentials(maria, oldKey, tl);
+
+    await signInAs(maria, NEW_PIN);
+    const key = (await session()).encryptionKey;
+    expect(await loadGoCardlessCredentials(maria, key)).toBeNull();
+    expect(await loadTrueLayerCredentials(maria, key)).toBeNull();
+    await saveGoCardlessCredentials(maria, key, gc);
+    await saveTrueLayerCredentials(maria, key, tl);
+    expect(await loadGoCardlessCredentials(maria, key)).toEqual(gc);
+    expect(await loadTrueLayerCredentials(maria, key)).toEqual(tl);
   });
 
   it("is not undone by a PIN choice that was already under way", async () => {

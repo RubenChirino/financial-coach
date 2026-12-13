@@ -626,9 +626,9 @@ architectural shape of it.
     the old DEK. The member gets a new one, and what was encrypted under the
     old one is replaced
     ([`src/lib/auth/reset-pin.ts`](src/lib/auth/reset-pin.ts)): stored provider
-    keys and pending link questions are deleted, bank consents are revoked
-    (sync skips them), every provider reference is written again under the new
-    key (`DETACHED_REF` where the old value is lost), and the account-number
+    keys and pending link questions are deleted, bank connections are marked
+    revoked (sync skips them; the consent at the provider runs out on its own
+    date), every provider reference is written again under the new key (`DETACHED_REF` where the old value is lost), and the account-number
     index, keyed by the old DEK, is cleared. Transactions and history stay; the
     next bank link asks which new account continues which old one.
   - Users from before envelope encryption (`wrapped_dek IS NULL`) keep their
