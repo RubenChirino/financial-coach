@@ -14,7 +14,13 @@ import { expectBankCopies } from "@/lib/accounts/targets";
 import { decryptField, encryptField, FIELD } from "@/lib/crypto";
 import { formatIban, maskAccountNumber } from "@/lib/format/iban";
 import { upsertInstitution } from "@/lib/ingest/institutions";
-import { type BalanceUpdate, type IngestRow, ingestTransactions } from "@/lib/ingest/pipeline";
+import {
+  type BalanceUpdate,
+  ImportUndone,
+  type IngestRow,
+  ingestTransactions,
+  nextAppliedSeq,
+} from "@/lib/ingest/pipeline";
 import type { ParsedCsvRow } from "./csv";
 
 /**
@@ -441,6 +447,8 @@ export async function importParsedRows(
       balanceMode: "add" | "set" | "keep";
       /** It is a bank's account: rows the bank already brought are skipped. */
       fromBank: boolean;
+      /** The account's currency when it was chosen: the rows go in only while it still is. */
+      currency: string;
     };
   },
 ): Promise<ImportParsedRowsResult> {
@@ -454,7 +462,12 @@ export async function importParsedRows(
       rowsParsed: rows.length,
       status: "running",
       ...(opts.chosen
-        ? { accountId: opts.accountRowId, balanceMode: opts.chosen.balanceMode }
+        ? {
+            accountId: opts.accountRowId,
+            balanceMode: opts.chosen.balanceMode,
+            // An "add" moves the balance as its rows go in, from now on.
+            ...(opts.chosen.balanceMode === "add" ? { balanceAppliedSeq: nextAppliedSeq } : {}),
+          }
         : {}),
     })
     .returning({ id: importBatches.id });
@@ -516,8 +529,18 @@ export async function importParsedRows(
             : { mode: "sum" as const }),
         currency: main ? (opts.currency ?? null) : null,
         matchStored: opts.chosen?.fromBank ? !opts.forceReimport : undefined,
+        expect: opts.chosen ? { currency: opts.chosen.currency } : undefined,
       };
     }),
+  }).catch(async (err: unknown) => {
+    // Undone from the history while it ran: a row's batch is gone (the foreign
+    // key refuses it), or finalize found none.
+    if (err instanceof ImportUndone) throw err;
+    const [still] = await db
+      .select({ id: importBatches.id })
+      .from(importBatches)
+      .where(eq(importBatches.id, batchId));
+    throw still ? err : new ImportUndone(batchId);
   });
 
   // Pick a sample from the parsed rows (not just inserted ones) so the user

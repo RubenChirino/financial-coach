@@ -25,6 +25,7 @@ import {
   type ImportActionOk,
   importCsvAction,
 } from "@/lib/import/actions";
+import { movesBalanceByDefault } from "@/lib/import/balance-choice";
 import { MAX_IMPORT_BYTES } from "@/lib/import/limits";
 import { rowErrorKey } from "@/lib/import/row-error";
 import { cn } from "@/lib/utils";
@@ -48,6 +49,8 @@ const ERROR_KEYS = {
   allRowsFailed: "allRowsFailedError",
   invalidAccount: "invalidAccountError",
   currencyMismatch: "currencyMismatchError",
+  accountChanged: "accountChangedError",
+  importUndone: "importUndoneError",
 } as const;
 
 const HINTS = { auto: "modeAutoHint", ai: "modeAiHint", strict: "modeStrictHint" } as const;
@@ -78,10 +81,10 @@ export function ImportForm({
   const [mode, setMode] = useState<Mode>("auto");
   const [force, setForce] = useState(false);
   const [accountId, setAccountId] = useState(initialAccountId);
-  // Null until the user says: `movesBalance` decides by the account.
+  // Null until the user says: `movesBalanceByDefault` decides by the account.
   const [balanceChoice, setBalanceChoice] = useState<boolean | null>(null);
   const account = pickedAccount(accounts, accountId);
-  const updateBalance = balanceChoice ?? (account ? movesBalance(account) : true);
+  const updateBalance = balanceChoice ?? (account ? movesBalanceByDefault(account) : true);
   const [reading, startReading] = useTransition();
   const [importing, startImport] = useTransition();
   const [result, setResult] = useState<(Result & { accountId: number | null }) | null>(null);
@@ -277,15 +280,6 @@ export function ImportForm({
   );
 }
 
-/**
- * Whether an import into this account should move its balance unless the user
- * says otherwise. Not the first one into an account with a balance typed in:
- * that figure is today's, so the file's past transactions are already in it.
- */
-function movesBalance(account: TransactionTarget): boolean {
-  return account.balanceCents === 0 || account.hasTransactions;
-}
-
 /** The account the file goes into, and whether its balance follows. */
 function ImportTargetFields({
   accounts,
@@ -323,7 +317,14 @@ function ImportTargetFields({
         <SwitchRow
           id="import-balance"
           label={t("updateBalanceLabel")}
-          hint={t(updateBalance ? "updateBalanceOnHint" : "updateBalanceOffHint")}
+          hint={t(
+            !updateBalance
+              ? "updateBalanceOffHint"
+              : // A debt moves by its rows only (see `intoChosenAccount`).
+                account.kind === "loan"
+                ? "updateBalanceOnLoanHint"
+                : "updateBalanceOnHint",
+          )}
           checked={updateBalance}
           onChange={onUpdateBalance}
           disabled={disabled}

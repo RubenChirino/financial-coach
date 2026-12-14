@@ -92,36 +92,44 @@ export interface DeleteResult {
  *
  * An import into an account the user chose is different: its balance isn't
  * the sum of its rows (the user may have typed it), so what that import did
- * to it is undone instead. Unless a later import put the file's own figure
- * there: that one no longer depends on this import.
+ * to it is undone instead (`effect`). Unless a later import put the file's own
+ * figure there: that figure stays, and the first such import takes this one's
+ * effect into its own, so undoing it later goes back to a balance without
+ * either. "Later" is when each one's effect landed (`balance_applied_seq`),
+ * not its id: two imports can finish in the other order.
  *
  * Then recurring detection runs again (`refreshRecurring`), so no stored
  * subscription keeps an average or a currency taken from the deleted rows.
  */
 export async function deleteImportBatch(userId: number, batchId: number): Promise<DeleteResult> {
-  const [, , deleted] = await db.batch([
-    db.run(sql`update "accounts" set "balance_cents" = "balance_cents" - (
-        select case "b"."balance_mode"
-          when 'add' then (
-            select coalesce(sum("transactions"."amount_cents"), 0) from "transactions"
-            where "transactions"."account_id" = "accounts"."id"
-              and "transactions"."import_batch_id" = "b"."id"
-              and upper("transactions"."currency") = upper("accounts"."currency")
-          )
-          when 'set' then coalesce("b"."balance_delta_cents", 0)
-          else 0 end
-        from "import_batches" "b" where "b"."id" = ${batchId}
+  // How far batch "b" moved its account's balance: an "add" by its rows in the
+  // account's currency, a "set" by its recorded delta.
+  const effect = sql`(select case "b"."balance_mode"
+      when 'add' then (
+        select coalesce(sum("t"."amount_cents"), 0) from "transactions" "t"
+          join "accounts" "a" on "a"."id" = "t"."account_id"
+        where "t"."account_id" = "b"."account_id" and "t"."import_batch_id" = "b"."id"
+          and upper("t"."currency") = upper("a"."currency")
       )
+      when 'set' then coalesce("b"."balance_delta_cents", 0)
+      else 0 end
+    from "import_batches" "b" where "b"."id" = ${batchId} and "b"."user_id" = ${userId})`;
+  // The completed "set" imports into the same account whose figure landed after it.
+  const laterSets = sql`from "import_batches" "later", "import_batches" "b"
+    where "b"."id" = ${batchId} and "b"."user_id" = ${userId}
+      and "later"."account_id" = "b"."account_id" and "later"."balance_mode" = 'set'
+      and "later"."status" = 'complete' and "later"."balance_applied_seq" > "b"."balance_applied_seq"`;
+  const [, , , deleted] = await db.batch([
+    db.run(sql`update "import_batches"
+      set "balance_delta_cents" = coalesce("balance_delta_cents", 0) + ${effect}
+      where "id" = (select "later"."id" ${laterSets} order by "later"."balance_applied_seq" limit 1)`),
+    db.run(sql`update "accounts" set "balance_cents" = "balance_cents" - ${effect}
       where "accounts"."user_id" = ${userId}
         and "accounts"."id" = (
           select "account_id" from "import_batches"
           where "id" = ${batchId} and "user_id" = ${userId}
         )
-        and not exists (
-          select 1 from "import_batches" "later"
-          where "later"."account_id" = "accounts"."id" and "later"."id" > ${batchId}
-            and "later"."balance_mode" = 'set' and "later"."status" = 'complete'
-        )`),
+        and not exists (select 1 ${laterSets})`),
     // The balance is a cached sum — it doesn't follow deleted rows. Qualified
     // names: the subquery's columns must bind to `transactions`, the outer
     // `accounts.id` to the row being updated.

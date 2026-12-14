@@ -19,7 +19,7 @@ const { createManualAccountAction, updateManualAccountAction } = await import(
 const { deleteAccountAction } = await import("@/lib/accounts/actions");
 const { listTransactionTargets } = await import("@/lib/accounts/targets");
 const { listInstitutionGroups } = await import("@/lib/dashboard/summary");
-const { ingestTransactions } = await import("@/lib/ingest/pipeline");
+const { AccountChanged, ImportUndone, ingestTransactions } = await import("@/lib/ingest/pipeline");
 const { addManualTransactionAction } = await import("@/app/(app)/import/manual-transaction-action");
 const { importCsvAction } = await import("./actions");
 const { deleteImportBatch, listImportBatches } = await import("./batches");
@@ -68,6 +68,14 @@ const balanceOf = async (id: number) =>
   (await fixture.db.select().from(accounts).where(eq(accounts.id, id)))[0]?.balanceCents;
 const rowsIn = async (id: number) =>
   (await fixture.db.select().from(transactions).where(eq(transactions.accountId, id))).length;
+const batchesOf = async (id: number) =>
+  (
+    await fixture.db
+      .select({ id: importBatches.id })
+      .from(importBatches)
+      .where(eq(importBatches.accountId, id))
+      .orderBy(importBatches.id)
+  ).map((b) => b.id);
 
 async function undoLast() {
   const [batch] = await fixture.db
@@ -226,6 +234,105 @@ describe("a file that states its balance", () => {
     await deleteImportBatch(userId, first!.id);
     expect(await balanceOf(id)).toBe(100_000);
   });
+
+  it.each([0, 1])(
+    "goes back to the typed balance once both are undone (import %i first)",
+    async (first) => {
+      await remember();
+      const id = await account(30_000);
+      await inserted(id, file(SALARY));
+      await inserted(id, statement("1.000,00 EUR"));
+      const ids = await batchesOf(id);
+      await deleteImportBatch(userId, ids[first]!);
+      // The statement's figure stays while it is there.
+      expect(await balanceOf(id)).toBe(first === 0 ? 100_000 : 40_000);
+      await deleteImportBatch(userId, ids[1 - first]!);
+      expect(await balanceOf(id)).toBe(30_000);
+    },
+  );
+
+  it.each([0, 1])(
+    "undoes two statements that finished in the other order (statement %i first)",
+    async (first) => {
+      const id = await account(10_000);
+      const start = async () =>
+        (
+          await fixture.db
+            .insert(importBatches)
+            .values({ userId, rowsParsed: 0, status: "running", accountId: id, balanceMode: "set" })
+            .returning({ id: importBatches.id })
+        )[0]!.id;
+      const finish = (importBatchId: number, cents: number) =>
+        ingestTransactions({
+          userId,
+          source: "csv",
+          importBatchId,
+          accounts: [{ accountId: id, rows: [], balance: { mode: "set", cents } }],
+        });
+      const a = await start();
+      const b = await start();
+      await finish(b, 20_000);
+      await finish(a, 15_000);
+      expect(await balanceOf(id)).toBe(15_000);
+      const ids = [a, b];
+      await deleteImportBatch(userId, ids[first]!);
+      expect(await balanceOf(id)).toBe(first === 0 ? 20_000 : 15_000);
+      await deleteImportBatch(userId, ids[1 - first]!);
+      expect(await balanceOf(id)).toBe(10_000);
+    },
+  );
+
+  it("doesn't move the balance when the import was undone before it finished", async () => {
+    const id = await account(10_000);
+    const [batch] = await fixture.db
+      .insert(importBatches)
+      .values({ userId, rowsParsed: 0, status: "running", accountId: id, balanceMode: "set" })
+      .returning({ id: importBatches.id });
+    await deleteImportBatch(userId, batch!.id);
+    await expect(
+      ingestTransactions({
+        userId,
+        source: "csv",
+        importBatchId: batch!.id,
+        accounts: [{ accountId: id, rows: [], balance: { mode: "set", cents: 15_000 } }],
+      }),
+    ).rejects.toBeInstanceOf(ImportUndone);
+    expect(await balanceOf(id)).toBe(10_000);
+  });
+
+  it("reads a blank currency cell as the header's, not the remembered default", async () => {
+    const text = [
+      "Saldo: 1.000,00 USD",
+      "",
+      "Fecha;Concepto;Importe;Moneda",
+      "01/03/2026;Compra;-20,00;",
+    ].join("\n");
+    await rememberMapping(userId, text, {
+      provider: "test",
+      model: "test",
+      spec: {
+        delimiter: ";",
+        headerLineIndex: 2,
+        dateColumn: 0,
+        dateFormat: "DD/MM/YYYY",
+        amountMode: "single",
+        amountColumn: 2,
+        debitColumn: null,
+        creditColumn: null,
+        amountSign: "negative-out",
+        decimalSeparator: ",",
+        thousandsSeparator: ".",
+        currencyColumn: 3,
+        defaultCurrency: "EUR",
+        merchantColumn: -1,
+        descriptionColumn: 1,
+        notes: "",
+      },
+    });
+    const id = await account();
+    expect(await importInto(id, text)).toMatchObject({ ok: false, error: "currencyMismatch" });
+    expect(await rowsIn(id)).toBe(0);
+  });
 });
 
 describe("what can't be chosen", () => {
@@ -249,6 +356,48 @@ describe("what can't be chosen", () => {
     expect(res).toMatchObject({ ok: false, error: "currencyMismatch" });
     expect(await entry(id, "2026-03-01", -100, "USD")).toMatchObject({ error: "invalidCurrency" });
     expect(await rowsIn(id)).toBe(0);
+  });
+
+  it("adds nothing to an account changed after it was chosen", async () => {
+    const id = await account();
+    const row = {
+      externalId: "typed",
+      bookingDate: new Date("2026-03-01T00:00:00Z"),
+      amountCents: -100,
+      currency: "EUR",
+      merchantName: null,
+      rawDescription: "Typed in",
+    };
+    const into = (mode: "add" | "keep") =>
+      ingestTransactions({
+        userId,
+        source: "manual",
+        accounts: [{ accountId: id, rows: [row], balance: { mode }, expect: { currency: "EUR" } }],
+      });
+    for (const change of [{ currency: "USD" }, { kind: "property" as const }]) {
+      await fixture.db.update(accounts).set(change).where(eq(accounts.id, id));
+      await expect(into("add")).rejects.toBeInstanceOf(AccountChanged);
+      await expect(into("keep")).rejects.toBeInstanceOf(AccountChanged);
+      await fixture.db
+        .update(accounts)
+        .set({ currency: "EUR", kind: "cash" })
+        .where(eq(accounts.id, id));
+    }
+    expect([await rowsIn(id), await balanceOf(id)]).toEqual([0, 0]);
+  });
+
+  it("never ends with a row in another currency when an entry races a currency edit", async () => {
+    const id = await account();
+    const edit = { name: "Shared", kind: "cash", balanceCents: 0, currency: "USD" } as const;
+    const [added, edited] = await Promise.all([
+      entry(id, "2026-03-01", -100),
+      updateManualAccountAction(id, edit),
+    ]);
+    // One of them wins, never both.
+    expect(added.ok).not.toBe(edited.ok);
+    const [now] = await fixture.db.select().from(accounts).where(eq(accounts.id, id));
+    const rows = await fixture.db.select().from(transactions).where(eq(transactions.accountId, id));
+    expect(rows.every((r) => r.currency === now!.currency)).toBe(true);
   });
 
   it("lets the account be deleted afterwards, and its import too", async () => {
@@ -338,6 +487,30 @@ describe("an account linked to a bank", () => {
       .from(transactions)
       .where(and(eq(transactions.accountId, id), eq(transactions.amountCents, -700)));
     expect(typed).toHaveLength(2);
+  });
+
+  it("leaves the bank's sync cursor where the bank's last sync put it", async () => {
+    const id = await linked();
+    const synced = new Date("2026-02-01T00:00:00Z");
+    const cursor = async () =>
+      (await fixture.db.select().from(accounts).where(eq(accounts.id, id)))[0]!.lastSyncedAt;
+    await fixture.db.update(accounts).set({ lastSyncedAt: synced }).where(eq(accounts.id, id));
+    await inserted(id, file(SALARY));
+    expect(await entry(id, "2026-03-05", -700)).toEqual({ ok: true });
+    expect(await cursor()).toEqual(synced);
+    await sync(id, bankRow("b1", "2026-03-02", -2_000));
+    expect((await cursor())!.getTime()).toBeGreaterThan(synced.getTime());
+  });
+
+  it("keeps a row the bank also sent when the file is undone", async () => {
+    const id = await linked();
+    await inserted(id, file(COFFEE));
+    expect((await sync(id, bankRow("b1", "2026-03-02", -2_000))).inserted).toBe(0);
+    await undoLast();
+    expect(await rowsIn(id)).toBe(1);
+    // The bank's id is on it now: the next sync finds it by id.
+    expect((await sync(id, bankRow("b1", "2026-03-02", -2_000))).inserted).toBe(0);
+    expect(await rowsIn(id)).toBe(1);
   });
 
   it("adds a typed transaction even when the bank has one like it", async () => {

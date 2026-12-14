@@ -25,6 +25,7 @@ type ErrorKey =
   | "manualErrorMissingDescription"
   | "manualErrorGeneric"
   | "invalidAccountError"
+  | "accountChangedError"
   | "guestNudge";
 
 const ERRORS: Record<string, ErrorKey> = {
@@ -33,6 +34,7 @@ const ERRORS: Record<string, ErrorKey> = {
   missingDescription: "manualErrorMissingDescription",
   guestReadOnly: "guestNudge",
   invalidAccount: "invalidAccountError",
+  accountChanged: "accountChangedError",
 };
 
 /** `crypto.randomUUID` is missing on plain-HTTP addresses (a phone on the home network). */

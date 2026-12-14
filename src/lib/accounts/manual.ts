@@ -281,6 +281,10 @@ export async function updateManualAccountAction(
 
   const interest = interestOf(input);
   const isManualAccount = sql`${accounts.id} = ${accountId} and ${accounts.isManual} = 1`;
+  // The same rule as above, in the write itself: a transaction added after
+  // that check (a file, a typed entry) keeps the currency from changing.
+  const currencyFree = sql`(upper(${accounts.currency}) = ${currency} or not exists (
+    select 1 from ${transactions} where ${transactions.accountId} = ${accounts.id}))`;
   // One batch: the kind and the rate that goes with it change together or not at all.
   const [updated] = await db.batch([
     db
@@ -292,11 +296,22 @@ export async function updateManualAccountAction(
         currency,
         ...extraColumns(input),
       })
-      .where(and(isManualAccount, eq(accounts.userId, session.userId)))
+      .where(and(isManualAccount, eq(accounts.userId, session.userId), currencyFree))
       .returning({ id: accounts.id }),
-    ...interestRateWrites(session.userId, isManualAccount, interest.rateBps, interest.key),
+    ...interestRateWrites(
+      session.userId,
+      sql`${isManualAccount} and ${currencyFree}`,
+      interest.rateBps,
+      interest.key,
+    ),
   ]);
-  if (updated.length === 0) return { ok: false, error: "invalidAccount" };
+  if (updated.length === 0) {
+    const [mine] = await db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(and(isManualAccount, eq(accounts.userId, session.userId)));
+    return { ok: false, error: mine ? "currencyInUse" : "invalidAccount" };
+  }
 
   await syncRatesFor(session.userId, input.currency);
   await snapshotBalances(session.userId).catch(() => 0);

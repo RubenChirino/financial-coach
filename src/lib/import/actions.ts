@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { findTransactionTarget, type TransactionTarget } from "@/lib/accounts/targets";
 import { isRemovedPerson } from "@/lib/auth/removed";
 import { getCurrentSession } from "@/lib/auth/session";
+import { AccountChanged, ImportUndone } from "@/lib/ingest/pipeline";
 import { llmRefusalCode, resolveModelForUser } from "@/lib/llm/gateway";
 import { type CsvMappingSpec, parseCsvWithAi, parseCsvWithSpec } from "./ai-mapper";
 import { type ParseCsvResult, parseCsv } from "./csv";
@@ -231,8 +232,9 @@ async function automaticTarget(
 /**
  * Everything into the account the user chose. Its rows must be in its
  * currency, since a balance adds up one currency only.
- * Without a currency column, it is the one the file's header names, or else
- * the account's, rather than the AI's guess.
+ * A row that doesn't say its currency (no currency column, or a blank cell in
+ * it) is in the one the file's header names, or else the account's, rather
+ * than a default the parser or the AI filled in.
  */
 function intoChosenAccount(
   account: TransactionTarget,
@@ -244,9 +246,8 @@ function intoChosenAccount(
   // is not the account's balance. The standard format has none.
   const header = text.split(/\r?\n/).slice(0, ai.spec?.headerLineIndex ?? 0);
   const meta = extractAccountMetadata(header.join("\n"));
-  const unstated = ai.spec !== undefined && ai.spec.currencyColumn < 0;
   const currency = meta.currency ?? account.currency;
-  const rows = unstated ? parsed.rows.map((r) => ({ ...r, currency })) : parsed.rows;
+  const rows = parsed.rows.map((r) => (r.currencyStated === false ? { ...r, currency } : r));
   if (rows.some((r) => r.currency.toUpperCase() !== account.currency)) {
     return "currencyMismatch" as const;
   }
@@ -266,7 +267,7 @@ function intoChosenAccount(
     opts: {
       accountRowId: account.id,
       accountBalanceCents: stated,
-      chosen: { balanceMode, fromBank: account.bankName !== null },
+      chosen: { balanceMode, fromBank: account.bankName !== null, currency: account.currency },
     },
   };
 }
@@ -332,6 +333,8 @@ async function runImport(text: string, opts: RunImportOptions = {}): Promise<Imp
     };
   } catch (err) {
     if (isRemovedPerson(err)) return { ok: false, error: "unauthenticated", ai };
+    if (err instanceof AccountChanged) return { ok: false, error: "accountChanged", ai };
+    if (err instanceof ImportUndone) return { ok: false, error: "importUndone", ai };
     console.error("CSV import failed", err);
     return { ok: false, error: err instanceof Error ? err.message : "unknown", ai };
   }

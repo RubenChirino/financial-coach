@@ -5,7 +5,7 @@ import { expectBankCopies, findTransactionTarget } from "@/lib/accounts/targets"
 import { getCurrentSession } from "@/lib/auth/session";
 import { isCurrencyCode } from "@/lib/currency/iso";
 import { ensureManualAccount } from "@/lib/import/ingest";
-import { ingestTransactions } from "@/lib/ingest/pipeline";
+import { AccountChanged, ingestTransactions } from "@/lib/ingest/pipeline";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i;
@@ -87,32 +87,39 @@ export async function addManualTransactionAction(
       })
     ).accountRowId;
 
-  await ingestTransactions({
-    userId: session.userId,
-    source: "manual",
-    accounts: [
-      {
-        accountId,
-        balance: { mode: chosen?.bankKeepsBalance ? "keep" : "add" },
-        // The user is adding it on purpose, whatever is already there.
-        matchStored: false,
-        rows: [
-          {
-            // "manual:" prefix + UUID makes it recognisable in debug queries.
-            externalId: `manual:${input.submissionId.toLowerCase()}`,
-            bookingDate,
-            amountCents: input.amountCents,
-            currency: input.currency.toUpperCase(),
-            merchantName: input.merchant.trim() || null,
-            rawDescription: input.description.trim(),
-            categoryId: input.categoryId ?? null,
-            confidence: input.categoryId != null ? 100 : null,
-            needsReview: false,
-          },
-        ],
-      },
-    ],
-  });
+  try {
+    await ingestTransactions({
+      userId: session.userId,
+      source: "manual",
+      accounts: [
+        {
+          accountId,
+          balance: { mode: chosen?.bankKeepsBalance ? "keep" : "add" },
+          // The user is adding it on purpose, whatever is already there.
+          matchStored: false,
+          // Edited since it was checked above: the row doesn't go in.
+          expect: chosen ? { currency: chosen.currency } : undefined,
+          rows: [
+            {
+              // "manual:" prefix + UUID makes it recognisable in debug queries.
+              externalId: `manual:${input.submissionId.toLowerCase()}`,
+              bookingDate,
+              amountCents: input.amountCents,
+              currency: input.currency.toUpperCase(),
+              merchantName: input.merchant.trim() || null,
+              rawDescription: input.description.trim(),
+              categoryId: input.categoryId ?? null,
+              confidence: input.categoryId != null ? 100 : null,
+              needsReview: false,
+            },
+          ],
+        },
+      ],
+    });
+  } catch (err) {
+    if (err instanceof AccountChanged) return { ok: false, error: "accountChanged" };
+    throw err;
+  }
 
   revalidatePath("/");
   revalidatePath("/banks");

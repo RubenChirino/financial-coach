@@ -401,10 +401,16 @@ function extractAmount(cells: string[], spec: CsvMappingSpec): number | RowFailu
   return creditVal >= debitVal ? creditVal : -debitVal;
 }
 
-function extractCurrency(cells: string[], spec: CsvMappingSpec): string {
-  if (spec.currencyColumn < 0) return spec.defaultCurrency.toUpperCase();
-  const cur = (cells[spec.currencyColumn] ?? "").trim().toUpperCase();
-  return CURRENCY_RE.test(cur) ? cur : spec.defaultCurrency.toUpperCase();
+/** The row's currency, and whether the row named it (else it is the mapping's default). */
+function extractCurrency(
+  cells: string[],
+  spec: CsvMappingSpec,
+): Pick<ParsedCsvRow, "currency" | "currencyStated"> {
+  const cur =
+    spec.currencyColumn < 0 ? "" : (cells[spec.currencyColumn] ?? "").trim().toUpperCase();
+  return CURRENCY_RE.test(cur)
+    ? { currency: cur, currencyStated: true }
+    : { currency: spec.defaultCurrency.toUpperCase(), currencyStated: false };
 }
 
 function extractParties(
@@ -447,7 +453,7 @@ function applyMappingToLine(
     lineNumber,
     date,
     amountCents: amountResult,
-    currency: extractCurrency(cells, spec),
+    ...extractCurrency(cells, spec),
     merchant,
     description: description || merchant || "(no description)",
   };

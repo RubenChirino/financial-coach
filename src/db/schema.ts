@@ -504,6 +504,12 @@ export const importBatches = sqliteTable(
      */
     balanceMode: text("balance_mode", { enum: ["add", "set", "keep"] }),
     balanceDeltaCents: integer("balance_delta_cents", { mode: "number" }),
+    /**
+     * When that effect landed, as a count shared by every batch: an "add" when
+     * its rows start going in, a "set" when it finalizes. Undo goes by it, not
+     * by `id`: two imports into one account can finish in the other order.
+     */
+    balanceAppliedSeq: integer("balance_applied_seq", { mode: "number" }),
   },
   (t) => [index("import_batches_user_created_idx").on(t.userId, t.createdAt)],
 );

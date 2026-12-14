@@ -1,11 +1,13 @@
 import "server-only";
 
-import { and, eq, gte, inArray, lte, ne, type SQL, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, ne, or, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { db } from "@/db/client";
-import { accounts, importBatches, transactions } from "@/db/schema";
+import { accounts, importBatches, requisitions, transactions } from "@/db/schema";
 import { snapshotBalances } from "@/lib/accounts/history";
+import { IMPORTED_REFERENCE } from "@/lib/accounts/local-institutions";
 import { utcDay } from "@/lib/accounts/series";
+import { WITHOUT_TRANSACTIONS } from "@/lib/accounts/targets";
 import { loadCategoryIdsBySlug, loadRules, matchDeterministic } from "@/lib/categorize";
 import { detectRecurringSubscriptions } from "@/lib/recurring/detect";
 import { detectTransfers } from "@/lib/transfers/detect";
@@ -28,7 +30,8 @@ import {
  *     another id (`dropRelinkOverlap`);
  *  3. categorizes in memory (rules, then keywords), so rows land categorized;
  *  4. inserts in chunks, each one `INSERT … ON CONFLICT DO NOTHING RETURNING`;
- *  5. finalizes in one atomic batch: account balance and `last_synced_at`,
+ *  5. finalizes in one atomic batch: account balance and `last_synced_at`
+ *     (moved by a bank fetch only, on a bank's account: see `finalize`),
  *     import-batch counts and `status = 'complete'`;
  *  6. refreshes derived data (`refreshDerivedData`) — the same for every source.
  *
@@ -42,6 +45,9 @@ import {
  */
 
 export type IngestSource = "csv" | "gocardless" | "truelayer" | "demo" | "manual";
+
+/** Sources that fetch from a bank: their runs move a bank account's sync cursor. */
+const BANK_FETCHES: ReadonlySet<IngestSource> = new Set(["gocardless", "truelayer"]);
 
 export interface IngestRow {
   externalId: string;
@@ -95,6 +101,13 @@ export interface AccountIngest {
    * the other order: the figure read first must not replace the later one.
    */
   readAt?: Date;
+  /**
+   * The account the user chose for these rows, as it was when they chose it:
+   * the rows go in only while it is still in this currency and still takes
+   * transactions. Checked in the same batch as each insert, so an edit to the
+   * account that lands first makes the ingest fail with `AccountChanged`.
+   */
+  expect?: { currency: string };
 }
 
 export interface IngestInput {
@@ -122,6 +135,25 @@ export class AccountNotOwned extends Error {
   }
 }
 
+/** The chosen account changed currency, or stopped taking transactions, before the rows went in. */
+export class AccountChanged extends Error {
+  constructor(readonly accountId: number) {
+    super(`account ${accountId} no longer takes these transactions`);
+    this.name = "AccountChanged";
+  }
+}
+
+/**
+ * The import batch was undone before the run finalized. Nothing of the run is
+ * left: the undo removed its rows, and finalize changed no balance.
+ */
+export class ImportUndone extends Error {
+  constructor(readonly importBatchId: number) {
+    super(`import batch ${importBatchId} was undone before it finished`);
+    this.name = "ImportUndone";
+  }
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The latest date there is: every row is booked before it. */
 const ANY_DATE = new Date(8.64e15);
@@ -145,6 +177,8 @@ interface OwnedAccount {
   /** Null unless a re-link adopted it. */
   relinkedThrough: Date | null;
   currency: string;
+  /** A bank provider fetches its transactions (`syncWindowStart` reads its cursor). */
+  bankFetched: boolean;
 }
 
 /** Step 1. */
@@ -158,10 +192,27 @@ async function assertOwnsAccounts(
       id: accounts.id,
       relinkedThrough: accounts.relinkedThrough,
       currency: accounts.currency,
+      isManual: accounts.isManual,
+      provider: requisitions.provider,
+      reference: requisitions.reference,
     })
     .from(accounts)
+    .leftJoin(requisitions, eq(requisitions.id, accounts.requisitionId))
     .where(and(eq(accounts.userId, userId), inArray(accounts.id, accountIds)));
-  const byId = new Map(owned.map(({ id, ...account }) => [id, account]));
+  const byId = new Map(
+    owned.map(({ id, isManual, provider, reference, ...account }) => [
+      id,
+      {
+        ...account,
+        // As `readTargets` tells a bank's account: imported files' accounts
+        // hang off a requisition too, with its default provider.
+        bankFetched:
+          !isManual &&
+          reference !== IMPORTED_REFERENCE &&
+          (provider === "gocardless" || provider === "truelayer"),
+      },
+    ]),
+  );
   const missing = accountIds.filter((id) => !byId.has(id));
   if (missing.length > 0) throw new AccountNotOwned(missing);
   return byId;
@@ -176,14 +227,18 @@ async function assertOwnsAccounts(
  * same booking day, amount and currency, preferring the same description. Each stored row matches at most one
  * incoming row, so a genuinely new row with the same date and amount as an
  * old one still goes in. Rows whose id is stored are left to the unique index.
+ *
+ * Also returns, for each stored row that came from an import, the incoming
+ * row it matched: when the bank sent that row, the stored one is its only
+ * copy (see `adoptBankCopies`).
  */
 async function dropRelinkOverlap(
   accountId: number,
   rows: readonly IngestRow[],
   through: Date,
-): Promise<IngestRow[]> {
+): Promise<{ kept: IngestRow[]; imported: { id: number; externalId: string }[] }> {
   const guarded = rows.filter((r) => r.bookingDate.getTime() <= through.getTime());
-  if (guarded.length === 0) return [...rows];
+  if (guarded.length === 0) return { kept: [...rows], imported: [] };
   const earliest = new Date(
     guarded.reduce((min, r) => Math.min(min, r.bookingDate.getTime()), Number.POSITIVE_INFINITY),
   );
@@ -191,6 +246,8 @@ async function dropRelinkOverlap(
   const from = new Date(`${utcDay(earliest)}T00:00:00Z`);
   const stored = await db
     .select({
+      id: transactions.id,
+      importBatchId: transactions.importBatchId,
       externalId: transactions.externalId,
       bookingDate: transactions.bookingDate,
       amountCents: transactions.amountCents,
@@ -210,17 +267,24 @@ async function dropRelinkOverlap(
   const storedIds = new Set(stored.map((s) => s.externalId));
   const key = (r: Pick<IngestRow, "bookingDate" | "amountCents" | "currency">) =>
     `${utcDay(r.bookingDate)}|${r.amountCents}|${r.currency.toUpperCase()}`;
-  const previous = new Map<string, { rawDescription: string; used: boolean }[]>();
+  type Previous = { id: number; imported: boolean; rawDescription: string; used: boolean };
+  const previous = new Map<string, Previous[]>();
   for (const s of stored) {
     if (incomingIds.has(s.externalId)) continue;
     const k = key(s);
     const bucket = previous.get(k) ?? [];
-    bucket.push({ rawDescription: s.rawDescription, used: false });
+    bucket.push({
+      id: s.id,
+      imported: s.importBatchId !== null,
+      rawDescription: s.rawDescription,
+      used: false,
+    });
     previous.set(k, bucket);
   }
 
   const candidates = guarded.filter((r) => !storedIds.has(r.externalId));
   const dropped = new Set<IngestRow>();
+  const imported: { id: number; externalId: string }[] = [];
   for (const sameText of [true, false]) {
     for (const r of candidates) {
       if (dropped.has(r)) continue;
@@ -230,10 +294,39 @@ async function dropRelinkOverlap(
       if (match) {
         match.used = true;
         dropped.add(r);
+        if (match.imported) imported.push({ id: match.id, externalId: r.externalId });
       }
     }
   }
-  return rows.filter((r) => !dropped.has(r));
+  return { kept: rows.filter((r) => !dropped.has(r)), imported };
+}
+
+/**
+ * The bank sent rows an import had already stored, so they were dropped: the
+ * imported rows are now the bank's own, and stay when the import is undone.
+ * Each takes the bank's id (the next sync finds it by id) and leaves its
+ * batch. An id already in the account is left alone.
+ */
+async function adoptBankCopies(
+  accountId: number,
+  matches: readonly { id: number; externalId: string }[],
+): Promise<void> {
+  const statements = matches.map(({ id, externalId }) =>
+    db
+      .update(transactions)
+      .set({ externalId, importBatchId: null })
+      .where(
+        and(
+          eq(transactions.id, id),
+          eq(transactions.accountId, accountId),
+          sql`not exists (select 1 from ${transactions} "taken"
+            where "taken".${sql.identifier(transactions.accountId.name)} = ${accountId}
+              and "taken".${sql.identifier(transactions.externalId.name)} = ${externalId})`,
+        ),
+      ),
+  );
+  const [first, ...rest] = statements;
+  if (first) await db.batch([first, ...rest]);
 }
 
 /** Until when an account's rows are matched by content (`matchStored`); null = never. */
@@ -304,6 +397,49 @@ function balanceUpdate(part: AccountIngest) {
 }
 
 /**
+ * A statement for the same batch as an insert into the account `part.expect`
+ * describes: it writes nothing while the account is still as expected, and
+ * otherwise fails (NOT NULL on `currency`), which rolls the whole batch back.
+ */
+function fenceFor(userId: number, part: AccountIngest) {
+  if (!part.expect) return null;
+  return db
+    .update(accounts)
+    .set({ currency: sql`null` })
+    .where(
+      and(
+        eq(accounts.userId, userId),
+        eq(accounts.id, part.accountId),
+        or(
+          ne(sql`upper(${accounts.currency})`, part.expect.currency.toUpperCase()),
+          inArray(accounts.kind, [...WITHOUT_TRANSACTIONS]),
+        ),
+      ),
+    );
+}
+type Fence = ReturnType<typeof fenceFor>;
+
+/** Inserts rows a chunk at a time, each chunk in one batch with `fence`. */
+async function insertFenced(
+  rows: readonly NewTransactionRow[],
+  fence: NonNullable<Fence>,
+): Promise<{ id: number; externalId: string }[]> {
+  const inserted: { id: number; externalId: string }[] = [];
+  for (let i = 0; i < rows.length; i += INSERT_CHUNK_ROWS) {
+    const [, added] = await db.batch([
+      fence,
+      db
+        .insert(transactions)
+        .values(rows.slice(i, i + INSERT_CHUNK_ROWS))
+        .onConflictDoNothing({ target: [transactions.accountId, transactions.externalId] })
+        .returning({ id: transactions.id, externalId: transactions.externalId }),
+    ]);
+    inserted.push(...added);
+  }
+  return inserted;
+}
+
+/**
  * Inserts one account's rows and moves its balance by those in `currency`, a
  * chunk at a time, each in one batch: both happen or neither does. The balance
  * moves by what the insert changed the account's own rows by, so rows already
@@ -311,7 +447,12 @@ function balanceUpdate(part: AccountIngest) {
  */
 async function insertAddingToBalance(
   rows: readonly NewTransactionRow[],
-  { userId, accountId, currency }: { userId: number; accountId: number; currency: string },
+  {
+    userId,
+    accountId,
+    currency,
+    fence,
+  }: { userId: number; accountId: number; currency: string; fence: Fence },
 ): Promise<{ id: number; externalId: string }[]> {
   const ownRows = sql`(select coalesce(sum(${transactions.amountCents}), 0) from ${transactions}
     where ${transactions.accountId} = ${accountId} and upper(${transactions.currency}) = ${currency})`;
@@ -322,15 +463,16 @@ async function insertAddingToBalance(
       .where(and(eq(accounts.userId, userId), eq(accounts.id, accountId)));
   const inserted: { id: number; externalId: string }[] = [];
   for (let i = 0; i < rows.length; i += INSERT_CHUNK_ROWS) {
-    const [, added] = await db.batch([
-      move(sql`${accounts.balanceCents} - ${ownRows}`),
-      db
-        .insert(transactions)
-        .values(rows.slice(i, i + INSERT_CHUNK_ROWS))
-        .onConflictDoNothing({ target: [transactions.accountId, transactions.externalId] })
-        .returning({ id: transactions.id, externalId: transactions.externalId }),
-      move(sql`${accounts.balanceCents} + ${ownRows}`),
-    ]);
+    const before = move(sql`${accounts.balanceCents} - ${ownRows}`);
+    const insert = db
+      .insert(transactions)
+      .values(rows.slice(i, i + INSERT_CHUNK_ROWS))
+      .onConflictDoNothing({ target: [transactions.accountId, transactions.externalId] })
+      .returning({ id: transactions.id, externalId: transactions.externalId });
+    const after = move(sql`${accounts.balanceCents} + ${ownRows}`);
+    const [, added] = fence
+      ? await db.batch([before, insert, after, fence])
+      : await db.batch([before, insert, after]);
     inserted.push(...added);
   }
   return inserted;
@@ -378,9 +520,10 @@ export async function ingestTransactions(input: IngestInput): Promise<IngestResu
     const currency = (part.currency ?? account?.currency ?? "EUR").toUpperCase();
     const through = matchThrough(part, account);
     if (through) {
-      const kept = await dropRelinkOverlap(part.accountId, rows, through);
+      const { kept, imported } = await dropRelinkOverlap(part.accountId, rows, through);
       result.duplicates += rows.length - kept.length;
       rows = kept;
+      if (BANK_FETCHES.has(input.source)) await adoptBankCopies(part.accountId, imported);
     }
     const viaByExternalId = new Map<string, Categorized["via"]>();
     const values: NewTransactionRow[] = rows.map((row) => {
@@ -406,9 +549,18 @@ export async function ingestTransactions(input: IngestInput): Promise<IngestResu
     const adds =
       mode === "add" ||
       (mode === "sum" && (await mixesCurrencies(part.accountId, currency, values)));
-    const inserted = adds
-      ? await insertAddingToBalance(values, { userId, accountId: part.accountId, currency })
-      : await insertTransactionsIdempotent(values);
+    const fence = fenceFor(userId, part);
+    const inserted = await insertChecked(part, () => {
+      if (adds) {
+        return insertAddingToBalance(values, {
+          userId,
+          accountId: part.accountId,
+          currency,
+          fence,
+        });
+      }
+      return fence ? insertFenced(values, fence) : insertTransactionsIdempotent(values);
+    });
     updates.push(adds ? {} : balanceUpdate(part));
     result.inserted += inserted.length;
     result.duplicates += values.length - inserted.length;
@@ -420,60 +572,112 @@ export async function ingestTransactions(input: IngestInput): Promise<IngestResu
     }
   }
 
-  await finalize(input, result, updates);
+  await finalize(input, result, updates, owned);
 
   await refreshDerivedData(userId, { newRows: result.inserted > 0, source: input.source });
   return result;
 }
 
-/** Step 5: everything that marks the run as done, in one atomic batch. */
+/**
+ * Runs an insert that `part.expect` fences. When it fails and the account is
+ * no longer what the caller chose, that is the reason: `AccountChanged`.
+ */
+async function insertChecked<T>(part: AccountIngest, insert: () => Promise<T>): Promise<T> {
+  try {
+    return await insert();
+  } catch (err) {
+    if (!part.expect) throw err;
+    const [now] = await db
+      .select({ currency: accounts.currency, kind: accounts.kind })
+      .from(accounts)
+      .where(eq(accounts.id, part.accountId));
+    const changed =
+      !now ||
+      now.currency.toUpperCase() !== part.expect.currency.toUpperCase() ||
+      (WITHOUT_TRANSACTIONS as readonly string[]).includes(now.kind);
+    throw changed ? new AccountChanged(part.accountId) : err;
+  }
+}
+
+/** A count every import batch shares: what `balanceAppliedSeq` takes next. */
+export const nextAppliedSeq = sql`(select coalesce(max("balance_applied_seq"), 0) + 1 from "import_batches")`;
+
+/**
+ * Step 5: everything that marks the run as done, in one atomic batch.
+ *
+ * `last_synced_at` is where a bank fetch starts next (`syncWindowStart`), so
+ * on a bank's account only a bank fetch moves it: a file or a typed entry
+ * there would skip what the bank hasn't sent yet.
+ *
+ * A run with an import batch finalizes only while the batch exists: undoing
+ * it first already removed its rows, and the balance must not move after.
+ */
 async function finalize(
   input: IngestInput,
   result: IngestResult,
   /** Each account's new balance, in the order of `input.accounts`. */
   updates: readonly ReturnType<typeof balanceUpdate>[],
+  owned: ReadonlyMap<number, OwnedAccount>,
 ): Promise<void> {
   const now = new Date();
-  const statements: BatchItem<"sqlite">[] = input.accounts.map((part, i) => {
-    return db
-      .update(accounts)
-      .set({
-        lastSyncedAt: now,
-        ...updates[i],
-        ...(part.currency ? { currency: part.currency } : {}),
-      })
-      .where(and(eq(accounts.userId, input.userId), eq(accounts.id, part.accountId)));
+  const { importBatchId } = input;
+  const ownBatch =
+    importBatchId == null
+      ? undefined
+      : and(eq(importBatches.userId, input.userId), eq(importBatches.id, importBatchId));
+  const batchLive =
+    importBatchId == null
+      ? undefined
+      : sql`exists (select 1 from "import_batches" where "import_batches"."id" = ${importBatchId} and "import_batches"."user_id" = ${input.userId})`;
+  const statements: BatchItem<"sqlite">[] = input.accounts.flatMap((part, i) => {
+    const cursorMoves = BANK_FETCHES.has(input.source) || !owned.get(part.accountId)?.bankFetched;
+    const set = {
+      ...(cursorMoves ? { lastSyncedAt: now } : {}),
+      ...updates[i],
+      ...(part.currency ? { currency: part.currency } : {}),
+    };
+    if (Object.keys(set).length === 0) return [];
+    return [
+      db
+        .update(accounts)
+        .set(set)
+        .where(and(eq(accounts.userId, input.userId), eq(accounts.id, part.accountId), batchLive)),
+    ];
   });
-  if (input.importBatchId != null) {
+  if (ownBatch) {
     const set = input.accounts.find((part) => part.balance?.mode === "set");
     if (set?.balance?.mode === "set") {
-      // First: how far the balance is about to move, for an undo to move it back.
+      // First: how far the balance is about to move, for an undo to move it
+      // back, and when, for an undo to know which import came after.
       statements.unshift(
         db
           .update(importBatches)
           .set({
             balanceDeltaCents: sql`${set.balance.cents} - (select "accounts"."balance_cents" from "accounts" where "accounts"."id" = ${set.accountId})`,
+            balanceAppliedSeq: nextAppliedSeq,
           })
-          .where(
-            and(eq(importBatches.userId, input.userId), eq(importBatches.id, input.importBatchId)),
-          ),
+          .where(ownBatch),
       );
     }
-    statements.push(
-      db
+  }
+  const completed = ownBatch
+    ? db
         .update(importBatches)
         .set({
           rowsInserted: result.inserted,
           rowsDuplicate: result.duplicates,
           status: "complete",
         })
-        .where(
-          and(eq(importBatches.userId, input.userId), eq(importBatches.id, input.importBatchId)),
-        ),
-    );
+        .where(ownBatch)
+        .returning({ id: importBatches.id })
+    : null;
+  if (!completed) {
+    const [first, ...rest] = statements;
+    if (first) await db.batch([first, ...rest]);
+    return;
   }
-  const [first, ...rest] = statements;
-  if (first) await db.batch([first, ...rest]);
+  const out = await db.batch([completed, ...statements]);
+  if (out[0].length === 0 && importBatchId != null) throw new ImportUndone(importBatchId);
 }
 
 export interface DerivedDataResult {

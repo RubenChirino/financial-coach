@@ -37,6 +37,8 @@ export interface ParsedCsvRow {
   /** Signed integer cents. Negative = outflow. */
   amountCents: number;
   currency: string;
+  /** False when the row didn't name it: `currency` is then the parser's default. */
+  currencyStated?: boolean;
   merchant: string | null;
   description: string;
 }
@@ -110,7 +112,8 @@ function parseRow(
 
   const dateStr = (cells[idx.date] ?? "").trim();
   const amountStr = (cells[idx.amount] ?? "").trim();
-  const currencyStr = (cells[idx.currency] ?? "").trim().toUpperCase() || defaultCurrency;
+  const statedCurrency = (cells[idx.currency] ?? "").trim().toUpperCase();
+  const currencyStr = statedCurrency || defaultCurrency;
   const merchantStr = (cells[idx.merchant] ?? "").trim();
   const descriptionStr = (cells[idx.description] ?? "").trim();
 
@@ -154,6 +157,7 @@ function parseRow(
     date,
     amountCents,
     currency: currencyStr,
+    currencyStated: statedCurrency !== "",
     merchant: merchantStr || null,
     description: descriptionStr || merchantStr || "(no description)",
   };

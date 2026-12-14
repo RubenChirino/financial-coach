@@ -952,9 +952,12 @@
     "manualTargetAutoHint": "Goes to “Imported Transactions”. Choose an account to add it there.",
     "updateBalanceLabel": "Update the account's balance",
     "updateBalanceOnHint": "Uses the balance in the file if it has one. If not, adds its transactions to the current balance.",
+    "updateBalanceOnLoanHint": "Adds its transactions to what's owed. A balance stated in the file isn't used.",
     "updateBalanceOffHint": "The balance stays as it is. Right when it already includes these transactions.",
     "invalidAccountError": "That account no longer exists. Choose another one.",
     "currencyMismatchError": "The file has transactions in a different currency from the account's. Choose an account in that currency, or Automatic to split them by currency.",
+    "accountChangedError": "That account changed while this was being saved: check its currency and try again.",
+    "importUndoneError": "This import was undone from the history before it finished. Nothing was added.",
     "historyInto": "into {name}"
   },
   "advisor": {

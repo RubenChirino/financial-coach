@@ -7,7 +7,7 @@ import { accountIsVisible } from "@/lib/dashboard/summary";
 import { IMPORTED_REFERENCE } from "./local-institutions";
 
 /** Things with a value but no movements of their own. */
-const WITHOUT_TRANSACTIONS = ["property", "vehicle"] as const;
+export const WITHOUT_TRANSACTIONS = ["property", "vehicle"] as const;
 
 /** An account the user can import a file into or add a transaction to. */
 export interface TransactionTarget {
