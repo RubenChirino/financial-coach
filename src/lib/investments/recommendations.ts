@@ -3,7 +3,7 @@ import "server-only";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db/client";
 import { investAnalyses, users } from "@/db/schema";
-import { resolveProvider } from "@/lib/llm/provider";
+import { consentCovers, resolveProvider } from "@/lib/llm/provider";
 import { type CurrentRecRow, currentPlanRows } from "./analysis/current";
 import { FACTORS, type Factor } from "./analysis/factors";
 import { baselineItems } from "./analysis/freshness";
@@ -785,6 +785,8 @@ export async function llmStateFor(userId: number): Promise<LlmState> {
       llmProvider: users.llmProvider,
       llmModel: users.llmModel,
       cloudLlmConsentAt: users.cloudLlmConsentAt,
+      cloudLlmConsentProvider: users.cloudLlmConsentProvider,
+      cloudLlmConsentModel: users.cloudLlmConsentModel,
     })
     .from(users)
     .where(eq(users.id, userId));
@@ -793,7 +795,8 @@ export async function llmStateFor(userId: number): Promise<LlmState> {
     provider: info.provider,
     model: info.model,
     isLocal: info.isLocal,
-    consentNeeded: !info.isLocal && !u?.cloudLlmConsentAt,
+    // The same test the gateway applies: consent for this exact model.
+    consentNeeded: !info.isLocal && !(u && consentCovers(u, info)),
   };
 }
 

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import NextAuth, { type DefaultSession } from "next-auth";
 import type { JWT } from "next-auth/jwt";
 import GitHub from "next-auth/providers/github";
@@ -10,6 +10,7 @@ import { db } from "@/db/client";
 import { users } from "@/db/schema";
 import { generateDataKey, generateSalt } from "@/lib/crypto";
 import { env } from "@/lib/env";
+import { consentCovers, resolveProvider, type UserPrefs } from "@/lib/llm/provider";
 import { oauthKeySource, resolveDataKey } from "./keys";
 
 /**
@@ -166,7 +167,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           // consent to cloud LLM calls (same infrastructure, same trust boundary).
           // The consent gate was designed for local-first users who might not
           // expect their data going to third-party APIs; it doesn't apply here.
-          cloudLlmConsentAt: now,
+          // Recorded for the model it covers, like every consent.
+          ...impliedConsent({ provider: "google", model: e.GOOGLE_MODEL }, now),
         })
         .returning({ id: users.id });
       if (!created) return false;
@@ -181,24 +183,41 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
      * Stamp `userId` onto the JWT on the first call after sign-in so we don't
      * pay for a DB lookup on every subsequent request that calls `auth()`.
      *
-     * Also backfills `cloudLlmConsentAt` for OAuth users who signed up before
-     * that field was set automatically — they're on a cloud service already so
-     * the consent requirement doesn't apply.
+     * Also records consent for OAuth users whose consent doesn't cover the
+     * model they use now (signed up before it was set automatically, or the
+     * env default moved) — they're on a cloud service already so the consent
+     * requirement doesn't apply.
      */
     async jwt({ token, user }) {
       if (user?.email && !token.userId) {
         const row = await db.query.users.findFirst({
           where: eq(users.email, user.email.toLowerCase()),
-          columns: { id: true, cloudLlmConsentAt: true },
+          columns: {
+            id: true,
+            llmProvider: true,
+            llmModel: true,
+            cloudLlmConsentAt: true,
+            cloudLlmConsentProvider: true,
+            cloudLlmConsentModel: true,
+          },
         });
         if (row) {
           token.userId = row.id;
-          // Backfill consent for users created before this field was auto-set.
-          if (!row.cloudLlmConsentAt) {
+          const target = resolveProvider({ provider: row.llmProvider, model: row.llmModel });
+          if (!target.isLocal && !consentCovers(row, target)) {
+            // Only while the stored choice is still the one just read: a
+            // Settings save in between records its own target and consent,
+            // which this stale target must not replace.
             await db
               .update(users)
-              .set({ cloudLlmConsentAt: new Date() })
-              .where(eq(users.id, row.id));
+              .set(impliedConsent(target, new Date()))
+              .where(
+                and(
+                  eq(users.id, row.id),
+                  eq(users.llmProvider, row.llmProvider),
+                  eq(users.llmModel, row.llmModel),
+                ),
+              );
           }
         }
       }
@@ -234,3 +253,13 @@ declare module "next-auth/jwt" {
 
 // Re-export the JWT type so other files don't need to import from deep paths.
 export type { JWT };
+
+/** Hosted mode's consent: for the model `prefs` resolve to, given `at`. */
+function impliedConsent(prefs: UserPrefs, at: Date) {
+  const target = resolveProvider(prefs);
+  return {
+    cloudLlmConsentAt: at,
+    cloudLlmConsentProvider: target.provider,
+    cloudLlmConsentModel: target.model,
+  };
+}

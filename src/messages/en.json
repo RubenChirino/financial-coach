@@ -971,7 +971,7 @@
     "deleteChat": "Delete",
     "confirmDelete": "Delete this conversation? This cannot be undone.",
     "consentTitle": "Send summary to a cloud AI?",
-    "consentBody": "To answer I'll use {provider}. Only aggregated summaries are sent (category totals, budgets) — with anonymized merchant names and no account numbers or individual transactions.\n\nYou can revoke this permission anytime in Settings.",
+    "consentBody": "To answer I'll use {provider}. Only aggregated summaries are sent (category totals, budgets) — with anonymized merchant names and no account numbers or individual transactions.\n\nThis permission is for this model only: choosing another one in Settings asks again. You can revoke it anytime in Settings.",
     "consentAccept": "I understand, continue",
     "consentCancel": "Not now",
     "errorRequest": "Could not reach the AI. Try again.",
@@ -1925,7 +1925,7 @@
         "invoice": {
           "consent": {
             "title": "Use {provider} to read the invoice?",
-            "body": "To fill the form I'll send {provider} ({model}) the invoice: a PDF's text with account and card numbers, emails, ID numbers, phone numbers and addresses masked, or the image or scanned PDF as it is. It's only read to fill this form and isn't stored.\n\nThis permission covers every cloud AI feature in the app.",
+            "body": "To fill the form I'll send {provider} ({model}) the invoice: a PDF's text with account and card numbers, emails, ID numbers, phone numbers and addresses masked, or the image or scanned PDF as it is. It's only read to fill this form and isn't stored.\n\nThis permission covers every cloud AI feature in the app, for this model only: choosing another one in Settings asks again.",
             "cancel": "Not now",
             "accept": "Allow and read"
           },
@@ -2198,7 +2198,7 @@
           "doneFailed": "The analysis failed. The previous plans are kept.",
           "consent": {
             "title": "Use {provider} for the analysis?",
-            "body": "For the analysis I'll send {provider} ({model}): the tier rules and the plans, your investor profile answers, rounded totals (invested, new money, monthly, day-to-day, savings, emergency fund and debts), your holdings as percentages, your recent decisions on past suggestions, and public market data and headlines. Account names, notes and exact amounts are never sent.\n\nA full analysis makes about 25 requests, which {provider} bills to your account. The app shows an estimate of the cost afterwards when it knows the model's price.\n\nThis permission covers every cloud AI feature in the app. You can revoke it anytime in Settings.",
+            "body": "For the analysis I'll send {provider} ({model}): the tier rules and the plans, your investor profile answers, rounded totals (invested, new money, monthly, day-to-day, savings, emergency fund and debts), your holdings as percentages, your recent decisions on past suggestions, and public market data and headlines. Account names, notes and exact amounts are never sent.\n\nA full analysis makes about 25 requests, which {provider} bills to your account. The app shows an estimate of the cost afterwards when it knows the model's price.\n\nThis permission covers every cloud AI feature in the app, for this model only: choosing another one in Settings asks again. You can revoke it anytime in Settings.",
             "cancel": "Cancel",
             "withoutModel": "Run without AI",
             "accept": "Allow and run"

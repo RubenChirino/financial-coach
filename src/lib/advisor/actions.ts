@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/db/client";
 import { users } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth/session";
-import { resolveProvider } from "@/lib/llm/provider";
+import { consentCovers, resolveProvider } from "@/lib/llm/provider";
 import { deleteConversation as dbDeleteConversation } from "./conversations";
 
 export interface ActionResult {
@@ -30,16 +30,19 @@ export interface ShownModel {
 }
 
 /**
- * Record the user's one-time consent to send (redacted) financial summaries to
- * a cloud LLM provider. Stored as a timestamp; the chat route gates on this
- * being non-null when `LLM_PROVIDER` is anything other than `ollama`.
+ * Record the user's consent to send (redacted) financial summaries to the
+ * cloud model they use now. Stored as a timestamp with that provider and
+ * model; the gateway (`resolveModelForUser`) refuses every cloud call whose
+ * target is not exactly the consented one, so choosing another model in
+ * Settings asks again.
  *
  * `shown` is the provider and model the dialog named. The grant applies only
  * while that is still this person's model: a dialog left open while they
  * chose another one in Settings (or while someone else signed in, which the
  * session lookup already refuses) must not consent to a provider nobody saw.
  *
- * Idempotent: re-calling does not move the timestamp forward.
+ * Idempotent: re-calling for the consented target does not move the timestamp
+ * forward.
  */
 export async function grantCloudLlmConsentAction(shown: ShownModel): Promise<ActionResult> {
   const session = await getCurrentSession();
@@ -52,14 +55,20 @@ export async function grantCloudLlmConsentAction(shown: ShownModel): Promise<Act
   if (current.provider !== shown?.provider || current.model !== shown?.model) {
     return { ok: false, error: "providerChanged" };
   }
-  if (existing.cloudLlmConsentAt) {
+  if (consentCovers(existing, current)) {
     return { ok: true };
   }
-  // Only while the stored choice is still the one just compared: a Settings
-  // save in another tab between the check and this write changes no row.
+  // Records the target it checked, so the gateway can hold every later call
+  // to it. Only while the stored choice is still the one just compared: a
+  // Settings save in another tab between the check and this write changes no
+  // row.
   const granted = await db
     .update(users)
-    .set({ cloudLlmConsentAt: new Date() })
+    .set({
+      cloudLlmConsentAt: new Date(),
+      cloudLlmConsentProvider: current.provider,
+      cloudLlmConsentModel: current.model,
+    })
     .where(
       and(
         eq(users.id, session.userId),
@@ -82,7 +91,10 @@ export async function revokeCloudLlmConsentAction(): Promise<ActionResult> {
   const session = await getCurrentSession();
   if (!session) return { ok: false, error: "unauthenticated" };
   if (session.isGuest) return { ok: false, error: "guestReadOnly" };
-  await db.update(users).set({ cloudLlmConsentAt: null }).where(eq(users.id, session.userId));
+  await db
+    .update(users)
+    .set({ cloudLlmConsentAt: null, cloudLlmConsentProvider: null, cloudLlmConsentModel: null })
+    .where(eq(users.id, session.userId));
   revalidatePath("/advisor");
   return { ok: true };
 }
@@ -102,7 +114,7 @@ export async function getAdvisorProviderStateAction(): Promise<ProviderState> {
   }
   const prefs = u ? { provider: u.llmProvider, model: u.llmModel } : undefined;
   const info = resolveProvider(prefs);
-  const consentNeeded = !info.isLocal && !!session && !u?.cloudLlmConsentAt;
+  const consentNeeded = !info.isLocal && !!session && !(u && consentCovers(u, info));
   return {
     provider: info.provider,
     model: info.model,

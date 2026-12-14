@@ -330,6 +330,13 @@
       "when": 1797198557347,
       "tag": "0046_import_into_account",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1797279204101,
+      "tag": "0047_consent_target",
+      "breakpoints": true
     }
   ]
 }

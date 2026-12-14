@@ -1,9 +1,11 @@
 import "server-only";
 
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { cache } from "react";
 import { db } from "@/db/client";
 import { users } from "@/db/schema";
+import { type LlmProvider, resolveProvider } from "@/lib/llm/provider";
 import { getCurrentSession } from "./session";
 
 /**
@@ -37,14 +39,40 @@ export async function updateUserCurrency(userId: number, currency: string): Prom
   await db.update(users).set({ currency, updatedAt: new Date() }).where(eq(users.id, userId));
 }
 
+/**
+ * Store the person's model choice. Cloud consent names the provider and model
+ * it was given for, and does not carry over: saving another choice clears it,
+ * so the new target (and a later return to the old one) asks again. Saving
+ * the same choice keeps it.
+ *
+ * `impliedConsent` is for hosted (OAuth) mode, where using the service is the
+ * consent (see `oauth-config.ts`): the new target is recorded as consented.
+ */
 export async function updateUserLlm(
   userId: number,
-  llmProvider: "ollama" | "anthropic" | "openai" | "google",
+  llmProvider: LlmProvider,
   llmModel: string,
+  opts: { impliedConsent?: boolean } = {},
 ): Promise<void> {
+  const unchanged = and(eq(users.llmProvider, llmProvider), eq(users.llmModel, llmModel));
+  // Evaluated against the row as it was before this update (SQLite reads the
+  // old values in SET), so the check and the write are one statement.
+  const keepIfUnchanged = (column: SQLiteColumn) => sql`CASE WHEN ${unchanged} THEN ${column} END`;
+  const target = resolveProvider({ provider: llmProvider, model: llmModel });
+  const consent = opts.impliedConsent
+    ? {
+        cloudLlmConsentAt: new Date(),
+        cloudLlmConsentProvider: target.provider,
+        cloudLlmConsentModel: target.model,
+      }
+    : {
+        cloudLlmConsentAt: keepIfUnchanged(users.cloudLlmConsentAt),
+        cloudLlmConsentProvider: keepIfUnchanged(users.cloudLlmConsentProvider),
+        cloudLlmConsentModel: keepIfUnchanged(users.cloudLlmConsentModel),
+      };
   await db
     .update(users)
-    .set({ llmProvider, llmModel, updatedAt: new Date() })
+    .set({ llmProvider, llmModel, updatedAt: new Date(), ...consent })
     .where(eq(users.id, userId));
 }
 
