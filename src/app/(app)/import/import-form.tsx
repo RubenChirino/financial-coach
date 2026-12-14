@@ -18,15 +18,18 @@ import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Switch } from "@/components/ui/switch";
+import type { TransactionTarget } from "@/lib/accounts/targets";
 import {
   type AiDetectionInfo,
   excelToCsvAction,
   type ImportActionOk,
   importCsvAction,
 } from "@/lib/import/actions";
+import { movesBalanceByDefault } from "@/lib/import/balance-choice";
 import { MAX_IMPORT_BYTES } from "@/lib/import/limits";
 import { rowErrorKey } from "@/lib/import/row-error";
 import { cn } from "@/lib/utils";
+import { pickedAccount, TargetAccountField } from "./target-account-field";
 
 type Result = ImportActionOk["data"];
 type Mode = "auto" | "ai" | "strict";
@@ -44,6 +47,10 @@ const ERROR_KEYS = {
   cloudConsentRequired: "cloudConsentRequiredError",
   rateLimited: "rateLimitedError",
   allRowsFailed: "allRowsFailedError",
+  invalidAccount: "invalidAccountError",
+  currencyMismatch: "currencyMismatchError",
+  accountChanged: "accountChangedError",
+  importUndone: "importUndoneError",
 } as const;
 
 const HINTS = { auto: "modeAutoHint", ai: "modeAiHint", strict: "modeStrictHint" } as const;
@@ -54,8 +61,18 @@ const HINTS = { auto: "modeAutoHint", ai: "modeAiHint", strict: "modeStrictHint"
  *  - "auto" (default): the standard format first, the AI when it doesn't match.
  *  - "ai": always the AI, for a file the user knows is unusual.
  *  - "strict": never the AI, for offline use or a file in the standard format.
+ *
+ * The transactions go into the account picked here, or to the one the importer
+ * finds for them ("Automatic").
  */
-export function ImportForm() {
+export function ImportForm({
+  accounts,
+  initialAccountId,
+}: {
+  accounts: readonly TransactionTarget[];
+  /** The account picked to start with, when the page was opened from one. */
+  initialAccountId: number | null;
+}) {
   const t = useTranslations("import");
   const router = useRouter();
   const [text, setText] = useState("");
@@ -63,9 +80,14 @@ export function ImportForm() {
   const [editing, setEditing] = useState(false);
   const [mode, setMode] = useState<Mode>("auto");
   const [force, setForce] = useState(false);
+  const [accountId, setAccountId] = useState(initialAccountId);
+  // Null until the user says: `movesBalanceByDefault` decides by the account.
+  const [balanceChoice, setBalanceChoice] = useState<boolean | null>(null);
+  const account = pickedAccount(accounts, accountId);
+  const updateBalance = balanceChoice ?? (account ? movesBalanceByDefault(account) : true);
   const [reading, startReading] = useTransition();
   const [importing, startImport] = useTransition();
-  const [result, setResult] = useState<Result | null>(null);
+  const [result, setResult] = useState<(Result & { accountId: number | null }) | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const busy = reading || importing;
   const loaded = text.trim() !== "";
@@ -133,12 +155,19 @@ export function ImportForm() {
     setProblem(null);
     startImport(async () => {
       try {
-        const res = await importCsvAction(text.trim(), mode, filename, force);
+        const res = await importCsvAction(
+          text.trim(),
+          mode,
+          filename,
+          force,
+          account ? { accountId: account.id, updateBalance } : null,
+        );
         if (!res.ok) {
           setProblem(explain(res.error, res.ai));
           return;
         }
-        setResult(res.data);
+        setResult({ ...res.data, accountId: account?.id ?? null });
+        setBalanceChoice(null);
         clear();
         router.refresh();
       } catch (err) {
@@ -178,6 +207,18 @@ export function ImportForm() {
         />
       )}
 
+      <ImportTargetFields
+        accounts={accounts}
+        account={account}
+        onSelect={(id) => {
+          setAccountId(id);
+          setBalanceChoice(null);
+        }}
+        updateBalance={updateBalance}
+        onUpdateBalance={setBalanceChoice}
+        disabled={busy}
+      />
+
       <div className="flex flex-col items-start gap-2">
         <p aria-hidden className="text-subhead font-medium text-ink-2">
           {t("modeLabel")}
@@ -200,21 +241,14 @@ export function ImportForm() {
         </p>
       </div>
 
-      <label htmlFor="import-duplicates" className="flex cursor-pointer items-start gap-4">
-        <span className="min-w-0 flex-1">
-          <span className="block text-callout font-medium text-ink-1">
-            {t("forceReimportLabel")}
-          </span>
-          <span className="mt-0.5 block text-subhead text-ink-3">{t("forceReimportHint")}</span>
-        </span>
-        <Switch
-          id="import-duplicates"
-          checked={force}
-          onChange={(e) => setForce(e.target.checked)}
-          disabled={busy}
-          aria-label={t("forceReimportLabel")}
-        />
-      </label>
+      <SwitchRow
+        id="import-duplicates"
+        label={t("forceReimportLabel")}
+        hint={t("forceReimportHint")}
+        checked={force}
+        onChange={setForce}
+        disabled={busy}
+      />
 
       <Button
         type="button"
@@ -243,6 +277,92 @@ export function ImportForm() {
 
       {result ? <ImportResult result={result} /> : null}
     </div>
+  );
+}
+
+/** The account the file goes into, and whether its balance follows. */
+function ImportTargetFields({
+  accounts,
+  account,
+  onSelect,
+  updateBalance,
+  onUpdateBalance,
+  disabled,
+}: {
+  accounts: readonly TransactionTarget[];
+  /** The one picked; null for "Automatic". */
+  account: TransactionTarget | null;
+  onSelect: (id: number | null) => void;
+  updateBalance: boolean;
+  onUpdateBalance: (update: boolean) => void;
+  disabled: boolean;
+}) {
+  const t = useTranslations("import");
+  const hint = !account
+    ? t("targetAutoHint")
+    : account.bankKeepsBalance
+      ? t("targetBankHint")
+      : t("targetChosenHint", { currency: account.currency });
+  return (
+    <>
+      <TargetAccountField
+        id="import-account"
+        accounts={accounts}
+        selected={account}
+        onSelect={onSelect}
+        disabled={disabled}
+        hint={hint}
+      />
+      {account && !account.bankKeepsBalance ? (
+        <SwitchRow
+          id="import-balance"
+          label={t("updateBalanceLabel")}
+          hint={t(
+            !updateBalance
+              ? "updateBalanceOffHint"
+              : // A debt moves by its rows only (see `intoChosenAccount`).
+                account.kind === "loan"
+                ? "updateBalanceOnLoanHint"
+                : "updateBalanceOnHint",
+          )}
+          checked={updateBalance}
+          onChange={onUpdateBalance}
+          disabled={disabled}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function SwitchRow({
+  id,
+  label,
+  hint,
+  checked,
+  onChange,
+  disabled,
+}: {
+  id: string;
+  label: string;
+  hint: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled: boolean;
+}) {
+  return (
+    <label htmlFor={id} className="flex cursor-pointer items-start gap-4">
+      <span className="min-w-0 flex-1">
+        <span className="block text-callout font-medium text-ink-1">{label}</span>
+        <span className="mt-0.5 block text-subhead text-ink-3">{hint}</span>
+      </span>
+      <Switch
+        id={id}
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        disabled={disabled}
+        aria-label={label}
+      />
+    </label>
   );
 }
 
@@ -377,7 +497,7 @@ function PasteBox({
   );
 }
 
-function ImportResult({ result: r }: { result: Result }) {
+function ImportResult({ result: r }: { result: Result & { accountId: number | null } }) {
   const t = useTranslations("import");
   return (
     <div
@@ -442,7 +562,7 @@ function ImportResult({ result: r }: { result: Result }) {
       ) : null}
 
       <Button asChild variant="glass" size="sm">
-        <Link href="/transactions">
+        <Link href={r.accountId ? `/transactions?accountId=${r.accountId}` : "/transactions"}>
           {t("viewTransactions")}
           <ArrowRight aria-hidden />
         </Link>

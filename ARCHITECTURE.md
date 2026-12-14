@@ -849,6 +849,19 @@ browser; an AI-assisted column mapper handles unfamiliar bank export formats; an
 every import is grouped under an `import_batches` row so a bad upload can be
 deleted as a unit.
 
+The user can instead choose the account everything goes into, for a file or a
+manual entry ([`src/lib/accounts/targets.ts`](src/lib/accounts/targets.ts)). Its
+balance is its own, not the sum of its rows, so the batch records what the
+import did to it (`balance_mode`) and deleting the batch reverses that. While a
+later file's own balance is in force, deleting an earlier import leaves it there
+and moves the earlier import's effect into the later one's undo; "later" is the
+order the effects landed in (`balance_applied_seq`), not the batch id. A
+bank-linked account keeps the bank's balance, and its rows are matched by booking
+day and amount in both directions, so neither the file nor the next sync adds
+what the other already did. A row the bank also sends takes the bank's id and
+leaves its batch, so deleting the file keeps it. A file or a manual entry never
+moves a bank account's `last_synced_at`: only a bank fetch does.
+
 A mapping the LLM inferred is remembered per user in `import_mappings`, keyed by
 a hash of the file's header row (metadata lines above it vary between exports;
 the header row does not). The next export from that bank is parsed with the

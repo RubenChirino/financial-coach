@@ -7,6 +7,7 @@ import { GlassCard } from "@/components/ui/glass-card";
 import { GroupCard } from "@/components/ui/group-card";
 import { homeCurrencyOf } from "@/lib/accounts/balances";
 import { hasTransactions } from "@/lib/accounts/has-data";
+import { listTransactionTargets } from "@/lib/accounts/targets";
 import { getCurrentSession } from "@/lib/auth/session";
 import { intlLocaleFor } from "@/lib/i18n/intl";
 import { getLocale } from "@/lib/i18n/locale";
@@ -34,36 +35,46 @@ const FORMAT_HINTS = ["hintDate", "hintAmount", "hintCurrency", "hintDedupe", "h
  * transaction, an account by hand, or the sample data. The card ids are
  * linked from other screens and from the tour, so they stay.
  */
-export default async function ImportPage() {
+export default async function ImportPage({
+  searchParams,
+}: {
+  /** `account`: the account to add to, from that account's menu. */
+  searchParams?: Promise<{ account?: string }>;
+}) {
   const session = await getCurrentSession();
   if (!session) redirect("/lock");
   const { userId } = session;
   const isGuest = session.isGuest === true;
 
-  const [t, messages, locale, batches, categories, txExist, currency, tour] = await Promise.all([
-    getTranslations("import"),
-    getMessages(),
-    getLocale(),
-    listImportBatches(userId),
-    listCategoryOptionsAction(),
-    hasTransactions(userId),
-    homeCurrencyOf(userId),
-    // A guest can't upload: their tour ends on the sample data instead.
-    isGuest
-      ? getTour("importGuest", [
-          {},
-          { element: "#import-format-card", side: "bottom" },
-          { element: "#import-sample-card", side: "bottom" },
-        ])
-      : getTour("import", [
-          {},
-          { element: "#import-format-card", side: "bottom" },
-          { element: "#import-upload-card", side: "bottom" },
-          { element: "#import-sample-card", side: "top" },
-        ]),
-  ]);
+  const [t, messages, locale, batches, categories, txExist, currency, accounts, tour] =
+    await Promise.all([
+      getTranslations("import"),
+      getMessages(),
+      getLocale(),
+      listImportBatches(userId),
+      listCategoryOptionsAction(),
+      hasTransactions(userId),
+      homeCurrencyOf(userId),
+      listTransactionTargets(userId),
+      // A guest can't upload: their tour ends on the sample data instead.
+      isGuest
+        ? getTour("importGuest", [
+            {},
+            { element: "#import-format-card", side: "bottom" },
+            { element: "#import-sample-card", side: "bottom" },
+          ])
+        : getTour("import", [
+            {},
+            { element: "#import-format-card", side: "bottom" },
+            { element: "#import-upload-card", side: "bottom" },
+            { element: "#import-sample-card", side: "top" },
+          ]),
+    ]);
   // "YYYY-MM-DD" in the app's zone, so a late evening still says today.
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: APP_TIME_ZONE }).format(new Date());
+
+  const asked = Number((await searchParams)?.account);
+  const initialAccountId = accounts.find((a) => a.id === asked)?.id ?? null;
 
   const sample = (
     <StepCard id="import-sample-card" title={t("sampleTitle")} body={t("sampleBody")}>
@@ -84,7 +95,13 @@ export default async function ImportPage() {
               body={t(isGuest ? "uploadGuest" : "uploadBody")}
               action={<TourButton {...tour} />}
             >
-              {isGuest ? null : <ImportForm />}
+              {isGuest ? null : (
+                <ImportForm
+                  key={initialAccountId}
+                  accounts={accounts}
+                  initialAccountId={initialAccountId}
+                />
+              )}
             </StepCard>
             <StepCard
               id="import-manual-card"
@@ -93,6 +110,9 @@ export default async function ImportPage() {
             >
               {isGuest ? null : (
                 <ManualTransactionForm
+                  key={initialAccountId}
+                  accounts={accounts}
+                  initialAccountId={initialAccountId}
                   categories={categories}
                   locale={locale}
                   currency={currency}

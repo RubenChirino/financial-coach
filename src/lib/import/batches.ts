@@ -24,6 +24,8 @@ export interface ImportBatchRow {
   rowsInserted: number;
   rowsDuplicate: number;
   createdAt: Date;
+  /** The account the user chose for the file; null when the importer picked. */
+  accountName: string | null;
   state: ImportBatchState;
 }
 
@@ -49,9 +51,11 @@ export async function listImportBatches(userId: number): Promise<ImportBatchRow[
       rowsInserted: sql<number>`case when "import_batches"."status" = 'complete' then "import_batches"."rows_inserted" else (select count(*) from "transactions" where "transactions"."import_batch_id" = "import_batches"."id") end`,
       rowsDuplicate: importBatches.rowsDuplicate,
       createdAt: importBatches.createdAt,
+      accountName: accounts.name,
       status: importBatches.status,
     })
     .from(importBatches)
+    .leftJoin(accounts, eq(accounts.id, importBatches.accountId))
     .where(eq(importBatches.userId, userId))
     .orderBy(desc(importBatches.createdAt));
   const now = new Date();
@@ -86,11 +90,46 @@ export interface DeleteResult {
  * batch's, so the set of affected accounts and the new balances come from
  * the same snapshot as the delete (no read before the batch).
  *
+ * An import into an account the user chose is different: its balance isn't
+ * the sum of its rows (the user may have typed it), so what that import did
+ * to it is undone instead (`effect`). Unless a later import put the file's own
+ * figure there: that figure stays, and the first such import takes this one's
+ * effect into its own, so undoing it later goes back to a balance without
+ * either. "Later" is when each one's effect landed (`balance_applied_seq`),
+ * not its id: two imports can finish in the other order.
+ *
  * Then recurring detection runs again (`refreshRecurring`), so no stored
  * subscription keeps an average or a currency taken from the deleted rows.
  */
 export async function deleteImportBatch(userId: number, batchId: number): Promise<DeleteResult> {
-  const [, deleted] = await db.batch([
+  // How far batch "b" moved its account's balance: an "add" by its rows in the
+  // account's currency, a "set" by its recorded delta.
+  const effect = sql`(select case "b"."balance_mode"
+      when 'add' then (
+        select coalesce(sum("t"."amount_cents"), 0) from "transactions" "t"
+          join "accounts" "a" on "a"."id" = "t"."account_id"
+        where "t"."account_id" = "b"."account_id" and "t"."import_batch_id" = "b"."id"
+          and upper("t"."currency") = upper("a"."currency")
+      )
+      when 'set' then coalesce("b"."balance_delta_cents", 0)
+      else 0 end
+    from "import_batches" "b" where "b"."id" = ${batchId} and "b"."user_id" = ${userId})`;
+  // The completed "set" imports into the same account whose figure landed after it.
+  const laterSets = sql`from "import_batches" "later", "import_batches" "b"
+    where "b"."id" = ${batchId} and "b"."user_id" = ${userId}
+      and "later"."account_id" = "b"."account_id" and "later"."balance_mode" = 'set'
+      and "later"."status" = 'complete' and "later"."balance_applied_seq" > "b"."balance_applied_seq"`;
+  const [, , , deleted] = await db.batch([
+    db.run(sql`update "import_batches"
+      set "balance_delta_cents" = coalesce("balance_delta_cents", 0) + ${effect}
+      where "id" = (select "later"."id" ${laterSets} order by "later"."balance_applied_seq" limit 1)`),
+    db.run(sql`update "accounts" set "balance_cents" = "balance_cents" - ${effect}
+      where "accounts"."user_id" = ${userId}
+        and "accounts"."id" = (
+          select "account_id" from "import_batches"
+          where "id" = ${batchId} and "user_id" = ${userId}
+        )
+        and not exists (select 1 ${laterSets})`),
     // The balance is a cached sum — it doesn't follow deleted rows. Qualified
     // names: the subquery's columns must bind to `transactions`, the outer
     // `accounts.id` to the row being updated.
@@ -103,6 +142,10 @@ export async function deleteImportBatch(userId: number, batchId: number): Promis
         and "accounts"."id" in (
           select "transactions"."account_id" from "transactions"
           where "transactions"."user_id" = ${userId} and "transactions"."import_batch_id" = ${batchId}
+        )
+        and not exists (
+          select 1 from "import_batches"
+          where "import_batches"."id" = ${batchId} and "import_batches"."balance_mode" is not null
         )`),
     // The FK is ON DELETE SET NULL, which would orphan the rows rather than
     // remove them — so they are deleted explicitly.

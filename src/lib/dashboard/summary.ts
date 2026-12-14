@@ -309,9 +309,10 @@ export async function getTopCategoriesByMonth(
  * SQL fragment that hides accounts which carry no balance AND no transactions —
  * a freshly-created shell with nothing in it. This is what filters the empty
  * "Imported Transactions" fallback out of the UI once the user has imported
- * to a real (IBAN-keyed) account instead.
+ * to a real (IBAN-keyed) account instead. An account added by hand always
+ * shows: the user made it, maybe empty on purpose, to fill it afterwards.
  */
-export const accountIsVisible = sql`NOT (${accounts.balanceCents} = 0 AND NOT EXISTS (SELECT 1 FROM ${transactions} WHERE ${transactions.accountId} = ${accounts.id}))`;
+export const accountIsVisible = sql`NOT (${accounts.isManual} = 0 AND ${accounts.balanceCents} = 0 AND NOT EXISTS (SELECT 1 FROM ${transactions} WHERE ${transactions.accountId} = ${accounts.id}))`;
 
 /**
  * Net worth: every visible account's balance, each converted from its own
