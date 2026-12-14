@@ -115,6 +115,7 @@ const { llmStateFor } = await import("@/lib/investments/recommendations");
 const { getAdvisorProviderStateAction, grantCloudLlmConsentAction, revokeCloudLlmConsentAction } =
   await import("@/lib/advisor/actions");
 const { updateLlmAction } = await import("@/lib/settings/actions");
+const { cloudConsentState } = await import("./consent-state");
 const { _resetAll } = await import("@/lib/security/rate-limit");
 const { jsPDF } = await import("jspdf");
 
@@ -317,5 +318,50 @@ describe("the grant, when the model changes during it", () => {
       read.mockRestore();
     }
     expect(await row()).toMatchObject({ cloudLlmConsentAt: null, cloudLlmConsentProvider: null });
+  });
+});
+
+describe("the permission control in Settings → AI provider", () => {
+  it("shows B as not allowed while the consent is for A, allows it, then revokes it", async () => {
+    await consentedToAOnB();
+    const before = cloudConsentState(await row());
+    expect(before).toMatchObject({ kind: "needed", ...B });
+
+    // What its dialog sends: the saved model it showed.
+    expect(
+      await grantCloudLlmConsentAction({ provider: before.provider, model: before.model }),
+    ).toEqual({ ok: true });
+    const allowed = cloudConsentState(await row());
+    expect(allowed).toMatchObject({ kind: "allowed", ...B });
+    expect(allowed.kind === "allowed" && allowed.since).toBeInstanceOf(Date);
+    expect((await resolveModelForUser(USER, "chat")).info).toMatchObject(B);
+
+    expect(await revokeCloudLlmConsentAction()).toEqual({ ok: true });
+    expect(cloudConsentState(await row())).toMatchObject({ kind: "needed", ...B });
+    await expect(resolveModelForUser(USER, "chat")).rejects.toBeInstanceOf(CloudConsentRequired);
+    await expect(allowedModelForUser(USER)).rejects.toBeInstanceOf(CloudConsentRequired);
+    expect(sent).toEqual([]);
+  });
+
+  it("asks nothing for a local model, whatever consent is stored", async () => {
+    await fixture.db
+      .update(s.users)
+      .set({ llmProvider: "ollama", llmModel: "llama-test", cloudLlmConsentAt: null })
+      .where(eq(s.users.id, USER));
+    expect(cloudConsentState(await row())).toEqual({
+      kind: "local",
+      provider: "ollama",
+      model: "llama-test",
+    });
+  });
+
+  it("a grant from a Settings page left open on an older model records nothing", async () => {
+    await choose(A);
+    const shown = cloudConsentState(await row());
+    await choose(B);
+    expect(
+      await grantCloudLlmConsentAction({ provider: shown.provider, model: shown.model }),
+    ).toEqual({ ok: false, error: "providerChanged" });
+    expect(cloudConsentState(await row())).toMatchObject({ kind: "needed", ...B });
   });
 });

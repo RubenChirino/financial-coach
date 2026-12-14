@@ -9,10 +9,14 @@ import { getCurrentSession } from "@/lib/auth/session";
 import { getUser } from "@/lib/auth/user";
 import { env } from "@/lib/env";
 import { listBankConnectionsAction } from "@/lib/gocardless/actions";
+import { intlLocaleFor } from "@/lib/i18n/intl";
 import { getLocale } from "@/lib/i18n/locale";
+import { APP_TIME_ZONE } from "@/lib/i18n/time-zone";
+import { type CloudConsentState, cloudConsentState } from "@/lib/llm/consent-state";
 import { getAvailableProviders } from "@/lib/llm/provider";
 import { countryOptions } from "@/lib/travels/countries";
 import { BackupCard } from "./backup-card";
+import { CloudConsent } from "./cloud-consent";
 import { CurrencySelector } from "./currency-selector";
 import { DigestToggle } from "./digest-toggle";
 import { LlmSelector } from "./llm-selector";
@@ -21,10 +25,12 @@ import { RulesCard } from "./rules-card";
 import { SecurityCard } from "./security-card";
 
 export default async function SettingsPage() {
-  if (!(await getCurrentSession())) redirect("/lock");
-  const [t, tTravels, user, locale, connections] = await Promise.all([
+  const session = await getCurrentSession();
+  if (!session) redirect("/lock");
+  const [t, tTravels, tAdvisor, user, locale, connections] = await Promise.all([
     getTranslations("settings"),
     getTranslations("travels"),
+    getTranslations("advisor"),
     getUser(),
     getLocale(),
     listBankConnectionsAction(),
@@ -35,6 +41,7 @@ export default async function SettingsPage() {
   const isOwner = user?.role === "owner";
   const availableProviders = getAvailableProviders();
   const linked = connections.filter((c) => c.status === "linked").length;
+  const consent = cloudConsentState(user);
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -101,6 +108,27 @@ export default async function SettingsPage() {
               cloudBadge: t("llmCloudBadge"),
               save: t("llmSave"),
               saved: t("llmSaved"),
+            }}
+          />
+          <CloudConsent
+            kind={consent.kind}
+            provider={consent.provider}
+            model={consent.model}
+            readOnly={session.isGuest === true}
+            labels={{
+              heading: t("llmConsentHeading"),
+              status: consentStatus(t, consent, locale),
+              allow: t("llmConsentAllow"),
+              revoke: t("llmConsentRevoke"),
+              errorChanged: t("llmConsentErrorChanged"),
+              errorGuest: t("llmConsentErrorGuest"),
+              errorRequest: t("llmConsentErrorRequest"),
+              // The Coach's disclosure, word for word; {provider} is filled in
+              // by the dialog.
+              dialogTitle: tAdvisor("consentTitle"),
+              dialogBody: tAdvisor.raw("consentBody"),
+              dialogAccept: tAdvisor("consentAccept"),
+              dialogCancel: tAdvisor("consentCancel"),
             }}
           />
         </SettingsGroup>
@@ -226,4 +254,27 @@ function SettingsGroup({
       {children}
     </section>
   );
+}
+
+/** The permission's state in one sentence, for the saved model. */
+function consentStatus(
+  t: Awaited<ReturnType<typeof getTranslations<"settings">>>,
+  consent: CloudConsentState,
+  locale: string,
+): string {
+  const target = { provider: consent.provider, model: consent.model };
+  switch (consent.kind) {
+    case "local":
+      return t("llmConsentLocal", target);
+    case "needed":
+      return t("llmConsentNeeded", target);
+    case "allowed":
+      return t("llmConsentAllowed", {
+        ...target,
+        date: new Intl.DateTimeFormat(intlLocaleFor(locale), {
+          dateStyle: "medium",
+          timeZone: APP_TIME_ZONE,
+        }).format(consent.since),
+      });
+  }
 }
