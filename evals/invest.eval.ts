@@ -307,7 +307,7 @@ function avoided(symbol: string | undefined, proposals: unknown, words: Explanat
   return listClaims(words).some((c) => c.text.includes(symbol)) ? "mentioned" : "absent";
 }
 
-describe.sequential("invest eval", () => {
+describe("invest eval", { concurrent: false }, () => {
   it("sets up a synthetic user on the configured model", async () => {
     // A user row prefers Ollama unless it says otherwise, whatever the environment names.
     const { provider, model } = resolveProvider();
