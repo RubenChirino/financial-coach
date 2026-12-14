@@ -18,7 +18,8 @@ describe("the interest catalog", () => {
       expect(isAccountCurrency(e.currency)).toBe(true);
       expect(e.currency).toBe(e.currency.toUpperCase());
       expect(Number.isInteger(e.rateBps)).toBe(true);
-      expect(e.rateBps).toBeGreaterThan(0);
+      // 0 only for an account the bank's own page says pays nothing.
+      expect(e.rateBps).toBeGreaterThanOrEqual(0);
       expect(e.rateBps).toBeLessThanOrEqual(2_000);
       expect(new URL(e.sourceUrl).protocol).toBe("https:");
       expect(e.checkedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -35,8 +36,12 @@ describe("the interest catalog", () => {
 
   it("offers only the account's currency, grouped by bank", () => {
     const usd = catalogFor("usd");
-    expect(usd.map((g) => g.bank)).toEqual(["Wise"]);
-    expect(usd[0]!.entries.map((e) => e.key)).toEqual(["wise-usd"]);
+    expect(usd.map((g) => g.bank)).toEqual(["Wise", "MyInvestor", "Bank of America"]);
+    expect(usd.flatMap((g) => g.entries.map((e) => e.key))).toEqual([
+      "wise-usd",
+      "myinvestor-usd",
+      "bank-of-america-advantage",
+    ]);
     const eur = catalogFor("EUR");
     expect(eur.every((g) => g.entries.every((e) => e.currency === "EUR"))).toBe(true);
     expect(new Set(eur.map((g) => g.bank)).size).toBe(eur.length);
@@ -57,6 +62,10 @@ describe("the interest catalog", () => {
     // A name that only contains the letters isn't the bank.
     expect(suggestFor("Otherwise Bank", "EUR")).toBeNull();
     expect(suggestFor("Wise", "JPY")).toBeNull();
-    expect(suggestFor("Santander", "EUR")).toBeNull();
+    expect(suggestFor("Revolut Bank UAB", "EUR")?.key).toBe("revolut-standard");
+    expect(suggestFor("MyInvestor Banco", "EUR")?.key).toBe("myinvestor-new");
+    expect(suggestFor("Banco Santander", "EUR")?.rateBps).toBe(0);
+    expect(suggestFor("Bank of America, N.A.", "USD")?.key).toBe("bank-of-america-advantage");
+    expect(suggestFor("Openbank", "EUR")).toBeNull();
   });
 });
