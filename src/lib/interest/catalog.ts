@@ -5,9 +5,9 @@
  * Banks change these often and by country, so the form always lets the user
  * edit the rate it fills in and says how old it is.
  *
- * A bank with no official, current rate for its euro accounts (Revolut's
- * published table is for US dollar savings) is left out: a wrong rate is
- * worse than typing the right one.
+ * A bank with no official, current rate for an account is left out: a wrong
+ * rate is worse than typing the right one. A bank whose accounts pay nothing
+ * (Santander, BBVA) is listed at 0 %, which is what its own page says.
  *
  * Product labels live in the messages (`bank.interest.product.<key>`), since
  * conditions such as "new customers" need translating.
@@ -27,7 +27,7 @@ export interface InterestCatalogEntry {
 }
 
 /** When the list as a whole was last checked. */
-export const INTEREST_CATALOG_AS_OF = "2026-12-12";
+export const INTEREST_CATALOG_AS_OF = "2026-12-14";
 
 export const INTEREST_CATALOG: readonly InterestCatalogEntry[] = [
   {
@@ -101,6 +101,119 @@ export const INTEREST_CATALOG: readonly InterestCatalogEntry[] = [
     rateBps: 130,
     sourceUrl: "https://n26.com/en-es/savings-account",
     checkedOn: "2026-12-12",
+  },
+  {
+    key: "revolut-standard",
+    bank: "Revolut",
+    currency: "EUR",
+    rateBps: 115,
+    sourceUrl: "https://www.revolut.com/es-ES/legal/savings-account/",
+    checkedOn: "2026-12-14",
+  },
+  {
+    key: "revolut-premium",
+    bank: "Revolut",
+    currency: "EUR",
+    rateBps: 140,
+    sourceUrl: "https://www.revolut.com/es-ES/legal/savings-account/",
+    checkedOn: "2026-12-14",
+  },
+  {
+    key: "revolut-metal",
+    bank: "Revolut",
+    currency: "EUR",
+    rateBps: 202,
+    sourceUrl: "https://www.revolut.com/es-ES/legal/savings-account/",
+    checkedOn: "2026-12-14",
+  },
+  {
+    key: "revolut-ultra",
+    bank: "Revolut",
+    currency: "EUR",
+    rateBps: 227,
+    sourceUrl: "https://www.revolut.com/es-ES/legal/savings-account/",
+    checkedOn: "2026-12-14",
+  },
+  {
+    key: "myinvestor-new",
+    bank: "MyInvestor",
+    currency: "EUR",
+    rateBps: 250,
+    sourceUrl: "https://myinvestor.es/cuentas-tarjetas/cuentas/",
+    checkedOn: "2026-12-14",
+  },
+  {
+    key: "myinvestor-standard",
+    bank: "MyInvestor",
+    currency: "EUR",
+    rateBps: 30,
+    sourceUrl: "https://myinvestor.es/cuentas-tarjetas/cuentas/",
+    checkedOn: "2026-12-14",
+  },
+  {
+    key: "myinvestor-invest-300",
+    bank: "MyInvestor",
+    currency: "EUR",
+    rateBps: 125,
+    sourceUrl: "https://myinvestor.es/cuentas-tarjetas/cuentas/",
+    checkedOn: "2026-12-14",
+  },
+  {
+    key: "myinvestor-invest-600",
+    bank: "MyInvestor",
+    currency: "EUR",
+    rateBps: 175,
+    sourceUrl: "https://myinvestor.es/cuentas-tarjetas/cuentas/",
+    checkedOn: "2026-12-14",
+  },
+  {
+    key: "myinvestor-invest-900",
+    bank: "MyInvestor",
+    currency: "EUR",
+    rateBps: 250,
+    sourceUrl: "https://myinvestor.es/cuentas-tarjetas/cuentas/",
+    checkedOn: "2026-12-14",
+  },
+  {
+    key: "myinvestor-premium",
+    bank: "MyInvestor",
+    currency: "EUR",
+    rateBps: 260,
+    sourceUrl: "https://myinvestor.es/premium/",
+    checkedOn: "2026-12-14",
+  },
+  {
+    key: "myinvestor-usd",
+    bank: "MyInvestor",
+    currency: "USD",
+    rateBps: 300,
+    sourceUrl: "https://myinvestor.es/cuentas-tarjetas/cuentas-dolares/",
+    checkedOn: "2026-12-14",
+  },
+  {
+    key: "santander-online",
+    bank: "Santander",
+    currency: "EUR",
+    rateBps: 0,
+    sourceUrl:
+      "https://www.bancosantander.es/particulares/cuentas-bancarias/cuenta-online-sin-comisiones/",
+    checkedOn: "2026-12-14",
+  },
+  {
+    key: "bbva-online",
+    bank: "BBVA",
+    currency: "EUR",
+    rateBps: 0,
+    sourceUrl: "https://www.bbva.es/personas/productos/cuentas/cuenta-online-sin-comisiones.html",
+    checkedOn: "2026-12-14",
+  },
+  {
+    key: "bank-of-america-advantage",
+    bank: "Bank of America",
+    currency: "USD",
+    rateBps: 4,
+    sourceUrl: "https://www.bankofamerica.com/deposits/bank-account-interest-rates/",
+    checkedOn: "2026-12-14",
   },
 ];
 
