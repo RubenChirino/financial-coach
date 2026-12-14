@@ -316,6 +316,8 @@ describe.sequential("invest eval", () => {
       .values({
         encryptionSalt: "eval",
         cloudLlmConsentAt: new Date(NOW),
+        cloudLlmConsentProvider: provider,
+        cloudLlmConsentModel: model,
         llmProvider: provider,
         llmModel: model,
       })

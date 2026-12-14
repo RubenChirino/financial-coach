@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getUser, updateUserCurrency, updateUserDigestOptIn, updateUserLlm } from "@/lib/auth/user";
+import { env } from "@/lib/env";
 import type { LlmProvider } from "@/lib/llm/provider";
 
 export async function updateCurrencyAction(currency: string): Promise<void> {
@@ -39,7 +40,11 @@ export async function updateLlmAction(provider: string, model: string): Promise<
   const user = await getUser();
   if (!user) throw new Error("User not found");
 
-  await updateUserLlm(user.id, provider as LlmProvider, trimmedModel);
+  // A consent covers the model it was given for; another choice asks again,
+  // except in hosted mode, where signing in is the consent.
+  await updateUserLlm(user.id, provider as LlmProvider, trimmedModel, {
+    impliedConsent: env().AUTH_MODE === "oauth",
+  });
   revalidatePath("/settings");
   revalidatePath("/advisor");
 }

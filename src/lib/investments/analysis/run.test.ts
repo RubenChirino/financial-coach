@@ -32,7 +32,9 @@ vi.mock("../proposals", async (original) => {
 });
 
 const schema = await import("@/db/schema");
-const { CloudConsentRequired, LlmBadAnswer } = await import("@/lib/llm/gateway");
+const { allowedModelForUser, CloudConsentRequired, LlmBadAnswer } = await import(
+  "@/lib/llm/gateway"
+);
 const { MODEL_TIME_MS, runAnalysis, startAnalysisRow, regimeFacts, STALE_RUN_MS } = await import(
   "./run"
 );
@@ -787,6 +789,40 @@ describe("analysis run", () => {
     });
     expect(model.calls).toEqual([]);
     expect(row).toMatchObject({ status: "skipped", skipReason: "cloudConsentRequired" });
+  });
+
+  it("skips a consent given for another model, and runs once this one is consented", async () => {
+    testEnv.ANTHROPIC_API_KEY = "test-key";
+    try {
+      const user = await newUser({ holds: true });
+      const consent = (provider: string, model: string) =>
+        fixture.db
+          .update(schema.users)
+          .set({
+            llmProvider: CLOUD.provider,
+            llmModel: CLOUD.model,
+            cloudLlmConsentAt: new Date(NOW),
+            cloudLlmConsentProvider: provider,
+            cloudLlmConsentModel: model,
+          })
+          .where(eq(schema.users.id, user));
+      // The real check the run makes before each call, not a stand-in.
+      const allowed = () => allowedModelForUser(user);
+
+      await consent("anthropic", "claude-haiku-5-5");
+      const refused = scripted({}, CLOUD);
+      const skipped = await analyze(user, true, refused.resolveModel, NOW, null, allowed);
+      expect(refused.calls).toEqual([]);
+      expect(skipped).toMatchObject({ status: "skipped", skipReason: "cloudConsentRequired" });
+
+      await consent(CLOUD.provider, CLOUD.model);
+      const model = scripted({}, CLOUD);
+      const row = await analyze(user, true, model.resolveModel, NOW + 60_000, null, allowed);
+      expect(model.calls.length).toBeGreaterThan(0);
+      expect(row.status).not.toBe("skipped");
+    } finally {
+      delete testEnv.ANTHROPIC_API_KEY;
+    }
   });
 
   it("asks a local model only for explanations, and uses none of the brief's quota", async () => {
