@@ -1,6 +1,6 @@
 import "server-only";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import NextAuth, { type DefaultSession } from "next-auth";
 import type { JWT } from "next-auth/jwt";
 import GitHub from "next-auth/providers/github";
@@ -205,10 +205,19 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           token.userId = row.id;
           const target = resolveProvider({ provider: row.llmProvider, model: row.llmModel });
           if (!target.isLocal && !consentCovers(row, target)) {
+            // Only while the stored choice is still the one just read: a
+            // Settings save in between records its own target and consent,
+            // which this stale target must not replace.
             await db
               .update(users)
               .set(impliedConsent(target, new Date()))
-              .where(eq(users.id, row.id));
+              .where(
+                and(
+                  eq(users.id, row.id),
+                  eq(users.llmProvider, row.llmProvider),
+                  eq(users.llmModel, row.llmModel),
+                ),
+              );
           }
         }
       }
