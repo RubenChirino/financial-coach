@@ -5,11 +5,13 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { db } from "@/db/client";
 import { categories, transactions } from "@/db/schema";
 import {
+  allowedModelForUser,
   type LlmHandle,
   type LlmRefusalCode,
   llmRefusalCode,
   resolveModelForUser,
 } from "@/lib/llm/gateway";
+import type { ProviderInfo } from "@/lib/llm/provider";
 import { cleanMerchant, keywordCategory } from "./heuristics";
 import { categorizeWithLlm, type LlmCategorizeResult, MERCHANTS_PER_CALL } from "./llm";
 import {
@@ -393,6 +395,12 @@ async function runLlmStep(
 
   const calls = chunk(ctx.groups, MERCHANTS_PER_CALL);
   for (const [i, call] of calls.entries()) {
+    // The handle was checked when it was resolved. A revoke or a model change
+    // in Settings during the run must stop the calls after it too.
+    if (i > 0 && !llm.info.isLocal) {
+      const stop = await stillAllowed(ctx.userId, llm.info);
+      if (stop) return skip(calls.slice(i).flat(1), stop);
+    }
     let answers: Map<number, LlmCategorizeResult>;
     try {
       result.llmCalls++;
@@ -411,6 +419,21 @@ async function runLlmStep(
     result.errors += applied.unanswered;
     const [first, ...rest] = applied.statements;
     if (first) await db.batch([first, ...rest]);
+  }
+}
+
+/**
+ * Null while `userId` may still send to `info`; otherwise why not: their
+ * consent no longer covers it, or they chose another model since.
+ */
+async function stillAllowed(userId: number, info: ProviderInfo): Promise<LlmSkipReason | null> {
+  try {
+    const now = await allowedModelForUser(userId);
+    return now.provider === info.provider && now.model === info.model ? null : "unavailable";
+  } catch (err) {
+    const code = llmRefusalCode(err);
+    if (code) return code;
+    throw err;
   }
 }
 
