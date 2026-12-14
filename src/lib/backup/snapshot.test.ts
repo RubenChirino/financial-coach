@@ -1,13 +1,16 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { createClient } from "@libsql/client";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/db-fixture";
 
 const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client, localDbPath: null }));
 
-const { backupName, backupsToPrune, KEEP_BACKUPS, writeBackup } = await import("./snapshot");
+const { backupName, backupsToPrune, dropSessions, KEEP_BACKUPS, vacuumInto, writeBackup } =
+  await import("./snapshot");
 const { decryptBackup } = await import("./envelope");
 const { deriveAppSubkey } = await import("@/lib/crypto");
 
@@ -66,6 +69,35 @@ describe("backups", () => {
     expect((await fs.readdir(backups)).filter((n) => n.startsWith("."))).toEqual([]);
 
     expect(await writeBackup(now, dbPath, key)).toMatchObject({ pruned: 0, skipped: "exists" });
+  });
+
+  it("leaves every session out of the copy, and out of a restored file", async () => {
+    await fixture.client.execute("INSERT INTO users (encryption_salt) VALUES ('salt')");
+    const [user] = (await fixture.client.execute("SELECT max(id) AS id FROM users")).rows;
+    await fixture.client.execute({
+      sql: "INSERT INTO sessions (token_hash, user_id, wrapped_key, created_at, last_activity_at) VALUES ('h', ?, 'w', 0, 0)",
+      args: [user?.id ?? 0],
+    });
+    const sessionsIn = async (file: string) => {
+      const copy = createClient({ url: pathToFileURL(file).href });
+      try {
+        return (await copy.execute("SELECT count(*) AS n FROM sessions")).rows[0]?.n;
+      } finally {
+        copy.close();
+      }
+    };
+
+    // A snapshot: a restore of it opens nothing until someone unlocks.
+    const snap = path.join(dir, "snap.db");
+    await vacuumInto(snap);
+    expect(await sessionsIn(snap)).toBe(0);
+
+    // A file that still has sessions (a backup from before this) loses them.
+    const old = path.join(dir, "old.db");
+    await fixture.client.execute({ sql: "VACUUM INTO ?", args: [old] });
+    expect(await sessionsIn(old)).toBe(1);
+    await dropSessions(old);
+    expect(await sessionsIn(old)).toBe(0);
   });
 
   it("skips a remote database, which has no local file", async () => {

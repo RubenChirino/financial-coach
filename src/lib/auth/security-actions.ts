@@ -2,23 +2,23 @@
 
 import { and, eq, type SQL } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { users } from "@/db/schema";
 import { CryptoError, derivePinKek, generateSalt, wrapDataKey } from "@/lib/crypto";
 import { env } from "@/lib/env";
+import { SESSION_COOKIE } from "./constants";
 import { pinKeySource, readDataKey } from "./keys";
 import { getPersonForUnlock, isOwner } from "./people";
 import { checkPin, pinVerifier } from "./pin";
 import { confirmOwnPin } from "./pin-confirm";
 import {
-  clearSessionCookie,
   getCurrentSession,
   getUnlockedSession,
-  replaceSessionsIfPinHash,
+  revokeOtherSessionsIfPinHash,
   sessionIsOpen,
-  setSessionCookie,
 } from "./session";
 import { getUser } from "./user";
 import { deletePerson, wipeLocalInstallation } from "./wipe";
@@ -50,9 +50,9 @@ function madeFor(formData: FormData, userId: number): boolean {
  *   2. Unwrap the data key with the current PIN's KEK (a legacy user's data
  *      key is the one derived from the current PIN).
  *   3. One batch: set the new PIN hash, salt and wrapped key — guarded by the
- *      old PIN hash — then replace this user's sessions with a new one. The
- *      session statements are guarded by the new hash, so if a concurrent
- *      change won, nothing in the batch applies.
+ *      old PIN hash — then end this user's other sessions. That statement is
+ *      guarded by the new hash, so if a concurrent change won, nothing in the
+ *      batch applies.
  */
 export async function changePinAction(formData: FormData): Promise<SecurityActionResult> {
   const session = await getCurrentSession();
@@ -108,10 +108,14 @@ export async function changePinAction(formData: FormData): Promise<SecurityActio
 
 /**
  * Store a new PIN for `user`: new salt and verifier, the same data key
- * re-wrapped under the new PIN's KEK, `must_change_pin` cleared, and this
- * user's sessions replaced by one new session (cookie set). One batch,
- * guarded on the old verifier (and `stillValid`, when given): if a
- * concurrent change won, nothing applies and this returns false.
+ * re-wrapped under the new PIN's KEK, `must_change_pin` cleared, and every
+ * other session of this user ended. One batch, guarded on the old verifier
+ * (and `stillValid`, when given): if a concurrent change won, nothing applies
+ * and this returns false.
+ *
+ * The session making the change keeps its token, so the response sets no
+ * cookie: one that did could arrive after someone else signed in from another
+ * tab and replace their session with this one.
  */
 async function storeNewPin(
   user: { id: number; encryptionSalt: string; pinHash: string },
@@ -126,7 +130,8 @@ async function storeNewPin(
     derivePinKek(newPin, env().APP_SECRET, user.encryptionSalt),
     user.id,
   );
-  const next = replaceSessionsIfPinHash(user.id, dataKey, newPinHash);
+  const keep = (await cookies()).get(SESSION_COOKIE)?.value;
+  if (!keep) return false;
   const [changed] = await db.batch([
     db
       .update(users)
@@ -139,12 +144,9 @@ async function storeNewPin(
       })
       .where(and(eq(users.id, user.id), eq(users.pinHash, user.pinHash), stillValid))
       .returning({ id: users.id }),
-    next.revoke,
-    next.insert,
+    revokeOtherSessionsIfPinHash(user.id, keep, newPinHash),
   ]);
-  if (changed.length === 0) return false;
-  await setSessionCookie(next.token);
-  return true;
+  return changed.length > 0;
 }
 
 /**
@@ -218,10 +220,10 @@ export async function deleteAllDataAction(formData: FormData): Promise<SecurityA
   const pinError = await confirmOwnPin(session.userId, String(formData.get("pin") ?? ""));
   if (pinError) return { ok: false, error: pinError };
 
-  // No longer the owner by the time it ran: nothing was deleted.
+  // No longer the owner by the time it ran: nothing was deleted. Every session
+  // is gone with it; the cookie stays (see `setSessionCookie`).
   if (!(await wipeLocalInstallation(session.userId))) return { ok: false, error: "ownerOnly" };
 
-  await clearSessionCookie();
   redirect("/onboarding");
 }
 
@@ -249,7 +251,6 @@ export async function deleteMyProfileAction(formData: FormData): Promise<Securit
       const stillOwner = await isOwner(session.userId);
       return { ok: false, error: stillOwner ? "transferOwnershipFirst" : "notAuthenticated" };
     }
-    await clearSessionCookie();
     redirect("/onboarding");
   }
 
@@ -258,6 +259,7 @@ export async function deleteMyProfileAction(formData: FormData): Promise<Securit
     const nowOwner = await isOwner(session.userId);
     return { ok: false, error: nowOwner ? "transferOwnershipFirst" : "notAuthenticated" };
   }
-  await clearSessionCookie();
+  // Their sessions went with them. The cookie stays (see `setSessionCookie`): a
+  // response that cleared it could sign out someone who signed in since.
   redirect("/lock");
 }

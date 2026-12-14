@@ -278,9 +278,15 @@ function AnalysisBar({
   async function allowAndRun() {
     setGranting(true);
     try {
-      const res = await grantCloudLlmConsentAction();
+      const { provider, model } = view.llm;
+      const res = await grantCloudLlmConsentAction({ provider, model });
       if (!res.ok) {
         toast.error({ title: errorText(res.error ?? "unknown") });
+        // Another model by now: show the current one before asking again.
+        if (res.error === "providerChanged") {
+          setConsentOpen(false);
+          router.refresh();
+        }
         return;
       }
       setConsented(true);

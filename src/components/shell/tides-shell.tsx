@@ -4,6 +4,12 @@ import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect } from "react";
 import { onOtherPerson } from "@/lib/auth/person-channel";
+import {
+  guardPersonRequests,
+  leaveForLock,
+  leaveIfStale,
+  PERSON_ATTRIBUTE,
+} from "@/lib/auth/person-guard";
 import type { SettingsCards } from "@/lib/command/static";
 import type { BellInsight } from "@/lib/insights/bell";
 import { AmbientBackdrop } from "./ambient-backdrop";
@@ -12,6 +18,9 @@ import { Rail, TabBar } from "./hub-nav";
 import { hubFor, visibleHubs } from "./hubs";
 import type { ProfileAccount } from "./profile-sheet";
 import { TopBar } from "./top-bar";
+
+// Before hydration: every request this page sends names its person.
+guardPersonRequests();
 
 export interface TidesShellProps {
   appName: string;
@@ -57,11 +66,25 @@ export function TidesShell({
     if (personId === undefined) return;
     // Another tab switched person: leave this one's data behind, client state
     // included. The lock screen sends a signed-in person on to the app.
-    return onOtherPerson(personId, () => window.location.assign("/lock"));
+    const stop = onOtherPerson(personId, leaveForLock);
+    // Listening first, then checking: a switch that finished before this page
+    // hydrated (or while it sat in the back/forward cache, or hidden) sent its
+    // message to no one, but it did set the person cookie.
+    leaveIfStale();
+    const recheck = () => void (document.visibilityState === "visible" && leaveIfStale());
+    window.addEventListener("pageshow", recheck);
+    document.addEventListener("visibilitychange", recheck);
+    return () => {
+      stop();
+      window.removeEventListener("pageshow", recheck);
+      document.removeEventListener("visibilitychange", recheck);
+    };
   }, [personId]);
 
+  const personAttribute = personId === undefined ? {} : { [PERSON_ATTRIBUTE]: String(personId) };
+
   return (
-    <div data-hub={hub} className="relative isolate min-h-dvh text-ink-1">
+    <div data-hub={hub} {...personAttribute} className="relative isolate min-h-dvh text-ink-1">
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:bg-brand focus:px-4 focus:py-2 focus:text-callout focus:font-semibold focus:text-brand-ink"

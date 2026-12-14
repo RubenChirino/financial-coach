@@ -1786,6 +1786,7 @@
         "recommendation_not_found": "Esa recomendación ya no existe.",
         "recommendation_not_active": "Esa recomendación ya no está activa.",
         "cloudConsentRequired": "El modelo de IA en la nube necesita tu permiso primero.",
+        "providerChanged": "Tu modelo de IA cambió desde que se cargó esta página. Revísalo e inténtalo de nuevo.",
         "alert_not_found": "Esa alerta ya no existe o es de otro instrumento.",
         "alert_not_open": "Esa alerta ya no está abierta.",
         "proposal_not_found": "Esa propuesta ya no está pendiente.",
@@ -1910,9 +1911,7 @@
         "invoice": {
           "consent": {
             "title": "¿Usar {provider} para leer la factura?",
-            "titleGeneric": "¿Usar tu modelo de IA en la nube para leer la factura?",
             "body": "Para rellenar el formulario enviaré a {provider} ({model}) la factura: el texto de un PDF con los números de cuenta y de tarjeta, emails, números de identificación, teléfonos y direcciones ocultos, o la imagen o el PDF escaneado tal cual. Solo se lee para rellenar este formulario y no se guarda.\n\nEste permiso cubre todas las funciones de IA en la nube de la app.",
-            "bodyGeneric": "Para rellenar el formulario enviaré a tu modelo de IA en la nube la factura: el texto de un PDF con los números de cuenta y de tarjeta, emails, números de identificación, teléfonos y direcciones ocultos, o la imagen o el PDF escaneado tal cual. Solo se lee para rellenar este formulario y no se guarda.\n\nEste permiso cubre todas las funciones de IA en la nube de la app.",
             "cancel": "Ahora no",
             "accept": "Permitir y leer"
           },

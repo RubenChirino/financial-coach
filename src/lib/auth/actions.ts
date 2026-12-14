@@ -35,6 +35,7 @@ import {
   destroySession,
   enterGuestMode,
   getCurrentSession,
+  getUnlockedSession,
   setSessionCookie,
 } from "./session";
 import { userExists } from "./user";
@@ -109,7 +110,7 @@ export async function setupPinAction(formData: FormData): Promise<ActionResult> 
   if (!created) return { ok: false, error: "alreadySetup" };
 
   const token = await createSession(created.userId, created.encryptionKey);
-  await setSessionCookie(token);
+  await setSessionCookie(token, created.userId);
   await setProfileCookie(created.userId);
   await setLocale(language);
 
@@ -201,7 +202,7 @@ export async function unlockWithPinAction(formData: FormData): Promise<UnlockRes
   // The PIN changed since it was checked: the old one opens nothing.
   const token = await createSessionIfPinHash(user.id, encryptionKey, pinHash);
   if (!token) return { ok: false, error: "wrongPin" };
-  await setSessionCookie(token);
+  await setSessionCookie(token, user.id);
   await setProfileCookie(user.id);
   // Each person reads the app in their own language.
   if (isLocale(user.language)) await setLocale(user.language);
@@ -235,32 +236,44 @@ export async function lockAction(): Promise<void> {
 
   // OAuth-mode sign-out goes through Auth.js so it can clear the JWT cookie
   // and (in providers that support it) the upstream session. PIN-mode
-  // sign-out destroys our DB session row and clears `fc_session`.
+  // sign-out destroys our DB session row and leaves the cookie, which then
+  // opens nothing: a response that cleared it could arrive after someone else
+  // signed in from another tab and sign them out too.
   if (env().AUTH_MODE === "oauth") {
     const { signOut } = await import("./oauth-config");
     await signOut({ redirectTo: "/lock" });
     return;
   }
 
-  const store = await cookies();
-  const token = store.get(SESSION_COOKIE)?.value;
-  await destroySession(token);
-  await clearSessionCookie();
+  await endOwnSession();
   redirect("/lock");
 }
 
 /**
  * "Switch person" (local mode): end this session and forget nothing else.
  * Unlike `lockAction` it doesn't redirect: the client then loads the lock
- * screen afresh, so no client state of this person outlives the switch.
+ * screen afresh (on the list of people, `?pick=1`), so no client state of
+ * this person outlives the switch.
+ *
+ * Only the session the request came with ends, and no cookie changes: the
+ * response could arrive after someone else signed in from another tab, and
+ * must not sign them out (see `setSessionCookie`).
  */
 export async function switchPersonAction(): Promise<void> {
   if (env().AUTH_MODE === "oauth") return;
+  await endOwnSession();
+}
+
+/**
+ * End the session this request came with, only if it belongs to the person
+ * the page was rendered for (`getUnlockedSession` checks both, on this
+ * request's own cookie). A page left open for someone else, whose request
+ * arrives with a newer sign-in's cookie, ends nothing.
+ */
+async function endOwnSession(): Promise<void> {
+  if (!(await getUnlockedSession())) return;
   const store = await cookies();
   await destroySession(store.get(SESSION_COOKIE)?.value);
-  await clearSessionCookie();
-  // Open the picker on the list, not on this person's PIN pad.
-  store.delete(PROFILE_COOKIE);
 }
 
 /**
