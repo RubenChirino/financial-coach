@@ -28,7 +28,7 @@ import { db } from "@/db/client";
 import { users } from "@/db/schema";
 import { env } from "@/lib/env";
 import { consumeQuota } from "@/lib/security/rate-limit";
-import { needsCloudConsent, type ProviderInfo, resolveProvider } from "./provider";
+import { consentCovers, type ProviderInfo, resolveProvider } from "./provider";
 import type { LlmUsage } from "./usage";
 
 /**
@@ -40,9 +40,9 @@ import type { LlmUsage } from "./usage";
  * which guarantees, for every call:
  *
  *  - **Provider choice** — the user's stored provider/model is used.
- *  - **Consent** — a cloud provider is refused with `CloudConsentRequired`
- *    until the user has opted in (`users.cloud_llm_consent_at`). Local Ollama
- *    needs no consent.
+ *  - **Consent** — a cloud model is refused with `CloudConsentRequired`
+ *    unless the user consented to that exact provider and model
+ *    (`users.cloud_llm_consent_*`). Local Ollama needs no consent.
  *  - **Quota** — each purpose has a per-user window and a per-operation call
  *    budget; going over raises `LlmRateLimited`.
  *
@@ -524,12 +524,10 @@ export async function modelInfoForUser(userId: number): Promise<ProviderInfo> {
  * provider the user has left or whose consent they took back. Uses no quota.
  *
  * @throws CloudConsentRequired when the provider is not local and the user has
- *   not consented.
+ *   not consented to this provider and model.
  */
 export async function allowedModelForUser(userId: number): Promise<ProviderInfo> {
-  const user = await modelChoice(userId);
-  if (needsCloudConsent(user)) throw new CloudConsentRequired();
-  return resolveProvider({ provider: user.llmProvider, model: user.llmModel });
+  return consentedTarget(await modelChoice(userId));
 }
 
 async function modelChoice(userId: number) {
@@ -538,6 +536,8 @@ async function modelChoice(userId: number) {
       llmProvider: users.llmProvider,
       llmModel: users.llmModel,
       cloudLlmConsentAt: users.cloudLlmConsentAt,
+      cloudLlmConsentProvider: users.cloudLlmConsentProvider,
+      cloudLlmConsentModel: users.cloudLlmConsentModel,
     })
     .from(users)
     .where(eq(users.id, userId))
@@ -547,24 +547,36 @@ async function modelChoice(userId: number) {
 }
 
 /**
+ * The target `user`'s choice resolves to, checked against the one they
+ * consented to: a consent for another provider or model (given before a
+ * Settings change, say) does not cover this one.
+ *
+ * @throws CloudConsentRequired when the target is a cloud model the user has
+ *   not consented to.
+ */
+function consentedTarget(user: Awaited<ReturnType<typeof modelChoice>>): ProviderInfo {
+  const info = resolveProvider({ provider: user.llmProvider, model: user.llmModel });
+  if (!info.isLocal && !consentCovers(user, info)) throw new CloudConsentRequired();
+  return info;
+}
+
+/**
  * Resolve the model `userId` may use for `purpose`.
  *
  * Order matters: consent is checked before the quota, so a refused call does
  * not use up the window, and both run before any model is built.
  *
  * @throws CloudConsentRequired when the provider is not local and the user has
- *   not consented.
+ *   not consented to this provider and model.
  * @throws LlmRateLimited when the purpose's window is used up.
  */
 export async function resolveModelForUser(userId: number, purpose: LlmPurpose): Promise<LlmHandle> {
-  const user = await modelChoice(userId);
-  if (needsCloudConsent(user)) throw new CloudConsentRequired();
+  const info = consentedTarget(await modelChoice(userId));
 
   const policy = POLICY[purpose];
   const quota = consumeQuota(`llm:${purpose}:${userId}`, policy.limit, policy.windowMs);
   if (!quota.allowed) throw new LlmRateLimited(quota.resetInMs);
 
-  const info = resolveProvider({ provider: user.llmProvider, model: user.llmModel });
   const model = languageModelFor(info, purpose);
 
   let calls = 0;

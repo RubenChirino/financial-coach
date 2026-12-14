@@ -113,7 +113,15 @@ export const users = sqliteTable(
       .notNull()
       .default("ollama"),
     llmModel: text("llm_model").notNull().default("qwen2.5:14b-instruct-q4_K_M"),
+    /**
+     * Consent to send (redacted) data to a cloud model: when it was given and
+     * the exact provider and model it was given for (as `resolveProvider`
+     * resolved them). It covers that target only; another one asks again.
+     * All three are set together, or all NULL.
+     */
     cloudLlmConsentAt: integer("cloud_llm_consent_at", { mode: "timestamp_ms" }),
+    cloudLlmConsentProvider: text("cloud_llm_consent_provider"),
+    cloudLlmConsentModel: text("cloud_llm_consent_model"),
     // Home base for the Travels feature: anything spent in a different country is
     // a "trip". Inferred from the user's most frequent transaction location and
     // confirmed/edited by the user; null until set. `homeCountry` is an ISO-3166

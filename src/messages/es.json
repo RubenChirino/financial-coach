@@ -971,7 +971,7 @@
     "deleteChat": "Eliminar",
     "confirmDelete": "¿Eliminar esta conversación? Esta acción no se puede deshacer.",
     "consentTitle": "¿Enviar resumen a una IA en la nube?",
-    "consentBody": "Para responder usaré {provider}. Solo se envían resúmenes agregados (totales por categoría, presupuestos), con nombres de comercios anónimos y sin números de cuenta ni movimientos individuales.\n\nPuedes revocar este permiso en cualquier momento desde Ajustes.",
+    "consentBody": "Para responder usaré {provider}. Solo se envían resúmenes agregados (totales por categoría, presupuestos), con nombres de comercios anónimos y sin números de cuenta ni movimientos individuales.\n\nEste permiso es solo para este modelo: si eliges otro en Ajustes, se volverá a pedir. Puedes revocarlo en cualquier momento desde Ajustes.",
     "consentAccept": "Entiendo, continuar",
     "consentCancel": "Ahora no",
     "errorRequest": "No se pudo contactar con la IA. Inténtalo de nuevo.",
@@ -1925,7 +1925,7 @@
         "invoice": {
           "consent": {
             "title": "¿Usar {provider} para leer la factura?",
-            "body": "Para rellenar el formulario enviaré a {provider} ({model}) la factura: el texto de un PDF con los números de cuenta y de tarjeta, emails, números de identificación, teléfonos y direcciones ocultos, o la imagen o el PDF escaneado tal cual. Solo se lee para rellenar este formulario y no se guarda.\n\nEste permiso cubre todas las funciones de IA en la nube de la app.",
+            "body": "Para rellenar el formulario enviaré a {provider} ({model}) la factura: el texto de un PDF con los números de cuenta y de tarjeta, emails, números de identificación, teléfonos y direcciones ocultos, o la imagen o el PDF escaneado tal cual. Solo se lee para rellenar este formulario y no se guarda.\n\nEste permiso cubre todas las funciones de IA en la nube de la app, solo para este modelo: si eliges otro en Ajustes, se volverá a pedir.",
             "cancel": "Ahora no",
             "accept": "Permitir y leer"
           },
@@ -2198,7 +2198,7 @@
           "doneFailed": "El análisis falló. Se mantienen los planes anteriores.",
           "consent": {
             "title": "¿Usar {provider} para el análisis?",
-            "body": "Para el análisis enviaré a {provider} ({model}): las reglas del nivel y los planes, tus respuestas del perfil de inversor, totales redondeados (invertido, dinero nuevo, mensual, día a día, ahorros, fondo de emergencia y deudas), tus posiciones en porcentajes, tus decisiones recientes sobre sugerencias anteriores y datos de mercado y titulares públicos. Nunca se envían nombres de cuentas, notas ni importes exactos.\n\nUn análisis completo hace unas 25 peticiones, que {provider} cobra en tu cuenta. Al terminar, la app muestra una estimación del coste si conoce el precio del modelo.\n\nEste permiso cubre todas las funciones de IA en la nube de la app. Puedes revocarlo en cualquier momento desde Ajustes.",
+            "body": "Para el análisis enviaré a {provider} ({model}): las reglas del nivel y los planes, tus respuestas del perfil de inversor, totales redondeados (invertido, dinero nuevo, mensual, día a día, ahorros, fondo de emergencia y deudas), tus posiciones en porcentajes, tus decisiones recientes sobre sugerencias anteriores y datos de mercado y titulares públicos. Nunca se envían nombres de cuentas, notas ni importes exactos.\n\nUn análisis completo hace unas 25 peticiones, que {provider} cobra en tu cuenta. Al terminar, la app muestra una estimación del coste si conoce el precio del modelo.\n\nEste permiso cubre todas las funciones de IA en la nube de la app, solo para este modelo: si eliges otro en Ajustes, se volverá a pedir. Puedes revocarlo en cualquier momento desde Ajustes.",
             "cancel": "Cancelar",
             "withoutModel": "Analizar sin IA",
             "accept": "Permitir y analizar"
