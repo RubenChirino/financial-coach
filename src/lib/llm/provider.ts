@@ -161,16 +161,22 @@ function cloud(provider: Exclude<LlmProvider, "ollama">, model: string): Provide
   return { provider, model, isLocal: false };
 }
 
-/**
- * True when using these preferences would send data to a cloud provider the
- * user has not consented to. The gateway refuses such calls; UI code uses this
- * to decide whether to show the consent prompt.
- */
-export function needsCloudConsent(user: {
-  llmProvider: string | null;
-  llmModel: string | null;
+/** A person's stored consent to cloud models (see `users.cloud_llm_consent_*`). */
+export interface CloudConsent {
   cloudLlmConsentAt: Date | null;
-}): boolean {
-  const info = resolveProvider({ provider: user.llmProvider, model: user.llmModel });
-  return !info.isLocal && user.cloudLlmConsentAt == null;
+  cloudLlmConsentProvider: string | null;
+  cloudLlmConsentModel: string | null;
+}
+
+/**
+ * Whether `consent` was given for exactly `info`'s provider and model. A
+ * consent for another target (chosen before a Settings change, or resolved
+ * from another env default) covers nothing here.
+ */
+export function consentCovers(consent: CloudConsent, info: ProviderInfo): boolean {
+  return (
+    consent.cloudLlmConsentAt != null &&
+    consent.cloudLlmConsentProvider === info.provider &&
+    consent.cloudLlmConsentModel === info.model
+  );
 }
