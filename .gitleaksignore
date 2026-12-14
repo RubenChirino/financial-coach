@@ -3,3 +3,9 @@
 
 # A fake API key in a provider test ("test-key-123456"), since shortened.
 0c74c7c971036050d198979f2c6974c98a4a6d7b:src/lib/investments/providers/eodhd.test.ts:generic-api-key:8
+
+# Interest catalog product ids in src/lib/interest/catalog.ts (MyInvestor's
+# monthly-investment tiers), not secrets: a stable id per bank product.
+477520ff0d28f82a60d83a507b496a34283270bb:src/lib/interest/catalog.ts:generic-api-key:154
+477520ff0d28f82a60d83a507b496a34283270bb:src/lib/interest/catalog.ts:generic-api-key:162
+477520ff0d28f82a60d83a507b496a34283270bb:src/lib/interest/catalog.ts:generic-api-key:170
