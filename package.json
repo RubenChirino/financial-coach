@@ -81,7 +81,7 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@vitest/ui": "^4.1.12",
+    "@vitest/ui": "^5.1.2",
     "drizzle-kit": "^0.31.11",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
