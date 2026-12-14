@@ -173,11 +173,21 @@ export async function barOnOrAfter(listingId: number, day: string): Promise<Stor
   return row ?? null;
 }
 
-export async function latestBarDay(listingId: number): Promise<string | null> {
+/** The newest day the provider's bars reach; with `usable`, leaving out the ones that can't be real. */
+export async function latestBarDay(
+  listingId: number,
+  { usable = false }: { usable?: boolean } = {},
+): Promise<string | null> {
   const [row] = await db
     .select({ day: sql<string | null>`max(${investPriceBars.day})` })
     .from(investPriceBars)
-    .where(and(eq(investPriceBars.listingId, listingId), eq(investPriceBars.source, "provider")));
+    .where(
+      and(
+        eq(investPriceBars.listingId, listingId),
+        eq(investPriceBars.source, "provider"),
+        usable ? eq(investPriceBars.badBar, false) : undefined,
+      ),
+    );
   return row?.day ?? null;
 }
 

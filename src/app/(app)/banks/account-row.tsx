@@ -1,10 +1,22 @@
 "use client";
 
-import { Check, Ellipsis, ListMinus, Loader2, Pencil, Trash2 } from "lucide-react";
+import {
+  Check,
+  Ellipsis,
+  FileUp,
+  ListMinus,
+  Loader2,
+  Pencil,
+  Percent,
+  PiggyBank,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState, useTransition } from "react";
+import { InterestRateSheet } from "@/components/accounts/interest-rate-sheet";
 import { Sparkline } from "@/components/charts/sparkline";
 import { AccountBalance } from "@/components/converted-amount";
 import { Delta } from "@/components/money/delta";
@@ -21,6 +33,7 @@ import { setAccountPurposeAction } from "@/lib/accounts/manual";
 import type { InstitutionGroup } from "@/lib/dashboard/summary";
 import { formatRate } from "@/lib/format/percent";
 import type { AccountRow as HomeAccountRow } from "@/lib/home/account-groups";
+import { monthlyEstimate } from "@/lib/interest/accrual";
 import { cn } from "@/lib/utils";
 import { ManualAccountForm } from "./manual-account-form";
 
@@ -35,6 +48,8 @@ const itemClass =
 interface Props {
   account: Account;
   trend: HomeAccountRow["trend"];
+  /** The linked bank, to suggest its interest rate; null for other accounts. */
+  institutionName?: string | null;
   intlLocale: string;
   /** Guests can't change anything, so the menu is left out. */
   readOnly: boolean;
@@ -44,7 +59,13 @@ interface Props {
  * One account: its balance and last 30 days, a link to its transactions, and
  * a menu to say what the money is for, edit it or delete it.
  */
-export function AccountRow({ account, trend, intlLocale, readOnly }: Props) {
+export function AccountRow({
+  account,
+  trend,
+  institutionName = null,
+  intlLocale,
+  readOnly,
+}: Props) {
   const { id, name, balanceCents, currency } = account;
   const router = useRouter();
   const confirm = useConfirm();
@@ -53,6 +74,7 @@ export function AccountRow({ account, trend, intlLocale, readOnly }: Props) {
   const t = useTranslations("bank");
   const [pending, start] = useTransition();
   const [editing, setEditing] = useState(false);
+  const [settingRate, setSettingRate] = useState(false);
   const isMoney = MONEY_KINDS.has(account.kind);
   const purpose = account.purpose ?? "spending";
   const href = `/transactions?accountId=${id}`;
@@ -90,7 +112,7 @@ export function AccountRow({ account, trend, intlLocale, readOnly }: Props) {
   }
 
   return (
-    <li className="flex items-center">
+    <li id={`account-${id}`} className="flex items-center">
       <ListRow
         href={href}
         className="min-w-0 flex-1"
@@ -132,6 +154,26 @@ export function AccountRow({ account, trend, intlLocale, readOnly }: Props) {
                 <ListMinus aria-hidden />
                 {t("viewTransactions")}
               </Link>
+              {account.kind === "property" || account.kind === "vehicle" ? null : (
+                <>
+                  <Link href={`/import?account=${id}#import-manual-card`} className={itemClass}>
+                    <Plus aria-hidden />
+                    {t("row.addTransaction")}
+                  </Link>
+                  <Link href={`/import?account=${id}#import-upload-card`} className={itemClass}>
+                    <FileUp aria-hidden />
+                    {t("row.importFile")}
+                  </Link>
+                </>
+              )}
+              {isMoney ? (
+                <InterestItems
+                  id={id}
+                  hasRate={account.interestRateBps !== null}
+                  hasOverview={account.hasInterestHistory}
+                  onSetRate={() => setSettingRate(true)}
+                />
+              ) : null}
               {account.isManual ? (
                 <MenuButton onClick={() => setEditing(true)}>
                   <Pencil aria-hidden />
@@ -146,6 +188,13 @@ export function AccountRow({ account, trend, intlLocale, readOnly }: Props) {
           </PopoverContent>
         </Popover>
       )}
+      {settingRate ? (
+        <InterestRateSheet
+          account={account}
+          institutionName={institutionName}
+          onClose={() => setSettingRate(false)}
+        />
+      ) : null}
       {editing ? (
         <ManualAccountForm
           currency={currency}
@@ -154,6 +203,35 @@ export function AccountRow({ account, trend, intlLocale, readOnly }: Props) {
         />
       ) : null}
     </li>
+  );
+}
+
+/** A money account's interest: its overview, once it has or had a rate, and setting the rate. */
+function InterestItems({
+  id,
+  hasRate,
+  hasOverview,
+  onSetRate,
+}: {
+  id: number;
+  hasRate: boolean;
+  hasOverview: boolean;
+  onSetRate: () => void;
+}) {
+  const t = useTranslations("bank.interest");
+  return (
+    <>
+      {hasOverview ? (
+        <Link href={`/banks?interest=${id}`} replace scroll={false} className={itemClass}>
+          <PiggyBank aria-hidden />
+          {t("open")}
+        </Link>
+      ) : null}
+      <MenuButton onClick={onSetRate}>
+        <Percent aria-hidden />
+        {hasRate ? t("change") : t("set")}
+      </MenuButton>
+    </>
   );
 }
 
@@ -199,7 +277,7 @@ function Details({ account: a, intlLocale }: { account: Account; intlLocale: str
       </span>
     );
   }
-  return [
+  const facts = [
     a.ibanLast4 ? `•• ${a.ibanLast4}` : null,
     // A bank or cash account says what its money is for; the rest what they are.
     a.kind === "bank" || a.kind === "cash"
@@ -208,6 +286,30 @@ function Details({ account: a, intlLocale }: { account: Account; intlLocale: str
   ]
     .filter(Boolean)
     .join(" · ");
+  const rate = a.kind === "bank" || a.kind === "cash" ? a.interestRateBps : null;
+  if (rate === null) return facts;
+  const monthly = monthlyEstimate(a.balanceCents, rate);
+  return (
+    <span className="block whitespace-normal">
+      {`${facts} · ${t("row.rate", { rate: formatRate(rate, intlLocale) })}`}
+      {monthly > 0 ? (
+        <>
+          {" · "}
+          <span className="whitespace-nowrap text-gain">
+            {"≈ "}
+            <Money
+              cents={monthly}
+              currency={a.currency}
+              intlLocale={intlLocale}
+              convert={false}
+              signDisplay="always"
+            />
+            {t("interest.perMonth")}
+          </span>
+        </>
+      ) : null}
+    </span>
+  );
 }
 
 function Trend({ values }: { values: readonly number[] }) {

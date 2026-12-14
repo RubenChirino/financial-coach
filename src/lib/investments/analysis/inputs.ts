@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, lte, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   type InvestSettingsRow,
@@ -13,10 +13,12 @@ import {
 import { getInvestorProfile } from "@/lib/opportunities/profile";
 import type { InvestorProfile } from "@/lib/opportunities/profile-types";
 import type { UniverseItem } from "../baseline";
-import { type Cma, resolveCma } from "../cma";
-import { addDays } from "../exchanges";
+import { type Cma, liveReturns, resolveCma } from "../cma";
+import { addDays, localDay, quoteStands } from "../exchanges";
 import { type FxTable, loadFxTable } from "../fx";
 import { defaultSleeve } from "../instruments";
+import { type MacroSnapshot, macroSnapshot } from "../macro/lines";
+import { loadMacro } from "../macro/store";
 import { loadSizingInputs, sizingSettingsOf } from "../money";
 import { type CurrentHolding, DEFAULT_ORDER_RULES, type OrderRules } from "../orders";
 import { getPortfolio, type HoldingView, type PortfolioView } from "../portfolio";
@@ -70,11 +72,18 @@ export interface AnalysisInputs {
   holdingsValueCents: number;
   universe: UniverseListing[];
   orderRules: OrderRules;
+  /** The broker those rules are from; null with none, or several and no buy yet. */
+  brokerName: string | null;
+  /** Latest macro values (rates, inflation, spreads); empty without data. */
+  macro: MacroSnapshot;
   fx: FxTable;
 }
 
-/** The latest good close per listing. SQLite takes the bare `close` from the max-day row. */
-async function latestCloses(): Promise<Map<number, { day: string; close: number }>> {
+/**
+ * The latest good close per listing up to `today`, the same ones that value the
+ * portfolio. SQLite takes the bare `close` from the max-day row.
+ */
+async function latestCloses(today: string): Promise<Map<number, { day: string; close: number }>> {
   const rows = await db
     .select({
       listingId: investPriceBars.listingId,
@@ -82,18 +91,26 @@ async function latestCloses(): Promise<Map<number, { day: string; close: number 
       close: investPriceBars.close,
     })
     .from(investPriceBars)
-    .where(eq(investPriceBars.badBar, false))
+    .where(and(eq(investPriceBars.badBar, false), lte(investPriceBars.day, today)))
     .groupBy(investPriceBars.listingId);
   return new Map(rows.map((r) => [r.listingId, { day: r.day, close: r.close }]));
 }
 
-/** The newer of the stored quote and the last close. */
+/**
+ * The newer of the stored quote and the last close; the close once the quote's
+ * day is over on the exchange. The same rule values the portfolio.
+ */
 export function currentPrice(
   quote: { price: number | null; at: Date | null },
   close: { day: string; close: number } | undefined,
+  clock: { timezone: string; now: number },
 ): { price: number | null; day: string | null } {
-  const quoteDay = quote.at ? quote.at.toISOString().slice(0, 10) : null;
-  if (quote.price !== null && (!close || (quoteDay !== null && quoteDay >= close.day))) {
+  const quoteDay = quote.at ? localDay(quote.at.getTime(), clock.timezone) : null;
+  const today = localDay(clock.now, clock.timezone);
+  if (
+    quote.price !== null &&
+    (!close || (quoteDay !== null && quoteStands(quoteDay, close.day, today)))
+  ) {
     return { price: quote.price, day: quoteDay };
   }
   if (close) return { price: close.close, day: close.day };
@@ -104,12 +121,14 @@ export async function loadUniverse(
   home: string,
   heldListings: ReadonlySet<number>,
   today: string,
+  now: number = Date.now(),
 ): Promise<{ universe: UniverseListing[]; fx: FxTable }> {
   const rows = await db
     .select({
       listingId: investListings.id,
       symbol: investListings.symbol,
       exchange: investListings.exchange,
+      timezone: investListings.timezone,
       quoteCurrency: investListings.quoteCurrency,
       newsQuery: investListings.newsQuery,
       investable: investListings.investable,
@@ -135,7 +154,7 @@ export async function loadUniverse(
     })
     .from(investListings)
     .innerJoin(investSecurities, eq(investListings.securityId, investSecurities.id));
-  const closes = await latestCloses();
+  const closes = await latestCloses(today);
   const fx = await loadFxTable(
     new Set([home, ...rows.map((r) => r.quoteCurrency)]),
     addDays(today, -30),
@@ -143,7 +162,11 @@ export async function loadUniverse(
   const universe = rows.map((r): UniverseListing => {
     const rate =
       r.quoteCurrency === home ? 1 : (fx.rate(r.quoteCurrency, home, today)?.rate ?? null);
-    const now = currentPrice({ price: r.lastPrice, at: r.lastPriceAt }, closes.get(r.listingId));
+    const current = currentPrice(
+      { price: r.lastPrice, at: r.lastPriceAt },
+      closes.get(r.listingId),
+      { timezone: r.timezone, now },
+    );
     return {
       listingId: r.listingId,
       securityId: r.securityId,
@@ -168,7 +191,7 @@ export async function loadUniverse(
         investable: r.investable,
         status: r.status,
         exchange: r.exchange,
-        lastPrice: now.price,
+        lastPrice: current.price,
       }),
       held: heldListings.has(r.listingId),
       exchange: r.exchange,
@@ -177,10 +200,10 @@ export async function loadUniverse(
       newsQuery: r.newsQuery,
       metadataSource: r.metadataSource,
       investable: r.investable,
-      price: now.price,
-      priceDay: now.day,
+      price: current.price,
+      priceDay: current.day,
       fxToHome: rate,
-      unitPriceCents: now.price !== null && rate !== null ? now.price * rate * 100 : null,
+      unitPriceCents: current.price !== null && rate !== null ? current.price * rate * 100 : null,
     };
   });
   return { universe, fx };
@@ -210,7 +233,9 @@ export function currentHoldings(portfolio: PortfolioView): CurrentHolding[] {
 }
 
 /** The rules of the only broker, or of the one used for the latest buy; whole units otherwise. */
-async function orderRulesFor(userId: number): Promise<OrderRules> {
+async function brokerFor(
+  userId: number,
+): Promise<{ orderRules: OrderRules; brokerName: string | null }> {
   const brokers = await db
     .select()
     .from(investBrokers)
@@ -226,9 +251,15 @@ async function orderRulesFor(userId: number): Promise<OrderRules> {
     broker = brokers.find((b) => b.id === last?.brokerId);
   }
   return broker
-    ? { fractional: broker.fractional, minOrderCents: broker.minOrderCents }
-    : DEFAULT_ORDER_RULES;
+    ? {
+        orderRules: { fractional: broker.fractional, minOrderCents: broker.minOrderCents },
+        brokerName: broker.name,
+      }
+    : { orderRules: DEFAULT_ORDER_RULES, brokerName: null };
 }
+
+/** Days of macro history read: the year the snapshot's ranges cover, and a margin. */
+const MACRO_DAYS = 400;
 
 export async function loadAnalysisInputs(
   userId: number,
@@ -236,19 +267,21 @@ export async function loadAnalysisInputs(
   preloaded: { portfolio?: PortfolioView } = {},
 ): Promise<AnalysisInputs> {
   const today = new Date(now).toISOString().slice(0, 10);
-  const [home, settings, profile, portfolio, orderRules] = await Promise.all([
+  const [home, settings, profile, portfolio, broker, macroPoints] = await Promise.all([
     homeCurrencyOf(userId),
     getInvestSettings(userId),
     getInvestorProfile(userId),
-    preloaded.portfolio ?? getPortfolio(userId),
-    orderRulesFor(userId),
+    preloaded.portfolio ?? getPortfolio(userId, undefined, now),
+    brokerFor(userId),
+    loadMacro(addDays(today, -MACRO_DAYS)),
   ]);
   const sizing = computeSizing(
     await loadSizingInputs(userId, home, profile, sizingSettingsOf(settings, home)),
   );
   const heldListings = new Set(portfolio.holdings.map((h) => h.listingId));
-  const { universe, fx } = await loadUniverse(home, heldListings, today);
+  const { universe, fx } = await loadUniverse(home, heldListings, today, now);
   const holdings = currentHoldings(portfolio);
+  const macro = macroSnapshot(macroPoints, today);
   return {
     userId,
     home,
@@ -259,12 +292,13 @@ export async function loadAnalysisInputs(
     tierChoice: profileToTier(profile, settings?.preferredTier ?? null),
     sizing,
     allowSells: settings?.allowSells ?? false,
-    cma: resolveCma(settings?.cmaJson, settings?.inflationBps),
+    cma: resolveCma(settings?.cmaJson, settings?.inflationBps, liveReturns(macro, home)),
     portfolio,
     holdings,
     holdingsValueCents: holdings.reduce((s, h) => s + h.valueCents, 0),
     universe,
-    orderRules,
+    ...broker,
+    macro,
     fx,
   };
 }

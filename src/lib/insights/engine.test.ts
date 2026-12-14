@@ -325,6 +325,17 @@ describe("amounts in another currency", () => {
     expect(await low(31)).toEqual([]); // ¥5 can't be compared with €100
   });
 
+  it("don't warn about an account added by hand until it has held something", async () => {
+    offline();
+    const addTx = await setUp(37, 0, "EUR");
+    await fixture.db.update(accounts).set({ isManual: true }).where(eq(accounts.userId, 37));
+    const low = async () =>
+      (await computeInsights(37, "en", MARCH_20)).filter((i) => i.kind === "low_balance");
+    expect(await low()).toEqual([]);
+    await addTx(-500, "EUR", MARCH_20);
+    expect(await low()).toHaveLength(1);
+  });
+
   it("round a minimum overspend down", async () => {
     const { budgets, categories } = await import("@/db/schema");
     offline();

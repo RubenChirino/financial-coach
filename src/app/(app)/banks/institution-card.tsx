@@ -81,6 +81,7 @@ export function InstitutionCard({
             key={a.id}
             account={a}
             trend={trends.get(a.id) ?? null}
+            institutionName={g.source === "bank" ? g.institutionName : null}
             intlLocale={intlLocale}
             readOnly={readOnly}
           />

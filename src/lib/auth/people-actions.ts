@@ -17,8 +17,10 @@ import {
   PersonNameSchema,
   personNameKey,
   provisionPinUser,
+  transferOwnership,
 } from "./people";
 import { confirmOwnPin } from "./pin-confirm";
+import { resetPersonPin } from "./reset-pin";
 import { getCurrentSession, type SessionData } from "./session";
 import { deletePerson } from "./wipe";
 
@@ -183,8 +185,66 @@ export async function removePersonAction(formData: FormData): Promise<PeopleActi
     )
     .limit(1);
   if (!target) return { ok: false, error: "notFound" };
-  await deletePerson(target.id);
+  // Ownership moved while this ran: nothing was deleted.
+  if (!(await deletePerson(target.id, { removedBy: guard.session.userId }))) {
+    return { ok: false, error: "tryAgain" };
+  }
 
   revalidatePath("/settings");
+  return { ok: true, id };
+}
+
+/**
+ * Give a member who forgot their PIN a new one (`resetPersonPin`): they keep
+ * their history, lose their bank connections and stored provider keys, and
+ * choose their own PIN on the next unlock. Needs the owner's own PIN. The
+ * owner's own PIN is changed in Security, never here.
+ */
+export async function resetPersonPinAction(formData: FormData): Promise<PeopleActionResult> {
+  const guard = await ownerSession();
+  if ("error" in guard) return { ok: false, error: guard.error };
+  const id = parseId(formData.get("id"));
+  if (id === null) return { ok: false, error: "notFound" };
+  if (id === guard.session.userId) return { ok: false, error: "cannotResetSelf" };
+
+  const pin = String(formData.get("newPin") ?? "");
+  if (!NewPinSchema.safeParse(pin).success) return { ok: false, error: "invalidPin" };
+  if (pin !== String(formData.get("confirm") ?? "")) return { ok: false, error: "mismatch" };
+
+  const pinError = await confirmOwnPin(guard.session.userId, String(formData.get("pin") ?? ""));
+  if (pinError) return { ok: false, error: pinError };
+
+  const outcome = await resetPersonPin({ ownerId: guard.session.userId, targetId: id, pin });
+  if (outcome === "notFound") return { ok: false, error: "notFound" };
+  // Their PIN changed, or ownership moved, while this ran: nothing applied.
+  if (outcome === "changed") return { ok: false, error: "tryAgain" };
+
+  revalidatePath("/settings");
+  return { ok: true, id };
+}
+
+/**
+ * Hand ownership to a member, who must have chosen their own PIN. The owner
+ * becomes a member: this is how an owner leaves, or stops being the one who
+ * manages the install. Needs the owner's own PIN.
+ */
+export async function transferOwnershipAction(formData: FormData): Promise<PeopleActionResult> {
+  const guard = await ownerSession();
+  if ("error" in guard) return { ok: false, error: guard.error };
+  const id = parseId(formData.get("id"));
+  if (id === null) return { ok: false, error: "notFound" };
+  if (id === guard.session.userId) return { ok: false, error: "alreadyOwner" };
+
+  const target = await getPersonForUnlock(id);
+  if (!target) return { ok: false, error: "notFound" };
+  if (target.mustChangePin) return { ok: false, error: "pinNotChosen" };
+
+  const pinError = await confirmOwnPin(guard.session.userId, String(formData.get("pin") ?? ""));
+  if (pinError) return { ok: false, error: pinError };
+
+  if (!(await transferOwnership(guard.session.userId, id))) {
+    return { ok: false, error: "tryAgain" };
+  }
+  revalidatePath("/", "layout");
   return { ok: true, id };
 }

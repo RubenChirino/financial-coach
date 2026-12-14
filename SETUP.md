@@ -214,11 +214,11 @@ Open [http://127.0.0.1:3000](http://127.0.0.1:3000) in your browser.
 ### Create your PIN
 
 The app will walk you through:
-1. **Welcome screen** → click Continue
-2. **Language** → pick Spanish or English
-3. **PIN** → choose a 6+ digit PIN and confirm it
+1. **Language** → pick Spanish or English
+2. **Your name** → how you appear if you add other people later
+3. **PIN** → choose a 4-digit PIN and confirm it
 
-> Your PIN locks the app. It's combined with `APP_SECRET` to derive the at-rest encryption key. **Pick something you won't forget** — there's no reset. (But if you do forget, see [Troubleshooting → "I forgot my PIN"](#i-forgot-my-pin).)
+> Your PIN locks the app. It's combined with `APP_SECRET` to derive the at-rest encryption key. You are the app's **owner**, and **nobody can reset the owner's PIN**: pick something you won't forget. (If you do forget, see [Troubleshooting → "I forgot my PIN"](#i-forgot-my-pin).)
 
 After the PIN step you land on the empty dashboard. From here you can connect a bank (section 6) or explore the UI with no data.
 
@@ -241,6 +241,22 @@ pnpm start:prod
 ```
 
 The app's scripts never install on their own. If you skip this step, `pnpm start:prod` and `pnpm dev` stop with `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN` (see [Troubleshooting](#err_pnpm_verify_deps_before_run-when-starting)). The one-click launchers run the install for you.
+
+### Several people on one computer
+
+Up to eight people can share one install, each with their own name, PIN and money; nobody sees anyone else's.
+
+- **Add someone:** as the owner, open **Settings → People → Add a person**, choose their name, language and a PIN for their first unlock. The first time they unlock, they choose their own PIN.
+- **Unlocking:** the lock screen asks who you are, then for your PIN. To hand the computer over, open your profile (the avatar at the top) → **Switch person**.
+- **A member forgot their PIN:** the owner opens **Settings → People**, presses the key icon next to them and gives them a new PIN. They keep their history, but their bank connections are removed: they link their banks again, and the app asks which new account continues which old one. The app stops using the old bank permission but can't withdraw it, so it ends on its own date, or sooner if they end it from their bank's app. They choose their own PIN on the next unlock.
+- **Handing over:** the owner can make a member the owner (the crown icon) and becomes a member. This is how the owner leaves: after that, they can delete their own profile in **Settings → Security**.
+- **Only the owner** manages people, downloads or restores the backup (which holds everyone's data) and deletes all data.
+
+> The separation between people is enforced by the app. Amounts and descriptions are not encrypted in the database file, so whoever can read `data/` on this computer can read everyone's money, and the owner can reach a member's profile by resetting their PIN (the member would notice). It suits a household; people who don't trust each other should each run their own copy. Details: [docs/security.md](docs/security.md#people-on-one-install).
+
+> Once more than one person uses the app, never go back to an older version of the project: older versions assume a single person and would show or delete everyone's data.
+
+Theme, reduced motion and the privacy blur are remembered per browser, not per person.
 
 ---
 
@@ -566,9 +582,11 @@ If you're on the fixed build and still seeing it: make sure your browser allows 
 
 ### I forgot my PIN
 
-There's no "reset password" — that's the security model. Your only options:
+**If you're a member** (someone else added you): ask the owner to give you a new PIN from **Settings → People**. You keep your history; you link your banks again. See [Several people on one computer](#several-people-on-one-computer).
 
-1. **Delete everything and start over**: remove the `data/` folder and `.env.local`, then redo [step 4b](#4b-create-your-envlocal-file) onwards. You'll lose all cached transactions and categorization, but you can re-sync from your bank.
+**If you're the owner**, nobody can reset your PIN — that's the security model. Your only options:
+
+1. **Delete everything and start over**: remove the `data/` folder and `.env.local`, then redo [step 4b](#4b-create-your-envlocal-file) onwards. This deletes **every person's** data, not just yours. You'll lose all cached transactions and categorization, but you can re-sync from your bank.
 2. **Restore from backup** if you kept one (the `.env.local` + the `data/` folder together).
 
 ### The app asks for GoCardless consent on every sync

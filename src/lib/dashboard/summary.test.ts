@@ -3,6 +3,7 @@ import { createTestDb } from "@/test/db-fixture";
 
 // Replace the real db before importing summary.ts.
 const fixture = await createTestDb();
+await fixture.client.execute("INSERT INTO users (id, encryption_salt) VALUES (1, 's'), (2, 's')");
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 
 const { accounts, categories, institutions, investFxRates, requisitions, transactions } =

@@ -32,6 +32,7 @@
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
     "eval:invest": "vitest run --config vitest.eval.config.ts",
+    "backtest:invest": "tsx --conditions=react-server scripts/backtest-invest.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:studio": "drizzle-kit studio",

@@ -55,6 +55,8 @@ export interface SessionData {
   encryptionKey: Buffer;
   createdAt: number;
   lastActivityAt: number;
+  /** The session row this came from; none for an OAuth user, whose session is a JWT. */
+  tokenHash?: string;
   /** True for an ephemeral, read-only "try it" guest session (OAuth mode). */
   isGuest?: boolean;
   /**
@@ -159,6 +161,11 @@ function pinIsCurrent(userId: number, pinHash: string): SQL {
   return sql`exists (select 1 from "users" where "users"."id" = ${userId} and "users"."pin_hash" = ${pinHash})`;
 }
 
+/** True (in SQL) while this session is still open: not signed out, revoked or reset away. */
+export function sessionIsOpen(tokenHash: string): SQL {
+  return sql`exists (select 1 from "sessions" where "sessions"."token_hash" = ${tokenHash})`;
+}
+
 /** Insert a session only if `condition` holds when the statement runs. */
 function insertSessionIf(values: ReturnType<typeof newSession>["values"], condition: SQL) {
   const at = values.createdAt.getTime();
@@ -251,6 +258,7 @@ export async function getSessionByToken(token: string | undefined): Promise<Sess
     encryptionKey,
     createdAt: row.createdAt.getTime(),
     lastActivityAt: activityAt,
+    tokenHash,
     ...(found.mustChangePin ? { mustChangePin: true } : {}),
   };
 }

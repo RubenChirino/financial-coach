@@ -256,7 +256,8 @@
       "samePin": "Choose a different PIN from the one you were given.",
       "failed": "Your PIN couldn't be saved. Try again.",
       "back": "Start again"
-    }
+    },
+    "forgotMember": "Ask {owner} to give you a new one, from Settings → People. You keep your history; you'll need to link your banks again."
   },
   "dashboard": {
     "title": "Dashboard",
@@ -914,7 +915,7 @@
     "viewTransactions": "View transactions",
     "zeroInsertedHint": "These transactions look like ones you already have. If they are new, turn on “Import duplicates too” and try again.",
     "accountTitle": "Add an account by hand",
-    "accountSubtitle": "With a name and a balance: day to day, emergency fund, savings, or a debt you're paying off.",
+    "accountSubtitle": "With a name and a balance, or empty to fill it later: day to day, emergency fund, savings, or a debt you're paying off.",
     "accountAdd": "Add account",
     "accountAddDebt": "Add a debt",
     "accountGuest": "Guest mode is read-only. Sign in to add your own accounts.",
@@ -941,7 +942,23 @@
     "historyResetAllHint": "Also your import list. Your accounts stay.",
     "headerMissing": "Missing columns: {columns}.",
     "uploadGuest": "Sign in to import a file: guest mode is read-only.",
-    "historyDeleteRunning": "“{name}” is still importing. This takes it off the list and deletes any transactions it has added so far. It can't be undone."
+    "historyDeleteRunning": "“{name}” is still importing. This takes it off the list and deletes any transactions it has added so far. It can't be undone.",
+    "targetLabel": "Account",
+    "targetAuto": "Automatic",
+    "targetAutoHint": "Uses the account number in the file. Without one, everything goes to “Imported Transactions”.",
+    "targetChosenHint": "Every transaction in the file goes into this account. They must be in {currency}.",
+    "targetBankHint": "Your bank sets this account's balance, so adding transactions here won't change it.",
+    "manualTargetHint": "It also updates this account's balance.",
+    "manualTargetAutoHint": "Goes to “Imported Transactions”. Choose an account to add it there.",
+    "updateBalanceLabel": "Update the account's balance",
+    "updateBalanceOnHint": "Uses the balance in the file if it has one. If not, adds its transactions to the current balance.",
+    "updateBalanceOnLoanHint": "Adds its transactions to what's owed. A balance stated in the file isn't used.",
+    "updateBalanceOffHint": "The balance stays as it is. Right when it already includes these transactions.",
+    "invalidAccountError": "That account no longer exists. Choose another one.",
+    "currencyMismatchError": "The file has transactions in a different currency from the account's. Choose an account in that currency, or Automatic to split them by currency.",
+    "accountChangedError": "That account changed while this was being saved: check its currency and try again.",
+    "importUndoneError": "This import was undone from the history before it finished. Nothing was added.",
+    "historyInto": "into {name}"
   },
   "advisor": {
     "title": "AI Coach",
@@ -1157,6 +1174,16 @@
       "removeConfirm": "Remove {name}",
       "save": "Save",
       "cancel": "Cancel",
+      "reset": "New PIN",
+      "resetLabel": "Give {name} a new PIN",
+      "resetWarning": "For when {name} forgot their PIN. They keep their transactions, goals, chats and investments, but their bank connections and stored provider keys are removed: they'll link their banks again. They're signed out, and choose their own PIN the next time they unlock.",
+      "newPinLabel": "New PIN for {name}",
+      "resetConfirm": "Set the new PIN",
+      "transfer": "Make owner",
+      "transferLabel": "Make {name} the owner",
+      "transferWarning": "{name} becomes the owner: they manage who uses this app, and download or restore the backup of everyone's data. You become a member and can't undo this yourself.",
+      "transferConfirm": "Make {name} the owner",
+      "transferNeedsPin": "{name} has to choose their own PIN first, the next time they unlock.",
       "errors": {
         "generic": "Something went wrong. Try again.",
         "notAvailable": "This isn't available here.",
@@ -1174,7 +1201,11 @@
         "cannotRemoveSelf": "You can't remove yourself.",
         "wrongPin": "Your PIN is incorrect.",
         "lockedOut": "Too many tries. Wait a moment and try again.",
-        "pinNotConfigured": "Your account has no PIN."
+        "pinNotConfigured": "Your account has no PIN.",
+        "cannotResetSelf": "Change your own PIN in Security.",
+        "tryAgain": "Something changed meanwhile. Check and try again.",
+        "alreadyOwner": "You're already the owner.",
+        "pinNotChosen": "They have to choose their own PIN first."
       }
     }
   },
@@ -1219,7 +1250,10 @@
       "ratePlaceholder": "e.g. 19.9",
       "minPaymentLabel": "Minimum monthly payment",
       "errorRate": "Enter an interest rate between 0 and 100%.",
-      "errorMinPayment": "Enter a valid minimum payment."
+      "errorMinPayment": "Enter a valid minimum payment.",
+      "errorInterestRate": "Enter an interest rate between 0 and 100%.",
+      "emptyBalanceHint": "Leave it empty to start at zero. You can then import a file or add transactions to this account.",
+      "errorCurrencyInUse": "This account already has transactions, so its currency can't change."
     },
     "connectionDeleted": "Bank connection removed",
     "connectionDeleteBody": "{name} will stop syncing. You can reconnect any time from Settings → Bank.",
@@ -1366,7 +1400,9 @@
       "purposeAria": "What {name} is for",
       "purposeError": "Couldn't change what this account is for. Try again.",
       "edit": "Edit account",
-      "menu": "Options for {name}"
+      "menu": "Options for {name}",
+      "addTransaction": "Add a transaction",
+      "importFile": "Import a file"
     },
     "accountsTitle": "Accounts",
     "accountsSubtitle": "What you have and what you owe, bank by bank.",
@@ -1395,7 +1431,64 @@
       "imported": "Imported from a file"
     },
     "syncPartial": "{count, plural, =0 {Some accounts didn’t sync} one {# new transaction, but some accounts failed} other {# new transactions, but some accounts failed}}",
-    "consentDaysLeft": "{days, plural, one {# day of bank permission left} other {# days of bank permission left}}"
+    "consentDaysLeft": "{days, plural, one {# day of bank permission left} other {# days of bank permission left}}",
+    "interest": {
+      "legend": "Interest",
+      "bankLabel": "Bank",
+      "bankOther": "Other bank / not listed",
+      "rateLabel": "Rate (% a year)",
+      "ratePlaceholder": "0.00",
+      "hint": "Optional. The yearly rate (AER) this account pays; leave it empty if it pays none.",
+      "bankHint": "{bank}'s rate as of {date}. Banks change rates, so edit it if yours is different.",
+      "source": "Source",
+      "product": {
+        "wise-eur": "Interest (EUR)",
+        "wise-usd": "Interest (USD)",
+        "wise-gbp": "Interest (GBP)",
+        "trade-republic-new": "New customers, up to €20,000 until 1 Mar 2027 (Spain)",
+        "trade-republic-standard": "Standard rate",
+        "bunq-bonus": "Bonus rate (new savers, up to €100,000)",
+        "bunq-starting": "Starting rate",
+        "n26-standard": "Instant Savings (Standard, Smart, Go)",
+        "n26-metal": "Instant Savings (Metal)"
+      },
+      "sheetTitle": "Interest rate",
+      "sheetHint": "What {name} earns a year. The app estimates the interest from it; your balance stays as your bank reports it.",
+      "errorInterestRate": "Enter an interest rate between 0 and 100%.",
+      "errorGeneric": "Couldn't save the rate. Try again.",
+      "cancel": "Cancel",
+      "save": "Save",
+      "open": "Interest overview",
+      "set": "Set interest rate",
+      "change": "Change interest rate",
+      "perMonth": "/mo",
+      "title": "Interest overview",
+      "returnsIn": "Returns in {period}",
+      "since": "Returns since {date}",
+      "soFar": "So far",
+      "expected": "expected",
+      "earnedSoFar": "Earned so far",
+      "next12": "Next 12 months",
+      "thisMonth": "This month",
+      "scopeLabel": "Period",
+      "monthly": "Monthly",
+      "yearly": "Yearly",
+      "allTime": "All time",
+      "currentRate": "Current rate",
+      "noRate": "None",
+      "ratePct": "{rate}%",
+      "sourceLabel": "Rate from",
+      "fromList": "{bank}'s published rate",
+      "typedAt": "Entered by you ({bank})",
+      "typed": "Entered by you",
+      "nextMonths": "Next {count} months",
+      "note": "Estimated from this account's balance history and its rate, counted from the day the rate was set. Hatched bars are expected. Interest isn't added to your balance; your bank's statement has the exact amount.",
+      "notePartial": "This account's balance in {currency} isn't known before {date}, so earlier days aren't counted.",
+      "noteApproximate": "Some past balances were worked out from transactions, so those months are approximate.",
+      "summaryTitle": "Interest",
+      "summaryNote": "Estimates from the rates you set and today's balances.",
+      "unconverted": "{count, plural, one {# account has} other {# accounts have}} no exchange rate yet and {count, plural, one {is} other {are}} left out of the totals."
+    }
   },
   "goals": {
     "title": "Goals",
@@ -2050,7 +2143,7 @@
         },
         "analysis": {
           "none": "No analysis has run yet. Each tier shows a live preview of its rules-based plan.",
-          "ok": "Last analysis {when}, refined by {model}.",
+          "ok": "Last analysis {when}, with {model}.",
           "okRules": "Last analysis {when}.",
           "skipped": "Last analysis {when}, without the AI model. {reason}",
           "failed": "The last analysis ({when}) failed. The plans shown are from before it.",
@@ -2059,6 +2152,8 @@
             "llm_off": "You ran it without the AI model.",
             "cloudConsentRequired": "The cloud AI model needs your permission first.",
             "rateLimited": "The AI model's hourly limit was reached. Try again later.",
+            "model_changed": "You chose another AI model while it was running. Run it again to use the new one.",
+            "out_of_time": "The AI model was too slow to finish in time. A faster model can complete the analysis.",
             "llm_unavailable": "The AI model didn't answer. Check that it's running, then try again.",
             "build_emergency_fund_first": "There's nothing to invest yet: the emergency fund comes first.",
             "insufficient_data": "There isn't enough transaction history yet to size an amount.",
@@ -2069,23 +2164,27 @@
           "run": "Run analysis",
           "runAgain": "Run again",
           "running": "Analyzing…",
-          "runningHint": "This can take a few minutes. You can leave the page; it keeps going.",
+          "runningHint": "This can take from a few minutes to about an hour, depending on the AI model. You can leave the page; it keeps going.",
           "steps": {
             "market_data": "Updating prices and market data…",
             "news": "Reading recent headlines…",
-            "conservative": "Reviewing the Conservative plan…",
-            "moderate": "Reviewing the Moderate plan…",
-            "aggressive": "Reviewing the Aggressive plan…",
+            "brief": "Reading the state of the market…",
+            "research": "Researching funds and companies…",
+            "optimize": "Calculating the plans…",
+            "explain": "Writing the explanations…",
+            "critic": "Checking every claim…",
             "saving": "Saving the plans…"
           },
           "modelLocal": "AI model: {model}, running on this computer.",
           "modelCloud": "AI model: {model} from {provider}, in the cloud.",
+          "usage": "The AI model answered {calls, plural, one {# request} other {# requests}} ({tokens} tokens).",
+          "usageCost": "The AI model answered {calls, plural, one {# request} other {# requests}} ({tokens} tokens): about {cost} at list prices.",
           "done": "Analysis finished.",
           "doneSkipped": "Analysis finished without the AI model.",
           "doneFailed": "The analysis failed. The previous plans are kept.",
           "consent": {
             "title": "Use {provider} for the analysis?",
-            "body": "To refine the plans I'll send {provider} ({model}): the tier rules, your investor profile answers, rounded totals (invested, new money, monthly), your holdings as percentages, and public market data and headlines. Account names, notes and exact amounts are never sent.\n\nThis permission covers every cloud AI feature in the app. You can revoke it anytime in Settings.",
+            "body": "For the analysis I'll send {provider} ({model}): the tier rules and the plans, your investor profile answers, rounded totals (invested, new money, monthly, day-to-day, savings, emergency fund and debts), your holdings as percentages, your recent decisions on past suggestions, and public market data and headlines. Account names, notes and exact amounts are never sent.\n\nA full analysis makes about 25 requests, which {provider} bills to your account. The app shows an estimate of the cost afterwards when it knows the model's price.\n\nThis permission covers every cloud AI feature in the app. You can revoke it anytime in Settings.",
             "cancel": "Cancel",
             "withoutModel": "Run without AI",
             "accept": "Allow and run"
@@ -2097,17 +2196,25 @@
           "saved": "Saved {when}",
           "origin": {
             "baseline": "Rules-based",
-            "llm": "AI-refined"
+            "quant": "Optimized",
+            "llm": "AI-informed",
+            "llmWords": "Optimized, explained by AI"
           },
           "previewNote": "A live preview of the rules-based plan. Run an analysis to save it, so the app remembers what it recommended and how it went.",
           "originNote": {
             "baseline": "Picked by fixed rules: one low-cost fund for each part of the mix.",
-            "llm": "The AI model adjusted the rules-based plan within the tier's limits; code checked every weight and number."
+            "quant": "The app started from the rules-based plan and checked it against risk, trend and company data, changing it only where they gave a reason and within the tier's limits. No AI model took part. This weighs evidence; it doesn't predict markets."
+          },
+          "aiNote": {
+            "views": "The AI model gave its opinion on the funds and companies, and the app counted it as one weak signal next to risk, trend and company data. The app alone set every weight, within the tier's limits. The explanations are the model's; any sentence with a number had to cite the app's data. This weighs evidence; it doesn't predict markets.",
+            "words": "The app calculated this plan and set every weight; the AI model only wrote the explanations, and any sentence with a number had to cite the app's data. This weighs evidence; it doesn't predict markets.",
+            "weights": "The AI model adjusted the plan the app calculated, within the tier's limits; code checked every weight and number."
           },
           "continuity": "What changed:",
           "modelNote": {
-            "prompt_too_long": "In the last analysis, this tier's data didn't fit in the AI model's context, so the plan shown was kept. A larger model or a higher INVEST_LLM_NUM_CTX would help.",
-            "invalid_answer": "In the last analysis, the AI model's answer for this tier failed the checks even after two corrections, so the plan shown was kept."
+            "prompt_too_long": "In the last analysis, this tier's data didn't fit in the AI model's context, so it wrote no explanation for it. The plan itself doesn't depend on that. A larger model or a higher INVEST_LLM_NUM_CTX would help.",
+            "invalid_answer": "In the last analysis, the AI model's explanation for this tier didn't pass the checks, so it was left out. The plan itself doesn't depend on that.",
+            "interrupted": "In the last analysis, the AI model stopped answering partway through, so this tier's explanation may be missing, shorter or older. The plan itself doesn't depend on that. You can run the analysis again."
           },
           "missing": "No suitable fund was found for: {sleeves}. That share is kept as cash for now.",
           "empty": "None of the instruments the app knows can be recommended for this tier yet, so the whole plan is cash for now."
@@ -2160,6 +2267,8 @@
             "long": "Long term"
           },
           "picked": "Chosen by rules: {reasons}.",
+          "optimized": "Added because it scores above similar instruments on: {factors}. That is weak evidence, so its weight is small.",
+          "optimizedPlain": "Added by the optimizer for how it fits with the rest of the plan.",
           "sources": "Sources",
           "noPrice": "No price yet.",
           "price": "Price {price}",
@@ -2214,6 +2323,15 @@
           "lowest_ter": "lowest yearly cost in its group",
           "ter_unknown": "yearly cost unknown"
         },
+        "factors": {
+          "momentum": "performance over the last year",
+          "trend": "price trend",
+          "lowVol": "smaller price swings",
+          "recovery": "closeness to its 1-year high",
+          "quality": "profitability and debt",
+          "value": "earnings for its price",
+          "growth": "revenue growth"
+        },
         "stats": {
           "perYear": "{value}/yr",
           "ret1m": "1 month",
@@ -2227,7 +2345,12 @@
           "dd52w": "From 1-year high",
           "sma200gap": "vs 200-day average",
           "beta": "Beta",
-          "ter": "TER"
+          "ter": "TER",
+          "revGrowth": "Revenue growth",
+          "netMargin": "Net margin",
+          "roe": "Return on equity",
+          "debtEq": "Debt / equity",
+          "earnYield": "Earnings yield"
         },
         "projection": {
           "title": "Where it could be in {years} years",
@@ -2247,7 +2370,11 @@
           "expected": "Expected return",
           "volatility": "Volatility",
           "perYear": "{value}/yr",
-          "footnote": "Uses cautious long-run assumptions for each part of the mix, not recent returns. Weak and strong cases: 1 in 10 outcomes ends below or above them. It's a range of possibilities, not a forecast or a promise.",
+          "assumptionsLive": "Expected returns come from the latest interest rates (none older than {day}) where the app has one for that part of the mix, and from cautious long-run assumptions otherwise, not from recent performance.",
+          "assumptionsMixed": "Uses the long-run assumptions you set. The expected returns you left empty come from the latest interest rates (none older than {day}) where the app has one, and from cautious long-run assumptions otherwise, not from recent performance.",
+          "assumptionsCustom": "Uses the long-run assumptions you set, and cautious defaults for any you left empty, not recent performance.",
+          "assumptionsDefault": "Uses cautious long-run assumptions for each part of the mix, not recent performance.",
+          "footnote": "Weak and strong cases: 1 in 10 outcomes ends below or above them. It's a range of possibilities, not a forecast or a promise.",
           "today": "Today",
           "inYears": "In {years} years",
           "chartTitle": "Range of outcomes year by year",
@@ -2342,11 +2469,98 @@
         "notes": {
           "title": "Good to know",
           "recomputed": "Orders, values and projections are recalculated from today's prices and your money every time you open this page. An analysis only changes which instruments and weights are recommended.",
-          "baseline": "Every plan starts from fixed rules: low-cost, diversified UCITS funds. When an AI model is used, code checks that it stays within the tier's limits and that every number shown comes from real data.",
+          "baseline": "Every plan starts from fixed rules: low-cost, diversified UCITS funds. The app sets every weight itself, within the tier's limits, whether or not an AI model is used.",
           "traspasos": "In Spain you can move money between investment funds without paying tax until you sell (a traspaso). ETFs don't qualify: selling one to buy another is a taxable sale. An index fund tracking the same index is an alternative if that matters to you.",
           "accumulating": "Accumulating share classes reinvest dividends, so there's no tax on them until you sell."
         },
-        "risk": "Risk {level} of {of}"
+        "risk": "Risk {level} of {of}",
+        "brief": {
+          "title": "The market, as the AI reads it",
+          "regimes": {
+            "supportive": "Supportive",
+            "mixed": "Mixed",
+            "stressed": "Under stress"
+          },
+          "data": "Data behind it",
+          "headlines": "Headlines behind it",
+          "facts": {
+            "trend": "World shares vs their 200-day average",
+            "vix": "VIX (expected swings)",
+            "eurusd": "EUR/USD",
+            "breadth": "Shares and funds above their 200-day average",
+            "eur_yields": "10-year euro yield",
+            "estr": "Euro overnight rate",
+            "us_yields": "10-year US yield",
+            "us_breakeven": "Inflation priced in, US 10 years",
+            "us_hy_spread": "Extra yield on risky US corporate debt",
+            "us_ig_spread": "Extra yield on solid US corporate debt",
+            "data": "How current the prices were",
+            "other": "Market data"
+          },
+          "points": "points",
+          "score": "{symbol} · score against similar ones",
+          "assumption": "The app's long-term assumption: {sleeve}",
+          "note": "The AI model wrote this from the data and headlines shown under each point. It describes what is happening; it doesn't predict what comes next, and it barely moves the plan."
+        },
+        "data": {
+          "prices": "Instruments with a current price",
+          "calls": "Market data calls spent",
+          "of": "{part} of {whole}",
+          "stale": "Without a current price: {symbols}{more, plural, =0 {} other { and # more}}. A plan only uses one of these if you hold it or nothing else fits.",
+          "staleUnnamed": "The rest have no current price. A plan only uses one of them if you hold it or nothing else fits.",
+          "callsNone": "No calls were left that day, so the run used the prices already stored.",
+          "callsHint": "Of those the run could use that day, with a few kept for when you open the app."
+        },
+        "change": {
+          "title": "What the last analysis changed",
+          "decision": {
+            "replace": "Plan changed",
+            "keep": "Plan kept"
+          },
+          "replaced": {
+            "first": "It's the first plan for this tier, so there is nothing to compare it with.",
+            "invalid_instrument": "One of the instruments could no longer be recommended.",
+            "sleeve_moved": "One part of the mix moved by 3 points or more.",
+            "tilt_moved": "A side fund moved by 3 points or more.",
+            "quant_plan": "The optimizer's plan took the place of the rules-based one.",
+            "model_review": "The AI's opinion or explanation was added to the plan."
+          },
+          "replacedPlain": "The plan was updated.",
+          "keptCost": "The new calculation asked for a change, but it wasn't worth it: an expected improvement of {gain} against {cost} in fees and tax, both as a share of the portfolio.",
+          "keptSame": "The new calculation gave the same plan.",
+          "kept": "The new calculation came out so close to this plan that changing it would only add costs.",
+          "moved": "Weights that moved",
+          "wouldMove": "What it would have moved",
+          "cash": "Cash",
+          "to": "to"
+        },
+        "evidence": {
+          "factors": "Against similar instruments",
+          "factorsNote": "0 is average; right is better. One unit is one standard deviation.",
+          "names": {
+            "momentum": "Last year's performance",
+            "trend": "Price trend",
+            "lowVol": "Smaller swings",
+            "recovery": "Near its 1-year high",
+            "quality": "Profitability and debt",
+            "value": "Earnings for its price",
+            "growth": "Revenue growth"
+          },
+          "ai": "AI view",
+          "aiNote": "Against the main fund of its part, over 6 to 12 months. One weak signal among several.",
+          "views": {
+            "muchBetter": "Clearly favourable",
+            "better": "Somewhat favourable",
+            "neutral": "Neutral",
+            "worse": "Somewhat unfavourable",
+            "muchWorse": "Clearly unfavourable"
+          },
+          "confidence": "Confidence {value}",
+          "risk": "Risk it brings",
+          "riskNote": "More risk than weight means it swings more than the rest of the plan.",
+          "ofPlan": "Share of the plan",
+          "ofRisk": "Share of the risk"
+        }
       },
       "alerts": {
         "loadError": "The alerts couldn't be loaded. Your ledger is fine; try again in a moment.",
@@ -2467,10 +2681,11 @@
           "other": "Somewhere else (no tax estimate)"
         },
         "background": "In the background",
-        "autoAnalysis": "Run a new analysis every week",
+        "autoAnalysis": "Run a new analysis every night",
+        "autoAnalysisHint": "At 23:30 Madrid time, after the US market closes, while the app is running. With a cloud model every run is billed, usually about $1–3.",
         "autoReview": "Let the model review holdings with exit signals (rules-based alerts always run)",
         "cma": "Projection assumptions (per year)",
-        "cmaHint": "Long-run expected return and volatility per part of the portfolio. They drive projections only, never which instruments are picked. The defaults are deliberately cautious.",
+        "cmaHint": "Long-run expected return and volatility per part of the portfolio. They drive projections, and the expected returns also tell the optimizer how much risk is worth taking. Empty returns follow current interest rates when the app has them, and cautious defaults otherwise.",
         "expectedReturn": "Return %",
         "volatility": "Volatility %",
         "inflation": "Inflation %",
@@ -2502,7 +2717,21 @@
         "method": "Out of sample: each plan counts only from the trading day after it was made, held at its weights with daily rebalancing; cash earns nothing. Time-weighted, in your currency, with dividends reinvested, before costs and taxes. Past results don't predict future ones.",
         "line": "Line",
         "from": "From",
-        "return": "Return"
+        "return": "Return",
+        "attribution": {
+          "title": "What each step added",
+          "baseline": "Rules-based plan",
+          "optimizer": "Optimizer",
+          "ai": "AI opinions",
+          "patience": "Not changing the plan every time",
+          "note": "Since {day}, in percentage points and before costs. Over a short time this is mostly luck."
+        },
+        "calibration": {
+          "title": "How often the AI was right",
+          "horizon": "{months, plural, other {After # months}}: {hits} of {views} favourable views beat similar instruments.",
+          "waiting": "Too few of its views are old enough to judge (it takes {min} over at least 6 months). Until then its opinion keeps its starting weight, which is small.",
+          "measured": "Chance alone would get about half right. With this record its opinion keeps {factor} of its starting weight."
+        }
       },
       "memory": {
         "title": "What the advisor remembers",
@@ -2526,7 +2755,9 @@
           "first": "first plan",
           "invalid_instrument": "an instrument stopped being recommendable",
           "sleeve_moved": "a part moved by 3 points or more",
-          "model_review": "the model changed a pick"
+          "tilt_moved": "a side fund (regional, factor or bond) moved by 3 points or more",
+          "quant_plan": "the optimizer adjusted the rules-based plan",
+          "model_review": "the AI model's opinion or explanation was added"
         },
         "alertKinds": {
           "exit": "exit",

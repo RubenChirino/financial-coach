@@ -47,6 +47,25 @@ export const CORE_EXPOSURES: Readonly<Record<CoreSleeve, readonly string[]>> = {
   real_assets: ["gold"],
 };
 
+/**
+ * Exposures a core sleeve may add next to its anchor as a bounded tilt
+ * (`TierSpec.tilts`). The baseline never uses them; the model may.
+ */
+export const TILT_EXPOSURES: Readonly<Record<"core_equity" | "fixed_income", readonly string[]>> = {
+  core_equity: [
+    "eq_us",
+    "eq_europe",
+    "eq_eurozone",
+    "eq_japan",
+    "eq_em",
+    "eq_world_minvol",
+    "eq_world_quality",
+    "eq_world_value",
+    "eq_world_small",
+  ],
+  fixed_income: ["bond_eur_gov_short", "bond_eur_gov", "bond_eur_infl", "bond_eur_corp"],
+};
+
 export interface BaselineOptions {
   home: string;
   jurisdiction: Jurisdiction;

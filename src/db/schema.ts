@@ -227,7 +227,9 @@ export const requisitions = sqliteTable(
     // Owner of this bank connection. Every read/write is scoped by it so users
     // never see each other's data. Added in migration 0013; legacy rows carry
     // 0 (no real user) until the ownership backfill assigns them, so an
-    // un-backfilled row is invisible to everyone (fail-safe).
+    // un-backfilled row is invisible to everyone (fail-safe). The database has
+    // triggers (migration 0043), not this foreign key, on the tables of 0013:
+    // see `UNCASCADED_PERSON_TABLES`.
     userId: integer("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
@@ -320,8 +322,10 @@ export const accounts = sqliteTable(
     /**
      * Set when a re-link adopted this account: rows booked on or before this
      * instant were stored under the previous consent, whose transaction ids
-     * may differ from the new one's. The pipeline matches such rows by
-     * (booking date, amount) instead of by id, so the overlap is not doubled.
+     * may differ from the new one's. Also set when the user imports a file or
+     * adds a transaction to a bank-linked account (`expectBankCopies`). The
+     * pipeline matches such rows by (booking day, amount) instead of by id, so
+     * the overlap is not doubled.
      */
     relinkedThrough: integer("relinked_through", { mode: "timestamp_ms" }),
   },
@@ -380,6 +384,38 @@ export const balanceHistory = sqliteTable(
   (t) => [
     index("balance_history_user_captured_idx").on(t.userId, t.capturedAt),
     index("balance_history_account_idx").on(t.accountId),
+  ],
+);
+
+/**
+ * The yearly interest a money account (`bank`, `cash`) earns, as a history:
+ * each row holds from its day until the next row, so changing the rate never
+ * rewrites what was estimated before. A NULL rate means the account stopped
+ * earning that day. One row per account per UTC day; a second change that day
+ * replaces it. Interest is only estimated from this, never added to a balance.
+ * See `src/lib/interest/`.
+ */
+export const accountInterestRates = sqliteTable(
+  "account_interest_rates",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: integer("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    /** Yearly rate (AER) in basis points; NULL from this day on = no interest. */
+    rateBps: integer("rate_bps"),
+    /** The curated bank entry it came from (`src/lib/interest/catalog.ts`); NULL = typed. */
+    catalogKey: text("catalog_key"),
+    /** Start of the UTC day the rate holds from. */
+    effectiveFrom: integer("effective_from", { mode: "timestamp_ms" }).notNull(),
+    createdAt: timestamp("created_at"),
+  },
+  (t) => [
+    index("account_interest_rates_user_idx").on(t.userId),
+    uniqueIndex("account_interest_rates_account_day_uniq").on(t.accountId, t.effectiveFrom),
   ],
 );
 
@@ -455,6 +491,25 @@ export const importBatches = sqliteTable(
     status: text("status", { enum: ["running", "complete"] })
       .notNull()
       .default("complete"),
+    /**
+     * The account the user chose for the whole file. NULL when the importer
+     * picked the accounts itself (and for batches from before this column).
+     */
+    accountId: integer("account_id").references(() => accounts.id, { onDelete: "set null" }),
+    /**
+     * With a chosen account, what the import did to its balance, so undoing it
+     * reverses exactly that: "add" moved it by the rows inserted, "set" put the
+     * file's own figure there (`balanceDeltaCents` is how far that moved it),
+     * "keep" left it alone.
+     */
+    balanceMode: text("balance_mode", { enum: ["add", "set", "keep"] }),
+    balanceDeltaCents: integer("balance_delta_cents", { mode: "number" }),
+    /**
+     * When that effect landed, as a count shared by every batch: an "add" when
+     * its rows start going in, a "set" when it finalizes. Undo goes by it, not
+     * by `id`: two imports into one account can finish in the other order.
+     */
+    balanceAppliedSeq: integer("balance_applied_seq", { mode: "number" }),
   },
   (t) => [index("import_batches_user_created_idx").on(t.userId, t.createdAt)],
 );
@@ -1124,6 +1179,47 @@ export const investFxRates = sqliteTable(
 );
 
 /**
+ * Macro series for the analysis' market picture: euro AAA yields and €STR
+ * from the ECB, US yields, breakeven inflation and credit spreads from FRED.
+ * Public data only; one row per series and observation day (monthly series
+ * use the month's first day).
+ */
+export const investMacroPoints = sqliteTable(
+  "invest_macro_points",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** Series id from `macro/series.ts` ("ea_aaa_10y", "us_hy_oas"…). */
+    series: text("series").notNull(),
+    day: text("day").notNull(),
+    /** In percent, as the source publishes it (3.2 = 3.2%). */
+    value: real("value").notNull(),
+    fetchedAt: timestamp("fetched_at"),
+  },
+  (t) => [uniqueIndex("invest_macro_points_series_day_uniq").on(t.series, t.day)],
+);
+
+/**
+ * Company fundamentals derived from public filings (SEC EDGAR for US
+ * issuers), one row per security and source, replaced on each refresh.
+ */
+export const investFundamentals = sqliteTable(
+  "invest_fundamentals",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    securityId: integer("security_id")
+      .notNull()
+      .references(() => investSecurities.id, { onDelete: "cascade" }),
+    source: text("source").notNull(),
+    /** End of the latest reporting period the metrics use, "YYYY-MM-DD". */
+    asOf: text("as_of"),
+    /** `Fundamentals` from `fundamentals/types.ts`, as JSON. */
+    metricsJson: text("metrics_json").notNull(),
+    fetchedAt: timestamp("fetched_at"),
+  },
+  (t) => [uniqueIndex("invest_fundamentals_security_source_uniq").on(t.securityId, t.source)],
+);
+
+/**
  * Headlines from the news feeds. Titles are stripped of markup and control
  * characters before insert and rendered as text only. Pruned after 90 days.
  */
@@ -1269,6 +1365,8 @@ export const investAnalyses = sqliteTable(
     /** Repairs used, clamps applied, rejected symbols. */
     validationJson: text("validation_json"),
     repairs: integer("repairs").notNull().default(0),
+    /** Model calls, tokens and estimated cost, in total and per stage; null when no model was called. */
+    usageJson: text("usage_json"),
     startedAt: timestamp("started_at"),
     finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
   },

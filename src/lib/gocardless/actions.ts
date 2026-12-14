@@ -6,6 +6,8 @@ import { db } from "@/db/client";
 import { accounts, institutions, requisitions, users } from "@/db/schema";
 import { knownConsentExpiry } from "@/lib/accounts/consent";
 import { hasLinkedAccounts, NOTHING_LINKED } from "@/lib/accounts/linked";
+import { DETACHED_REF } from "@/lib/accounts/local-institutions";
+import { isRemovedPerson } from "@/lib/auth/removed";
 import { getCurrentSession } from "@/lib/auth/session";
 import { decryptField, FIELD } from "@/lib/crypto";
 import { env } from "@/lib/env";
@@ -46,6 +48,7 @@ async function requireClient(userId: number, encryptionKey: Buffer): Promise<GoC
 }
 
 function humanizeError(err: unknown): string {
+  if (isRemovedPerson(err)) return "unauthenticated";
   if (err instanceof GoCardlessError) {
     const body = err.body;
     if (typeof body === "object" && body !== null) {
@@ -304,7 +307,8 @@ export async function deleteBankConnectionAction(requisitionId: number): Promise
             session.encryptionKey,
             FIELD.requisitionRef,
           );
-          await client.deleteRequisition(gcId);
+          // A PIN reset left nothing to delete at the bank (`DETACHED_REF`).
+          if (gcId !== DETACHED_REF) await client.deleteRequisition(gcId);
         } catch (err) {
           console.warn("remote requisition delete failed (continuing)", err);
         }

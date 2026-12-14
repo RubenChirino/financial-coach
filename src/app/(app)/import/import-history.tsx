@@ -183,6 +183,7 @@ function BatchRow({
         <p className="truncate text-callout font-medium text-ink-1">{name}</p>
         <p className="text-subhead text-ink-2">
           {when} · {t("historyInserted", { n: batch.rowsInserted })}
+          {batch.accountName ? ` · ${t("historyInto", { name: batch.accountName })}` : ""}
           {batch.rowsDuplicate > 0 ? ` · ${t("historyDuplicate", { n: batch.rowsDuplicate })}` : ""}
         </p>
         {batch.state === "running" ? (

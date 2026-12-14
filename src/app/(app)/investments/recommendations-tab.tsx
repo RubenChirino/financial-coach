@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { grantCloudLlmConsentAction } from "@/lib/advisor/actions";
 import { useDisplayTimeZone } from "@/lib/i18n/use-display-time-zone";
+import type { Calibration } from "@/lib/investments/analysis/calibration";
 import {
   analysisStatusAction,
   dismissRecommendationAction,
@@ -27,7 +28,9 @@ import {
   type TierPreview,
 } from "@/lib/investments/recommend-actions";
 import type {
+  AnalysisData,
   AnalysisSummary,
+  AnalysisUsage,
   RecLine,
   RecommendationsView,
   TierView,
@@ -36,6 +39,7 @@ import { equityRest, TIER_SPECS } from "@/lib/investments/tiers";
 import { BPS, SLEEVES, TIERS, type Tier, UNITS_SCALE } from "@/lib/investments/types";
 import { cn } from "@/lib/utils";
 import { MemoryCard, ProposalsCard, TrackRecordCard } from "./advisor-cards";
+import { ChangeCard, DataMeters, MarketBriefCard } from "./analysis-cards";
 import { Notice, useErrorText } from "./fields";
 import { fmtDateTime, fmtPct } from "./format";
 import { Badge, RecLineCard } from "./rec-line-card";
@@ -89,6 +93,7 @@ function Recommendations({
   return (
     <div className="grid grid-cols-1 gap-4">
       <AnalysisBar view={view} intlLocale={intlLocale} canWrite={canWrite} />
+      {view.brief ? <MarketBriefCard brief={view.brief} intlLocale={intlLocale} /> : null}
       <TierPicker view={view} selected={selected} onSelect={setSelected} canWrite={canWrite} />
       <SizingCard
         sizing={view.sizing}
@@ -116,6 +121,7 @@ function Recommendations({
           <TrackRecordCard
             track={extras.track.tiers.find((x) => x.tier === selected) ?? null}
             holdings={extras.track.holdings}
+            calibration={calibrationToShow(view, extras.track.calibration)}
             intlLocale={intlLocale}
           />
         ) : null}
@@ -135,9 +141,47 @@ function Recommendations({
   );
 }
 
+/** The AI's record says something only to someone whose runs ask for its opinion. */
+function calibrationToShow(view: RecommendationsView, c: Calibration | null): Calibration | null {
+  return view.brief || c?.horizons.some((h) => h.views > 0) ? c : null;
+}
+
 // ---------------------------------------------------------------------------
 // Analysis: status, run, consent
 // ---------------------------------------------------------------------------
+
+/** What the last run's model calls used, and roughly cost. Nothing for a local model: it's free. */
+function UsageLine({ usage, intlLocale }: { usage: AnalysisUsage | null; intlLocale: string }) {
+  const t = useTranslations("investments.ui.recs.analysis");
+  if (!usage || usage.costUsd === 0) return null;
+  const tokens = new Intl.NumberFormat(intlLocale, {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(usage.tokens);
+  const { calls } = usage;
+  return (
+    <p className="mt-0.5 text-caption leading-snug text-ink-3">
+      {usage.costUsd === null
+        ? t("usage", { calls, tokens })
+        : t("usageCost", {
+            calls,
+            tokens,
+            cost: new Intl.NumberFormat(intlLocale, { style: "currency", currency: "USD" }).format(
+              usage.costUsd,
+            ),
+          })}
+    </p>
+  );
+}
+
+function LastRunData({ data }: { data: AnalysisData | null }) {
+  if (!data || data.total <= 0) return null;
+  return (
+    <div className="border-t border-stroke pt-3 sm:col-span-2">
+      <DataMeters data={data} />
+    </div>
+  );
+}
 
 function AnalysisBar({
   view,
@@ -168,6 +212,8 @@ function AnalysisBar({
   const lastRunning = last?.status === "running" ? last.id : null;
   const pollId = runId ?? (lastRunning !== null && lastRunning !== settled ? lastRunning : null);
   const running = pollId !== null;
+  // What the last run used and how current its data was, hidden while another one goes.
+  const finished = running ? null : last;
 
   const onStatus = useEffectEvent((id: number, res: StatusResult | null): boolean => {
     if (res === null || (res.ok && res.data.status === "running")) {
@@ -263,7 +309,7 @@ function AnalysisBar({
     : t("modelCloud", { model: view.llm.model, provider: view.llm.provider });
 
   return (
-    <section className="glass rounded-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+    <section className="glass rounded-card grid grid-cols-1 gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
       <div className="flex min-w-0 items-start gap-3">
         <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand">
           {running ? (
@@ -283,6 +329,7 @@ function AnalysisBar({
           <p className="mt-0.5 text-caption leading-snug text-ink-3">
             {running ? t("runningHint") : modelLine}
           </p>
+          <UsageLine usage={finished?.usage ?? null} intlLocale={intlLocale} />
         </div>
       </div>
       {canWrite ? (
@@ -291,6 +338,7 @@ function AnalysisBar({
           {last ? t("runAgain") : t("run")}
         </Button>
       ) : null}
+      <LastRunData data={finished?.data ?? null} />
 
       <Dialog
         open={consentOpen}
@@ -503,6 +551,15 @@ function RiskMeter({ level, label }: { level: number; label: string }) {
 // One tier's plan
 // ---------------------------------------------------------------------------
 
+type RecsT = ReturnType<typeof useTranslations<"investments.ui.recs">>;
+
+/** Where the plan comes from, and what the AI model had to do with it. */
+function planNote(t: RecsT, tier: TierView): string {
+  if (tier.source === "preview") return t("plan.previewNote");
+  if (tier.aiRole) return t(`plan.aiNote.${tier.aiRole}`);
+  return t(`plan.originNote.${tier.origin === "quant" ? "quant" : "baseline"}`);
+}
+
 function TierPanel({
   tier,
   home,
@@ -608,13 +665,11 @@ function TierPanel({
               <Badge>{t("plan.saved", { when: fmtDateTime(tier.savedAt, intlLocale, tz) })}</Badge>
             )}
             <Badge tone={tier.origin === "llm" ? "brand" : "neutral"}>
-              {t(`plan.origin.${tier.origin}`)}
+              {t(`plan.origin.${tier.aiRole === "words" ? "llmWords" : tier.origin}`)}
             </Badge>
           </div>
         </div>
-        <p className="mt-1 text-subhead leading-snug text-ink-3">
-          {tier.source === "preview" ? t("plan.previewNote") : t(`plan.originNote.${tier.origin}`)}
-        </p>
+        <p className="mt-1 text-subhead leading-snug text-ink-3">{planNote(t, tier)}</p>
         {tier.summary ? <p className="mt-3 text-subhead leading-relaxed">{tier.summary}</p> : null}
         {tier.continuity ? (
           <p className="mt-2 text-subhead leading-relaxed text-ink-2">
@@ -641,6 +696,8 @@ function TierPanel({
           </div>
         ) : null}
       </div>
+
+      {tier.change ? <ChangeCard change={tier.change} intlLocale={intlLocale} /> : null}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <CompositionCard weights={tier.weights} intlLocale={intlLocale} />

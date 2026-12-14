@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db/client";
 import { recurringSubscriptions } from "@/db/schema";
+import { unlessRemoved } from "@/lib/auth/removed";
 import { getCurrentSession } from "@/lib/auth/session";
 import { detectRecurringSubscriptions } from "./detect";
 
@@ -36,23 +37,23 @@ export async function runRecurringDetectionAction(
   // "kept" asks for every kept series outright: what a long list of keys
   // turns into, sent short so it never runs into the request size limit.
   if (opts.rebuild === "kept") {
-    const detected = await detectRecurringSubscriptions({
-      userId: session.userId,
-      rebuild: "kept",
-    });
-    revalidatePath("/subscriptions");
-    revalidatePath("/");
-    return { ok: true, detected: detected.length };
+    return detectFor(session.userId, "kept");
   }
   const keys = Array.isArray(opts.rebuild)
     ? opts.rebuild.filter((k): k is string => typeof k === "string")
     : undefined;
   const rebuild =
     keys === undefined ? undefined : keys.length > MAX_REBUILD_KEYS ? "kept" : new Set(keys);
-  const detected = await detectRecurringSubscriptions({ userId: session.userId, rebuild });
-  revalidatePath("/subscriptions");
-  revalidatePath("/");
-  return { ok: true, detected: detected.length };
+  return detectFor(session.userId, rebuild);
+}
+
+function detectFor(userId: number, rebuild?: ReadonlySet<string> | "kept"): Promise<ActionResult> {
+  return unlessRemoved(async () => {
+    const detected = await detectRecurringSubscriptions({ userId, rebuild });
+    revalidatePath("/subscriptions");
+    revalidatePath("/");
+    return { ok: true, detected: detected.length };
+  });
 }
 
 /**

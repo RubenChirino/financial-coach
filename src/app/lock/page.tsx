@@ -46,7 +46,11 @@ export default async function LockPage({
         <AuthFrame name={tApp("name")} tagline={tLock("welcomeBack")}>
           {janitor}
           <PeoplePicker
-            people={people.map((p) => ({ id: p.id, name: p.name ?? tLock("unnamed") }))}
+            people={people.map((p) => ({
+              id: p.id,
+              name: p.name ?? tLock("unnamed"),
+              isOwner: p.role === "owner",
+            }))}
             initialId={Number.isSafeInteger(last) ? last : null}
             redirectTo={safeFrom}
           />

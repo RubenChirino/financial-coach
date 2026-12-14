@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { db } from "@/db/client";
 import { investJobs } from "@/db/schema";
 import { investEnabled, marketData } from "../config";
+import { isMissingTable } from "../db-errors";
 import { redact } from "../providers/http";
 import { type SchedulerBlock, schedulerBlock } from "./guards";
 import { type JobContext, type JobDef, plannedJobs } from "./jobs";
@@ -53,12 +54,7 @@ function errorText(err: unknown): string {
 }
 
 /** The invest tables are missing: the database predates migration 0034. */
-export function isMissingTable(err: unknown): boolean {
-  for (let e: unknown = err, depth = 0; e instanceof Error && depth < 5; e = e.cause, depth++) {
-    if (/no such table/i.test(e.message)) return true;
-  }
-  return false;
-}
+export { isMissingTable };
 
 async function tablesReady(): Promise<boolean> {
   try {
@@ -78,7 +74,7 @@ async function runJob(job: JobDef, state: SchedulerState): Promise<boolean> {
   const ctx: JobContext = { now, provider: marketData(), requested: state.requested };
   try {
     const outcome = await job.run(ctx);
-    await releaseLease(job.key, state.owner, outcome, Date.now());
+    await releaseLease(job.key, state.owner, outcome, Date.now(), row?.nextRunAt ?? null);
   } catch (err) {
     console.error(`[investments] job ${job.key} failed:`, errorText(err));
     await releaseLease(job.key, state.owner, { status: "error", error: err }, Date.now());

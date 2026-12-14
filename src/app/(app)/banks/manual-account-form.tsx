@@ -4,6 +4,7 @@ import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState, useTransition } from "react";
+import { InterestFields, readInterest } from "@/components/accounts/interest-fields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,17 +40,30 @@ function numberIn(form: HTMLFormElement, name: string): number | null {
   return text === "" ? null : Number.parseFloat(text);
 }
 
-type FormError = "errorName" | "errorBalance" | "errorRate" | "errorMinPayment";
+type FormError =
+  | "errorName"
+  | "errorBalance"
+  | "errorRate"
+  | "errorMinPayment"
+  | "errorInterestRate";
 
-/** The form's fields as an action input, or the first thing that's wrong. */
+/** Errors only the server can find, by its code. */
+const SERVER_ERRORS: Record<string, "errorCurrencyInUse"> = { currencyInUse: "errorCurrencyInUse" };
+
+/**
+ * The form's fields as an action input, or the first thing that's wrong. A new
+ * account's balance can be left empty: it starts at zero. One being edited has
+ * a balance already, which clearing the field must not erase.
+ */
 function readForm(
   form: HTMLFormElement,
   kind: ManualAccountKind,
   purpose: AccountPurpose,
   currency: string,
+  isNew: boolean,
 ): { input: ManualAccountInput } | { error: FormError } {
   const name = String(new FormData(form).get("name") ?? "").trim();
-  const amount = numberIn(form, "balance") ?? Number.NaN;
+  const amount = numberIn(form, "balance") ?? (isNew ? 0 : Number.NaN);
   if (!name) return { error: "errorName" };
   if (Number.isNaN(amount)) return { error: "errorBalance" };
   const isDebt = kind === "loan";
@@ -57,6 +71,9 @@ function readForm(
   const minPayment = isDebt ? numberIn(form, "minPayment") : null;
   if (ratePct !== null && !(ratePct >= 0 && ratePct <= 100)) return { error: "errorRate" };
   if (minPayment !== null && !(minPayment >= 0)) return { error: "errorMinPayment" };
+  const interest =
+    kind === "cash" ? readInterest(form) : { rateBps: null, catalogKey: null as string | null };
+  if ("error" in interest) return { error: interest.error };
   return {
     input: {
       name,
@@ -66,6 +83,8 @@ function readForm(
       purpose: kind === "cash" ? purpose : null,
       debtRateBps: ratePct === null ? null : Math.round(ratePct * 100),
       debtMinPaymentCents: minPayment === null ? null : Math.round(minPayment * 100),
+      interestRateBps: interest.rateBps,
+      interestCatalogKey: interest.catalogKey,
     },
   };
 }
@@ -94,7 +113,9 @@ export function ManualAccountForm({
   const t = useTranslations("bank");
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [error, setError] = useState<FormError | "errorGeneric" | null>(null);
+  const [error, setError] = useState<FormError | "errorCurrencyInUse" | "errorGeneric" | null>(
+    null,
+  );
   const [open, setOpen] = useState(true);
   const [kind, setKind] = useState<ManualAccountKind>(
     (account?.kind as ManualAccountKind) ?? defaultKind,
@@ -107,7 +128,7 @@ export function ManualAccountForm({
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const read = readForm(e.currentTarget, kind, purpose, currency);
+    const read = readForm(e.currentTarget, kind, purpose, currency, !account);
     if ("error" in read) {
       setError(read.error);
       return;
@@ -119,7 +140,7 @@ export function ManualAccountForm({
         ? await updateManualAccountAction(account.id, input)
         : await createManualAccountAction(input);
       if (!res.ok) {
-        setError("errorGeneric");
+        setError(SERVER_ERRORS[res.error ?? ""] ?? "errorGeneric");
         return;
       }
       router.refresh();
@@ -133,6 +154,8 @@ export function ManualAccountForm({
   const initialMin =
     account?.debtMinPaymentCents != null ? (account.debtMinPaymentCents / 100).toFixed(2) : "";
 
+  // Property and vehicles have a value, not transactions to fill them with.
+  const canStartEmpty = !account && kind !== "property" && kind !== "vehicle";
   const errorId = `${fid}-error`;
   const invalid = (field: FormError) =>
     error === field ? { "aria-invalid": true, "aria-describedby": errorId } : {};
@@ -186,6 +209,7 @@ export function ManualAccountForm({
                   defaultValue={initialBalance}
                   placeholder="0.00"
                   className="sensitive-input tnum"
+                  aria-describedby={canStartEmpty ? `${fid}-balance-hint` : undefined}
                   {...invalid("errorBalance")}
                 />
               </Field>
@@ -203,6 +227,9 @@ export function ManualAccountForm({
                 </Select>
               </Field>
             </div>
+            {canStartEmpty ? (
+              <Hint id={`${fid}-balance-hint`}>{t("manual.emptyBalanceHint")}</Hint>
+            ) : null}
             {currency !== homeCurrency.toUpperCase() ? (
               <Hint>{t("manual.currencyHint", { home: homeCurrency.toUpperCase() })}</Hint>
             ) : null}
@@ -224,6 +251,17 @@ export function ManualAccountForm({
               </Select>
               <Hint id={`${fid}-purpose-hint`}>{t("manual.purposeHint")}</Hint>
             </Field>
+          ) : null}
+
+          {kind === "cash" ? (
+            <InterestFields
+              idPrefix={fid}
+              currency={currency}
+              initialRateBps={account?.interestRateBps}
+              initialCatalogKey={account?.interestCatalogKey}
+              invalid={error === "errorInterestRate"}
+              errorId={errorId}
+            />
           ) : null}
 
           {kind === "loan" ? (

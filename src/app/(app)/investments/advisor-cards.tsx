@@ -11,10 +11,11 @@ import { useToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDisplayTimeZone } from "@/lib/i18n/use-display-time-zone";
+import { type Calibration, MIN_VIEWS } from "@/lib/investments/analysis/calibration";
 import { type MemoryEvent, memoryForDisplay } from "@/lib/investments/memory-digest";
 import type { ProposalView } from "@/lib/investments/proposals";
 import { confirmProposalAction, rejectProposalAction } from "@/lib/investments/recommend-actions";
-import type { TierTrack, TrackSeries } from "@/lib/investments/track-record-data";
+import type { Attribution, TierTrack, TrackSeries } from "@/lib/investments/track-record-data";
 import type { Tier } from "@/lib/investments/types";
 import { cn } from "@/lib/utils";
 import { FormError, useErrorText } from "./fields";
@@ -65,7 +66,8 @@ function Stat({
   );
 }
 
-export function TrackRecordCard({
+/** The returns side by side, and how they got there. */
+function TrackFigures({
   track,
   holdings,
   intlLocale,
@@ -75,7 +77,6 @@ export function TrackRecordCard({
   intlLocale: string;
 }) {
   const t = useTranslations("investments.ui.track");
-  const tr = useTranslations("investments.ui.recs");
   const pct = (v: number) => fmtPct(v, intlLocale, true);
   const rec = track?.recommended ?? null;
   const base = track?.baseline ?? null;
@@ -84,6 +85,80 @@ export function TrackRecordCard({
     ...(base ? [{ key: "baseline" as const, s: base }] : []),
     ...(holdings ? [{ key: "holdings" as const, s: holdings }] : []),
   ];
+  return (
+    <>
+      {/* The card sits in a half-width column, so two stats per row. */}
+      <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
+        <Stat
+          label={t("recommended")}
+          value={rec ? pct(rec.twr) : "—"}
+          color={toneVar(LINE_TONES.recommended)}
+        />
+        <Stat
+          label={t("baseline")}
+          value={base ? pct(base.twr) : "—"}
+          color={toneVar(LINE_TONES.baseline)}
+          sub={t("baselineSub")}
+        />
+        <Stat
+          label={t("excess")}
+          value={track?.excess != null ? pct(track.excess) : "—"}
+          sub={t("excessSub")}
+        />
+        <Stat
+          label={t("holdings")}
+          value={holdings ? pct(holdings.twr) : "—"}
+          color={toneVar(LINE_TONES.holdings)}
+          sub={
+            track?.holdingsExcess != null
+              ? t("holdingsVs", { value: pct(track.holdingsExcess) })
+              : undefined
+          }
+        />
+      </div>
+      <ChartFrame
+        title={t("chartLabel")}
+        table={{
+          columns: [t("line"), t("from"), t("return")],
+          rows: lines.map(({ key, s }) => ({
+            key,
+            cells: [t(key), fmtIsoDay(s.startDay, intlLocale), pct(s.twr)],
+          })),
+        }}
+      >
+        <MultiLine
+          className="mt-4"
+          height={96}
+          reference={1}
+          series={lines.map(({ key, s }) => ({
+            key,
+            label: t(key),
+            tone: LINE_TONES[key],
+            dashed: key === "baseline",
+            points: s.points.map((p) => ({ x: dayMs(p.day), y: p.value })),
+          }))}
+        />
+      </ChartFrame>
+    </>
+  );
+}
+
+export function TrackRecordCard({
+  track,
+  holdings,
+  calibration,
+  intlLocale,
+}: {
+  track: TierTrack | null;
+  holdings: TrackSeries | null;
+  calibration: Calibration | null;
+  intlLocale: string;
+}) {
+  const t = useTranslations("investments.ui.track");
+  const tr = useTranslations("investments.ui.recs");
+  const pct = (v: number) => fmtPct(v, intlLocale, true);
+  const rec = track?.recommended ?? null;
+  const base = track?.baseline ?? null;
   return (
     <section className="glass rounded-card min-w-0 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -96,61 +171,12 @@ export function TrackRecordCard({
       {!rec && !base ? (
         <p className="mt-2 text-subhead text-ink-2">{t("empty")}</p>
       ) : (
-        <>
-          {/* The card sits in a half-width column, so two stats per row. */}
-          <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
-            <Stat
-              label={t("recommended")}
-              value={rec ? pct(rec.twr) : "—"}
-              color={toneVar(LINE_TONES.recommended)}
-            />
-            <Stat
-              label={t("baseline")}
-              value={base ? pct(base.twr) : "—"}
-              color={toneVar(LINE_TONES.baseline)}
-              sub={t("baselineSub")}
-            />
-            <Stat
-              label={t("excess")}
-              value={track?.excess != null ? pct(track.excess) : "—"}
-              sub={t("excessSub")}
-            />
-            <Stat
-              label={t("holdings")}
-              value={holdings ? pct(holdings.twr) : "—"}
-              color={toneVar(LINE_TONES.holdings)}
-              sub={
-                track?.holdingsExcess != null
-                  ? t("holdingsVs", { value: pct(track.holdingsExcess) })
-                  : undefined
-              }
-            />
-          </div>
-          <ChartFrame
-            title={t("chartLabel")}
-            table={{
-              columns: [t("line"), t("from"), t("return")],
-              rows: lines.map(({ key, s }) => ({
-                key,
-                cells: [t(key), fmtIsoDay(s.startDay, intlLocale), pct(s.twr)],
-              })),
-            }}
-          >
-            <MultiLine
-              className="mt-4"
-              height={96}
-              reference={1}
-              series={lines.map(({ key, s }) => ({
-                key,
-                label: t(key),
-                tone: LINE_TONES[key],
-                dashed: key === "baseline",
-                points: s.points.map((p) => ({ x: dayMs(p.day), y: p.value })),
-              }))}
-            />
-          </ChartFrame>
-        </>
+        <TrackFigures track={track} holdings={holdings} intlLocale={intlLocale} />
       )}
+      {track?.attribution ? (
+        <AttributionList attribution={track.attribution} intlLocale={intlLocale} />
+      ) : null}
+      {calibration ? <CalibrationNote calibration={calibration} intlLocale={intlLocale} /> : null}
       {track && track.lines.length > 0 ? (
         <div className="mt-4">
           <h4 className="text-caption font-semibold uppercase tracking-[0.08em] text-ink-3">
@@ -183,6 +209,77 @@ export function TrackRecordCard({
       ) : null}
       <p className="mt-3 text-caption leading-relaxed text-ink-3">{t("method")}</p>
     </section>
+  );
+}
+
+/** Where the result came from: the rules, the optimizer, the AI, and not changing the plan. */
+function AttributionList({
+  attribution: a,
+  intlLocale,
+}: {
+  attribution: Attribution;
+  intlLocale: string;
+}) {
+  const t = useTranslations("investments.ui.track.attribution");
+  const rows = [
+    { key: "baseline", value: a.baseline },
+    { key: "optimizer", value: a.optimizer },
+    { key: "ai", value: a.ai },
+    { key: "patience", value: a.patience },
+  ] as const;
+  return (
+    <div className="mt-4">
+      <h4 className="text-caption font-semibold uppercase tracking-[0.08em] text-ink-3">
+        {t("title")}
+      </h4>
+      <dl className="mt-1.5 grid gap-1 text-subhead">
+        {rows.map((r) => (
+          <div key={r.key} className="flex items-baseline justify-between gap-3">
+            <dt className="min-w-0 text-ink-2">{t(r.key)}</dt>
+            <dd className="shrink-0 tnum" style={{ color: pnlColor(r.value) }}>
+              {fmtPct(r.value, intlLocale, true)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-1 text-caption leading-snug text-ink-3">
+        {t("note", { day: fmtIsoDay(a.startDay, intlLocale) })}
+      </p>
+    </div>
+  );
+}
+
+/** How often the AI was right, and what that does to its weight. */
+function CalibrationNote({
+  calibration: c,
+  intlLocale,
+}: {
+  calibration: Calibration;
+  intlLocale: string;
+}) {
+  const t = useTranslations("investments.ui.track.calibration");
+  const judged = c.horizons.filter((h) => h.views > 0);
+  const whole = new Intl.NumberFormat(intlLocale, { style: "percent", maximumFractionDigits: 0 });
+  return (
+    <div className="mt-4">
+      <h4 className="text-caption font-semibold uppercase tracking-[0.08em] text-ink-3">
+        {t("title")}
+      </h4>
+      {judged.length > 0 ? (
+        <ul className="mt-1.5 grid gap-1 text-subhead text-ink-2">
+          {judged.map((h) => (
+            <li key={h.months}>
+              {t("horizon", { months: h.months, hits: h.hits, views: h.views })}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="mt-1 text-caption leading-snug text-ink-3">
+        {c.measured
+          ? t("measured", { factor: whole.format(c.factor) })
+          : t("waiting", { min: MIN_VIEWS })}
+      </p>
+    </div>
   );
 }
 

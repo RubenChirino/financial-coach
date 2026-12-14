@@ -3,10 +3,13 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { AssetsDebts } from "@/components/accounts/assets-debts";
+import { InterestOverview } from "@/components/accounts/interest-overview";
+import { InterestSummaryCard } from "@/components/accounts/interest-summary-card";
 import { DebtPlanCard } from "@/components/debts/debt-plan-card";
 import { HeroAmount } from "@/components/money/hero-amount";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { RouteSheet } from "@/components/ui/route-sheet";
 import { getAccountSeries } from "@/lib/accounts/account-series";
 import { getCurrentSession, isGuestSession } from "@/lib/auth/session";
 import { listInstitutionGroups } from "@/lib/dashboard/summary";
@@ -14,6 +17,7 @@ import { getDebtPlan } from "@/lib/debts/data";
 import { trendOf } from "@/lib/home/account-groups";
 import { intlLocaleFor } from "@/lib/i18n/intl";
 import { getLocale } from "@/lib/i18n/locale";
+import { getInterestSummary, getInterestViews } from "@/lib/interest/overview";
 import { getNetWorthBreakdown } from "@/lib/networth/unified";
 import { cn } from "@/lib/utils";
 import { SyncButton } from "../settings/bank/sync-button";
@@ -25,7 +29,11 @@ export const dynamic = "force-dynamic";
 /** The providers a sync asks for new data; demo and by-hand accounts have nowhere to ask. */
 const SYNCED = new Set(["gocardless", "truelayer"]);
 
-export default async function BanksPage() {
+export default async function BanksPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ interest?: string }>;
+}) {
   const session = await getCurrentSession();
   if (!session) redirect("/lock");
   const { userId } = session;
@@ -43,6 +51,7 @@ export default async function BanksPage() {
     getDebtPlan(userId),
   ]);
   const intlLocale = intlLocaleFor(locale);
+  const sp = (await searchParams) ?? {};
 
   if (groups.length === 0) {
     return (
@@ -72,6 +81,17 @@ export default async function BanksPage() {
   );
   const hasTrend = [...trends.values()].some((trend) => trend !== null);
   const hasDebts = debtPlan.debts.length > 0;
+
+  // The account whose interest overview the URL opens, and its bank.
+  const opened = groups
+    .flatMap((g) => g.accounts.map((a) => ({ a, g })))
+    .find(({ a }) => a.id === Number(sp.interest));
+  const [interest, openedViews] = await Promise.all([
+    getInterestSummary(userId, breakdown.currency),
+    opened ? getInterestViews(userId, { accountIds: [opened.a.id] }) : null,
+  ]);
+  const openedView = opened ? (openedViews?.get(opened.a.id) ?? null) : null;
+  const hasSide = hasDebts || interest !== null;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -119,7 +139,7 @@ export default async function BanksPage() {
       <div
         className={cn(
           "grid grid-cols-1 items-start gap-4",
-          hasDebts && "lg:grid-cols-[minmax(0,1fr)_minmax(0,27rem)]",
+          hasSide && "lg:grid-cols-[minmax(0,1fr)_minmax(0,27rem)]",
         )}
       >
         <section aria-labelledby="institutions" className="min-w-0 space-y-3">
@@ -133,7 +153,7 @@ export default async function BanksPage() {
               </Link>
             </Button>
           </div>
-          <div className={cn("grid grid-cols-1 items-start gap-4", !hasDebts && "md:grid-cols-2")}>
+          <div className={cn("grid grid-cols-1 items-start gap-4", !hasSide && "md:grid-cols-2")}>
             {groups.map((g) => (
               <InstitutionCard
                 key={g.requisitionId}
@@ -148,10 +168,32 @@ export default async function BanksPage() {
           </div>
           {hasTrend ? <p className="text-caption text-ink-3">{t("trendNote")}</p> : null}
         </section>
-        {hasDebts ? (
-          <DebtPlanCard view={debtPlan} intlLocale={intlLocale} readOnly={isGuest} />
+        {hasSide ? (
+          <div className="flex min-w-0 flex-col gap-4">
+            {interest ? <InterestSummaryCard summary={interest} intlLocale={intlLocale} /> : null}
+            {hasDebts ? (
+              <DebtPlanCard view={debtPlan} intlLocale={intlLocale} readOnly={isGuest} />
+            ) : null}
+          </div>
         ) : null}
       </div>
+      {opened && openedView ? (
+        <RouteSheet
+          key={opened.a.id}
+          closeHref="/banks"
+          returnTo={`#account-${opened.a.id} a`}
+          title={t("interest.title")}
+          description={opened.a.name}
+        >
+          <InterestOverview
+            view={openedView}
+            account={opened.a}
+            institutionName={opened.g.source === "bank" ? opened.g.institutionName : null}
+            intlLocale={intlLocale}
+            readOnly={isGuest}
+          />
+        </RouteSheet>
+      ) : null}
     </div>
   );
 }

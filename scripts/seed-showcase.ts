@@ -13,6 +13,9 @@
  *     -e DATABASE_URL=/app/data/scratch-showcase.db -e APP_SECRET=… -e SEED_PIN=… \
  *     dev pnpm db:seed:showcase
  *
+ * It fills the owner's profile; to fill another person's, add
+ * `-e SEED_USER_ID=<id>` and that person's PIN as SEED_PIN.
+ *
  * It refuses any database whose path does not contain "scratch", a wrong PIN,
  * and a user who already has accounts, transactions, budgets, goals or
  * investments. If
@@ -26,8 +29,9 @@
  * through the same pipeline step as an import.
  */
 import "./load-env";
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { seedInvestments } from "./seed-showcase-invest";
+import { seedUserQuery } from "./seed-user";
 
 const DAY_MS = 86_400_000;
 const MONTHS = 15;
@@ -119,6 +123,8 @@ async function main() {
     users,
   } = schema;
 
+  const target = seedUserQuery();
+  if ("error" in target) refuse(target.error);
   const [user] = await db
     .select({
       id: users.id,
@@ -128,9 +134,16 @@ async function main() {
       pinSalt: users.pinSalt,
     })
     .from(users)
-    .orderBy(asc(users.id))
+    .where(target.where)
+    .orderBy(...target.orderBy)
     .limit(1);
-  if (!user?.pinHash || !user.pinSalt) refuse("No PIN user yet: complete onboarding first.");
+  if (!user?.pinHash || !user.pinSalt) {
+    refuse(
+      target.where
+        ? "No person with a PIN has that SEED_USER_ID."
+        : "No PIN user yet: complete onboarding first.",
+    );
+  }
   // Check the PIN as sign-in does. A user without a wrapped key yet would
   // otherwise get a key derived from any PIN, and the encrypted references
   // written below would never open again.

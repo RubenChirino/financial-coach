@@ -7,6 +7,10 @@ import { createTestDb } from "@/test/db-fixture";
  * the owner (only) removes people or wipes the install.
  */
 
+// Each sign-in and PIN change runs scrypt, slow on purpose: several in one
+// test come close to the default 5 seconds on a CI runner.
+vi.setConfig({ testTimeout: 30_000 });
+
 const fixture = await createTestDb();
 vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 
@@ -57,6 +61,8 @@ const { getUser } = await import("./user");
 const { confirmOwnPin } = await import("./pin-confirm");
 const { deletePerson, UNCASCADED_PERSON_TABLES, wipeLocalInstallation } = await import("./wipe");
 const { MAX_PEOPLE, provisionPinUser } = await import("./people");
+const { isRemovedPerson } = await import("./removed");
+const { appendMessage, startTurn } = await import("@/lib/advisor/conversations");
 const { PROFILE_COOKIE, SESSION_COOKIE } = await import("./constants");
 const { _resetAll } = await import("@/lib/security/rate-limit");
 const { ensureImportedAccount } = await import("@/lib/import/ingest");
@@ -722,6 +728,46 @@ describe("deletePerson", () => {
       sql`select count(*) as n from advisor_messages where conversation_id not in (select id from advisor_conversations)`,
     );
     expect(orphans[0]?.n).toBe(0);
+  });
+
+  it("takes every row of theirs on a database without migration 0043 too", async () => {
+    await setupOwner();
+    const maria = await addPerson("María");
+    await seedPerson(maria);
+    const [trigger] = (
+      await fixture.client.execute("SELECT sql FROM sqlite_master WHERE name = 'users_delete_rows'")
+    ).rows;
+    await fixture.client.execute("DROP TRIGGER users_delete_rows");
+    try {
+      await deletePerson(maria);
+      expect(await rowsOf(maria)).toEqual({});
+    } finally {
+      await fixture.client.execute(String(trigger?.sql));
+    }
+  });
+
+  it("refuses what a request already under way writes for them afterwards", async () => {
+    await setupOwner();
+    const maria = await addPerson("María");
+    const conversation = await startTurn(maria, null, "hi");
+    await deletePerson(maria);
+
+    const late = [
+      () => startTurn(maria, null, "hi again"),
+      () => fixture.db.insert(s.goals).values({ userId: maria, title: "Trip", targetCents: 1000 }),
+      () => fixture.db.insert(s.importBatches).values({ userId: maria }),
+    ];
+    for (const write of late) {
+      const err = await write().then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(isRemovedPerson(err)).toBe(true);
+    }
+    // Its conversation went with them, so a reply has nothing to hang off.
+    await expect(appendMessage(conversation, "assistant", "hello")).rejects.toThrow();
+    expect(await rowsOf(maria)).toEqual({});
+    expect(await fixture.db.select().from(s.advisorMessages)).toEqual([]);
   });
 });
 

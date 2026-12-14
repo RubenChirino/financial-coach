@@ -5,11 +5,16 @@ import { db } from "@/db/client";
 import { investAnalyses, users } from "@/db/schema";
 import { resolveProvider } from "@/lib/llm/provider";
 import { type CurrentRecRow, currentPlanRows } from "./analysis/current";
+import { FACTORS, type Factor } from "./analysis/factors";
+import { baselineItems } from "./analysis/freshness";
 import { type AnalysisInputs, loadAnalysisInputs, type UniverseListing } from "./analysis/inputs";
+import { clamp, MAX_VIEW } from "./analysis/opinions";
 import { netOrders, ordersFor, planLines } from "./analysis/plans";
+import type { QuantLine } from "./analysis/quant";
 import { type AnalysisStep, analysisStep, STALE_RUN_MS } from "./analysis/run";
 import { currentWeights } from "./analysis/stability";
 import { isStatKey, type StatValue } from "./analysis/stat-keys";
+import { isRecord, jsonPart, parseJson } from "./analysis/stored-json";
 import { baselinePlan, type PlanHolding, type ResolvedSource } from "./analysis/validate";
 import {
   type Baseline,
@@ -18,6 +23,8 @@ import {
   type CoreSleeve,
   type PickReason,
 } from "./baseline";
+import { assumptionsWithout, type Cma, liveReturns, type SleeveAssumption } from "./cma";
+import { type BriefView, type PlanChange, parseBrief, parseChange } from "./last-run";
 import { sizingSettingsOf } from "./money";
 import type { DropReason, OrderRules } from "./orders";
 import type { PortfolioView } from "./portfolio";
@@ -75,6 +82,8 @@ export interface RecLine {
   horizon: Horizon;
   rationale: string | null;
   pick: PickReason[];
+  /** The optimizer's view of the line; null for previews and older analyses. */
+  quant: QuantLine | null;
   stats: StatValue[];
   sources: ResolvedSource[];
   /** Today's order for the line (a sell is negative), in home-currency cents. */
@@ -125,9 +134,21 @@ export interface TierProjection extends Projection {
   monthlyCents: number;
   /** No money in or coming: projected for an example amount instead. */
   illustrative: boolean;
+  /** Where the expected returns come from, and the day of the rates used. */
+  assumptions: Pick<Cma, "source" | "asOf" | "liveAsOf">;
 }
 
-export type ModelNote = "prompt_too_long" | "invalid_answer";
+/**
+ * Why a tier's explanation is missing. `interrupted`: the model stopped
+ * answering, or its quota ran out, partway through the run.
+ */
+export type ModelNote = "prompt_too_long" | "invalid_answer" | "interrupted";
+
+/**
+ * What the AI model had to do with a plan. `weights` is only for plans from
+ * before code took the weights over: then the model set them itself.
+ */
+export type AiRole = "views" | "words" | "weights";
 
 export interface TierView {
   tier: Tier;
@@ -135,10 +156,14 @@ export interface TierView {
   analysisId: number | null;
   savedAt: number | null;
   origin: RecOrigin;
+  /** Null when no model took part in the plan shown. */
+  aiRole: AiRole | null;
   summary: string | null;
   continuity: string | null;
-  /** The last run tried the model for this tier and kept the plan shown instead. */
+  /** The last run used the model but this tier didn't get its checked explanation. */
   modelNote: ModelNote | null;
+  /** What the last finished run did with this plan; null for previews and before it was recorded. */
+  change: PlanChange | null;
   lines: RecLine[];
   /** The plan as recommended, dismissed lines included; what the lines leave is cash. */
   weights: SleeveWeights;
@@ -159,6 +184,27 @@ export interface AnalysisSummary {
   finishedAt: number | null;
   /** While running, the step it is on (when this process runs it). */
   step: AnalysisStep | null;
+  /** How current the run's market data was; null for runs before it was recorded. */
+  data: AnalysisData | null;
+  /** What the model calls used; null when there were none or it wasn't recorded. */
+  usage: AnalysisUsage | null;
+}
+
+export interface AnalysisUsage {
+  calls: number;
+  /** Read and written, in all. */
+  tokens: number;
+  /** An estimate from list prices; null when the model's price isn't known, 0 on a local model. */
+  costUsd: number | null;
+}
+
+export interface AnalysisData {
+  total: number;
+  fresh: number;
+  /** Symbols without a current price, left out of the candidates (at most 20). */
+  stale: string[];
+  /** Data provider calls the run spent, and the day's it left; null without a known quota. */
+  calls: { used: number; left: number } | null;
 }
 
 export interface LlmState {
@@ -192,7 +238,11 @@ export interface RecommendationsView {
   holdingsValueCents: number;
   tiers: TierView[];
   lastAnalysis: AnalysisSummary | null;
+  /** How the AI read the market in the last finished run; null when it didn't. */
+  brief: { at: number | null; view: BriefView } | null;
   llm: LlmState;
+  /** What an empty projection setting means today: current rates, or the defaults. */
+  baseAssumptions: Record<Sleeve, SleeveAssumption>;
 }
 
 /** Projected for 10,000 of the home currency when there is no money to project. */
@@ -210,28 +260,61 @@ const PICK_REASONS: ReadonlySet<string> = new Set<PickReason>([
   "lowest_ter",
   "ter_unknown",
 ]);
-const MODEL_NOTES: ReadonlySet<string> = new Set<ModelNote>(["prompt_too_long", "invalid_answer"]);
-
-function parseJson(text: string | null | undefined): unknown {
-  if (!text) return null;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
-
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
+const MODEL_NOTES: Readonly<Record<string, ModelNote>> = {
+  prompt_too_long: "prompt_too_long",
+  invalid_answer: "invalid_answer",
+  llm_unavailable: "interrupted",
+  rateLimited: "interrupted",
+  model_changed: "interrupted",
+  out_of_time: "interrupted",
+};
 
 const textOrNull = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 
-/** `key_stats_json`: the frozen stat values and the baseline's pick reasons. */
-export function parseKeyStats(text: string | null): { stats: StatValue[]; pick: PickReason[] } {
+const FACTOR_SET: ReadonlySet<string> = new Set(FACTORS);
+const numberOrNull = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) ? v : null;
+
+function parseQuantLine(raw: unknown): QuantLine | null {
+  if (!isRecord(raw)) return null;
+  return {
+    score: numberOrNull(raw.score),
+    factors: (Array.isArray(raw.factors) ? raw.factors : []).filter(
+      (f): f is Factor => typeof f === "string" && FACTOR_SET.has(f),
+    ),
+    z: isRecord(raw.z) ? parseScores(raw.z) : {},
+    ai: parseRating(raw.ai),
+    riskShare: numberOrNull(raw.riskShare),
+  };
+}
+
+function parseScores(raw: Record<string, unknown>): QuantLine["z"] {
+  return Object.fromEntries(
+    FACTORS.flatMap((f) => {
+      const z = numberOrNull(raw[f]);
+      return z === null ? [] : [[f, z]];
+    }),
+  );
+}
+
+function parseRating(raw: unknown): QuantLine["ai"] {
+  if (!isRecord(raw)) return null;
+  const view = numberOrNull(raw.view);
+  const confidence = numberOrNull(raw.confidence);
+  if (view === null || confidence === null) return null;
+  return { view: clamp(view, -MAX_VIEW, MAX_VIEW), confidence: clamp(confidence, 0, 1) };
+}
+
+/** `key_stats_json`: the frozen stat values, the baseline's pick reasons and the optimizer's view. */
+export function parseKeyStats(text: string | null): {
+  stats: StatValue[];
+  pick: PickReason[];
+  quant: QuantLine | null;
+} {
   const raw = parseJson(text);
   const stats: StatValue[] = [];
   const pick: PickReason[] = [];
-  if (!isRecord(raw)) return { stats, pick };
+  if (!isRecord(raw)) return { stats, pick, quant: null };
   for (const s of Array.isArray(raw.stats) ? raw.stats : []) {
     if (
       isRecord(s) &&
@@ -246,7 +329,7 @@ export function parseKeyStats(text: string | null): { stats: StatValue[]; pick: 
   for (const p of Array.isArray(raw.pick) ? raw.pick : []) {
     if (typeof p === "string" && PICK_REASONS.has(p)) pick.push(p as PickReason);
   }
-  return { stats, pick };
+  return { stats, pick, quant: parseQuantLine(raw.quant) };
 }
 
 /** `sources_json`: headlines with https links only, since they become hrefs. */
@@ -267,6 +350,30 @@ export function parseSources(text: string | null): ResolvedSource[] {
       },
     ];
   });
+}
+
+/** `inputs_json.data`: the run's data completeness. */
+export function parseAnalysisData(text: string | null): AnalysisData | null {
+  const raw = parseJson(text);
+  const data = isRecord(raw) ? raw.data : null;
+  if (!isRecord(data)) return null;
+  const { total, fresh } = data;
+  if (typeof total !== "number" || typeof fresh !== "number" || total < 0 || fresh < 0) return null;
+  const stale = (Array.isArray(data.stale) ? data.stale : [])
+    .filter((s): s is string => typeof s === "string")
+    .slice(0, 20);
+  const [used, left] = [numberOrNull(data.callsUsed), numberOrNull(data.callsLeft)];
+  const calls = used !== null && left !== null && used >= 0 && left >= 0 ? { used, left } : null;
+  return { total, fresh: Math.min(fresh, total), stale, calls };
+}
+
+/** `usage_json`: the run's calls, tokens and estimated cost. */
+export function parseUsage(text: string | null): AnalysisUsage | null {
+  const raw = parseJson(text);
+  if (!isRecord(raw)) return null;
+  const [calls, input, output] = [raw.calls, raw.inputTokens, raw.outputTokens].map(numberOrNull);
+  if (!calls || input == null || output == null) return null;
+  return { calls, tokens: input + output, costUsd: numberOrNull(raw.costUsd) };
 }
 
 /** One tier's entry of an analysis' per-tier JSON column. */
@@ -356,6 +463,7 @@ function previewLine(h: PlanHolding, pick: PickReason[], ctx: Ctx): RecLine | nu
     horizon: h.sleeve === "satellite" ? "mid" : "long",
     rationale: null,
     pick,
+    quant: null,
     stats: h.stats,
     sources: [],
     ...NO_ORDER,
@@ -435,7 +543,14 @@ function tierProjection(tier: Tier, lines: readonly RecLine[], ctx: Ctx): TierPr
     years: TIER_SPECS[tier].horizonYears.max,
     seed: PROJECTION_SEED,
   });
-  return { ...projection, startCents, monthlyCents, illustrative };
+  const { source, asOf, liveAsOf } = ctx.inputs.cma;
+  return {
+    ...projection,
+    startCents,
+    monthlyCents,
+    illustrative,
+    assumptions: { source, asOf, liveAsOf },
+  };
 }
 
 function finishTier(base: Omit<TierView, "orders" | "projection" | "weights">, ctx: Ctx): TierView {
@@ -456,11 +571,25 @@ interface StoredAnalysis {
   baseline: unknown;
 }
 
+/** The highest kind among the rows: one run writes a tier's rows with one origin. */
+function planOrigin(rows: readonly CurrentRecRow[]): RecOrigin {
+  if (rows.some((r) => r.origin === "llm")) return "llm";
+  return rows.some((r) => r.origin === "quant") ? "quant" : "baseline";
+}
+
+function aiRole(origin: RecOrigin, output: Record<string, unknown> | null): AiRole | null {
+  if (origin !== "llm") return null;
+  const rated = numberOrNull(output?.rated);
+  if (rated === null) return "weights";
+  return rated > 0 ? "views" : "words";
+}
+
 function savedTier(
   tier: Tier,
   rows: readonly CurrentRecRow[],
   stored: ReadonlyMap<number, StoredAnalysis>,
   modelNote: ModelNote | null,
+  change: PlanChange | null,
   ctx: Ctx,
 ): TierView {
   const first = rows[0];
@@ -471,16 +600,19 @@ function savedTier(
     (s): s is CoreSleeve =>
       typeof s === "string" && (CORE_SLEEVES as readonly string[]).includes(s),
   );
+  const origin = planOrigin(rows);
   return finishTier(
     {
       tier,
       source: "saved",
       analysisId: first?.analysisId ?? null,
       savedAt: first?.createdAt ?? null,
-      origin: rows.some((r) => r.origin === "llm") ? "llm" : "baseline",
+      origin,
+      aiRole: aiRole(origin, output),
       summary: textOrNull(output?.summary),
       continuity: textOrNull(output?.continuity),
       modelNote,
+      change,
       lines: rows.map((r) => savedLine(r, ctx)),
       missing,
     },
@@ -508,9 +640,11 @@ function previewTier(
       analysisId: null,
       savedAt: null,
       origin: "baseline",
+      aiRole: null,
       summary: null,
       continuity: null,
       modelNote,
+      change: null,
       lines: plan.holdings.flatMap((h) => {
         const line = previewLine(h, pickReasons.get(h.listingId) ?? [], ctx);
         return line ? [line] : [];
@@ -573,6 +707,8 @@ async function lastAnalysis(
       startedAt: investAnalyses.startedAt,
       finishedAt: investAnalyses.finishedAt,
       validationJson: investAnalyses.validationJson,
+      inputsJson: investAnalyses.inputsJson,
+      usageJson: investAnalyses.usageJson,
     })
     .from(investAnalyses)
     .where(and(eq(investAnalyses.userId, userId), eq(investAnalyses.kind, "full")))
@@ -592,8 +728,36 @@ async function lastAnalysis(
       startedAt: row.startedAt?.getTime() ?? null,
       finishedAt: row.finishedAt?.getTime() ?? null,
       step: running && !dead ? analysisStep(row.id) : null,
+      data: running ? null : parseAnalysisData(row.inputsJson),
+      usage: running ? null : parseUsage(row.usageJson),
     },
     validation: running ? null : parseJson(row.validationJson),
+  };
+}
+
+/** The last run that finished: one going now has nothing to show yet. */
+async function finishedRun(userId: number) {
+  const [row] = await db
+    .select({
+      startedAt: investAnalyses.startedAt,
+      brief: jsonPart(investAnalyses.outputJson, "$.brief"),
+      validationJson: investAnalyses.validationJson,
+    })
+    .from(investAnalyses)
+    .where(
+      and(
+        eq(investAnalyses.userId, userId),
+        eq(investAnalyses.kind, "full"),
+        inArray(investAnalyses.status, ["ok", "skipped"]),
+      ),
+    )
+    .orderBy(desc(investAnalyses.id))
+    .limit(1);
+  if (!row) return { brief: null, validation: null };
+  const view = parseBrief(parseJson(row.brief));
+  return {
+    brief: view && { at: row.startedAt?.getTime() ?? null, view },
+    validation: parseJson(row.validationJson),
   };
 }
 
@@ -633,9 +797,11 @@ export async function llmStateFor(userId: number): Promise<LlmState> {
   };
 }
 
-function noteFor(validation: unknown, tier: Tier): ModelNote | null {
-  const error = tierEntry(validation, tier)?.error;
-  return typeof error === "string" && MODEL_NOTES.has(error) ? (error as ModelNote) : null;
+function noteFor(last: Awaited<ReturnType<typeof lastAnalysis>>, tier: Tier): ModelNote | null {
+  // A run without the model says why in the status line.
+  if (last?.summary.status !== "ok") return null;
+  const error = tierEntry(last.validation, tier)?.error;
+  return typeof error === "string" ? (MODEL_NOTES[error] ?? null) : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -645,6 +811,7 @@ function noteFor(validation: unknown, tier: Tier): ModelNote | null {
 export interface RecommendationsOptions {
   /** Already loaded by the page; saves a second ledger read. */
   portfolio?: PortfolioView;
+  /** The clock the portfolio was loaded with, when it's passed. */
   now?: number;
   /** New money to plan orders for; the sizing's deployable cash by default. */
   newMoneyCents?: number;
@@ -658,9 +825,10 @@ export async function getRecommendations(
 ): Promise<RecommendationsView> {
   const now = opts.now ?? Date.now();
   const inputs = await loadAnalysisInputs(userId, now, { portfolio: opts.portfolio });
-  const [current, last, llm] = await Promise.all([
+  const [current, last, finished, llm] = await Promise.all([
     currentPlanRows(userId),
     lastAnalysis(userId, now),
+    finishedRun(userId),
     llmStateFor(userId),
   ]);
   const ctx: Ctx = {
@@ -672,17 +840,14 @@ export async function getRecommendations(
 
   const savedIds = new Set<number>();
   const baselines = new Map<Tier, Baseline>();
+  const options = { home: inputs.home, jurisdiction: inputs.jurisdiction };
+  // The same rule as the analysis, so the preview and the run pick the same funds.
+  const eligible = baselineItems(inputs.universe, inputs.today, options);
   for (const tier of wanted) {
     const first = current.get(tier)?.[0];
     if (first) savedIds.add(first.analysisId);
     else {
-      baselines.set(
-        tier,
-        buildBaseline(tier, inputs.universe, {
-          home: inputs.home,
-          jurisdiction: inputs.jurisdiction,
-        }),
-      );
+      baselines.set(tier, buildBaseline(tier, eligible, options));
     }
   }
   const [stored, sources] = await Promise.all([
@@ -692,9 +857,12 @@ export async function getRecommendations(
 
   const tiers = wanted.map((tier) => {
     const rows = current.get(tier) ?? [];
-    const note = noteFor(last?.validation, tier);
+    const note = noteFor(last, tier);
     const baseline = baselines.get(tier);
-    if (rows.length > 0 || !baseline) return savedTier(tier, rows, stored, note, ctx);
+    if (rows.length > 0 || !baseline) {
+      const change = parseChange(tierEntry(finished.validation, tier));
+      return savedTier(tier, rows, stored, note, change, ctx);
+    }
     return previewTier(tier, baseline, sources, note, ctx);
   });
 
@@ -721,6 +889,8 @@ export async function getRecommendations(
     holdingsValueCents: inputs.holdingsValueCents,
     tiers,
     lastAnalysis: last?.summary ?? null,
+    brief: finished.brief,
     llm,
+    baseAssumptions: assumptionsWithout(liveReturns(inputs.macro, inputs.home)),
   };
 }

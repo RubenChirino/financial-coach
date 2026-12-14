@@ -3,6 +3,7 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { requisitions } from "@/db/schema";
+import { isRemovedPerson } from "@/lib/auth/removed";
 import { getCurrentSession } from "@/lib/auth/session";
 import { DEMO_BANK_KEYS, type DemoBankKey, seedDemoBank, wipeAllDemoData } from "./seed";
 
@@ -35,6 +36,7 @@ export async function seedDemoBankAction(
 
     return { ok: true, data: { inserted, ruleMatched } };
   } catch (err) {
+    if (isRemovedPerson(err)) return { ok: false, error: "unauthenticated" };
     console.warn("seedDemoBankAction failed", err);
     return { ok: false, error: err instanceof Error ? err.message : "unknown" };
   }

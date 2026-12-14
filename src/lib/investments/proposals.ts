@@ -4,7 +4,7 @@ import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { db } from "@/db/client";
 import { investJournal, investListings, investSecurities } from "@/db/schema";
 import { ActionError } from "./action-helpers";
-import { addInstrument, fromMatch } from "./instruments";
+import { addInstrument, fromMatch, type NewInstrument } from "./instruments";
 import type { MarketDataProvider } from "./providers/market-data";
 import { isValidIsin, looksLeveraged, normalizeSymbol, splitSymbol } from "./symbols";
 import { TIERS, type Tier, type Vehicle } from "./types";
@@ -61,28 +61,56 @@ export function collectProposals(
   return out;
 }
 
+/** A proposal the provider knows, with what is needed to store it. */
+export interface CheckedProposal extends Proposal {
+  instrument: NewInstrument;
+}
+
 /**
- * Checks each proposal with the provider and stores the ones that exist as
- * candidates, journaling each for the user. Without a provider nothing can be
- * checked, so nothing is stored. Never throws: a failed search skips that
- * symbol.
+ * The proposals that exist, as the provider describes them. Stores nothing.
+ * Without a provider nothing can be checked, so none pass. Never throws: a
+ * failed search skips that symbol.
  */
-export async function stageProposals(
-  userId: number,
+export async function checkProposals(
   proposals: readonly Proposal[],
   provider: MarketDataProvider | null,
-  now: number,
-): Promise<number> {
-  if (!provider || proposals.length === 0) return 0;
-  let staged = 0;
+): Promise<CheckedProposal[]> {
+  if (!provider) return [];
+  const out: CheckedProposal[] = [];
   for (const p of proposals) {
     try {
       const { code } = splitSymbol(p.symbol);
       const match = (await provider.search(code)).find((m) => m.symbol.toUpperCase() === p.symbol);
-      const input = match ? fromMatch(match) : null;
-      if (!input || input.vehicle === "index" || input.vehicle === "fx_cash") continue;
-      if (looksLeveraged(input.name)) continue;
-      const listingId = await addInstrument(input, "ai");
+      const instrument = match ? fromMatch(match) : null;
+      if (!instrument || instrument.vehicle === "index" || instrument.vehicle === "fx_cash") {
+        continue;
+      }
+      if (looksLeveraged(instrument.name)) continue;
+      out.push({ ...p, instrument });
+    } catch (err) {
+      console.warn(
+        "[investments] could not check a proposed symbol:",
+        err instanceof Error ? err.name : "error",
+      );
+    }
+  }
+  return out;
+}
+
+/**
+ * Stores checked proposals as candidates, journaling each for the user. Only
+ * for a run that was saved: one that failed proposes nothing. Never throws: a
+ * symbol that can't be stored is skipped.
+ */
+export async function storeProposals(
+  userId: number,
+  proposals: readonly CheckedProposal[],
+  now: number,
+): Promise<number> {
+  let stored = 0;
+  for (const p of proposals) {
+    try {
+      const listingId = await addInstrument(p.instrument, "ai");
       const [row] = await db
         .select({ securityId: investListings.securityId })
         .from(investListings)
@@ -94,15 +122,15 @@ export async function stageProposals(
         payloadJson: JSON.stringify({ listingId, tier: p.tier, reason: p.reason }),
         createdAt: new Date(now),
       });
-      staged += 1;
+      stored += 1;
     } catch (err) {
       console.warn(
-        "[investments] could not check a proposed symbol:",
+        "[investments] could not store a proposed symbol:",
         err instanceof Error ? err.name : "error",
       );
     }
   }
-  return staged;
+  return stored;
 }
 
 export interface ProposalView {

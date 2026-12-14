@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 export interface PickerPerson {
   id: number;
   name: string;
+  isOwner: boolean;
 }
 
 /**
@@ -34,6 +35,7 @@ export function PeoplePicker({
   // open one person's session under another's name.
   const [busy, setBusy] = useState(false);
   const person = people.find((p) => p.id === selected);
+  const owner = people.find((p) => p.isOwner);
 
   if (!person) {
     return (
@@ -82,6 +84,13 @@ export function PeoplePicker({
         profileId={person.id}
         onBusyChange={setBusy}
       />
+      {/* Only the owner can give a member a new PIN; nobody can reset the owner's. */}
+      {!person.isOwner && owner ? (
+        <details className="rounded-card border border-stroke bg-glass-1 px-3 py-2 text-subhead text-ink-2">
+          <summary className="cursor-pointer font-medium text-ink-1">{t("forgotPin")}</summary>
+          <p className="mt-2">{t("forgotMember", { owner: owner.name })}</p>
+        </details>
+      ) : null}
       <Button
         type="button"
         variant="ghost"

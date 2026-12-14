@@ -2,8 +2,14 @@ import "server-only";
 
 import { and, asc, eq, inArray, max } from "drizzle-orm";
 import { db } from "@/db/client";
-import { investListings, investRecommendations, investSecurities } from "@/db/schema";
+import {
+  investAnalyses,
+  investListings,
+  investRecommendations,
+  investSecurities,
+} from "@/db/schema";
 import type { Horizon, RecOrigin, RecStatus, Sleeve, Tier, Vehicle } from "../types";
+import { jsonPart } from "./stored-json";
 
 /**
  * A tier's current plan: the rows of the latest analysis that wrote
@@ -102,6 +108,23 @@ export async function currentPlanRows(userId: number): Promise<Map<Tier, Current
       createdAt: r.createdAt?.getTime() ?? null,
     });
     out.set(r.tier, list);
+  }
+  return out;
+}
+
+/** The tiers whose current plan was saved with a summary: the analysis that wrote it has the words. */
+export async function summarizedTiers(
+  current: ReadonlyMap<Tier, readonly CurrentRecRow[]>,
+): Promise<Set<Tier>> {
+  const out = new Set<Tier>();
+  for (const [tier, rows] of current) {
+    const id = rows[0]?.analysisId;
+    if (id === undefined) continue;
+    const [saved] = await db
+      .select({ summary: jsonPart(investAnalyses.outputJson, `$.${tier}.summary`) })
+      .from(investAnalyses)
+      .where(eq(investAnalyses.id, id));
+    if (saved?.summary) out.add(tier);
   }
   return out;
 }

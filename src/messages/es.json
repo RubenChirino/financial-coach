@@ -256,7 +256,8 @@
       "samePin": "Elige un PIN distinto del que te dieron.",
       "failed": "No se pudo guardar tu PIN. Inténtalo de nuevo.",
       "back": "Empezar de nuevo"
-    }
+    },
+    "forgotMember": "Pide a {owner} que te dé uno nuevo desde Ajustes → Personas. Conservas tu historial; tendrás que volver a conectar tus bancos."
   },
   "dashboard": {
     "title": "Resumen",
@@ -914,7 +915,7 @@
     "viewTransactions": "Ver movimientos",
     "zeroInsertedHint": "Estos movimientos parecen ser los que ya tienes. Si son nuevos, activa «Importar también los duplicados» y vuelve a intentarlo.",
     "accountTitle": "Añade una cuenta a mano",
-    "accountSubtitle": "Con un nombre y un saldo: día a día, fondo de emergencia, ahorro o una deuda que estés pagando.",
+    "accountSubtitle": "Con un nombre y un saldo, o vacía para llenarla después: día a día, fondo de emergencia, ahorro o una deuda que estés pagando.",
     "accountAdd": "Añadir cuenta",
     "accountAddDebt": "Añadir una deuda",
     "accountGuest": "El modo invitado es de solo lectura. Inicia sesión para añadir tus cuentas.",
@@ -941,7 +942,23 @@
     "historyResetAllHint": "También tu lista de importaciones. Tus cuentas se quedan.",
     "headerMissing": "Faltan estas columnas: {columns}.",
     "uploadGuest": "Inicia sesión para importar un archivo: el modo invitado es de solo lectura.",
-    "historyDeleteRunning": "La importación de «{name}» sigue en marcha. Esto la quita de la lista y elimina los movimientos que ya haya añadido. No se puede deshacer."
+    "historyDeleteRunning": "La importación de «{name}» sigue en marcha. Esto la quita de la lista y elimina los movimientos que ya haya añadido. No se puede deshacer.",
+    "targetLabel": "Cuenta",
+    "targetAuto": "Automático",
+    "targetAutoHint": "Usa el número de cuenta del archivo. Si no lo trae, todo va a «Imported Transactions».",
+    "targetChosenHint": "Todos los movimientos del archivo van a esta cuenta. Tienen que estar en {currency}.",
+    "targetBankHint": "El saldo de esta cuenta lo da tu banco, así que añadir movimientos aquí no lo cambia.",
+    "manualTargetHint": "También actualiza el saldo de esta cuenta.",
+    "manualTargetAutoHint": "Va a «Imported Transactions». Elige una cuenta para añadirlo ahí.",
+    "updateBalanceLabel": "Actualizar el saldo de la cuenta",
+    "updateBalanceOnHint": "Usa el saldo del archivo si lo trae. Si no, suma sus movimientos al saldo actual.",
+    "updateBalanceOnLoanHint": "Suma sus movimientos a lo que se debe. No se usa el saldo que indique el archivo.",
+    "updateBalanceOffHint": "El saldo se queda como está. Es lo correcto si ya incluye estos movimientos.",
+    "invalidAccountError": "Esa cuenta ya no existe. Elige otra.",
+    "currencyMismatchError": "El archivo tiene movimientos en una moneda distinta a la de la cuenta. Elige una cuenta en esa moneda, o Automático para repartirlos por moneda.",
+    "accountChangedError": "Esa cuenta cambió mientras se guardaba: revisa su moneda y vuelve a intentarlo.",
+    "importUndoneError": "Esta importación se deshizo desde el historial antes de terminar. No se añadió nada.",
+    "historyInto": "en {name}"
   },
   "advisor": {
     "title": "Coach IA",
@@ -1157,6 +1174,16 @@
       "removeConfirm": "Eliminar a {name}",
       "save": "Guardar",
       "cancel": "Cancelar",
+      "reset": "PIN nuevo",
+      "resetLabel": "Dar un PIN nuevo a {name}",
+      "resetWarning": "Para cuando {name} ha olvidado su PIN. Conserva sus movimientos, objetivos, chats e inversiones, pero se quitan sus conexiones bancarias y las claves de proveedor guardadas: tendrá que volver a conectar sus bancos. Se cierra su sesión y elegirá su propio PIN la próxima vez que desbloquee.",
+      "newPinLabel": "PIN nuevo para {name}",
+      "resetConfirm": "Poner el PIN nuevo",
+      "transfer": "Hacer titular",
+      "transferLabel": "Hacer titular a {name}",
+      "transferWarning": "{name} pasa a ser titular: gestiona quién usa esta app y descarga o restaura la copia de seguridad con los datos de todas las personas. Tú pasas a ser miembro y no podrás deshacerlo por tu cuenta.",
+      "transferConfirm": "Hacer titular a {name}",
+      "transferNeedsPin": "Antes, {name} tiene que elegir su propio PIN la próxima vez que desbloquee.",
       "errors": {
         "generic": "Algo ha fallado. Inténtalo de nuevo.",
         "notAvailable": "Esto no está disponible aquí.",
@@ -1174,7 +1201,11 @@
         "cannotRemoveSelf": "No puedes eliminarte a ti.",
         "wrongPin": "Tu PIN no es correcto.",
         "lockedOut": "Demasiados intentos. Espera un momento y vuelve a probar.",
-        "pinNotConfigured": "Tu cuenta no tiene PIN."
+        "pinNotConfigured": "Tu cuenta no tiene PIN.",
+        "cannotResetSelf": "Cambia tu propio PIN en Seguridad.",
+        "tryAgain": "Algo ha cambiado mientras tanto. Revísalo y vuelve a probar.",
+        "alreadyOwner": "Ya eres titular.",
+        "pinNotChosen": "Antes tiene que elegir su propio PIN."
       }
     }
   },
@@ -1219,7 +1250,10 @@
       "ratePlaceholder": "p. ej. 19,9",
       "minPaymentLabel": "Cuota mínima mensual",
       "errorRate": "Introduce un interés entre 0 y 100 %.",
-      "errorMinPayment": "Introduce una cuota mínima válida."
+      "errorMinPayment": "Introduce una cuota mínima válida.",
+      "errorInterestRate": "Indica un interés entre 0 y 100 %.",
+      "emptyBalanceHint": "Déjalo vacío para empezar en cero. Después puedes importar un archivo o añadir movimientos a esta cuenta.",
+      "errorCurrencyInUse": "Esta cuenta ya tiene movimientos, así que no se puede cambiar su moneda."
     },
     "connectionDeleted": "Conexión bancaria eliminada",
     "connectionDeleteBody": "{name} dejará de sincronizarse. Puedes reconectar cuando quieras desde Ajustes → Banco.",
@@ -1366,7 +1400,9 @@
       "purposeAria": "Para qué es {name}",
       "purposeError": "No se pudo cambiar para qué es esta cuenta. Inténtalo de nuevo.",
       "edit": "Editar cuenta",
-      "menu": "Opciones de {name}"
+      "menu": "Opciones de {name}",
+      "addTransaction": "Añadir un movimiento",
+      "importFile": "Importar un archivo"
     },
     "accountsTitle": "Cuentas",
     "accountsSubtitle": "Lo que tienes y lo que debes, banco a banco.",
@@ -1395,7 +1431,64 @@
       "imported": "Importadas de un archivo"
     },
     "syncPartial": "{count, plural, =0 {Algunas cuentas no se sincronizaron} one {# movimiento nuevo, pero fallaron algunas cuentas} other {# movimientos nuevos, pero fallaron algunas cuentas}}",
-    "consentDaysLeft": "{days, plural, one {Queda # día de permiso del banco} other {Quedan # días de permiso del banco}}"
+    "consentDaysLeft": "{days, plural, one {Queda # día de permiso del banco} other {Quedan # días de permiso del banco}}",
+    "interest": {
+      "legend": "Intereses",
+      "bankLabel": "Banco",
+      "bankOther": "Otro banco / no está en la lista",
+      "rateLabel": "Interés (% anual)",
+      "ratePlaceholder": "0,00",
+      "hint": "Opcional. El interés anual (TAE) que paga esta cuenta; déjalo vacío si no paga nada.",
+      "bankHint": "Interés de {bank} a {date}. Los bancos cambian sus tipos: edítalo si el tuyo es otro.",
+      "source": "Fuente",
+      "product": {
+        "wise-eur": "Interest (EUR)",
+        "wise-usd": "Interest (USD)",
+        "wise-gbp": "Interest (GBP)",
+        "trade-republic-new": "Clientes nuevos, hasta 20.000 € hasta el 1 mar 2027 (España)",
+        "trade-republic-standard": "Tipo estándar",
+        "bunq-bonus": "Tipo bonus (ahorradores nuevos, hasta 100.000 €)",
+        "bunq-starting": "Tipo inicial",
+        "n26-standard": "Ahorro instantáneo (Standard, Smart, Go)",
+        "n26-metal": "Ahorro instantáneo (Metal)"
+      },
+      "sheetTitle": "Tipo de interés",
+      "sheetHint": "Lo que rinde {name} al año. La app estima los intereses con él; tu saldo sigue siendo el que da tu banco.",
+      "errorInterestRate": "Indica un interés entre 0 y 100 %.",
+      "errorGeneric": "No se pudo guardar el interés. Inténtalo de nuevo.",
+      "cancel": "Cancelar",
+      "save": "Guardar",
+      "open": "Resumen de intereses",
+      "set": "Añadir tipo de interés",
+      "change": "Cambiar tipo de interés",
+      "perMonth": "/mes",
+      "title": "Resumen de intereses",
+      "returnsIn": "Rendimiento en {period}",
+      "since": "Rendimiento desde el {date}",
+      "soFar": "Hasta hoy",
+      "expected": "previsto",
+      "earnedSoFar": "Ganado hasta hoy",
+      "next12": "Próximos 12 meses",
+      "thisMonth": "Este mes",
+      "scopeLabel": "Periodo",
+      "monthly": "Mensual",
+      "yearly": "Anual",
+      "allTime": "Total",
+      "currentRate": "Tipo actual",
+      "noRate": "Ninguno",
+      "ratePct": "{rate} %",
+      "sourceLabel": "Tipo de",
+      "fromList": "Tipo publicado por {bank}",
+      "typedAt": "Indicado por ti ({bank})",
+      "typed": "Indicado por ti",
+      "nextMonths": "Próximos {count} meses",
+      "note": "Estimado a partir del historial de saldo de esta cuenta y su interés, contando desde el día en que lo añadiste. Las barras rayadas son previsiones. Los intereses no se suman a tu saldo; el extracto de tu banco tiene el importe exacto.",
+      "notePartial": "El saldo de esta cuenta en {currency} no se conoce antes del {date}, así que los días anteriores no cuentan.",
+      "noteApproximate": "Algunos saldos pasados se han calculado a partir de los movimientos, así que esos meses son aproximados.",
+      "summaryTitle": "Intereses",
+      "summaryNote": "Estimaciones con los tipos que has puesto y los saldos de hoy.",
+      "unconverted": "{count, plural, one {# cuenta no tiene} other {# cuentas no tienen}} tipo de cambio todavía y {count, plural, one {queda} other {quedan}} fuera de los totales."
+    }
   },
   "goals": {
     "title": "Objetivos",
@@ -2050,7 +2143,7 @@
         },
         "analysis": {
           "none": "Aún no se ha hecho ningún análisis. Cada nivel muestra una vista previa en directo de su plan basado en reglas.",
-          "ok": "Último análisis: {when}, afinado con {model}.",
+          "ok": "Último análisis: {when}, con {model}.",
           "okRules": "Último análisis: {when}.",
           "skipped": "Último análisis: {when}, sin el modelo de IA. {reason}",
           "failed": "El último análisis ({when}) falló. Los planes que ves son de antes.",
@@ -2059,6 +2152,8 @@
             "llm_off": "Lo hiciste sin el modelo de IA.",
             "cloudConsentRequired": "El modelo de IA en la nube necesita tu permiso primero.",
             "rateLimited": "Se alcanzó el límite por hora del modelo de IA. Inténtalo más tarde.",
+            "model_changed": "Elegiste otro modelo de IA mientras se hacía. Vuelve a analizar para usar el nuevo.",
+            "out_of_time": "El modelo de IA fue demasiado lento para terminar a tiempo. Un modelo más rápido puede completar el análisis.",
             "llm_unavailable": "El modelo de IA no respondió. Comprueba que está en marcha y vuelve a intentarlo.",
             "build_emergency_fund_first": "Aún no hay nada que invertir: primero va el fondo de emergencia.",
             "insufficient_data": "Todavía no hay suficiente historial de movimientos para calcular un importe.",
@@ -2069,23 +2164,27 @@
           "run": "Analizar",
           "runAgain": "Volver a analizar",
           "running": "Analizando…",
-          "runningHint": "Puede tardar unos minutos. Puedes salir de la página: el análisis sigue.",
+          "runningHint": "Puede tardar desde unos minutos hasta cerca de una hora, según el modelo de IA. Puedes salir de la página: el análisis sigue.",
           "steps": {
             "market_data": "Actualizando precios y datos de mercado…",
             "news": "Leyendo titulares recientes…",
-            "conservative": "Revisando el plan Conservador…",
-            "moderate": "Revisando el plan Moderado…",
-            "aggressive": "Revisando el plan Agresivo…",
+            "brief": "Leyendo cómo está el mercado…",
+            "research": "Investigando fondos y empresas…",
+            "optimize": "Calculando los planes…",
+            "explain": "Escribiendo las explicaciones…",
+            "critic": "Comprobando cada afirmación…",
             "saving": "Guardando los planes…"
           },
           "modelLocal": "Modelo de IA: {model}, en este ordenador.",
           "modelCloud": "Modelo de IA: {model} de {provider}, en la nube.",
+          "usage": "El modelo de IA respondió {calls, plural, one {# petición} other {# peticiones}} ({tokens} tokens).",
+          "usageCost": "El modelo de IA respondió {calls, plural, one {# petición} other {# peticiones}} ({tokens} tokens): unos {cost} a precio de tarifa.",
           "done": "Análisis terminado.",
           "doneSkipped": "Análisis terminado sin el modelo de IA.",
           "doneFailed": "El análisis falló. Se mantienen los planes anteriores.",
           "consent": {
             "title": "¿Usar {provider} para el análisis?",
-            "body": "Para afinar los planes enviaré a {provider} ({model}): las reglas del nivel, tus respuestas del perfil de inversor, totales redondeados (invertido, dinero nuevo, mensual), tus posiciones en porcentajes y datos de mercado y titulares públicos. Nunca se envían nombres de cuentas, notas ni importes exactos.\n\nEste permiso cubre todas las funciones de IA en la nube de la app. Puedes revocarlo en cualquier momento desde Ajustes.",
+            "body": "Para el análisis enviaré a {provider} ({model}): las reglas del nivel y los planes, tus respuestas del perfil de inversor, totales redondeados (invertido, dinero nuevo, mensual, día a día, ahorros, fondo de emergencia y deudas), tus posiciones en porcentajes, tus decisiones recientes sobre sugerencias anteriores y datos de mercado y titulares públicos. Nunca se envían nombres de cuentas, notas ni importes exactos.\n\nUn análisis completo hace unas 25 peticiones, que {provider} cobra en tu cuenta. Al terminar, la app muestra una estimación del coste si conoce el precio del modelo.\n\nEste permiso cubre todas las funciones de IA en la nube de la app. Puedes revocarlo en cualquier momento desde Ajustes.",
             "cancel": "Cancelar",
             "withoutModel": "Analizar sin IA",
             "accept": "Permitir y analizar"
@@ -2097,17 +2196,25 @@
           "saved": "Guardado el {when}",
           "origin": {
             "baseline": "Basado en reglas",
-            "llm": "Afinado con IA"
+            "quant": "Optimizado",
+            "llm": "Con opinión de la IA",
+            "llmWords": "Optimizado, explicado por la IA"
           },
           "previewNote": "Vista previa en directo del plan basado en reglas. Haz un análisis para guardarlo y que la app recuerde qué recomendó y cómo le fue.",
           "originNote": {
             "baseline": "Elegido con reglas fijas: un fondo de bajo coste para cada parte de la mezcla.",
-            "llm": "El modelo de IA ajustó el plan basado en reglas dentro de los límites del nivel; el código comprobó cada peso y cada cifra."
+            "quant": "La app partió del plan basado en reglas y lo contrastó con datos de riesgo, tendencia y empresas; solo lo cambia donde dan un motivo y dentro de los límites del nivel. No intervino ningún modelo de IA. Sirve para sopesar indicios, no para predecir los mercados."
+          },
+          "aiNote": {
+            "views": "El modelo de IA dio su opinión sobre los fondos y las empresas, y la app la contó como un indicio débil más, junto a los datos de riesgo, tendencia y empresas. Solo la app fijó cada peso, dentro de los límites del nivel. Las explicaciones son del modelo; cada frase con una cifra tuvo que citar datos de la app. Sirve para sopesar indicios, no para predecir los mercados.",
+            "words": "La app calculó este plan y fijó cada peso; el modelo de IA solo escribió las explicaciones, y cada frase con una cifra tuvo que citar datos de la app. Sirve para sopesar indicios, no para predecir los mercados.",
+            "weights": "El modelo de IA ajustó el plan que calculó la app, dentro de los límites del nivel; el código comprobó cada peso y cada cifra."
           },
           "continuity": "Qué ha cambiado:",
           "modelNote": {
-            "prompt_too_long": "En el último análisis, los datos de este nivel no cabían en el contexto del modelo de IA, así que se mantuvo el plan que ves. Un modelo más grande o un INVEST_LLM_NUM_CTX mayor ayudaría.",
-            "invalid_answer": "En el último análisis, la respuesta del modelo de IA para este nivel no pasó las comprobaciones ni tras dos correcciones, así que se mantuvo el plan que ves."
+            "prompt_too_long": "En el último análisis, los datos de este nivel no cabían en el contexto del modelo de IA, así que no escribió una explicación. El plan no depende de eso. Un modelo más grande o un INVEST_LLM_NUM_CTX mayor ayudaría.",
+            "invalid_answer": "En el último análisis, la explicación del modelo de IA para este nivel no pasó las comprobaciones, así que se dejó fuera. El plan no depende de eso.",
+            "interrupted": "En el último análisis, el modelo de IA dejó de responder a mitad, así que la explicación de este nivel puede faltar, ser más corta o ser anterior. El plan no depende de eso. Puedes volver a analizar."
           },
           "missing": "No se encontró un fondo adecuado para: {sleeves}. Esa parte se queda en efectivo por ahora.",
           "empty": "Ninguno de los instrumentos que conoce la app se puede recomendar todavía para este nivel, así que todo el plan es efectivo por ahora."
@@ -2160,6 +2267,8 @@
             "long": "Largo plazo"
           },
           "picked": "Elegido por reglas: {reasons}.",
+          "optimized": "Añadido porque puntúa por encima de instrumentos parecidos en: {factors}. Es un indicio débil, por eso pesa poco.",
+          "optimizedPlain": "Añadido por el optimizador por cómo encaja con el resto del plan.",
           "sources": "Fuentes",
           "noPrice": "Sin precio aún.",
           "price": "Precio {price}",
@@ -2214,6 +2323,15 @@
           "lowest_ter": "el coste anual más bajo de su grupo",
           "ter_unknown": "coste anual desconocido"
         },
+        "factors": {
+          "momentum": "evolución del último año",
+          "trend": "tendencia del precio",
+          "lowVol": "oscilaciones menores",
+          "recovery": "cercanía a su máximo de 1 año",
+          "quality": "rentabilidad y deuda",
+          "value": "beneficios para su precio",
+          "growth": "crecimiento de ingresos"
+        },
         "stats": {
           "perYear": "{value}/año",
           "ret1m": "1 mes",
@@ -2227,7 +2345,12 @@
           "dd52w": "Desde el máximo anual",
           "sma200gap": "Frente a la media de 200 sesiones",
           "beta": "Beta",
-          "ter": "TER"
+          "ter": "TER",
+          "revGrowth": "Crecimiento de ventas",
+          "netMargin": "Margen neto",
+          "roe": "Rentabilidad sobre fondos propios",
+          "debtEq": "Deuda / fondos propios",
+          "earnYield": "Rentabilidad por beneficios"
         },
         "projection": {
           "title": "Dónde podría estar en {years} años",
@@ -2247,7 +2370,11 @@
           "expected": "Rentabilidad esperada",
           "volatility": "Volatilidad",
           "perYear": "{value}/año",
-          "footnote": "Usa supuestos prudentes a largo plazo para cada parte de la mezcla, no rentabilidades recientes. Caso flojo y caso bueno: 1 de cada 10 resultados queda por debajo o por encima. Es un abanico de posibilidades, no una previsión ni una promesa.",
+          "assumptionsLive": "Las rentabilidades esperadas salen de los últimos tipos de interés (ninguno anterior al {day}) donde la app tiene uno para esa parte de la mezcla y, si no, de supuestos prudentes a largo plazo, no de la evolución reciente.",
+          "assumptionsMixed": "Usa las hipótesis a largo plazo que has fijado. Las rentabilidades esperadas que dejaste vacías salen de los últimos tipos de interés (ninguno anterior al {day}) donde la app tiene uno y, si no, de supuestos prudentes a largo plazo, no de la evolución reciente.",
+          "assumptionsCustom": "Usa las hipótesis a largo plazo que has fijado y valores prudentes por defecto en las que dejaste vacías, no la evolución reciente.",
+          "assumptionsDefault": "Usa supuestos prudentes a largo plazo para cada parte de la mezcla, no la evolución reciente.",
+          "footnote": "Caso flojo y caso bueno: 1 de cada 10 resultados queda por debajo o por encima. Es un abanico de posibilidades, no una previsión ni una promesa.",
           "today": "Hoy",
           "inYears": "En {years} años",
           "chartTitle": "Rango de resultados año a año",
@@ -2342,11 +2469,98 @@
         "notes": {
           "title": "Conviene saber",
           "recomputed": "Las órdenes, los valores y las proyecciones se recalculan con los precios de hoy y tu dinero cada vez que abres esta página. Un análisis solo cambia qué instrumentos y pesos se recomiendan.",
-          "baseline": "Cada plan parte de reglas fijas: fondos UCITS diversificados y de bajo coste. Cuando se usa un modelo de IA, el código comprueba que no se salga de los límites del nivel y que cada cifra mostrada venga de datos reales.",
+          "baseline": "Cada plan parte de reglas fijas: fondos UCITS diversificados y de bajo coste. La app fija cada peso por sí misma, dentro de los límites del nivel, se use o no un modelo de IA.",
           "traspasos": "En España puedes mover dinero entre fondos de inversión sin pagar impuestos hasta que vendas (un traspaso). Los ETF no se benefician: vender uno para comprar otro es una venta que tributa. Un fondo indexado que replique el mismo índice es una alternativa si eso te importa.",
           "accumulating": "Las clases de acumulación reinvierten los dividendos, así que no tributan hasta que vendes."
         },
-        "risk": "Riesgo {level} de {of}"
+        "risk": "Riesgo {level} de {of}",
+        "brief": {
+          "title": "El mercado, según la IA",
+          "regimes": {
+            "supportive": "Favorable",
+            "mixed": "Mixto",
+            "stressed": "En tensión"
+          },
+          "data": "Datos en los que se apoya",
+          "headlines": "Titulares en los que se apoya",
+          "facts": {
+            "trend": "Bolsa mundial frente a su media de 200 sesiones",
+            "vix": "VIX (oscilaciones esperadas)",
+            "eurusd": "EUR/USD",
+            "breadth": "Acciones y fondos por encima de su media de 200 sesiones",
+            "eur_yields": "Interés del euro a 10 años",
+            "estr": "Interés del euro a un día",
+            "us_yields": "Interés de EE. UU. a 10 años",
+            "us_breakeven": "Inflación que descuenta el mercado, EE. UU. a 10 años",
+            "us_hy_spread": "Interés extra de la deuda empresarial de riesgo de EE. UU.",
+            "us_ig_spread": "Interés extra de la deuda empresarial sólida de EE. UU.",
+            "data": "Lo al día que estaban los precios",
+            "other": "Dato de mercado"
+          },
+          "points": "puntos",
+          "score": "{symbol} · puntuación frente a similares",
+          "assumption": "Hipótesis de la app a largo plazo: {sleeve}",
+          "note": "Lo escribió el modelo de IA a partir de los datos y titulares que aparecen bajo cada punto. Describe lo que está pasando, no predice lo que vendrá, y apenas mueve el plan."
+        },
+        "data": {
+          "prices": "Instrumentos con precio al día",
+          "calls": "Consultas de datos de mercado gastadas",
+          "of": "{part} de {whole}",
+          "stale": "Sin precio al día: {symbols}{more, plural, =0 {} other { y # más}}. Un plan solo usa uno de estos si lo tienes o si no hay alternativa.",
+          "staleUnnamed": "El resto no tiene precio al día. Un plan solo usa uno de ellos si lo tienes o si no hay alternativa.",
+          "callsNone": "Ese día no quedaban consultas, así que el análisis usó los precios ya guardados.",
+          "callsHint": "De las que el análisis podía usar ese día; unas pocas se reservan para cuando abres la app."
+        },
+        "change": {
+          "title": "Qué cambió el último análisis",
+          "decision": {
+            "replace": "Plan cambiado",
+            "keep": "Plan mantenido"
+          },
+          "replaced": {
+            "first": "Es el primer plan de este nivel, así que no hay nada con lo que compararlo.",
+            "invalid_instrument": "Uno de los instrumentos ya no se podía recomendar.",
+            "sleeve_moved": "Una parte de la mezcla se movió 3 puntos o más.",
+            "tilt_moved": "Un fondo secundario se movió 3 puntos o más.",
+            "quant_plan": "El plan del optimizador sustituyó al basado en reglas.",
+            "model_review": "Se añadió al plan la opinión o la explicación de la IA."
+          },
+          "replacedPlain": "El plan se actualizó.",
+          "keptCost": "El nuevo cálculo pedía un cambio, pero no compensaba: una mejora esperada del {gain} frente a un {cost} en comisiones e impuestos, ambos sobre el total de la cartera.",
+          "keptSame": "El nuevo cálculo dio el mismo plan.",
+          "kept": "El nuevo cálculo se parece tanto a este plan que cambiarlo solo añadiría costes.",
+          "moved": "Pesos que se movieron",
+          "wouldMove": "Lo que habría movido",
+          "cash": "Efectivo",
+          "to": "a"
+        },
+        "evidence": {
+          "factors": "Frente a instrumentos parecidos",
+          "factorsNote": "0 es la media; a la derecha, mejor. Cada unidad es una desviación típica.",
+          "names": {
+            "momentum": "Evolución del último año",
+            "trend": "Tendencia del precio",
+            "lowVol": "Oscilaciones menores",
+            "recovery": "Cerca de su máximo de 1 año",
+            "quality": "Rentabilidad y deuda",
+            "value": "Beneficios para su precio",
+            "growth": "Crecimiento de ingresos"
+          },
+          "ai": "Opinión de la IA",
+          "aiNote": "Frente al fondo principal de su parte, a 6-12 meses. Es un indicio débil entre varios.",
+          "views": {
+            "muchBetter": "Claramente favorable",
+            "better": "Algo favorable",
+            "neutral": "Neutral",
+            "worse": "Algo desfavorable",
+            "muchWorse": "Claramente desfavorable"
+          },
+          "confidence": "Confianza: {value}",
+          "risk": "Riesgo que aporta",
+          "riskNote": "Si aporta más riesgo que peso, oscila más que el resto del plan.",
+          "ofPlan": "Parte del plan",
+          "ofRisk": "Parte del riesgo"
+        }
       },
       "alerts": {
         "loadError": "No se pudieron cargar las alertas. Tus operaciones están bien; inténtalo de nuevo en un momento.",
@@ -2467,10 +2681,11 @@
           "other": "Otro país (sin estimación fiscal)"
         },
         "background": "En segundo plano",
-        "autoAnalysis": "Hacer un análisis nuevo cada semana",
+        "autoAnalysis": "Hacer un análisis nuevo cada noche",
+        "autoAnalysisHint": "A las 23:30 (hora de Madrid), tras el cierre de la bolsa de EE. UU., mientras la app esté en marcha. Con un modelo en la nube se paga cada análisis, normalmente entre 1 y 3 $.",
         "autoReview": "Dejar que el modelo revise las posiciones con señales de salida (las alertas por reglas se generan siempre)",
         "cma": "Hipótesis de las proyecciones (anuales)",
-        "cmaHint": "Rentabilidad esperada y volatilidad a largo plazo de cada parte de la cartera. Solo afectan a las proyecciones, nunca a qué instrumentos se eligen. Los valores por defecto son prudentes a propósito.",
+        "cmaHint": "Rentabilidad esperada y volatilidad a largo plazo de cada parte de la cartera. Se usan en las proyecciones, y la rentabilidad esperada también le dice al optimizador cuánto riesgo compensa asumir. Si la dejas vacía, sigue los tipos de interés actuales cuando la app los tiene y, si no, valores prudentes.",
         "expectedReturn": "Rentab. %",
         "volatility": "Volatilidad %",
         "inflation": "Inflación %",
@@ -2502,7 +2717,21 @@
         "method": "Fuera de muestra: cada plan cuenta solo desde la sesión siguiente a cuando se hizo, con sus pesos y reequilibrio diario; la liquidez no rinde. Rentabilidad ponderada por tiempo, en tu divisa, con dividendos reinvertidos, antes de costes e impuestos. Los resultados pasados no garantizan los futuros.",
         "line": "Línea",
         "from": "Desde",
-        "return": "Rentabilidad"
+        "return": "Rentabilidad",
+        "attribution": {
+          "title": "Qué aportó cada paso",
+          "baseline": "Plan basado en reglas",
+          "optimizer": "Optimizador",
+          "ai": "Opiniones de la IA",
+          "patience": "No cambiar el plan cada vez",
+          "note": "Desde el {day}, en puntos porcentuales y antes de costes. En poco tiempo, casi todo es suerte."
+        },
+        "calibration": {
+          "title": "Cuántas veces acertó la IA",
+          "horizon": "{months, plural, other {A los # meses}}: {hits} de {views} opiniones favorables superaron a instrumentos parecidos.",
+          "waiting": "Muy pocas de sus opiniones son lo bastante antiguas para juzgarlas (hacen falta {min} a lo largo de al menos 6 meses). Hasta entonces, su opinión mantiene el peso inicial, que es pequeño.",
+          "measured": "Solo por azar acertaría cerca de la mitad. Con este historial, su opinión conserva el {factor} de su peso inicial."
+        }
       },
       "memory": {
         "title": "Lo que recuerda el asesor",
@@ -2526,7 +2755,9 @@
           "first": "primer plan",
           "invalid_instrument": "un instrumento dejó de ser recomendable",
           "sleeve_moved": "una parte se movió 3 puntos o más",
-          "model_review": "el modelo cambió una elección"
+          "tilt_moved": "un fondo complementario (regional, de factor o de bonos) se movió 3 puntos o más",
+          "quant_plan": "el optimizador ajustó el plan basado en reglas",
+          "model_review": "se añadió la opinión o la explicación del modelo de IA"
         },
         "alertKinds": {
           "exit": "salida",

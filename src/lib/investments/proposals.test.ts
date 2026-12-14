@@ -7,8 +7,14 @@ vi.mock("@/db/client", () => ({ db: fixture.db, client: fixture.client }));
 vi.mock("@/lib/investments/universe", () => ({ ensureUniverse: async () => {} }));
 
 const schema = await import("@/db/schema");
-const { collectProposals, confirmProposal, listProposals, rejectProposal, stageProposals } =
-  await import("./proposals");
+const {
+  checkProposals,
+  collectProposals,
+  confirmProposal,
+  listProposals,
+  rejectProposal,
+  storeProposals,
+} = await import("./proposals");
 type MarketDataProvider = import("./providers/market-data").MarketDataProvider;
 type SymbolMatch = import("./providers/market-data").SymbolMatch;
 
@@ -99,8 +105,7 @@ describe("AI-proposed instruments", () => {
 
   it("stores checked symbols as unconfirmed candidates and lists them for the user", async () => {
     const now = Date.parse("2026-11-20T10:00:00Z");
-    const staged = await stageProposals(
-      1,
+    const checked = await checkProposals(
       [
         { symbol: "SMLC.XETRA", tier: "aggressive", reason: "Small caps add breadth." },
         { symbol: "ACME.AS", tier: "aggressive", reason: "A quality compounder." },
@@ -108,9 +113,12 @@ describe("AI-proposed instruments", () => {
         { symbol: "NOPE.AS", tier: "aggressive", reason: "the provider doesn't know it" },
       ],
       provider,
-      now,
     );
-    expect(staged).toBe(2);
+    expect(checked.map((p) => p.symbol)).toEqual(["SMLC.XETRA", "ACME.AS"]);
+    // Checking stores nothing.
+    expect(await listProposals(1)).toEqual([]);
+    expect(await fixture.db.select().from(schema.investListings)).toEqual([]);
+    expect(await storeProposals(1, checked, now)).toBe(2);
     const listed = await listProposals(1);
     expect(listed.map((p) => [p.symbol, p.needsUcits])).toEqual([
       ["SMLC.XETRA", true],
@@ -124,9 +132,9 @@ describe("AI-proposed instruments", () => {
     // Another user sees none of them.
     expect(await listProposals(2)).toEqual([]);
     // Without a provider nothing can be checked, so nothing is stored.
-    expect(
-      await stageProposals(1, [{ symbol: "X.AS", tier: "moderate", reason: "" }], null, now),
-    ).toBe(0);
+    expect(await checkProposals([{ symbol: "X.AS", tier: "moderate", reason: "" }], null)).toEqual(
+      [],
+    );
   });
 
   it("confirms with a valid ISIN and the UCITS check, or rejects for good", async () => {

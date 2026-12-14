@@ -19,9 +19,16 @@ import type { StatKey, StatValue } from "../analysis/stat-keys";
 import type { ResolvedSource } from "../analysis/validate";
 import { marketData } from "../config";
 import type { Headline } from "../news";
+import { budgeted } from "../providers/budget";
 import { redact } from "../providers/http";
 import type { MarketDataProvider } from "../providers/market-data";
-import { isFatal, issueFor, refreshForUser, refreshListing } from "../refresh";
+import {
+  isFatal,
+  issueFor,
+  LEAN_ACTIONS_MAX_AGE_MS,
+  refreshForUser,
+  refreshListing,
+} from "../refresh";
 import { capText } from "../text";
 import { ALERT_KINDS, type AlertKind, type AlertSeverity } from "../types";
 import { MARKET_EVENT_EVERY_MS, marketReasons, newMoneyGroups, VIX_SYMBOL } from "./market";
@@ -600,8 +607,14 @@ async function refetchSuspects(snap: ReviewSnapshot, provider: MarketDataProvide
   let refetched = false;
   for (const listing of listings) {
     try {
-      await refreshListing(listing, provider, { now, force: true });
-      refetched = true;
+      // Corrected bars can be stored before the budget refuses the splits: they count too.
+      await refreshListing(listing, provider, {
+        now,
+        force: true,
+        onStored: () => {
+          refetched = true;
+        },
+      });
     } catch (err) {
       issueFor(listing.symbol, err);
       if (isFatal(err)) break;
@@ -672,11 +685,13 @@ const REVIEWED_KINDS: ReadonlySet<AlertKind> = new Set(ALERT_KINDS);
 
 async function execute(opts: ReviewOptions, deps: ReviewDeps, now: number): Promise<ReviewResult> {
   const { userId } = opts;
-  const provider = deps.provider === undefined ? marketData() : deps.provider;
+  const base = deps.provider === undefined ? marketData() : deps.provider;
+  // The VIX and re-fetched listings count against the day's budget too.
+  const { provider, budget } = base ? await budgeted(base, now) : { provider: null, budget: null };
   // Skipped step by step while fresh; failures are logged there and leave the cache as it is.
   if (provider) {
     await refreshForUser(userId, { provider, now });
-    await refreshVix(provider, now);
+    await refreshVix(provider, now, budget?.smallPlan ?? false);
   }
   let snap = await loadReviewSnapshot(userId, { now, manual: provider === null });
   if (provider && (await refetchSuspects(snap, provider, now))) {
@@ -781,12 +796,20 @@ async function execute(opts: ReviewOptions, deps: ReviewDeps, now: number): Prom
   };
 }
 
-/** Keeps the VIX close current for the market-event check (skipped while fresh). */
-async function refreshVix(provider: MarketDataProvider, now: number): Promise<void> {
+/**
+ * Keeps the VIX close current for the market-event check (skipped while
+ * fresh). `lean` on a small plan, as in the universe refresh: the day's calls
+ * are for the holdings first.
+ */
+async function refreshVix(provider: MarketDataProvider, now: number, lean: boolean): Promise<void> {
   const [vix] = await db.select().from(investListings).where(eq(investListings.symbol, VIX_SYMBOL));
   if (!vix || vix.status === "invalid") return;
   try {
-    await refreshListing(vix, provider, { now });
+    await refreshListing(vix, provider, {
+      now,
+      lean,
+      actionsMaxAgeMs: lean ? LEAN_ACTIONS_MAX_AGE_MS : undefined,
+    });
   } catch (err) {
     console.warn(
       "[investments] VIX refresh failed:",

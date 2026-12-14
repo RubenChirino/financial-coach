@@ -7,12 +7,13 @@ import { Money } from "@/components/money/money";
 import { SensitiveText } from "@/components/money/sensitive-text";
 import { Badge as KitBadge } from "@/components/ui/badge";
 import { useDisplayTimeZone } from "@/lib/i18n/use-display-time-zone";
-import { STAT_FORMAT, type StatValue } from "@/lib/investments/analysis/stat-keys";
+import { SIGNED_STATS, STAT_FORMAT, type StatValue } from "@/lib/investments/analysis/stat-keys";
 import type { OrderLineView, RecLine } from "@/lib/investments/recommendations";
 import { BPS } from "@/lib/investments/types";
 import { cn } from "@/lib/utils";
 import { ActionButton } from "./fields";
 import { fmtDay, fmtPct, fmtPrice, fmtUnits, pnlColor } from "./format";
+import { LineEvidence } from "./line-evidence";
 
 /** One recommended instrument: why, the numbers behind it, and today's order. */
 
@@ -46,7 +47,7 @@ export function useStatText(intlLocale: string): (stat: StatValue) => string {
         maximumFractionDigits: 2,
       }).format(stat.value);
     }
-    const signed = stat.key.startsWith("ret") || stat.key === "sma200gap";
+    const signed = SIGNED_STATS.has(stat.key);
     const pct = fmtPct(stat.value, intlLocale, signed);
     return format === "pct_year" ? t("perYear", { value: pct }) : pct;
   };
@@ -92,13 +93,7 @@ export function RecLineCard({
     ...(line.isin ? [line.isin] : []),
   ];
 
-  const reason =
-    line.rationale ??
-    (line.pick.length > 0
-      ? t("line.picked", {
-          reasons: line.pick.map((p) => t(`pick.${p}`, { currency: home })).join(", "),
-        })
-      : null);
+  const reason = line.rationale ?? rulesReason(line, t, home);
 
   return (
     <article className={cn("glass rounded-card p-4", !line.inPlan && "opacity-75")}>
@@ -130,6 +125,10 @@ export function RecLineCard({
             </li>
           ))}
         </ul>
+      ) : null}
+
+      {line.quant ? (
+        <LineEvidence quant={line.quant} weightBps={line.weightBps} intlLocale={intlLocale} />
       ) : null}
 
       {line.sources.length > 0 ? (
@@ -193,6 +192,24 @@ export function RecLineCard({
       </div>
     </article>
   );
+}
+
+/** Why code chose the line, when no model wrote a reason. */
+function rulesReason(
+  line: RecLine,
+  t: ReturnType<typeof useTranslations<"investments.ui.recs">>,
+  home: string,
+): string | null {
+  if (line.pick.length > 0) {
+    const reasons = line.pick.map((p) => t(`pick.${p}`, { currency: home })).join(", ");
+    return t("line.picked", { reasons });
+  }
+  if (!line.quant) return null;
+  const factors = line.quant.factors.map((f) => t(`factors.${f}`)).join(", ");
+  // Only a score above its peers is a reason to hold it; otherwise yield or cost was.
+  return line.quant.score !== null && line.quant.score > 0 && factors
+    ? t("line.optimized", { factors })
+    : t("line.optimizedPlain");
 }
 
 function StatusBadges({ line }: { line: RecLine }) {

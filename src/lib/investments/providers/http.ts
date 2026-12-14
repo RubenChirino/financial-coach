@@ -42,12 +42,15 @@ export class ProviderError extends Error {
   }
 }
 
-/** Market data, FX and news hosts. News feeds from settings are added per call. */
+/** Market data, FX, macro, filings and news hosts. News feeds from settings are added per call. */
 export const DEFAULT_ALLOWED_HOSTS: readonly string[] = [
   "eodhd.com",
   "data-api.ecb.europa.eu",
   "www.ecb.europa.eu",
   "news.google.com",
+  "api.stlouisfed.org",
+  "data.sec.gov",
+  "www.sec.gov",
 ];
 
 export const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
@@ -64,6 +67,11 @@ export interface FetchTextOptions {
   accept?: string;
   /** Secret values (API keys) to scrub from any error message. */
   secrets?: readonly string[];
+  /**
+   * Replaces the generic client name, for a host that requires contact
+   * details (SEC EDGAR) and only with what the user configured for it.
+   */
+  userAgent?: string;
 }
 
 export interface FetchTextResult {
@@ -132,6 +140,15 @@ async function readCapped(res: Response, maxBytes: number): Promise<string> {
   return new TextDecoder("utf-8").decode(buf);
 }
 
+/** The configured User-Agent (printable ASCII only), or the generic client name. */
+function userAgentOf(options: FetchTextOptions): string {
+  const custom = options.userAgent?.trim();
+  if (custom && !/^[\x20-\x7e]{1,200}$/.test(custom)) {
+    throw new ProviderError("blocked", "invalid User-Agent");
+  }
+  return custom || USER_AGENT;
+}
+
 /** GET a URL under the rules above and return status, headers and body text. */
 export async function fetchText(
   raw: string,
@@ -142,6 +159,7 @@ export async function fetchText(
   const secrets = options.secrets ?? [];
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxBytes = options.maxBytes ?? MAX_RESPONSE_BYTES;
+  const userAgent = userAgentOf(options);
 
   let url = checkUrl(raw, allowedHosts, secrets);
   for (let hop = 0; ; hop++) {
@@ -151,7 +169,7 @@ export async function fetchText(
         method: "GET",
         redirect: "manual",
         signal: AbortSignal.timeout(timeoutMs),
-        headers: { Accept: options.accept ?? "*/*", "User-Agent": USER_AGENT },
+        headers: { Accept: options.accept ?? "*/*", "User-Agent": userAgent },
         cache: "no-store",
       });
     } catch (err) {

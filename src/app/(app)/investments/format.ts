@@ -41,6 +41,11 @@ export function fmtDay(ms: number, locale: string, timeZone?: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone }).format(ms);
 }
 
+/** A calendar day stored as YYYY-MM-DD: the same day in every time zone. */
+export function fmtIsoDay(day: string, locale: string): string {
+  return fmtDay(Date.parse(`${day}T00:00:00Z`), locale, "UTC");
+}
+
 /** Colour for a gain or a loss; neutral for zero or unknown. */
 export function pnlColor(value: number | null | undefined): string | undefined {
   if (value === null || value === undefined || value === 0) return undefined;

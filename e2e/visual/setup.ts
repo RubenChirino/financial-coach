@@ -9,9 +9,11 @@ import en from "../../src/messages/en.json";
 
 /**
  * Prepares the database both sides are photographed on: a throwaway user
- * onboarded through the UI (the only way a PIN user is made), the showcase
- * seed (`scripts/seed-showcase.ts`, fictional data), and the signed-in
- * session, kept for the `visual` project.
+ * onboarded through the UI (the only way a PIN user is made), a second person
+ * they add (so Settings → People and the lock screen's picker have someone to
+ * show), the showcase seed (`scripts/seed-showcase.ts`, fictional data, for
+ * the owner), and the owner's signed-in session, kept for the `visual`
+ * project.
  *
  * Runs on the branch's code only. The base is then started on a copy of the
  * same file, so BEFORE and AFTER show the same data and the session is valid
@@ -21,12 +23,14 @@ import en from "../../src/messages/en.json";
 /** A throwaway PIN for a throwaway database. */
 const PIN = "7294";
 const NAME = "Alex";
+const MEMBER = "Sam";
+const MEMBER_PIN = "3816";
 
 test("onboard a user and seed the showcase data", async ({ page, context, baseURL }) => {
   // The server words the whole flow when the page loads, before a language is
   // picked in it: without the cookie it would be in the default one, Spanish.
   await context.addCookies([{ name: LOCALE_COOKIE, value: "en", url: baseURL }]);
-  const { common, onboarding } = en;
+  const { common, onboarding, settings } = en;
 
   await page.goto("/onboarding");
   await page.getByRole("button", { name: onboarding.language.english }).click();
@@ -43,6 +47,15 @@ test("onboard a user and seed the showcase data", async ({ page, context, baseUR
   await expect
     .poll(async () => (await context.cookies()).some(({ name }) => name === SESSION_COOKIE))
     .toBe(true);
+
+  await page.goto("/settings");
+  const people = settings.people;
+  await page.getByRole("button", { name: people.add, exact: true }).click();
+  await page.getByLabel(people.nameLabel, { exact: true }).fill(MEMBER);
+  await page.getByLabel(people.pinLabel, { exact: true }).fill(MEMBER_PIN);
+  await page.getByLabel(people.confirmPinLabel, { exact: true }).fill(MEMBER_PIN);
+  await page.getByRole("button", { name: people.addSubmit, exact: true }).click();
+  await expect(page.getByText(MEMBER, { exact: true })).toBeVisible();
 
   execFileSync("pnpm", ["db:seed:showcase"], {
     stdio: "inherit",
