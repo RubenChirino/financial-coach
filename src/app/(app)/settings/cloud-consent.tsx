@@ -122,7 +122,9 @@ export function CloudConsent({ kind, provider, model, readOnly, labels }: CloudC
             if (!isPending) setOpen(next);
           }}
         >
-          <DialogContent hideClose>
+          {/* The disclosure is long: on a short screen it scrolls, so Accept and
+              Cancel stay reachable. */}
+          <DialogContent hideClose className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>{labels.dialogTitle}</DialogTitle>
               <DialogDescription className="whitespace-pre-line">

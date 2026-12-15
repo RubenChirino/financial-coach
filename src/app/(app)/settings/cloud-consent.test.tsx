@@ -79,6 +79,15 @@ describe("texts that send people to this control", () => {
     expect(m.travels.consentNote).toContain(where);
   });
 
+  // Merchant names are sent with identifiers masked, not anonymized.
+  it.each([
+    ["en", en, /anonym/i],
+    ["es", es, /anónim/i],
+  ] as const)("no consent text promises anonymized merchant names (%s)", (_lang, m, claim) => {
+    expect(m.settings.llmConsentDialogBody).not.toMatch(claim);
+    expect(m.advisor.consentBody).not.toMatch(claim);
+  });
+
   // One grant lets every feature send, so allowing it from Settings must say
   // what each one sends, the invoice image included.
   it.each([

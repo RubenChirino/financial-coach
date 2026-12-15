@@ -5,6 +5,8 @@ import { db } from "@/db/client";
 import { investAlerts, investAnalyses, investJournal, investListings } from "@/db/schema";
 import { env } from "@/lib/env";
 import {
+  allowedModelForUser,
+  CloudConsentRequired,
   LlmBadAnswer,
   type LlmHandle,
   LlmPromptTooLong,
@@ -106,6 +108,8 @@ export interface ReviewOptions {
 export interface ReviewDeps {
   provider?: MarketDataProvider | null;
   resolveModel?: (userId: number) => Promise<LlmHandle>;
+  /** The model the user may use now; asked again before a repair call. */
+  allowedModel?: (userId: number) => Promise<ProviderInfo>;
   modelDigest?: (info: ProviderInfo) => Promise<string | null>;
 }
 
@@ -563,16 +567,47 @@ interface ModelRun {
   info: ProviderInfo | null;
 }
 
+/**
+ * `llm`, asking again before every structured send after the first (a repair,
+ * or the retry without headlines) whether the user may still use its cloud
+ * model: a revoke or a model change in Settings stops those too. The handle
+ * was checked when it was resolved; a local model needs no consent.
+ */
+function recheckingSends(
+  llm: LlmHandle,
+  userId: number,
+  allowedModel: (userId: number) => Promise<ProviderInfo>,
+): LlmHandle {
+  if (llm.info.isLocal) return llm;
+  let sent = false;
+  return {
+    info: llm.info,
+    generateText: (call) => llm.generateText(call),
+    streamText: (call) => llm.streamText(call),
+    generateStructured: async (call) => {
+      if (sent) {
+        const now = await allowedModel(userId);
+        if (now.provider !== llm.info.provider || now.model !== llm.info.model) {
+          throw new CloudConsentRequired();
+        }
+      }
+      sent = true;
+      return llm.generateStructured(call);
+    },
+  };
+}
+
 async function askModel(
   snap: ReviewSnapshot,
   due: readonly HeldSignal[],
   resolveModel: (userId: number) => Promise<LlmHandle>,
+  allowedModel: (userId: number) => Promise<ProviderInfo> = allowedModelForUser,
 ): Promise<ModelRun> {
   const run: ModelRun = { decisions: new Map(), outcomes: [], stop: null, info: null };
   for (let i = 0; i < due.length; i += BATCH_SIZE) {
     const batch = due.slice(i, i + BATCH_SIZE);
     try {
-      const llm = await resolveModel(snap.userId);
+      const llm = recheckingSends(await resolveModel(snap.userId), snap.userId, allowedModel);
       run.info ??= llm.info;
       const outcome = await reviewBatchFitting(llm, snap, batch);
       run.outcomes.push(outcome);
@@ -719,6 +754,7 @@ async function execute(opts: ReviewOptions, deps: ReviewDeps, now: number): Prom
       snap,
       due,
       deps.resolveModel ?? ((id) => resolveModelForUser(id, "invest-review")),
+      deps.allowedModel,
     );
     const digest = model.info
       ? await (deps.modelDigest ?? ((info) => ollamaDigest(info)))(model.info)

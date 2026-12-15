@@ -20,6 +20,7 @@ const { runReview, severeReviewPending } = await import("./run");
 const { loadReviewSnapshot } = await import("./signals");
 type MarketDataProvider = import("../providers/market-data").MarketDataProvider;
 type LlmHandle = import("@/lib/llm/gateway").LlmHandle;
+type ProviderInfo = import("@/lib/llm/provider").ProviderInfo;
 type ReviewAnswer = import("./schema").ReviewAnswer;
 
 const NOW = Date.parse("2026-11-20T12:00:00Z");
@@ -351,6 +352,46 @@ describe("review run", () => {
     await fixture.db
       .delete(schema.investPriceBars)
       .where(eq(schema.investPriceBars.listingId, vix!.id));
+  });
+
+  it("asks again before a repair call to a cloud model, and stops once consent is gone", async () => {
+    const { CloudConsentRequired } = await import("@/lib/llm/gateway");
+    const cloud: ProviderInfo = { provider: "anthropic", model: "claude-test", isLocal: false };
+    const run = async (allowed: () => Promise<ProviderInfo>) => {
+      const user = await holder();
+      let calls = 0;
+      // First answer decides nothing, so the batch wants a repair call.
+      const resolveModel = async (): Promise<LlmHandle> => ({
+        info: cloud,
+        generateText: async () => "",
+        generateStructured: async <T>() => {
+          calls += 1;
+          return { decisions: [] } as T;
+        },
+        streamText: () => {
+          throw new Error("not used");
+        },
+      });
+      const result = await runReview(
+        { userId: user, trigger: "manual", now: NOW },
+        { ...deps(resolveModel), allowedModel: allowed },
+      );
+      return { result, calls };
+    };
+
+    // Still consented: the repair goes out.
+    expect((await run(async () => cloud)).calls).toBe(2);
+
+    // Revoked in Settings after the first call: no repair.
+    const revoked = await run(async () => {
+      throw new CloudConsentRequired();
+    });
+    expect(revoked.calls).toBe(1);
+    expect(revoked.result.llm).toBe("cloudConsentRequired");
+
+    // Another model chosen since: no repair to the old one either.
+    const moved = await run(async () => ({ ...cloud, model: "claude-other" }));
+    expect(moved.calls).toBe(1);
   });
 
   it("keeps the rules alert when the model is unreachable", async () => {
