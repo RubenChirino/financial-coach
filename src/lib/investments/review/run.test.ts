@@ -439,6 +439,46 @@ describe("review run", () => {
     expect(result).toMatchObject({ candidates: 2, reviewed: 1, llm: "cloudConsentRequired" });
   });
 
+  it("ends the run when consent stops a repair, without starting the next batch", async () => {
+    const { CloudConsentRequired } = await import("@/lib/llm/gateway");
+    // Eleven satellites with exit signals: two batches of up to ten.
+    const more: number[] = [];
+    for (let i = 1; i <= 9; i++)
+      more.push((await instrument(`SAT${i}.AS`, "stock", "satellite")).listing);
+    const user = await holder([ids.beta, ...more]);
+    const sent: string[] = [];
+    // Model A, then (after the person switched and allowed it) model B.
+    const models = ["claude-a", "claude-b"];
+    const resolveModel = async (): Promise<LlmHandle> => {
+      const model = models.shift() ?? "claude-b";
+      return {
+        info: { provider: "anthropic", model, isLocal: false },
+        generateText: async () => "",
+        // Decides nothing, so every batch wants a repair.
+        generateStructured: async <T>() => {
+          sent.push(model);
+          return { decisions: [] } as T;
+        },
+        streamText: () => {
+          throw new Error("not used");
+        },
+      };
+    };
+    const result = await runReview(
+      { userId: user, trigger: "manual", now: NOW },
+      {
+        ...deps(resolveModel),
+        // By the repair, A is no longer the consented model.
+        allowedModel: async () => {
+          throw new CloudConsentRequired();
+        },
+      },
+    );
+    expect(result.candidates).toBe(11);
+    expect(sent).toEqual(["claude-a"]);
+    expect(result.llm).toBe("cloudConsentRequired");
+  });
+
   it("keeps the rules alert when the model is unreachable", async () => {
     const user = await holder();
     const down = async (): Promise<LlmHandle> => {

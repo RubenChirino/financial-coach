@@ -595,6 +595,10 @@ interface ModelRun {
   info: ProviderInfo | null;
 }
 
+function llmRefusal(error: BatchOutcome["error"]): boolean {
+  return error === "cloudConsentRequired" || error === "rateLimited";
+}
+
 async function askModel(
   snap: ReviewSnapshot,
   due: readonly HeldSignal[],
@@ -611,6 +615,9 @@ async function askModel(
       run.outcomes.push(outcome);
       for (const d of outcome.decisions) run.decisions.set(d.securityId, d);
       if (outcome.error) run.stop ??= outcome.error;
+      // Refused mid-batch (revoked, or another model chosen): the run ends
+      // here with what it decided, rather than going on with a new handle.
+      if (llmRefusal(outcome.error)) break;
     } catch (err) {
       const refusal = llmRefusalCode(err);
       if (!refusal) {
