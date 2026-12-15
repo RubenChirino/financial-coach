@@ -530,6 +530,41 @@ export async function allowedModelForUser(userId: number): Promise<ProviderInfo>
   return consentedTarget(await modelChoice(userId));
 }
 
+/**
+ * `llm`, asking again before every structured send after the first whether
+ * `userId` may still use its cloud model (`allowedModel`, the gateway's own
+ * check by default). A revoke or a model change in Settings then stops a
+ * handle that sends several times: a repair, a retry with a smaller prompt,
+ * the next group of a batch. The handle was checked when it was resolved; a
+ * local model needs no consent and is returned as it is.
+ *
+ * @throws CloudConsentRequired from `generateStructured` when the consent no
+ *   longer covers the handle's provider and model.
+ */
+export function recheckEachSend(
+  llm: LlmHandle,
+  userId: number,
+  allowedModel: (userId: number) => Promise<ProviderInfo> = allowedModelForUser,
+): LlmHandle {
+  if (llm.info.isLocal) return llm;
+  let sent = false;
+  return {
+    info: llm.info,
+    generateText: (call) => llm.generateText(call),
+    streamText: (call) => llm.streamText(call),
+    generateStructured: async (call) => {
+      if (sent) {
+        const now = await allowedModel(userId);
+        if (now.provider !== llm.info.provider || now.model !== llm.info.model) {
+          throw new CloudConsentRequired();
+        }
+      }
+      sent = true;
+      return llm.generateStructured(call);
+    },
+  };
+}
+
 async function modelChoice(userId: number) {
   const [user] = await db
     .select({

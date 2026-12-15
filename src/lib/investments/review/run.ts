@@ -5,11 +5,14 @@ import { db } from "@/db/client";
 import { investAlerts, investAnalyses, investJournal, investListings } from "@/db/schema";
 import { env } from "@/lib/env";
 import {
+  allowedModelForUser,
   LlmBadAnswer,
   type LlmHandle,
   LlmPromptTooLong,
+  type LlmRefusalCode,
   llmRefusalCode,
   modelDigest as ollamaDigest,
+  recheckEachSend,
   resolveModelForUser,
 } from "@/lib/llm/gateway";
 import type { ProviderInfo } from "@/lib/llm/provider";
@@ -106,6 +109,8 @@ export interface ReviewOptions {
 export interface ReviewDeps {
   provider?: MarketDataProvider | null;
   resolveModel?: (userId: number) => Promise<LlmHandle>;
+  /** The model the user may use now; asked again before a repair call. */
+  allowedModel?: (userId: number) => Promise<ProviderInfo>;
   modelDigest?: (info: ProviderInfo) => Promise<string | null>;
 }
 
@@ -422,7 +427,7 @@ interface BatchOutcome {
   answers: unknown[];
   repairs: number;
   issues: ReviewIssue[];
-  error: "prompt_too_long" | "invalid_answer" | null;
+  error: "prompt_too_long" | "invalid_answer" | LlmRefusalCode | null;
 }
 
 function promptHoldings(batch: readonly HeldSignal[], now: number): ReviewHolding[] {
@@ -489,31 +494,24 @@ async function reviewBatch(
   const answers: unknown[] = [];
   let issues: ReviewIssue[] = [];
   let prompt = built.prompt;
+  // A refused repair (consent revoked or model changed since the first send)
+  // stops the batch but keeps what was already decided.
+  let stop: LlmRefusalCode | null = null;
   for (let round = 0; round < 2; round++) {
-    let answer: ReviewAnswer | null = null;
-    try {
-      answer = await llm.generateStructured({
-        instructions: built.instructions,
-        prompt,
-        schema: ReviewAnswer,
-        temperature: TEMPERATURE,
-        seed: SEED,
-        numCtx: env().INVEST_LLM_NUM_CTX,
-        maxOutputTokens: MAX_OUTPUT_TOKENS,
-        maxRetries: 1,
-      });
-    } catch (err) {
-      if (err instanceof LlmPromptTooLong && round > 0) break;
-      if (!(err instanceof LlmBadAnswer)) throw err;
-      answers.push(err.text);
+    const sent = await sendRound(llm, built, prompt, round);
+    if ("stop" in sent) {
+      stop = sent.stop;
+      break;
+    }
+    if ("badText" in sent) {
+      answers.push(sent.badText);
       issues = [
         { code: "missing_holding", detail: "The answer was not JSON matching the schema." },
       ];
-    }
-    if (answer) {
-      answers.push(answer);
+    } else {
+      answers.push(sent.answer);
       const missing = targets.filter((t) => !decided.has(t.securityId));
-      const result = validateReview(answer, missing, resolved);
+      const result = validateReview(sent.answer, missing, resolved);
       for (const d of result.decisions) decided.set(d.securityId, d);
       issues = result.issues;
     }
@@ -526,8 +524,42 @@ async function reviewBatch(
     answers,
     repairs: Math.max(0, answers.length - 1),
     issues: decided.size === targets.length ? [] : issues,
-    error: decided.size === targets.length ? null : "invalid_answer",
+    error: decided.size === targets.length ? null : (stop ?? "invalid_answer"),
   };
+}
+
+/**
+ * One send of a batch: the answer, the text of one that didn't parse, or why
+ * the batch ends here. The first send's failures go up to the caller; on a
+ * repair, a prompt that no longer fits ends it (`stop: null`) and a refusal
+ * ends it with its code.
+ */
+async function sendRound(
+  llm: LlmHandle,
+  built: { instructions: string; prompt: string },
+  prompt: string,
+  round: number,
+): Promise<{ answer: ReviewAnswer } | { badText: unknown } | { stop: LlmRefusalCode | null }> {
+  try {
+    const answer = await llm.generateStructured({
+      instructions: built.instructions,
+      prompt,
+      schema: ReviewAnswer,
+      temperature: TEMPERATURE,
+      seed: SEED,
+      numCtx: env().INVEST_LLM_NUM_CTX,
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
+      maxRetries: 1,
+    });
+    return { answer };
+  } catch (err) {
+    if (err instanceof LlmBadAnswer) return { badText: err.text };
+    if (round === 0) throw err;
+    if (err instanceof LlmPromptTooLong) return { stop: null };
+    const refusal = llmRefusalCode(err);
+    if (refusal) return { stop: refusal };
+    throw err;
+  }
 }
 
 /** A batch, retried once without headlines when the prompt doesn't fit. */
@@ -563,21 +595,34 @@ interface ModelRun {
   info: ProviderInfo | null;
 }
 
+function llmRefusal(error: BatchOutcome["error"]): boolean {
+  return error === "cloudConsentRequired" || error === "rateLimited";
+}
+
 async function askModel(
   snap: ReviewSnapshot,
   due: readonly HeldSignal[],
   resolveModel: (userId: number) => Promise<LlmHandle>,
+  allowedModel: (userId: number) => Promise<ProviderInfo> = allowedModelForUser,
 ): Promise<ModelRun> {
   const run: ModelRun = { decisions: new Map(), outcomes: [], stop: null, info: null };
   for (let i = 0; i < due.length; i += BATCH_SIZE) {
     const batch = due.slice(i, i + BATCH_SIZE);
     try {
-      const llm = await resolveModel(snap.userId);
+      const llm = recheckEachSend(await resolveModel(snap.userId), snap.userId, allowedModel);
       run.info ??= llm.info;
       const outcome = await reviewBatchFitting(llm, snap, batch);
       run.outcomes.push(outcome);
       for (const d of outcome.decisions) run.decisions.set(d.securityId, d);
       if (outcome.error) run.stop ??= outcome.error;
+      // Refused mid-batch (revoked, or another model chosen): the run ends
+      // here with what it decided, rather than going on with a new handle.
+      if (llmRefusal(outcome.error)) {
+        // The refusal that ended the run is what it reports, over an earlier
+        // batch's error: the UI then shows how to allow the model again.
+        run.stop = outcome.error;
+        break;
+      }
     } catch (err) {
       const refusal = llmRefusalCode(err);
       if (!refusal) {
@@ -719,6 +764,7 @@ async function execute(opts: ReviewOptions, deps: ReviewDeps, now: number): Prom
       snap,
       due,
       deps.resolveModel ?? ((id) => resolveModelForUser(id, "invest-review")),
+      deps.allowedModel,
     );
     const digest = model.info
       ? await (deps.modelDigest ?? ((info) => ollamaDigest(info)))(model.info)

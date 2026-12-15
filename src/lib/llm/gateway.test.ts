@@ -181,6 +181,7 @@ const {
   LlmPromptTooLong,
   LlmRateLimited,
   modelDigest,
+  recheckEachSend,
   resolveModelForUser,
   strictContextFetch,
 } = await import("./gateway");
@@ -258,6 +259,7 @@ const USERS = {
   down: 8,
   investQuota: 9,
   reviewQuota: 10,
+  revoked: 11,
 };
 
 let accountByUser: Record<number, number> = {};
@@ -306,6 +308,15 @@ beforeAll(async () => {
     { id: USERS.down, encryptionSalt: "8", llmProvider: "ollama" },
     { id: USERS.investQuota, encryptionSalt: "9", llmProvider: "ollama" },
     { id: USERS.reviewQuota, encryptionSalt: "10", llmProvider: "ollama" },
+    {
+      id: USERS.revoked,
+      encryptionSalt: "11",
+      llmProvider: "anthropic",
+      llmModel: "claude-test",
+      cloudLlmConsentAt: consent,
+      cloudLlmConsentProvider: "anthropic",
+      cloudLlmConsentModel: "claude-test",
+    },
   ]);
   await d.insert(schema.categories).values([
     { slug: "groceries", nameEs: "Súper", nameEn: "Groceries", icon: "x", color: "#000" },
@@ -942,6 +953,66 @@ describe("categorization by merchant", () => {
     const next = await categorizePendingBatch({ userId: USERS.batch });
     expect(next).toMatchObject({ processed: 1, ruleMatched: 1, llmCalls: 0 });
     expect(captured).toHaveLength(0);
+  });
+
+  it("stops sending to a cloud model once consent is revoked during the run", async () => {
+    // 30 merchants: two calls' worth, on one handle.
+    for (let i = 0; i < 30; i++) await addTx(USERS.revoked, `ZQX Cafe ${i}`);
+    const answer = answerAll("groceries", 0.9);
+    reply = (prompt) => {
+      // Settings → AI provider → Revoke, while the first call is out.
+      void fixture.client.execute({
+        sql: "UPDATE users SET cloud_llm_consent_at = NULL, cloud_llm_consent_provider = NULL, cloud_llm_consent_model = NULL WHERE id = ?",
+        args: [USERS.revoked],
+      });
+      return answer(prompt);
+    };
+
+    const res = await categorizePendingBatch({ userId: USERS.revoked, limit: 100 });
+
+    expect(captured).toHaveLength(1);
+    expect(res).toMatchObject({
+      processed: 30,
+      llmMatched: 25,
+      llmCalls: 1,
+      skipped: 5,
+      llmSkipped: "cloudConsentRequired",
+    });
+  });
+
+  it("travels: a revoke during a batch stops its next group of places", async () => {
+    const consent = { provider: "anthropic", model: "claude-test" };
+    const grant = () =>
+      fixture.db
+        .update(schema.users)
+        .set({
+          cloudLlmConsentAt: new Date(),
+          cloudLlmConsentProvider: consent.provider,
+          cloudLlmConsentModel: consent.model,
+        })
+        .where(eq(schema.users.id, USERS.revoked));
+    // 60 places: two groups of up to 50, on one handle.
+    const places = Array.from({ length: 60 }, (_, i) => `ZQX Town ${i}`);
+    const handle = async () =>
+      recheckEachSend(await resolveModelForUser(USERS.revoked, "travel-places"), USERS.revoked);
+
+    await grant();
+    reply = () => JSON.stringify({ places: [] });
+    await resolveCitiesWithAi(await handle(), places, "ES");
+    expect(captured).toHaveLength(2);
+
+    captured.length = 0;
+    await grant();
+    reply = () => {
+      // Settings → AI provider → Revoke, while the first group is out.
+      void fixture.client.execute({
+        sql: "UPDATE users SET cloud_llm_consent_at = NULL, cloud_llm_consent_provider = NULL, cloud_llm_consent_model = NULL WHERE id = ?",
+        args: [USERS.revoked],
+      });
+      return JSON.stringify({ places: [] });
+    };
+    await resolveCitiesWithAi(await handle(), places, "ES");
+    expect(captured).toHaveLength(1);
   });
 
   it("stops after the first failed call and reports the provider unavailable", async () => {

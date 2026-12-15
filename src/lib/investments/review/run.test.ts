@@ -20,6 +20,7 @@ const { runReview, severeReviewPending } = await import("./run");
 const { loadReviewSnapshot } = await import("./signals");
 type MarketDataProvider = import("../providers/market-data").MarketDataProvider;
 type LlmHandle = import("@/lib/llm/gateway").LlmHandle;
+type ProviderInfo = import("@/lib/llm/provider").ProviderInfo;
 type ReviewAnswer = import("./schema").ReviewAnswer;
 
 const NOW = Date.parse("2026-11-20T12:00:00Z");
@@ -46,7 +47,7 @@ const CLOSES = DAYS.map((_, i) => {
 });
 const BUY_DAY = DAYS[200] as string;
 
-const ids = { acmeSec: 0, acme: 0, worldSec: 0, world: 0 };
+const ids = { acmeSec: 0, acme: 0, worldSec: 0, world: 0, betaSec: 0, beta: 0 };
 
 async function instrument(
   symbol: string,
@@ -83,22 +84,38 @@ async function instrument(
 beforeAll(async () => {
   const acme = await instrument("ACME.AS", "stock", "satellite");
   const world = await instrument("WRLD.AS", "etf", "core_equity");
+  // A second satellite, held only where a test asks for it.
+  const beta = await instrument("BETA.AS", "stock", "satellite");
   Object.assign(ids, {
     acmeSec: acme.sec,
     acme: acme.listing,
     worldSec: world.sec,
     world: world.listing,
+    betaSec: beta.sec,
+    beta: beta.listing,
   });
 });
 
 let nextUser = 1;
 
-/** A user who bought 10 units of each at the close of BUY_DAY. */
-async function holder(): Promise<number> {
+/** Nine more falling satellites (made once): with ACME and BETA, two review batches. */
+let moreSatellites: number[] | null = null;
+async function nineMoreSatellites(): Promise<number[]> {
+  if (!moreSatellites) {
+    moreSatellites = [];
+    for (let i = 1; i <= 9; i++) {
+      moreSatellites.push((await instrument(`SAT${i}.AS`, "stock", "satellite")).listing);
+    }
+  }
+  return moreSatellites;
+}
+
+/** A user who bought 10 units of each at the close of BUY_DAY (and of `extra`). */
+async function holder(extra: number[] = []): Promise<number> {
   const id = nextUser++;
   await fixture.db.insert(schema.users).values({ id, encryptionSalt: `salt-${id}` });
   const price = CLOSES[200] as number;
-  for (const listingId of [ids.acme, ids.world]) {
+  for (const listingId of [ids.acme, ids.world, ...extra]) {
     await fixture.db.insert(schema.investTransactions).values({
       userId: id,
       type: "buy",
@@ -351,6 +368,154 @@ describe("review run", () => {
     await fixture.db
       .delete(schema.investPriceBars)
       .where(eq(schema.investPriceBars.listingId, vix!.id));
+  });
+
+  it("asks again before a repair call to a cloud model, and stops once consent is gone", async () => {
+    const { CloudConsentRequired } = await import("@/lib/llm/gateway");
+    const cloud: ProviderInfo = { provider: "anthropic", model: "claude-test", isLocal: false };
+    const run = async (allowed: () => Promise<ProviderInfo>) => {
+      const user = await holder();
+      let calls = 0;
+      // First answer decides nothing, so the batch wants a repair call.
+      const resolveModel = async (): Promise<LlmHandle> => ({
+        info: cloud,
+        generateText: async () => "",
+        generateStructured: async <T>() => {
+          calls += 1;
+          return { decisions: [] } as T;
+        },
+        streamText: () => {
+          throw new Error("not used");
+        },
+      });
+      const result = await runReview(
+        { userId: user, trigger: "manual", now: NOW },
+        { ...deps(resolveModel), allowedModel: allowed },
+      );
+      return { result, calls };
+    };
+
+    // Still consented: the repair goes out.
+    expect((await run(async () => cloud)).calls).toBe(2);
+
+    // Revoked in Settings after the first call: no repair.
+    const revoked = await run(async () => {
+      throw new CloudConsentRequired();
+    });
+    expect(revoked.calls).toBe(1);
+    expect(revoked.result.llm).toBe("cloudConsentRequired");
+
+    // Another model chosen since: no repair to the old one either.
+    const moved = await run(async () => ({ ...cloud, model: "claude-other" }));
+    expect(moved.calls).toBe(1);
+  });
+
+  it("keeps what the first answer decided when consent stops the repair", async () => {
+    const { CloudConsentRequired } = await import("@/lib/llm/gateway");
+    const user = await holder([ids.beta]);
+    let calls = 0;
+    const resolveModel = async (): Promise<LlmHandle> => ({
+      info: { provider: "anthropic", model: "claude-test", isLocal: false },
+      generateText: async () => "",
+      // Decides the first holding only, so the other wants a repair.
+      generateStructured: async <T>(call: { prompt: string }) => {
+        calls += 1;
+        const [first] = [...call.prompt.matchAll(/^- ([A-Z0-9.]+) \|/gm)].map((m) => m[1]);
+        return {
+          decisions: [
+            {
+              symbol: first,
+              action: "hold",
+              reason: "A satellite within its cap; the plan allows the drawdown.",
+              counterpoint: "A second leg down.",
+              stats: [],
+              sources: [],
+            },
+          ],
+        } as T;
+      },
+      streamText: () => {
+        throw new Error("not used");
+      },
+    });
+    const result = await runReview(
+      { userId: user, trigger: "manual", now: NOW },
+      {
+        ...deps(resolveModel),
+        allowedModel: async () => {
+          throw new CloudConsentRequired();
+        },
+      },
+    );
+    expect(calls).toBe(1);
+    expect(result).toMatchObject({ candidates: 2, reviewed: 1, llm: "cloudConsentRequired" });
+  });
+
+  it("ends the run when consent stops a repair, without starting the next batch", async () => {
+    const { CloudConsentRequired } = await import("@/lib/llm/gateway");
+    const user = await holder([ids.beta, ...(await nineMoreSatellites())]);
+    const sent: string[] = [];
+    // Model A, then (after the person switched and allowed it) model B.
+    const models = ["claude-a", "claude-b"];
+    const resolveModel = async (): Promise<LlmHandle> => {
+      const model = models.shift() ?? "claude-b";
+      return {
+        info: { provider: "anthropic", model, isLocal: false },
+        generateText: async () => "",
+        // Decides nothing, so every batch wants a repair.
+        generateStructured: async <T>() => {
+          sent.push(model);
+          return { decisions: [] } as T;
+        },
+        streamText: () => {
+          throw new Error("not used");
+        },
+      };
+    };
+    const result = await runReview(
+      { userId: user, trigger: "manual", now: NOW },
+      {
+        ...deps(resolveModel),
+        // By the repair, A is no longer the consented model.
+        allowedModel: async () => {
+          throw new CloudConsentRequired();
+        },
+      },
+    );
+    expect(result.candidates).toBe(11);
+    expect(sent).toEqual(["claude-a"]);
+    expect(result.llm).toBe("cloudConsentRequired");
+  });
+
+  it("reports the refusal that ended the run, over an earlier batch's error", async () => {
+    const { CloudConsentRequired } = await import("@/lib/llm/gateway");
+    const user = await holder([ids.beta, ...(await nineMoreSatellites())]);
+    let sends = 0;
+    const resolveModel = async (): Promise<LlmHandle> => ({
+      info: { provider: "anthropic", model: "claude-test", isLocal: false },
+      generateText: async () => "",
+      // Decides nothing: the first batch ends invalid_answer after its repair.
+      generateStructured: async <T>() => {
+        sends += 1;
+        return { decisions: [] } as T;
+      },
+      streamText: () => {
+        throw new Error("not used");
+      },
+    });
+    // Still allowed for the first batch's repair; revoked by the second's.
+    let checks = 0;
+    const allowedModel = async () => {
+      checks += 1;
+      if (checks > 1) throw new CloudConsentRequired();
+      return { provider: "anthropic" as const, model: "claude-test", isLocal: false };
+    };
+    const result = await runReview(
+      { userId: user, trigger: "manual", now: NOW },
+      { ...deps(resolveModel), allowedModel },
+    );
+    expect(sends).toBe(3);
+    expect(result.llm).toBe("cloudConsentRequired");
   });
 
   it("keeps the rules alert when the model is unreachable", async () => {
