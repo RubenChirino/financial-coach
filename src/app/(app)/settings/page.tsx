@@ -123,10 +123,11 @@ export default async function SettingsPage() {
               errorChanged: t("llmConsentErrorChanged"),
               errorGuest: t("llmConsentErrorGuest"),
               errorRequest: t("llmConsentErrorRequest"),
-              // The Coach's disclosure, word for word; {provider} is filled in
-              // by the dialog.
-              dialogTitle: tAdvisor("consentTitle"),
-              dialogBody: tAdvisor.raw("consentBody"),
+              // Every feature the grant covers, not just the Coach's summaries:
+              // one consent lets them all send. {provider} is filled in by the
+              // dialog.
+              dialogTitle: t("llmConsentDialogTitle"),
+              dialogBody: t.raw("llmConsentDialogBody"),
               dialogAccept: tAdvisor("consentAccept"),
               dialogCancel: tAdvisor("consentCancel"),
             }}

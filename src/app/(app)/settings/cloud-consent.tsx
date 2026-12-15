@@ -31,7 +31,7 @@ export interface CloudConsentProps {
     errorChanged: string;
     errorGuest: string;
     errorRequest: string;
-    /** The Coach's consent dialog, word for word. */
+    /** What the grant lets every feature send; `{provider}` is filled in here. */
     dialogTitle: string;
     dialogBody: string;
     dialogAccept: string;
@@ -100,7 +100,9 @@ export function CloudConsent({ kind, provider, model, readOnly, labels }: CloudC
         <Button
           size="sm"
           variant="outline"
-          onClick={() => run(revokeCloudLlmConsentAction)}
+          // Only the consent this page shows: one given since, in another tab,
+          // for another model stays.
+          onClick={() => run(() => revokeCloudLlmConsentAction({ provider, model }))}
           disabled={readOnly || isPending}
           aria-busy={isPending}
         >
@@ -124,7 +126,7 @@ export function CloudConsent({ kind, provider, model, readOnly, labels }: CloudC
             <DialogHeader>
               <DialogTitle>{labels.dialogTitle}</DialogTitle>
               <DialogDescription className="whitespace-pre-line">
-                {labels.dialogBody.replace("{provider}", `${provider} (${model})`)}
+                {labels.dialogBody.replaceAll("{provider}", `${provider} (${model})`)}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>

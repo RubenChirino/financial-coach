@@ -20,8 +20,8 @@ const labels = {
   errorChanged: "changed",
   errorGuest: "guest",
   errorRequest: "request",
-  dialogTitle: en.advisor.consentTitle,
-  dialogBody: en.advisor.consentBody,
+  dialogTitle: en.settings.llmConsentDialogTitle,
+  dialogBody: en.settings.llmConsentDialogBody,
   dialogAccept: en.advisor.consentAccept,
   dialogCancel: en.advisor.consentCancel,
 };
@@ -76,5 +76,44 @@ describe("texts that send people to this control", () => {
     expect(m.transactions.catSkippedConsent).toContain(where);
     expect(m.advisor.consentBody).toContain(where);
     expect(m.investments.ui.recs.analysis.consent.body).toContain(where);
+    expect(m.travels.consentNote).toContain(where);
   });
+
+  // One grant lets every feature send, so allowing it from Settings must say
+  // what each one sends, the invoice image included.
+  it.each([
+    [
+      "en",
+      en,
+      [
+        "Coach",
+        "Categoriz",
+        "Import",
+        "Travels",
+        "Invoice",
+        "image or scanned PDF",
+        "Investments",
+        "25 requests",
+      ],
+    ],
+    [
+      "es",
+      es,
+      [
+        "Coach",
+        "Categorizar",
+        "importar",
+        "Viajes",
+        "facturas",
+        "imagen o el PDF escaneado",
+        "Inversiones",
+        "25 peticiones",
+      ],
+    ],
+  ] as const)(
+    "the Settings disclosure names every feature the grant covers (%s)",
+    (_lang, m, parts) => {
+      for (const part of parts) expect(m.settings.llmConsentDialogBody).toContain(part);
+    },
+  );
 });

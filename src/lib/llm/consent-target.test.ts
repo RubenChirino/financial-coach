@@ -364,4 +364,21 @@ describe("the permission control in Settings → AI provider", () => {
     ).toEqual({ ok: false, error: "providerChanged" });
     expect(cloudConsentState(await row())).toMatchObject({ kind: "needed", ...B });
   });
+
+  it("Revoke takes back only the consent the page shows, not a newer one for another model", async () => {
+    await choose(A);
+    await grantCloudLlmConsentAction(A);
+    // Another tab: saves B and allows it.
+    await updateLlmAction(B.provider, B.model);
+    expect(await grantCloudLlmConsentAction(B)).toEqual({ ok: true });
+
+    // The first tab, still showing A, revokes.
+    expect(await revokeCloudLlmConsentAction(A)).toEqual({ ok: false, error: "providerChanged" });
+    expect(cloudConsentState(await row())).toMatchObject({ kind: "allowed", ...B });
+
+    expect(await revokeCloudLlmConsentAction(B)).toEqual({ ok: true });
+    expect(cloudConsentState(await row())).toMatchObject({ kind: "needed", ...B });
+    // Pressed again (a second tab): already done.
+    expect(await revokeCloudLlmConsentAction(B)).toEqual({ ok: true });
+  });
 });

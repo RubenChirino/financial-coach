@@ -87,14 +87,36 @@ function sameOrNull(column: SQLiteColumn, value: string | null): SQL {
   return value === null ? isNull(column) : eq(column, value);
 }
 
-export async function revokeCloudLlmConsentAction(): Promise<ActionResult> {
+/**
+ * Take back the user's cloud consent. With `shown` (the model a Settings page
+ * named), only a consent for exactly that model: one given since for another
+ * model, in another tab, stays, and the page is told to look again
+ * ("providerChanged"). Already revoked counts as done.
+ */
+export async function revokeCloudLlmConsentAction(shown?: ShownModel): Promise<ActionResult> {
   const session = await getCurrentSession();
   if (!session) return { ok: false, error: "unauthenticated" };
   if (session.isGuest) return { ok: false, error: "guestReadOnly" };
-  await db
+  const revoked = await db
     .update(users)
     .set({ cloudLlmConsentAt: null, cloudLlmConsentProvider: null, cloudLlmConsentModel: null })
-    .where(eq(users.id, session.userId));
+    .where(
+      shown
+        ? and(
+            eq(users.id, session.userId),
+            eq(users.cloudLlmConsentProvider, shown.provider),
+            eq(users.cloudLlmConsentModel, shown.model),
+          )
+        : eq(users.id, session.userId),
+    )
+    .returning({ id: users.id });
+  if (revoked.length === 0) {
+    const [current] = await db
+      .select({ at: users.cloudLlmConsentAt })
+      .from(users)
+      .where(eq(users.id, session.userId));
+    if (current?.at != null) return { ok: false, error: "providerChanged" };
+  }
   revalidatePath("/advisor");
   return { ok: true };
 }
