@@ -98,6 +98,18 @@ beforeAll(async () => {
 
 let nextUser = 1;
 
+/** Nine more falling satellites (made once): with ACME and BETA, two review batches. */
+let moreSatellites: number[] | null = null;
+async function nineMoreSatellites(): Promise<number[]> {
+  if (!moreSatellites) {
+    moreSatellites = [];
+    for (let i = 1; i <= 9; i++) {
+      moreSatellites.push((await instrument(`SAT${i}.AS`, "stock", "satellite")).listing);
+    }
+  }
+  return moreSatellites;
+}
+
 /** A user who bought 10 units of each at the close of BUY_DAY (and of `extra`). */
 async function holder(extra: number[] = []): Promise<number> {
   const id = nextUser++;
@@ -441,11 +453,7 @@ describe("review run", () => {
 
   it("ends the run when consent stops a repair, without starting the next batch", async () => {
     const { CloudConsentRequired } = await import("@/lib/llm/gateway");
-    // Eleven satellites with exit signals: two batches of up to ten.
-    const more: number[] = [];
-    for (let i = 1; i <= 9; i++)
-      more.push((await instrument(`SAT${i}.AS`, "stock", "satellite")).listing);
-    const user = await holder([ids.beta, ...more]);
+    const user = await holder([ids.beta, ...(await nineMoreSatellites())]);
     const sent: string[] = [];
     // Model A, then (after the person switched and allowed it) model B.
     const models = ["claude-a", "claude-b"];
@@ -476,6 +484,37 @@ describe("review run", () => {
     );
     expect(result.candidates).toBe(11);
     expect(sent).toEqual(["claude-a"]);
+    expect(result.llm).toBe("cloudConsentRequired");
+  });
+
+  it("reports the refusal that ended the run, over an earlier batch's error", async () => {
+    const { CloudConsentRequired } = await import("@/lib/llm/gateway");
+    const user = await holder([ids.beta, ...(await nineMoreSatellites())]);
+    let sends = 0;
+    const resolveModel = async (): Promise<LlmHandle> => ({
+      info: { provider: "anthropic", model: "claude-test", isLocal: false },
+      generateText: async () => "",
+      // Decides nothing: the first batch ends invalid_answer after its repair.
+      generateStructured: async <T>() => {
+        sends += 1;
+        return { decisions: [] } as T;
+      },
+      streamText: () => {
+        throw new Error("not used");
+      },
+    });
+    // Still allowed for the first batch's repair; revoked by the second's.
+    let checks = 0;
+    const allowedModel = async () => {
+      checks += 1;
+      if (checks > 1) throw new CloudConsentRequired();
+      return { provider: "anthropic" as const, model: "claude-test", isLocal: false };
+    };
+    const result = await runReview(
+      { userId: user, trigger: "manual", now: NOW },
+      { ...deps(resolveModel), allowedModel },
+    );
+    expect(sends).toBe(3);
     expect(result.llm).toBe("cloudConsentRequired");
   });
 

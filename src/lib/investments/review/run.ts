@@ -617,7 +617,12 @@ async function askModel(
       if (outcome.error) run.stop ??= outcome.error;
       // Refused mid-batch (revoked, or another model chosen): the run ends
       // here with what it decided, rather than going on with a new handle.
-      if (llmRefusal(outcome.error)) break;
+      if (llmRefusal(outcome.error)) {
+        // The refusal that ended the run is what it reports, over an earlier
+        // batch's error: the UI then shows how to allow the model again.
+        run.stop = outcome.error;
+        break;
+      }
     } catch (err) {
       const refusal = llmRefusalCode(err);
       if (!refusal) {
