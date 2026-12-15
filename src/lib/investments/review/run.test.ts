@@ -47,7 +47,7 @@ const CLOSES = DAYS.map((_, i) => {
 });
 const BUY_DAY = DAYS[200] as string;
 
-const ids = { acmeSec: 0, acme: 0, worldSec: 0, world: 0 };
+const ids = { acmeSec: 0, acme: 0, worldSec: 0, world: 0, betaSec: 0, beta: 0 };
 
 async function instrument(
   symbol: string,
@@ -84,22 +84,26 @@ async function instrument(
 beforeAll(async () => {
   const acme = await instrument("ACME.AS", "stock", "satellite");
   const world = await instrument("WRLD.AS", "etf", "core_equity");
+  // A second satellite, held only where a test asks for it.
+  const beta = await instrument("BETA.AS", "stock", "satellite");
   Object.assign(ids, {
     acmeSec: acme.sec,
     acme: acme.listing,
     worldSec: world.sec,
     world: world.listing,
+    betaSec: beta.sec,
+    beta: beta.listing,
   });
 });
 
 let nextUser = 1;
 
-/** A user who bought 10 units of each at the close of BUY_DAY. */
-async function holder(): Promise<number> {
+/** A user who bought 10 units of each at the close of BUY_DAY (and of `extra`). */
+async function holder(extra: number[] = []): Promise<number> {
   const id = nextUser++;
   await fixture.db.insert(schema.users).values({ id, encryptionSalt: `salt-${id}` });
   const price = CLOSES[200] as number;
-  for (const listingId of [ids.acme, ids.world]) {
+  for (const listingId of [ids.acme, ids.world, ...extra]) {
     await fixture.db.insert(schema.investTransactions).values({
       userId: id,
       type: "buy",
@@ -392,6 +396,47 @@ describe("review run", () => {
     // Another model chosen since: no repair to the old one either.
     const moved = await run(async () => ({ ...cloud, model: "claude-other" }));
     expect(moved.calls).toBe(1);
+  });
+
+  it("keeps what the first answer decided when consent stops the repair", async () => {
+    const { CloudConsentRequired } = await import("@/lib/llm/gateway");
+    const user = await holder([ids.beta]);
+    let calls = 0;
+    const resolveModel = async (): Promise<LlmHandle> => ({
+      info: { provider: "anthropic", model: "claude-test", isLocal: false },
+      generateText: async () => "",
+      // Decides the first holding only, so the other wants a repair.
+      generateStructured: async <T>(call: { prompt: string }) => {
+        calls += 1;
+        const [first] = [...call.prompt.matchAll(/^- ([A-Z0-9.]+) \|/gm)].map((m) => m[1]);
+        return {
+          decisions: [
+            {
+              symbol: first,
+              action: "hold",
+              reason: "A satellite within its cap; the plan allows the drawdown.",
+              counterpoint: "A second leg down.",
+              stats: [],
+              sources: [],
+            },
+          ],
+        } as T;
+      },
+      streamText: () => {
+        throw new Error("not used");
+      },
+    });
+    const result = await runReview(
+      { userId: user, trigger: "manual", now: NOW },
+      {
+        ...deps(resolveModel),
+        allowedModel: async () => {
+          throw new CloudConsentRequired();
+        },
+      },
+    );
+    expect(calls).toBe(1);
+    expect(result).toMatchObject({ candidates: 2, reviewed: 1, llm: "cloudConsentRequired" });
   });
 
   it("keeps the rules alert when the model is unreachable", async () => {

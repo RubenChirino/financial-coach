@@ -7,7 +7,12 @@ import { users } from "@/db/schema";
 import { unlessRemoved } from "@/lib/auth/removed";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getUser, updateUserHomeLocation } from "@/lib/auth/user";
-import { type LlmHandle, llmRefusalCode, resolveModelForUser } from "@/lib/llm/gateway";
+import {
+  type LlmHandle,
+  llmRefusalCode,
+  recheckEachSend,
+  resolveModelForUser,
+} from "@/lib/llm/gateway";
 import { generateCity, getCityLabels, upsertCity } from "./city";
 import { countryName } from "./countries";
 import { listTravels } from "./detect";
@@ -135,12 +140,17 @@ export async function resolveTravelCitiesBatchAction(opts: {
   if (!user) return { ok: false, error: "userNotFound" };
   if (!user.homeCountry) return { ok: true, scanned: 0, resolved: 0, hasMore: false };
 
-  // Without consent or quota the run still completes, resolving nothing.
+  // Without consent or quota the run still completes, resolving nothing. A
+  // batch sends its places in groups: each group after the first asks again,
+  // so a revoke during the batch stops the rest (they stay unresolved).
   const llm = () =>
-    resolveModelForUser(session.userId, "travel-places").catch((err: unknown) => {
-      if (llmRefusalCode(err)) return null;
-      throw err;
-    });
+    resolveModelForUser(session.userId, "travel-places").then(
+      (handle) => recheckEachSend(handle, session.userId),
+      (err: unknown) => {
+        if (llmRefusalCode(err)) return null;
+        throw err;
+      },
+    );
 
   try {
     const res = await resolveCityBatch({
