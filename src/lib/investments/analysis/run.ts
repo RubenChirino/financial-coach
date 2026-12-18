@@ -1247,7 +1247,40 @@ async function persist(
       })
       .where(eq(investAnalyses.id, ctx.analysisId)),
   );
-  await db.batch([stillOpen(ctx.analysisId, clock()), ...statements]);
+  try {
+    await db.batch([stillOpen(ctx.analysisId, clock()), ...statements]);
+  } catch (err) {
+    if (failedStillOpen(err)) throw new RunClosed();
+    throw err;
+  }
+}
+
+/** The run was no longer open when it came to save, so nothing was saved. */
+class RunClosed extends Error {
+  constructor() {
+    super("the run was closed before it could save");
+    this.name = "RunClosed";
+  }
+}
+
+/** The error is `stillOpen`'s NOT NULL refusal, anywhere in its cause chain. */
+function failedStillOpen(err: unknown): boolean {
+  for (let e: unknown = err; e instanceof Error; e = e.cause) {
+    if (e.message.includes("NOT NULL constraint failed: invest_analyses.status")) return true;
+  }
+  return false;
+}
+
+/**
+ * The log line for a run that couldn't save: past `STALE_RUN_MS` (the machine
+ * slept, or a call hung), or closed meanwhile by a run that took its place.
+ * Says so plainly instead of the database's constraint error.
+ */
+export function closedRunMessage(analysisId: number, elapsedMs: number): string {
+  const minutes = Math.round(elapsedMs / 60_000);
+  return elapsedMs >= STALE_RUN_MS
+    ? `[investments] analysis ${analysisId} not saved: it ran ${minutes} min, past the ${STALE_RUN_MS / 60_000}-min limit (the machine may have slept)`
+    : `[investments] analysis ${analysisId} not saved: it was closed after ${minutes} min, before it could save`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1408,7 +1441,8 @@ export async function runAnalysis(opts: RunOptions, deps: RunDeps = {}): Promise
   try {
     await execute(opts, deps, now, clock);
   } catch (err) {
-    console.error("[investments] analysis failed:", redact(errorText(err)));
+    if (err instanceof RunClosed) console.warn(closedRunMessage(opts.analysisId, clock() - now));
+    else console.error("[investments] analysis failed:", redact(errorText(err)));
     try {
       await db
         .update(investAnalyses)

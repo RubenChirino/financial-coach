@@ -35,9 +35,14 @@ const schema = await import("@/db/schema");
 const { allowedModelForUser, CloudConsentRequired, LlmBadAnswer } = await import(
   "@/lib/llm/gateway"
 );
-const { MODEL_TIME_MS, runAnalysis, startAnalysisRow, regimeFacts, STALE_RUN_MS } = await import(
-  "./run"
-);
+const {
+  MODEL_TIME_MS,
+  closedRunMessage,
+  runAnalysis,
+  startAnalysisRow,
+  regimeFacts,
+  STALE_RUN_MS,
+} = await import("./run");
 const { getRecommendations } = await import("../recommendations");
 const { analysisStatusAction } = await import("../recommend-actions");
 const decisions = await import("./decisions");
@@ -1125,6 +1130,8 @@ describe("a slow run", () => {
   it("saves nothing once it was reported as timed out", async () => {
     const user = await newUser({ holds: true });
     const pass = slowClock();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const model = scripted({
       explain: () => {
         pass(STALE_RUN_MS);
@@ -1133,6 +1140,13 @@ describe("a slow run", () => {
     });
     const row = await analyze(user, true, model.resolveModel);
     expect(row).toMatchObject({ status: "failed", skipReason: "timed_out", outputJson: null });
+    // Logged as a timeout, not as the database's constraint error.
+    expect(error).not.toHaveBeenCalledWith("[investments] analysis failed:", expect.anything());
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^\[investments\] analysis \d+ not saved: it ran \d+ min, past the 60-min limit/,
+      ),
+    );
     expect(await recs(user)).toEqual([]);
     expect(await journal(user)).toEqual([]);
   });
@@ -1192,6 +1206,7 @@ describe("a slow run", () => {
 
   it("leaves the plan of the run that took its place alone", async () => {
     const user = await newUser({ holds: true });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const later = NOW + STALE_RUN_MS + 1;
     let newer: number | null = null;
     const model = scripted({
@@ -1206,6 +1221,18 @@ describe("a slow run", () => {
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.every((r) => r.analysisId === newer && r.status === "active")).toBe(true);
     expect((await journal(user)).filter((j) => j.type === "analysis_run")).toHaveLength(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(/^\[investments\] analysis \d+ not saved: it was closed after \d+ min/),
+    );
+  });
+
+  it("says how long a closed run ran, and whether it was past the limit", () => {
+    expect(closedRunMessage(9, 68 * 60_000)).toBe(
+      "[investments] analysis 9 not saved: it ran 68 min, past the 60-min limit (the machine may have slept)",
+    );
+    expect(closedRunMessage(9, 2 * 60_000)).toBe(
+      "[investments] analysis 9 not saved: it was closed after 2 min, before it could save",
+    );
   });
 });
 
