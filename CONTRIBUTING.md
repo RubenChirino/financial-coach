@@ -70,7 +70,9 @@ Each clone or worktree gets its own dependency volume
 (`financial-coach-hooks-<id>_node_modules`) and hook image
 (`financial-coach-hooks:<id>`), so hooks in two checkouts never share one; the
 pnpm store is shared. Within a checkout, one hook run at a time holds
-`.git/precommit.lock`. To free the space of a checkout you have deleted:
+`.git/precommit.lock`, a folder that also keeps the run's snapshot, so Docker
+only needs access to the project's folder. To free the space of a checkout you
+have deleted:
 `docker volume ls --filter name=financial-coach-hooks-` and
 `docker volume rm <name>`, then `docker image rm financial-coach-hooks:<id>`.
 

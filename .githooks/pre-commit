@@ -2,7 +2,7 @@
 # Pre-commit: gitleaks, lint and typecheck on what is being committed.
 #
 # This file is the only part that runs on the host. It is plain POSIX sh
-# and calls git and docker (plus mktemp, mkdir and rm for a scratch folder).
+# and calls git and docker (plus mkdir and rm for a scratch folder in .git).
 # The checks themselves run in the hardened containers of compose.hooks.yaml,
 # against a snapshot of the staged files, never the working tree.
 #
@@ -59,20 +59,23 @@ root=$(git rev-parse --show-toplevel)
 # One hook run at a time per checkout, from install through check, so a
 # second run (started by hand, say) can't rewrite this checkout's
 # dependency volume or image while the first one uses them.
+#
+# The lock is a private folder in .git, and the run's scratch files go in it,
+# not in $TMPDIR: Docker Desktop may share only the project folders, and then
+# it can't mount a snapshot kept in the system's temporary folder.
 lock=$(git rev-parse --path-format=absolute --git-path precommit.lock)
-if ! mkdir "$lock" 2>/dev/null; then
+if ! mkdir -m 700 "$lock" 2>/dev/null; then
   printf '%s\n' \
     "pre-commit: another run of this hook holds $lock." \
     "Wait for it to finish. If none is running (it was killed), remove that" \
     "folder and commit again." >&2
   exit 1
 fi
-tmp=
-trap 'rm -rf "$tmp"; rmdir "$lock"' EXIT
+trap 'rm -rf "$lock"' EXIT
 trap 'exit 130' INT TERM
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/precommit.XXXXXX")
+tmp=$lock
 # Everything below must be readable by the containers' user (uid 1000),
-# whatever the host's uid and umask. The mktemp folder itself stays private.
+# whatever the host's uid and umask. The lock folder itself stays private.
 umask 022
 
 # The staged tree, as it will be committed. node_modules is the mount point
