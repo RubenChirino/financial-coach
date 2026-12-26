@@ -4,12 +4,7 @@ import type { InstitutionGroup } from "@/lib/dashboard/summary";
 import { lineFor, type NetWorthLine, type NetWorthLineKey } from "@/lib/networth/breakdown";
 
 export type AccountGroupKey =
-  | "spending"
-  | "emergency"
-  | "savings"
-  | "investments"
-  | "property"
-  | "debts";
+  "spending" | "emergency" | "savings" | "investments" | "property" | "debts";
 
 /** In the order Home shows them. */
 export const ACCOUNT_GROUPS: readonly { key: AccountGroupKey; lines: NetWorthLineKey[] }[] = [

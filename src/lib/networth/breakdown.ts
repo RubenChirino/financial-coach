@@ -6,13 +6,7 @@
 import type { AccountPurpose } from "@/db/schema";
 
 export type AccountKind =
-  | "bank"
-  | "cash"
-  | "investment"
-  | "property"
-  | "vehicle"
-  | "loan"
-  | "other";
+  "bank" | "cash" | "investment" | "property" | "vehicle" | "loan" | "other";
 
 /** One line of the net-worth breakdown, in the order the Home screen lists them. */
 export type NetWorthLineKey =

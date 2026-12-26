@@ -79,10 +79,7 @@ export interface IngestRow {
  *    one. A row in another currency than the account's adds nothing.
  */
 export type BalanceUpdate =
-  | { mode: "keep" }
-  | { mode: "set"; cents: number }
-  | { mode: "sum" }
-  | { mode: "add" };
+  { mode: "keep" } | { mode: "set"; cents: number } | { mode: "sum" } | { mode: "add" };
 
 export interface AccountIngest {
   accountId: number;

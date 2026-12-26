@@ -47,8 +47,7 @@ export interface EntryPrice {
 }
 
 export type EntryPriceResult =
-  | { ok: true; value: EntryPrice }
-  | { ok: false; error: EntryPriceError };
+  { ok: true; value: EntryPrice } | { ok: false; error: EntryPriceError };
 
 function intervalFor(ageMs: number): IntradayInterval | null {
   if (ageMs <= 100 * DAY_MS) return "1m";

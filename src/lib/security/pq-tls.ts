@@ -52,9 +52,7 @@ export function warnIfNoPqTls(): void {
  * result after a default handshake means that hybrid.
  */
 export type KeyExchange =
-  | { kind: "classical"; name: string }
-  | { kind: "hybrid" }
-  | { kind: "unknown" };
+  { kind: "classical"; name: string } | { kind: "hybrid" } | { kind: "unknown" };
 
 export function describeKeyExchange(
   info: { type?: string; name?: string; size?: number } | null | undefined,
@@ -67,8 +65,7 @@ export function describeKeyExchange(
 }
 
 export type Handshake =
-  | { ok: true; detail: string; kx: KeyExchange }
-  | { ok: false; detail: string };
+  { ok: true; detail: string; kx: KeyExchange } | { ok: false; detail: string };
 export type PqVerdict = "PQ" | "NO" | "??";
 
 /**

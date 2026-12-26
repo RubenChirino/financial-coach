@@ -38,11 +38,7 @@ export interface ReviewDecision {
 }
 
 export type ReviewIssueCode =
-  | "unknown_symbol"
-  | "duplicate_symbol"
-  | "unknown_action"
-  | "missing_holding"
-  | "empty_reason";
+  "unknown_symbol" | "duplicate_symbol" | "unknown_action" | "missing_holding" | "empty_reason";
 
 export interface ReviewIssue {
   code: ReviewIssueCode;
