@@ -45,10 +45,7 @@ export const DEFAULT_MAX_DEPLOY_BPS = BPS;
 export const DEFAULT_CONTRIBUTION_BPS = 5_000;
 
 export type SizingGuard =
-  | "pay_debt_first"
-  | "insufficient_data"
-  | "horizon_too_short"
-  | "build_emergency_fund_first";
+  "pay_debt_first" | "insufficient_data" | "horizon_too_short" | "build_emergency_fund_first";
 export type EmergencyReason = "dependents" | "cautious" | "volatile_income";
 
 /** The user's debts in the home currency. */
