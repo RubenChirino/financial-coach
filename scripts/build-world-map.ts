@@ -17,8 +17,7 @@ import { resolve } from "node:path";
 
 type Ring = [number, number][];
 type Geometry =
-  | { type: "Polygon"; coordinates: Ring[] }
-  | { type: "MultiPolygon"; coordinates: Ring[][] };
+  { type: "Polygon"; coordinates: Ring[] } | { type: "MultiPolygon"; coordinates: Ring[][] };
 interface Feature {
   properties: { ISO_A2_EH: string; NAME: string };
   geometry: Geometry | null;

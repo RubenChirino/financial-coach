@@ -41,11 +41,7 @@ function numberIn(form: HTMLFormElement, name: string): number | null {
 }
 
 type FormError =
-  | "errorName"
-  | "errorBalance"
-  | "errorRate"
-  | "errorMinPayment"
-  | "errorInterestRate";
+  "errorName" | "errorBalance" | "errorRate" | "errorMinPayment" | "errorInterestRate";
 
 /** Errors only the server can find, by its code. */
 const SERVER_ERRORS: Record<string, "errorCurrencyInUse"> = { currencyInUse: "errorCurrencyInUse" };

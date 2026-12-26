@@ -15,14 +15,7 @@ import type { InstrumentOption } from "../instruments";
 import type { InvoiceData, InvoiceInstrument, Money } from "./schema";
 
 export type InvoiceField =
-  | "instrument"
-  | "when"
-  | "units"
-  | "amount"
-  | "price"
-  | "fees"
-  | "includesFees"
-  | "broker";
+  "instrument" | "when" | "units" | "amount" | "price" | "fees" | "includesFees" | "broker";
 
 /** Fields the dialog reports as unread when the invoice didn't fill them. */
 export const REPORTED_FIELDS: readonly InvoiceField[] = [
