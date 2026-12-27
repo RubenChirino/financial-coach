@@ -124,8 +124,8 @@ export const security: Chapter = {
         es: "Limpiar el texto antes de que lo vea una IA",
       },
       lead: {
-        en: "Bank descriptions are full of personal details. They're removed before every call, even to a model on your own computer.",
-        es: "Las descripciones del banco están llenas de datos personales. Se quitan antes de cada llamada, incluso a un modelo en tu propio ordenador.",
+        en: "Text from your bank is full of personal details. Account and card numbers, emails, phones, ID numbers and postcodes are masked before a model sees it, even one on your own computer.",
+        es: "El texto de tu banco está lleno de datos personales. Los números de cuenta y tarjeta, correos, teléfonos, documentos de identidad y códigos postales se ocultan antes de que lo vea un modelo, incluso uno en tu propio ordenador.",
       },
       body: () => (
         <>
@@ -140,7 +140,19 @@ export const security: Chapter = {
               es: "Prefiere quitar de más. Ocultar un número inocente no cuesta nada; dejar pasar un número de cuenta no tiene vuelta atrás. El sistema de tipos también ayuda: una instrucción no acepta texto del banco que no haya pasado por esta función.",
             }}
           </Note>
-          <Files paths={["src/lib/redact.ts", "src/lib/llm/boundary.test.ts"]} />
+          <Note kind="watch" title={{ en: "What isn't masked", es: "Lo que no se oculta" }}>
+            {{
+              en: "What you type to the coach, the names you give your goals, and photos or scans of a trade confirmation. They reach the model as they are. A PDF with readable text is masked first.",
+              es: "Lo que escribes al coach, los nombres que pones a tus metas y las fotos o escaneos de un justificante de compra. Llegan al modelo tal cual. En un PDF con texto legible, los datos se ocultan antes.",
+            }}
+          </Note>
+          <Files
+            paths={[
+              "src/lib/redact.ts",
+              "src/lib/llm/boundary.test.ts",
+              "src/lib/investments/invoice/read.ts",
+            ]}
+          />
         </>
       ),
     },

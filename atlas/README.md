@@ -37,7 +37,7 @@ flowchart TB
 
   logic <--> db[("SQLite file, or Turso")]
   logic -- "read only" --> banks["Banks: GoCardless, TrueLayer"]
-  logic -- "redacted text" --> ai["AI: Ollama, Claude, OpenAI, Gemini"]
+  logic -- "bank text, masked" --> ai["AI: Ollama, Claude, OpenAI, Gemini"]
   logic -- "symbols, no amounts" --> market["Markets: EODHD, ECB, FRED, SEC, news"]
 ```
 

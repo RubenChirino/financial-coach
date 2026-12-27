@@ -111,15 +111,18 @@ export const services: Chapter = {
               [
                 "Ollama",
                 { en: "AI on your own computer", es: "IA en tu propio ordenador" },
-                { en: "Redacted text; it stays home", es: "Texto depurado; no sale de casa" },
+                {
+                  en: "The same as a cloud model, but it stays home",
+                  es: "Lo mismo que uno en la nube, pero no sale de casa",
+                },
                 { en: "The default in local mode", es: "Lo normal en modo local" },
               ],
               [
                 "Anthropic, OpenAI, Google",
                 { en: "AI in the cloud", es: "IA en la nube" },
                 {
-                  en: "Rounded totals for the coach. Cleaned descriptions and amounts of payments it has to sort, and the first 25 lines of an unfamiliar bank file. A trade confirmation, only if you upload one to be read",
-                  es: "Totales redondeados para el coach. Descripciones limpias e importes de los pagos que debe clasificar, y las 25 primeras líneas de un archivo de banco desconocido. Un justificante de compra, solo si lo subes para que lo lea",
+                  en: "Your chat messages, and rounded totals for the coach. Cleaned descriptions and amounts of payments it has to sort, and the first 25 lines of an unfamiliar bank file. A trade confirmation, only if you upload one: masked if it's text, as it is if it's a photo or scan",
+                  es: "Tus mensajes del chat y totales redondeados para el coach. Descripciones limpias e importes de los pagos que debe clasificar, y las 25 primeras líneas de un archivo de banco desconocido. Un justificante de compra, solo si lo subes: con datos ocultos si es texto, tal cual si es una foto o un escaneo",
                 },
                 { en: "An API key **and** your consent", es: "Una clave de API **y** tu permiso" },
               ],

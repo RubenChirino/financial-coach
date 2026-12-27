@@ -129,8 +129,8 @@ export function EgressMap() {
         tone="ai"
         labelRoom={150}
         label={{
-          en: "redacted text, no account numbers",
-          es: "texto depurado, sin números de cuenta",
+          en: "masked bank text, your questions",
+          es: "texto con datos ocultos, tus preguntas",
         }}
       />
       <Edge
