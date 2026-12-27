@@ -44,8 +44,10 @@ drifting into incoherence.
    sensitive a person owns. The default posture is that nothing leaves the
    user's machine. Every outbound byte must be deliberate, minimal, redacted,
    and consented to. This is why the app binds to `127.0.0.1`, why PII is
-   stripped before *any* LLM call (even a local one), and why the LLM only ever
-   sees rounded aggregates instead of transaction rows.
+   stripped before *any* LLM call (even a local one), and why the coach only ever
+   sees rounded aggregates instead of transaction rows. Features that need the
+   text of a transaction or a file send only that part
+   ([what each one sends](docs/security.md#what-a-model-receives)).
 
 2. **Local-first, cloud-optional.** The reference deployment is a single binary
    on your laptop talking to a SQLite file. Everything else — multi-user
@@ -139,8 +141,9 @@ kinds of outbound call, all from server-side code, never the browser:
 1. **The database** — local file (in-process libSQL) or Turso over HTTPS.
 2. **A bank data provider** — GoCardless or TrueLayer, using PSD2 *Account
    Information Service* scopes only (balances + transactions; never payments).
-3. **An LLM provider** — local Ollama daemon, or a cloud API receiving only
-   redacted aggregates.
+3. **An LLM provider** — local Ollama daemon, or a cloud API receiving
+   [what each AI feature needs](docs/security.md#what-a-model-receives): totals
+   for the coach, some masked transaction text for others.
 
 There is no analytics endpoint, no telemetry, no third-party script, no ad
 network. The [Content-Security-Policy](#73-defense-in-depth-csp-csrf-headers)
@@ -406,13 +409,16 @@ See [`src/app/api/advisor/chat/route.ts`](src/app/api/advisor/chat/route.ts):
 1. **CSRF** — `guardCsrf(req)` rejects cross-origin POSTs (a malicious page must
    not be able to spend your LLM budget).
 2. **Auth** — no session → 401; a read-only guest → 403.
-3. **Rate limit** — `consumeQuota(chat:<userId>, 20/min)` *before* any DB read or
-   model call, capping per-user spend.
-4. **Consent gate** — if the resolved provider is a cloud one and the user hasn't
-   consented, return 403; the UI shows a one-time modal and retries.
+3. **Consent gate** — `resolveModelForUser(userId, "chat")` checks consent first:
+   if the resolved provider is a cloud one and the user hasn't consented to that
+   provider and model, return 403; the UI shows a modal and retries. A refused
+   turn uses up no quota.
+4. **Rate limit** — the same call then takes one of the user's 20 turns a minute,
+   or returns 429. Both checks run before the message is read or saved, the
+   context is built or a model is called, which caps per-user spend.
 5. **Context** — `buildAdvisorContext()` assembles a small, **redacted** JSON
    snapshot (rounded aggregates, redacted merchant names — never rows). See
-   [§8.2](#82-the-context-the-only-thing-the-model-sees). It is built *while*
+   [§8.2](#82-the-coachs-context). It is built *while*
    the turn is persisted (step 6), not after it.
 6. **Persist-then-stream** — the user's message is saved *before* the model call,
    in one batch with the conversation and its title (so a crash mid-stream
@@ -771,10 +777,13 @@ rule — "treat an `ollama` preference as unset, fall through to Gemini" — liv
 here, in one function. The rest of the app calls `getLanguageModel(prefs)` and
 gets back a ready `LanguageModel`.
 
-### 8.2 The context: the only thing the model sees
+### 8.2 The coach's context
 
-[`src/lib/advisor/context.ts`](src/lib/advisor/context.ts) builds the entire
-universe the LLM knows about the user — and it is small by design:
+[`src/lib/advisor/context.ts`](src/lib/advisor/context.ts) builds everything the
+coach knows about the user beyond the conversation itself — and it is small by
+design. Other AI features don't use it: categorizing, import format detection,
+Travels, invoice reading and Investments each send their own data, some of it
+transaction text ([the full list](docs/security.md#what-a-model-receives)).
 
 - **No transaction rows ever leave this function.** Only aggregates: monthly
   income/expense/net, top categories, top merchants (redacted), budgets,
@@ -803,8 +812,8 @@ financial app that hands out stock picks is a liability; one that teaches
 principles and grounds them in your real numbers is a feature.
 
 The Investments tool is the deliberate, fenced exception: its recommendations
-come from rules, with a model only refining them inside limits code enforces,
-and they live in their own tab with their own disclaimer
+come from rules and an optimizer in code, with a model only giving an opinion
+the optimizer weighs and explaining the result, and they live in their own tab with their own disclaimer
 ([§11.3](#113-investments-recommendations-rules-first)). The chat keeps the
 hard limit.
 
@@ -1140,11 +1149,13 @@ preference in settings overrides it.
 > one fund by fixed rules: buyable (UCITS, EU-listed, not leveraged) with the
 > sleeve's exposure, then a fund already held, an accumulating class (Spain),
 > a home-currency listing, the lowest TER and the largest fund. The satellite
-> stays at zero. A model, when
-> one is configured, may only *refine* that plan: swap a fund for one with the
-> same exposure, allocate the satellite budget, and explain. It never invents
-> a number or a link: it cites statistics by key and headlines by opaque id,
-> and code resolves both.
+> stays at zero. An optimizer
+> ([`analysis/quant.ts`](src/lib/investments/analysis/quant.ts)) then departs
+> from that plan, inside the tier's bands and caps, where the data gives a
+> reason. A model, when one is configured, never sets a weight: its opinion on
+> the candidates is one weak view among those the optimizer weighs, and it
+> explains the finished plan. It cites facts and headlines by id, and code
+> resolves both.
 
 **Money and orders.** [`sizing.ts`](src/lib/investments/sizing.ts) turns the
 ledger and the accounts into an amount: liquid balance in the home currency,
@@ -1169,22 +1180,40 @@ Carlo with contributions.
 **The analysis** ([`analysis/run.ts`](src/lib/investments/analysis/run.ts))
 runs after the response (`after()`), one row per run in `invest_analyses`;
 the tab polls its status.
-1. Refresh prices for the universe, FX and the VIX, then compute home-currency
-   statistics and beta for every candidate.
-2. Refresh headlines ([`news.ts`](src/lib/investments/news.ts)): Google News
-   searches on fixed topics and on the curated stocks the rules rank highest,
-   so no query depends on what anyone holds.
-3. Per tier: the baseline, up to 20 candidates and 40 headlines, one
-   structured call ([`analysis/prompt.ts`](src/lib/investments/analysis/prompt.ts)),
-   then [`validate.ts`](src/lib/investments/analysis/validate.ts) (candidates
-   only, weights normalized, bands and caps enforced, citations resolved) with
-   up to two repair requests. A failed tier falls back to the baseline.
-4. [`stability.ts`](src/lib/investments/analysis/stability.ts) keeps the
-   current plan unless a sleeve moved at least 3 points, an instrument can't be
-   recommended any more, or a model-reviewed plan arrives for one the rules
-   alone produced. A rules-only run never replaces a model plan, so an outage
-   can't undo a reviewed recommendation.
-5. One `db.batch`: superseded rows, new `invest_recommendations`, journal
+1. Refresh prices for the universe, FX and the VIX, macro series and the curated
+   stocks' filings, then compute home-currency statistics and beta for every
+   candidate.
+2. When a model will be used, refresh headlines
+   ([`news.ts`](src/lib/investments/news.ts)): Google News searches on fixed
+   topics and on the curated stocks the factor ranking puts first, so no query
+   depends on what anyone holds.
+3. Per tier, without a model: the baseline, up to 32 candidates and, with
+   enough price history, the optimizer's plan. It starts from the baseline and
+   moves only where factor scores or bond yields say so. Without that history
+   the baseline stands.
+4. The model's stages
+   ([`analysis/stages.ts`](src/lib/investments/analysis/stages.ts)):
+   - **Brief** and **research** (cloud models only), once per run and on public
+     data only: a reading of the market, and a rating of tilts and satellites
+     in batches of eight. Each question is normally asked three times and the
+     middle rating counts. The optimizer then runs again with the ratings as
+     one more weak view.
+   - **Explain**, per tier: claims about the finished plan, citing facts by id.
+     Code checks them and may ask for one repair.
+   - **Critic** (cloud models only), per tier: an independent call checks every
+     claim. A rejected one is rewritten once, checked again, and dropped if it
+     still fails.
+
+   No stage is asked for a weight. If the model is refused or stops answering,
+   the plans code made stand.
+5. [`stability.ts`](src/lib/investments/analysis/stability.ts) keeps the
+   current plan unless an instrument can't be recommended any more, a sleeve or
+   a tilt moved at least 3 points, or a plan of a higher kind arrives (rules,
+   then optimizer, then model-reviewed). A large move must also be worth its
+   fees and tax. A plan of a lower kind replaces a higher one only when an
+   instrument became invalid, so an outage can't undo a reviewed
+   recommendation.
+6. One `db.batch`: superseded rows, new `invest_recommendations`, journal
    entries (`analysis_run`, `reconfirmed`) and the analysis with its prompt and
    input hashes, model and digest.
 
@@ -1487,8 +1516,8 @@ distilled reasoning that recurs throughout the codebase:
    leaves rows pending, not corrupted. Decide what happens when each layer breaks
    *before* it breaks.
 
-5. **Minimize what crosses every boundary.** Bytes to the network (redacted
-   aggregates only), data to the client (serializable, non-sensitive), scope on
+5. **Minimize what crosses every boundary.** Bytes to the network (only
+   what a feature needs, identifiers masked), data to the client (serializable, non-sensitive), scope on
    every query (always the session's user). The boundary is where security and
    correctness are won or lost.
 

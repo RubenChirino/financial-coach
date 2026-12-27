@@ -34,8 +34,8 @@
 The browser talks only to the app server. All network egress happens from the
 Next.js server process and is limited to three destinations: the database
 (local file or Turso), the configured bank-data provider (PSD2 *read-only*
-scopes), and the user's configured LLM provider (which receives only redacted
-aggregates). The full threat model is in [`security.md`](security.md).
+scopes), and the user's configured LLM provider (which receives
+[what each AI feature needs](security.md#what-a-model-receives)). The full threat model is in [`security.md`](security.md).
 
 ## Two runtime modes, one codebase
 
