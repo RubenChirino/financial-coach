@@ -9,17 +9,23 @@ files. The resolver lives in
 | Provider   | Where it runs | Cost | Privacy | Setup effort | Hosted (Vercel) |
 |------------|---------------|------|---------|--------------|-----------------|
 | Ollama     | Your machine  | Free | Data never leaves your machine | Install + pull a model | ❌ unreachable from serverless |
-| Anthropic  | Cloud         | $    | Redacted aggregates sent | API key | ✅ |
-| OpenAI     | Cloud         | $    | Redacted aggregates sent | API key | ✅ |
-| Google     | Cloud         | $ (free tier) | Redacted aggregates sent | API key | ✅ (auto-fallback) |
+| Anthropic  | Cloud         | $    | Totals and some masked transaction text sent | API key | ✅ |
+| OpenAI     | Cloud         | $    | Totals and some masked transaction text sent | API key | ✅ |
+| Google     | Cloud         | $ (free tier) | Totals and some masked transaction text sent | API key | ✅ (auto-fallback) |
 
-**Redaction applies to every provider equally.** Before any context is sent —
-even to Ollama running on `localhost` — IBANs, card numbers, emails, phone
-numbers, national IDs, postal codes, and long digit runs are stripped, and the
-model only ever sees **rounded aggregates** (monthly totals, top categories, top
-merchants), never raw transaction rows. See
-[`src/lib/redact.ts`](../src/lib/redact.ts) and
-[`src/lib/advisor/context.ts`](../src/lib/advisor/context.ts).
+**Redaction applies to every provider equally**, even Ollama running on
+`localhost`. In text from your bank or a file, IBANs, card numbers, emails, phone
+numbers, national IDs, postal codes and long digit runs are masked before it is
+sent ([`src/lib/redact.ts`](../src/lib/redact.ts)). People's names are not.
+
+**What is sent depends on the feature.** The coach sees rounded aggregates
+(monthly totals, top categories, top merchants), never transaction rows
+([`src/lib/advisor/context.ts`](../src/lib/advisor/context.ts)). Categorizing
+sends the name, description and amount of a transaction from each merchant the
+app doesn't recognise, and import format detection sends up to 25 lines of the
+file. An invoice that is an image or a scan goes as it is, with nothing masked.
+The full list is in
+[security.md](security.md#what-a-model-receives).
 
 ## Choosing a provider and model
 
@@ -113,11 +119,13 @@ a cloud service — same trust boundary).
 
 ## Cloud-provider consent (local mode)
 
-The first time the app runs with a *cloud* provider selected in local mode, you
-see a modal that lists exactly what gets sent (category totals, top merchants,
-redacted/rounded summaries — never raw descriptions, never IBANs). You confirm
-once; the consent timestamp is stored in the local database. Switching back to
-Ollama needs no consent; switching back to a cloud provider re-prompts.
+In local mode nothing goes to a *cloud* model until you allow it, either when a
+feature asks or in **Settings → AI provider**, whose dialog lists what each
+feature sends. One permission covers every AI feature in the app, whichever
+dialog you gave it in: the coach's dialog describes only what the coach sends.
+It is for that provider and model only, so choosing another asks again, and you
+can revoke it in Settings. The consent timestamp is stored in the local
+database. Ollama needs no consent.
 
 ## What the coach will and won't do
 

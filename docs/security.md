@@ -11,8 +11,10 @@
 2. **Encrypted at rest.** Anyone with read access to the database file alone
    cannot recover bank tokens or API keys without the user's PIN (local mode) or
    `APP_SECRET` (hosted mode).
-3. **Minimized LLM exposure.** Even when a cloud LLM is used, raw transaction
-   descriptions are never sent — only redacted, rounded aggregates.
+3. **Minimized LLM exposure.** The coach gets rounded aggregates, never
+   transaction rows. Features that need the text of a transaction or a file send
+   only that part, with identifiers masked but not people's names
+   ([what a model receives](#what-a-model-receives)).
 4. **Read-only bank access.** The app cannot initiate payments even if
    compromised.
 5. **Per-user isolation.** One user can never read or mutate another user's
@@ -30,7 +32,7 @@ Investments tool's market data and news):
 | -------------------- | ----------------------------------------------------------------- |
 | Database             | Full data, but secrets are AES-256-GCM ciphertext (file or Turso) |
 | Bank-data provider   | OAuth handshake + read-only AIS requests (no payment scopes)      |
-| LLM provider         | Redacted, rounded aggregates only — never transaction rows. The chat snapshot includes bank and cash money by purpose, each debt's amount, rate and minimum payment (never its name), the payoff plan's summary and the app's investment sizing, all in whole units. With Investments on, the chat snapshot also carries what you hold and your tier's plan: symbols, names, sleeves, weights, gains and the invested value in whole units, never brokers, notes or units. The Investments analysis and reviews send instrument statistics, rounded amounts, enum-only memory lines and headline titles. Within the analysis, the market brief and the research on instruments carry public data only; the explanation of a plan adds the rounded amounts, profile enums and holdings as percentages; the check of that explanation sees its sentences and the facts they cite. |
+| LLM provider         | Depends on the feature ([what a model receives](#what-a-model-receives)): rounded aggregates for the coach, some masked transaction text for others. The chat snapshot has no transaction rows; it includes bank and cash money by purpose, each debt's amount, rate and minimum payment (never its name), the payoff plan's summary and the app's investment sizing, all in whole units. With Investments on, the chat snapshot also carries what you hold and your tier's plan: symbols, names, sleeves, weights, gains and the invested value in whole units, never brokers, notes or units. The Investments analysis and reviews send instrument statistics, rounded amounts, enum-only memory lines and headline titles. Within the analysis, the market brief and the research on instruments carry public data only; the explanation of a plan adds the rounded amounts, profile enums and holdings as percentages; the check of that explanation sees its sentences and the facts they cite. |
 | Email (Resend, opt-in) | Only when `RESEND_API_KEY` **and** a per-user `digest_email_opt_in` are set: already-redacted, pre-localized insight summaries — never raw rows or PII |
 | Market data (EODHD, Investments) | Only with an `EODHD_API_KEY`: the ticker symbols of instruments you hold or search for, up to three symbols per analysis that the model proposes (checked with a search before anything is stored), and the key itself. Never amounts. The symbols polled from your IP tell EODHD what you hold. |
 | ECB (amounts in a currency other than your home one, anywhere in the app; Investments) | Currency codes, to fetch the daily reference rates. Nothing about you. |
@@ -41,6 +43,22 @@ Investments tool's market data and news):
 The browser talks only to the app server. The CSP `connect-src` is `'self'`
 (plus the local Ollama port in local mode), so a hypothetical XSS payload has no
 exfiltration channel.
+
+### What a model receives
+
+Text that comes from your bank or a file is masked before it goes into a prompt,
+for local and cloud models alike: IBANs, card numbers, emails, phone numbers,
+DNI/NIE, postal codes and long digit runs. **People's names are not masked**, so
+the description of a transfer can carry one.
+
+| Feature | What is sent |
+|---|---|
+| Coach | The snapshot described above, with the names of your top merchants and subscriptions, plus the recent conversation. Your messages and your goals' names go as you typed them. |
+| Categorizing | For each merchant that rules and keywords don't recognise, one of its transactions: merchant name, description (up to 200 characters), exact amount and currency. |
+| Import format detection | The first 25 non-blank lines of the file, masked: dates, amounts, descriptions and anything above the header, such as the account holder's name. Only when the app can't read the format itself or you ask for AI detection. |
+| Travels | A trip's merchant names (or descriptions, without a name), country and currency; place names from your payments and your home country. |
+| Invoice reading | The masked text of a PDF, or an image or scanned PDF as it is, with nothing masked. |
+| Investments | As described above. The holdings review also sends the symbol, name, days held, gain or loss and weight of the holdings with warning signs. |
 
 ## Threat model
 
@@ -59,10 +77,10 @@ exfiltration channel.
 | Read-only "try it" guest writing data | Guest sessions are flagged; write paths call `assertWritable()` and reject guests; guest accounts are ephemeral (session cookie) and purged after 24h. |
 | CSRF on cookie-authenticated endpoints | Server Actions are CSRF-protected by Next.js. Plain `/api/*` handlers (backup-restore, chat) call `guardCsrf()` to pin `Origin`/`Referer`/`Sec-Fetch-Site` to same-origin before any write. |
 | XSS / injected script | Strict per-request CSP: `script-src` uses a nonce + `'strict-dynamic'` (no `'unsafe-inline'`); `connect-src 'self'` blocks exfiltration; `frame-ancestors 'none'`, `object-src 'none'`, locked-down `Permissions-Policy`. |
-| Prompt injection from a transaction description | Redaction strips IBANs, cards, emails, phones, DNI/NIE, postal codes, and long digit runs before any LLM call; only rounded aggregates + redacted merchant names reach the model — never raw rows. |
-| Runaway/abusive LLM spend | Per-user chat rate limit (20 turns/min) enforced before any DB read or model call; cloud providers gated behind one-time explicit consent. |
+| Prompt injection from a transaction description | Redaction strips IBANs, cards, emails, phones, DNI/NIE, postal codes, and long digit runs, but a hostile description can still reach the model when categorizing or detecting an import's format. Code checks those answers: a category outside the app's list becomes "other", and an import mapping only says where the columns are and how to read them, which code applies row by row. The worst case is a wrong category or mapping. The coach gets redacted merchant names and rounded aggregates, never rows. |
+| Runaway/abusive LLM spend | Cloud models are gated behind explicit consent, checked first; then a per-user chat rate limit (20 turns/min). Both run before the message is read or saved and before any model call. |
 | LAN adversary | Server binds to `127.0.0.1`; `HOST=0.0.0.0` emits a conspicuous startup warning. |
-| Hostile cloud LLM provider | Explicit per-provider consent modal (local mode); only redacted aggregates sent; consent timestamp recorded. |
+| Hostile cloud LLM provider | Explicit consent (local mode) for one provider and model, asked again when either changes and revocable in Settings; each feature sends only [what it needs](#what-a-model-receives); consent timestamp recorded. |
 | Supply-chain attack on dependencies | Biome + typecheck + `pnpm audit` + CodeQL + Dependabot in CI; lockfile committed. |
 | Credentials in git | `gitleaks` in pre-commit hook and CI; `.env*` and `data/` in `.gitignore`; PR template requires confirmation. |
 | Payment initiation abuse | Only PSD2 AIS scopes requested (`balances details transactions`); never PIS. Applies to GoCardless and TrueLayer alike. |
