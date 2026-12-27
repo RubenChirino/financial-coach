@@ -212,6 +212,10 @@ export const ai: Chapter = {
                 es: "**Anclado a tu último mes con datos.** Si tu última importación fue en junio, habla de junio en vez de decir que no sabe nada.",
               },
               {
+                en: "**Your own words aren't masked.** Chat messages and the names of your goals are sent as you wrote them, so don't type an account number there.",
+                es: "**Tus propias palabras no se ocultan.** Los mensajes del chat y los nombres de tus metas se envían tal cual, así que no escribas ahí un número de cuenta.",
+              },
+              {
                 en: "**It says what's missing.** Amounts without an exchange rate are listed as left out, and the coach is told to mention it.",
                 es: "**Dice lo que falta.** Los importes sin tipo de cambio aparecen como excluidos, y el coach tiene orden de mencionarlo.",
               },
@@ -263,8 +267,8 @@ export const ai: Chapter = {
             ]}
           />
           <P
-            en="Rules in a prompt are requests, not locks. A model can still break one. That's why the things that must never happen, such as sending account numbers or changing data, are prevented by code instead."
-            es="Las reglas de una instrucción son peticiones, no cerrojos. Un modelo puede saltárselas. Por eso, lo que no debe pasar nunca, como enviar números de cuenta o cambiar datos, lo impide el código."
+            en="Rules in a prompt are requests, not locks. A model can still break one. That's why the things that must never happen, such as changing your data or moving money, are prevented by code instead."
+            es="Las reglas de una instrucción son peticiones, no cerrojos. Un modelo puede saltárselas. Por eso, lo que no debe pasar nunca, como cambiar tus datos o mover dinero, lo impide el código."
           />
           <Files paths={["src/lib/advisor/prompt.ts"]} />
         </>

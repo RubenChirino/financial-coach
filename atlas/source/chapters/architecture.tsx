@@ -36,8 +36,8 @@ export const architecture: Chapter = {
                 es: "La privacidad es la forma de construirla, no un ajuste",
               },
               body: {
-                en: "By default nothing leaves your machine. Anything that does is deliberate, as small as possible, cleaned of personal data, and approved by you.",
-                es: "Por defecto nada sale de tu máquina. Lo que sale es a propósito, lo mínimo posible, sin datos personales y con tu permiso.",
+                en: "By default nothing leaves your machine. Anything that does is deliberate and as small as possible, and text from your bank has its account numbers and other identifiers masked.",
+                es: "Por defecto nada sale de tu máquina. Lo que sale es a propósito y lo mínimo posible, y en el texto de tu banco se ocultan números de cuenta y otros identificadores.",
               },
             },
             {

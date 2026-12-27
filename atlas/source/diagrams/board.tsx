@@ -233,8 +233,8 @@ const PANELS: readonly Panel[] = [
       es: "Ollama funciona en tu propio ordenador. Claude, OpenAI y Gemini, en la nube. Eliges uno en Ajustes.",
     },
     why: {
-      en: "Whichever you pick, account numbers, emails and phone numbers are removed first, even for the local one.",
-      es: "Elijas el que elijas, antes se quitan números de cuenta, correos y teléfonos, incluso para el local.",
+      en: "Whichever you pick, text from your bank has its account numbers, emails and phone numbers masked first. What you type to the coach goes as you wrote it.",
+      es: "Elijas el que elijas, en el texto de tu banco se ocultan antes números de cuenta, correos y teléfonos. Lo que escribes al coach va tal cual.",
     },
     files: ["src/lib/llm/provider.ts"],
   },
@@ -484,7 +484,7 @@ export function SystemBoard() {
           sides="bt"
           tone="ai"
           labelAt={0.42}
-          label={{ en: "redacted text", es: "texto depurado" }}
+          label={{ en: "bank text, masked", es: "texto con datos ocultos" }}
         />
         <Edge
           a={B.jobs}
