@@ -4,13 +4,13 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import {
   ArrowLeftRight,
+  Cloud,
   Landmark,
   MessageCirclePlus,
   MessagesSquare,
   PieChart,
   Repeat,
   Send,
-  ShieldCheck,
   Sparkles,
   Square,
   Trash2,
@@ -104,7 +104,8 @@ interface Labels {
   /** Chat-redesign only — wrapped from advisor.chat.* keys. */
   contextOn: string;
   tryAsking: string;
-  encrypted: string;
+  /** Who gets the chat with a cloud model; true whichever model is chosen. */
+  whoReceives: string;
   online: string;
   coachName: string;
   conversationsHeading: string;
@@ -754,9 +755,9 @@ function ChatSidebar({
         </ul>
       </section>
 
-      <p className="mt-auto flex items-center gap-1.5 pt-5 text-caption text-ink-3">
-        <ShieldCheck aria-hidden className="h-3.5 w-3.5" />
-        {labels.encrypted}
+      <p className="mt-auto flex items-start gap-1.5 pt-5 text-caption text-ink-3">
+        <Cloud aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        {labels.whoReceives}
       </p>
     </div>
   );

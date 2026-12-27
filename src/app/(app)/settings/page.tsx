@@ -119,6 +119,8 @@ export default async function SettingsPage() {
               heading: t("llmConsentHeading"),
               status: consentStatus(t, consent, locale),
               allow: t("llmConsentAllow"),
+              details: t("llmConsentDetails"),
+              detailsTitle: t("llmConsentDetailsTitle"),
               revoke: t("llmConsentRevoke"),
               errorChanged: t("llmConsentErrorChanged"),
               errorGuest: t("llmConsentErrorGuest"),

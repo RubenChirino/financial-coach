@@ -1,4 +1,5 @@
 import { NextIntlClientProvider } from "next-intl";
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import en from "@/messages/en.json";
@@ -9,6 +10,12 @@ vi.mock("@/lib/advisor/actions", () => ({
   grantCloudLlmConsentAction: async () => ({ ok: true }),
   revokeCloudLlmConsentAction: async () => ({ ok: true }),
 }));
+// There is no DOM here and a closed dialog renders nothing, so its content is
+// written in place, inside <dialog>.
+vi.mock("@/components/ui/dialog", async (original) => ({
+  ...(await original<typeof import("@/components/ui/dialog")>()),
+  DialogContent: ({ children }: { children: ReactNode }) => <dialog>{children}</dialog>,
+}));
 
 const { CloudConsent } = await import("./cloud-consent");
 
@@ -16,6 +23,8 @@ const labels = {
   heading: "Cloud AI permission",
   status: "STATUS",
   allow: "Allow…",
+  details: "See what is sent",
+  detailsTitle: "DETAILS TITLE",
   revoke: "Revoke",
   errorChanged: "changed",
   errorGuest: "guest",
@@ -35,11 +44,15 @@ function render(kind: "local" | "allowed" | "needed", readOnly = false) {
   );
 }
 
-const buttons = (html: string) =>
+const allButtons = (html: string) =>
   [...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => ({
     text: m[1],
     disabled: /\sdisabled=""/.test(m[0]),
   }));
+const DIALOG = /<dialog>.*?<\/dialog>/gs;
+/** The buttons on the page itself, without the dialog's. */
+const buttons = (html: string) => allButtons(html.replace(DIALOG, ""));
+const dialogOf = (html: string) => (html.match(DIALOG) ?? []).join("");
 
 describe("CloudConsent", () => {
   it("offers to allow a cloud model that is not allowed yet", () => {
@@ -49,19 +62,46 @@ describe("CloudConsent", () => {
     expect(buttons(html)).toEqual([{ text: "Allow…", disabled: false }]);
   });
 
-  it("offers to revoke an allowed one", () => {
-    expect(buttons(render("allowed"))).toEqual([{ text: "Revoke", disabled: false }]);
+  it("offers to revoke an allowed one, or to read what it sends", () => {
+    const html = render("allowed");
+    expect(buttons(html)).toEqual([
+      { text: "See what is sent", disabled: false },
+      { text: "Revoke", disabled: false },
+    ]);
+    expect(html).toMatch(/<button[^>]*aria-haspopup="dialog"[^>]*>See what is sent</);
+  });
+
+  it("shows the same list before and after allowing it", () => {
+    const list = (html: string) => /<p[^>]*whitespace-pre-line[^>]*>(.*?)<\/p>/s.exec(html)?.[1];
+    const before = list(dialogOf(render("needed")));
+    expect(before).toContain("Coach");
+    expect(before).toContain("anthropic (claude-opus-5-5)");
+    expect(before).not.toContain("{provider}");
+    expect(list(dialogOf(render("allowed")))).toBe(before);
+  });
+
+  it("only grants from the dialog that asks for it", () => {
+    expect(allButtons(dialogOf(render("needed"))).map((b) => b.text)).toEqual([
+      labels.dialogCancel,
+      labels.dialogAccept,
+    ]);
+    const allowed = dialogOf(render("allowed"));
+    expect(allowed).toContain("DETAILS TITLE");
+    expect(allButtons(allowed).map((b) => b.text)).toEqual([en.common.a11y.close]);
   });
 
   it("only says that a local model needs no permission", () => {
     const html = render("local");
     expect(html).toContain("STATUS");
-    expect(buttons(html)).toEqual([]);
+    expect(allButtons(html)).toEqual([]);
   });
 
   it("lets a guest look but not change it", () => {
     expect(buttons(render("needed", true))).toEqual([{ text: "Allow…", disabled: true }]);
-    expect(buttons(render("allowed", true))).toEqual([{ text: "Revoke", disabled: true }]);
+    expect(buttons(render("allowed", true))).toEqual([
+      { text: "See what is sent", disabled: false },
+      { text: "Revoke", disabled: true },
+    ]);
   });
 });
 
@@ -125,4 +165,49 @@ describe("texts that send people to this control", () => {
       for (const part of parts) expect(m.settings.llmConsentDialogBody).toContain(part);
     },
   );
+
+  // `buildAdvisorContext` and `chatHistory`: messages and goal names are not redacted.
+  it.each([
+    [
+      "en",
+      en,
+      [
+        "your messages and the names of your goals, as you wrote them, with nothing masked",
+        "balances",
+        "goals",
+        "debts",
+        "subscriptions",
+        "investments",
+        "investor profile answers",
+      ],
+    ],
+    [
+      "es",
+      es,
+      [
+        "tus mensajes y los nombres de tus objetivos, tal como los escribiste, sin ocultar nada",
+        "saldos",
+        "objetivos",
+        "deudas",
+        "suscripciones",
+        "inversiones",
+        "perfil de inversor",
+      ],
+    ],
+  ] as const)("its Coach line lists all the coach sends (%s)", (_lang, m, parts) => {
+    const line = m.settings.llmConsentDialogBody.split("\n").find((l) => l.startsWith("• Coach:"));
+    for (const part of parts) expect(line).toContain(part);
+  });
+});
+
+describe("what the chat says about itself", () => {
+  // Shown whichever model is chosen, so neither may promise what only a local one gives.
+  it.each([
+    ["en", en, "cloud model", /encrypt|only see|aggregated/i],
+    ["es", es, "modelo en la nube", /cifrad|solo veo|agregad/i],
+  ] as const)("is true for a cloud model too (%s)", (_lang, m, cloud, oldClaim) => {
+    expect(m.advisor.chat.whoReceives).toContain(cloud);
+    expect(m.advisor.chat.whoReceives).not.toMatch(oldClaim);
+    expect(m.advisor.empty).not.toMatch(oldClaim);
+  });
 });
