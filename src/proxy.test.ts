@@ -41,6 +41,35 @@ describe("proxy CSP nonce", () => {
   });
 });
 
+describe("proxy CSP connect-src", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const connectSrc = (nodeEnv: string, authMode: string) => {
+    vi.stubEnv("NODE_ENV", nodeEnv);
+    vi.stubEnv("AUTH_MODE", authMode);
+    const csp = proxy(new NextRequest("http://localhost/lock")).headers.get(
+      "content-security-policy",
+    );
+    const directive = csp?.split("; ").find((d) => d.startsWith("connect-src "));
+    return directive?.split(" ").slice(1) ?? [];
+  };
+
+  it("has no scheme-only source in production, which would allow any host", () => {
+    for (const mode of ["local", "oauth"]) {
+      const sources = connectSrc("production", mode);
+      expect(sources, mode).toContain("'self'");
+      expect(
+        sources.filter((s) => /^[a-z][a-z0-9+.-]*:$/i.test(s)),
+        mode,
+      ).toEqual([]);
+    }
+  });
+
+  it("allows the hot-reload socket in development", () => {
+    expect(connectSrc("development", "local")).toEqual(expect.arrayContaining(["ws:", "wss:"]));
+  });
+});
+
 describe("proxy auth gate", () => {
   it("serves static assets without a session, and gates app routes", () => {
     for (const path of ["/icons/icon-192.png", "/manifest.json", "/sw.js", "/offline.html"]) {
