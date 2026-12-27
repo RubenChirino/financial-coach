@@ -38,6 +38,8 @@
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx scripts/seed-dev.ts",
     "db:seed:showcase": "tsx --conditions=react-server scripts/seed-showcase.ts",
+    "atlas": "node atlas/serve.mjs",
+    "atlas:build": "tsx --tsconfig atlas/source/tsconfig.json atlas/source/build.tsx",
     "gitleaks": "gitleaks detect --source . --verbose --redact"
   },
   "dependencies": {

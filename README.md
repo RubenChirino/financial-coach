@@ -6,6 +6,8 @@
 
 A web app that aggregates your bank transactions via PSD2 Open Banking, categorizes them with an LLM, detects recurring subscriptions and trips abroad, forecasts your cash flow, surfaces concrete money-saving opportunities, and gives you personalized, data-grounded financial advice.
 
+**Prefer to see it?** The **[Atlas](atlas/README.md)** explains the whole project with diagrams and live components, in English and Spanish.
+
 **Want to understand how it's built?** Read **[ARCHITECTURE.md](ARCHITECTURE.md)** — a detailed, decision-by-decision tour of the system (and a case study in architecting a privacy-first product).
 
 **Two ways to run it:**
