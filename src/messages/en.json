@@ -962,7 +962,7 @@
   },
   "advisor": {
     "title": "AI Coach",
-    "empty": "Ask me about your spending, budgets, or how to save this month. I only see aggregated numbers, never individual transactions.",
+    "empty": "Ask me about your spending, budgets, or how to save this month. I see summaries of your finances, the names of your top merchants, subscriptions and goals, and what you write here, but not your list of transactions.",
     "placeholder": "Type your question…",
     "send": "Send",
     "sending": "Sending…",
@@ -1026,7 +1026,7 @@
       "suggestion1": "How did I do this month?",
       "suggestion2": "Where can I save 50 €?",
       "suggestion3": "Which subscriptions could I cancel?",
-      "encrypted": "End-to-end encrypted · local by default",
+      "whoReceives": "With a cloud model, this chat and its context go to the model's provider.",
       "conversationsHeading": "Recent chats",
       "tabsLabel": "Coach sections",
       "charts": {
@@ -1096,7 +1096,9 @@
     "llmConsentNeeded": "Not allowed for {provider} ({model}) yet. Features that would use it ask first, or skip it.",
     "llmConsentAllow": "Allow…",
     "llmConsentDialogTitle": "Allow a cloud AI for this model?",
-    "llmConsentDialogBody": "With this permission the app sends data to {provider} for these features. Text from your bank data goes with account and card numbers, emails, ID numbers and phone numbers masked.\n\n• Coach: aggregated summaries (category totals, budgets) and the names of your top merchants.\n• Categorizing: the merchant, description and amount of each transaction it sorts.\n• Import format detection: up to 25 lines of the file you import.\n• Travels: place and merchant names from your payments.\n• Invoice reading: a PDF's text, masked the same way, or an image or scanned PDF as it is, with nothing masked. It's only read to fill the form and isn't stored.\n• Investments: for the analysis, your investor profile answers, rounded totals, holdings as percentages and recent decisions; for the holdings review, the holdings with warning signs and their market figures. Both add public market data and headlines. A full analysis makes about 25 requests, which {provider} bills to your account.\n\nIt's for this model only: choosing another one asks again. Revoking stops what comes next; it can't take back what was already sent.",
+    "llmConsentDialogBody": "With this permission the app sends data to {provider} for these features. Text from your bank data goes with account and card numbers, emails, ID numbers and phone numbers masked.\n\n• Coach: your messages and the names of your goals, as you wrote them, with nothing masked; summaries of your balances, category totals, budgets, goals, debts, subscriptions, investments and investor profile answers; and the names of your top merchants and subscriptions.\n• Categorizing: the merchant, description and amount of each transaction it sorts.\n• Import format detection: up to 25 lines of the file you import.\n• Travels: place and merchant names from your payments.\n• Invoice reading: a PDF's text, masked the same way, or an image or scanned PDF as it is, with nothing masked. It's only read to fill the form and isn't stored.\n• Investments: for the analysis, your investor profile answers, rounded totals, holdings as percentages and recent decisions; for the holdings review, the holdings with warning signs and their market figures. Both add public market data and headlines. A full analysis makes about 25 requests, which {provider} bills to your account.\n\nIt's for this model only: choosing another one asks again. Revoking stops what comes next; it can't take back what was already sent.",
+    "llmConsentDetails": "See what is sent",
+    "llmConsentDetailsTitle": "What this permission lets the app send",
     "llmConsentRevoke": "Revoke",
     "llmConsentErrorChanged": "Your AI model changed in the meantime. Check the one shown here and try again.",
     "llmConsentErrorGuest": "Guest mode is read-only.",

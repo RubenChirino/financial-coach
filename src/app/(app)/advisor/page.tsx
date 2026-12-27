@@ -204,7 +204,7 @@ export default async function AdvisorPage({
           errorGuest: t("errorGuest"),
           contextOn: tChat("contextOn"),
           tryAsking: tChat("tryAsking"),
-          encrypted: tChat("encrypted"),
+          whoReceives: tChat("whoReceives"),
           online: tChat("online"),
           coachName: tChat("coachName"),
           conversationsHeading: tChat("conversationsHeading"),

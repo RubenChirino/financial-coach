@@ -962,7 +962,7 @@
   },
   "advisor": {
     "title": "Coach IA",
-    "empty": "Pregúntame sobre tus gastos, presupuestos o cómo ahorrar este mes. Solo veo agregados, nunca movimientos individuales.",
+    "empty": "Pregúntame sobre tus gastos, presupuestos o cómo ahorrar este mes. Veo resúmenes de tus finanzas, los nombres de tus comercios principales, suscripciones y objetivos, y lo que escribes aquí, pero no tu lista de movimientos.",
     "placeholder": "Escribe tu pregunta…",
     "send": "Enviar",
     "sending": "Enviando…",
@@ -1026,7 +1026,7 @@
       "suggestion1": "¿Cómo me ha ido este mes?",
       "suggestion2": "¿Dónde puedo ahorrar 50 €?",
       "suggestion3": "¿Qué suscripciones podría cancelar?",
-      "encrypted": "Cifrado extremo a extremo · local por defecto",
+      "whoReceives": "Con un modelo en la nube, este chat y su contexto se envían al proveedor del modelo.",
       "conversationsHeading": "Conversaciones",
       "tabsLabel": "Secciones del coach",
       "charts": {
@@ -1096,7 +1096,9 @@
     "llmConsentNeeded": "Sin permiso para {provider} ({model}) todavía. Las funciones que lo usarían lo piden antes, o lo omiten.",
     "llmConsentAllow": "Permitir…",
     "llmConsentDialogTitle": "¿Permitir una IA en la nube para este modelo?",
-    "llmConsentDialogBody": "Con este permiso la app envía datos a {provider} para estas funciones. El texto de tus datos bancarios va con los números de cuenta y de tarjeta, emails, números de identificación y teléfonos ocultos.\n\n• Coach: resúmenes agregados (totales por categoría, presupuestos) y los nombres de tus comercios principales.\n• Categorizar: el comercio, la descripción y el importe de cada movimiento que ordena.\n• Detección del formato al importar: hasta 25 líneas del archivo que importas.\n• Viajes: nombres de lugares y comercios de tus pagos.\n• Lectura de facturas: el texto de un PDF, oculto igual, o la imagen o el PDF escaneado tal cual, sin ocultar nada. Solo se lee para rellenar el formulario y no se guarda.\n• Inversiones: para el análisis, tus respuestas del perfil de inversor, totales redondeados, posiciones en porcentajes y decisiones recientes; para la revisión de posiciones, las que muestran señales de alerta y sus cifras de mercado. Ambos añaden datos de mercado y titulares públicos. Un análisis completo hace unas 25 peticiones, que {provider} cobra en tu cuenta.\n\nEs solo para este modelo: si eliges otro, se volverá a pedir. Revocarlo detiene lo que venga después; no puede recuperar lo ya enviado.",
+    "llmConsentDialogBody": "Con este permiso la app envía datos a {provider} para estas funciones. El texto de tus datos bancarios va con los números de cuenta y de tarjeta, emails, números de identificación y teléfonos ocultos.\n\n• Coach: tus mensajes y los nombres de tus objetivos, tal como los escribiste, sin ocultar nada; resúmenes de tus saldos, totales por categoría, presupuestos, objetivos, deudas, suscripciones, inversiones y respuestas del perfil de inversor; y los nombres de tus comercios principales y suscripciones.\n• Categorizar: el comercio, la descripción y el importe de cada movimiento que ordena.\n• Detección del formato al importar: hasta 25 líneas del archivo que importas.\n• Viajes: nombres de lugares y comercios de tus pagos.\n• Lectura de facturas: el texto de un PDF, oculto igual, o la imagen o el PDF escaneado tal cual, sin ocultar nada. Solo se lee para rellenar el formulario y no se guarda.\n• Inversiones: para el análisis, tus respuestas del perfil de inversor, totales redondeados, posiciones en porcentajes y decisiones recientes; para la revisión de posiciones, las que muestran señales de alerta y sus cifras de mercado. Ambos añaden datos de mercado y titulares públicos. Un análisis completo hace unas 25 peticiones, que {provider} cobra en tu cuenta.\n\nEs solo para este modelo: si eliges otro, se volverá a pedir. Revocarlo detiene lo que venga después; no puede recuperar lo ya enviado.",
+    "llmConsentDetails": "Ver qué se envía",
+    "llmConsentDetailsTitle": "Qué puede enviar la app con este permiso",
     "llmConsentRevoke": "Revocar",
     "llmConsentErrorChanged": "Tu modelo de IA ha cambiado mientras tanto. Revisa el que se muestra aquí y vuelve a intentarlo.",
     "llmConsentErrorGuest": "El modo invitado es de solo lectura.",
