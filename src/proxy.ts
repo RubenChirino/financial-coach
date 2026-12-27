@@ -64,16 +64,14 @@ function buildCsp(nonce: string): string {
   //     localhost allowance closes a small data-exfil vector (a successful
   //     XSS could POST to a victim's local Ollama daemon).
   //   - In local mode the daemon is reachable on 127.0.0.1, so we keep it.
-  //   - `ws:`/`wss:` is required by Next dev's HMR socket. We drop the
-  //     plain-text `ws:` in production for the same defense-in-depth reason.
+  //   - `ws:`/`wss:` is for Next dev's HMR socket, so dev only. A bare scheme
+  //     allows any host, and nothing in a production build opens a socket.
   const connectParts: string[] = ["'self'"];
   if (!isOAuth) {
     connectParts.push("http://127.0.0.1:11434", "http://localhost:11434");
   }
   if (isDev) {
     connectParts.push("ws:", "wss:");
-  } else {
-    connectParts.push("wss:");
   }
 
   // img-src:
