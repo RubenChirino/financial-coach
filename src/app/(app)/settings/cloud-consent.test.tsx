@@ -88,6 +88,39 @@ describe("texts that send people to this control", () => {
     expect(m.advisor.consentBody).not.toMatch(claim);
   });
 
+  // Accepting in the Coach allows every other feature too, and its messages and
+  // goal names go unmasked. The full list is behind Settings' "Allow…" button.
+  it.each([
+    [
+      "en",
+      en,
+      [
+        "Your messages and the names of your goals, as you wrote them, with nothing masked",
+        "every cloud AI feature in the app",
+        "merchant, description and amount of each transaction",
+      ],
+      /only aggregated|no individual transactions/i,
+    ],
+    [
+      "es",
+      es,
+      [
+        "Tus mensajes y los nombres de tus objetivos, tal como los escribiste, sin ocultar nada",
+        "todas las funciones de IA en la nube de la app",
+        "el comercio, la descripción y el importe de cada movimiento",
+      ],
+      /solo se envían resúmenes|sin movimientos individuales/i,
+    ],
+  ] as const)(
+    "the Coach's disclosure says what it sends and what else the grant covers (%s)",
+    (_lang, m, parts, oldClaim) => {
+      const body = m.advisor.consentBody;
+      for (const part of parts) expect(body).toContain(part);
+      expect(body).toContain(m.settings.llmConsentAllow);
+      expect(body).not.toMatch(oldClaim);
+    },
+  );
+
   // One grant lets every feature send, so allowing it from Settings must say
   // what each one sends, the invoice image included.
   it.each([

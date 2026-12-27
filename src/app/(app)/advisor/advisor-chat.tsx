@@ -606,7 +606,8 @@ function AdvisorChatView(props: ViewProps) {
           if (!open && !granting) cancelConsent();
         }}
       >
-        <DialogContent hideClose>
+        {/* As in Settings: on a short screen it scrolls, so both buttons stay reachable. */}
+        <DialogContent hideClose className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{props.labels.consentTitle}</DialogTitle>
             <DialogDescription className="whitespace-pre-line">
