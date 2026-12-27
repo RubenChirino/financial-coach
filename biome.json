@@ -19,6 +19,10 @@
       "!**/public/sw.js",
       "!**/src/db/migrations",
       "!**/design",
+      "!atlas/en",
+      "!atlas/es",
+      "!atlas/index.html",
+      "!atlas/assets",
       "!**/next-env.d.ts",
       "!**/*.min.js",
       "!**/pnpm-lock.yaml"

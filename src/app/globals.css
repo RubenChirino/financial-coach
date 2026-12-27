@@ -9,6 +9,9 @@
 @import "../styles/tides/motion.css";
 @import "../styles/tides/tour.css";
 
+/* The atlas (atlas/) is a separate site with its own stylesheet. */
+@source not "../../atlas";
+
 @custom-variant dark (&:is(.dark *));
 @custom-variant light (&:is(.light *));
 /*

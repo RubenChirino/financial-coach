@@ -18,3 +18,9 @@
 # shell scripts must be LF
 *.sh text eol=lf
 *.command text eol=lf
+
+# the atlas's built pages (pnpm atlas:build): collapsed in diffs, not counted as code
+atlas/index.html linguist-generated=true
+atlas/en/** linguist-generated=true
+atlas/es/** linguist-generated=true
+atlas/assets/** linguist-generated=true
